@@ -367,11 +367,11 @@ The full call path, HTTP route, and a short description are listed below.
 | `om.Notifications.GetBillingChannel` | `GET /openmeter/notification/channels/{notificationChannelId}` | Get a notification channel by id. |
 | `om.Notifications.UpdateBillingChannel` | `PUT /openmeter/notification/channels/{notificationChannelId}` | Update a notification channel by id. |
 | `om.Notifications.DeleteBillingChannel` | `DELETE /openmeter/notification/channels/{notificationChannelId}` | Delete a notification channel by id. |
-| `om.Notifications.ListBillingRules` | `GET /openmeter/notification/rules` | List all notification rules. |
+| `om.Notifications.ListBillingRules` | `GET /openmeter/notification/rules` | List notification rules, by creation time then id. Oldest first unless `sort` says otherwise. |
 | `om.Notifications.CreateBillingRule` | `POST /openmeter/notification/rules` | Create a notification rule. |
 | `om.Notifications.GetBillingRule` | `GET /openmeter/notification/rules/{notificationRuleId}` | Get a notification rule by id. |
-| `om.Notifications.UpdateBillingRule` | `PUT /openmeter/notification/rules/{notificationRuleId}` | Update a notification rule by id. |
-| `om.Notifications.DeleteBillingRule` | `DELETE /openmeter/notification/rules/{notificationRuleId}` | Delete a notification rule by id. |
+| `om.Notifications.UpdateBillingRule` | `PUT /openmeter/notification/rules/{notificationRuleId}` | Replace a notification rule by id. Every mutable field is replaced and the revision increases. |
+| `om.Notifications.DeleteBillingRule` | `DELETE /openmeter/notification/rules/{notificationRuleId}` | Delete a notification rule by id. Deletion is soft and does not touch historical events or channel filters. |
 | `om.Notifications.ListBillingEvents` | `GET /openmeter/notification/events` | List notification events, by creation time then id. Newest first unless `sort` says otherwise. |
 | `om.Notifications.GetBillingEvent` | `GET /openmeter/notification/events/{notificationEventId}` | Get a notification event by id, with the delivery status of every channel. |
 | `om.Notifications.ResendBillingEvent` | `POST /openmeter/notification/events/{notificationEventId}/resend` | Resend a notification event to its channels. Delivery is asynchronous: the request resets the selected deliveries and returns immediately. The selection is all-or-nothing: a channel without a delivery for the event is not found, and a delivery that has not finished is a conflict. |

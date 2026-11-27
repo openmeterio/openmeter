@@ -2,7 +2,6 @@ package rules
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 
 	"github.com/samber/lo"
@@ -12,15 +11,18 @@ import (
 	apiv3models "github.com/openmeterio/openmeter/api/v3/models"
 	"github.com/openmeterio/openmeter/api/v3/request"
 	"github.com/openmeterio/openmeter/api/v3/response"
-	"github.com/openmeterio/openmeter/openmeter/notification"
+	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	"github.com/openmeterio/openmeter/pkg/framework/commonhttp"
 	"github.com/openmeterio/openmeter/pkg/framework/transport/httptransport"
-	"github.com/openmeterio/openmeter/pkg/pagination"
+	"github.com/openmeterio/openmeter/pkg/models"
+	"github.com/openmeterio/openmeter/pkg/pagination/v2"
 )
 
+const defaultListNotificationRulesPageSize = 20
+
 type (
-	ListNotificationRulesRequest  = notification.ListRulesInput
-	ListNotificationRulesResponse = response.PagePaginationResponse[apiv3models.BillingNotificationRule]
+	ListNotificationRulesRequest  = v4.ListRulesInput
+	ListNotificationRulesResponse = response.CursorPaginationResponse[apiv3models.BillingNotificationRule]
 	ListNotificationRulesParams   = apiv3models.ListBillingNotificationRulesParams
 	ListNotificationRulesHandler  = httptransport.HandlerWithArgs[ListNotificationRulesRequest, ListNotificationRulesResponse, ListNotificationRulesParams]
 )
@@ -33,49 +35,21 @@ func (h *handler) ListNotificationRules() ListNotificationRulesHandler {
 				return ListNotificationRulesRequest{}, err
 			}
 
-			page := pagination.NewPage(1, 20)
-			if params.Page != nil {
-				page = pagination.NewPage(
-					lo.FromPtrOr(params.Page.Number, 1),
-					lo.FromPtrOr(params.Page.Size, 20),
-				)
+			page, err := request.ParseCursorPage(ctx, params.Page, defaultListNotificationRulesPageSize, pagination.DecodeCursor)
+			if err != nil {
+				return ListNotificationRulesRequest{}, err
 			}
 
-			if err := page.Validate(); err != nil {
-				return ListNotificationRulesRequest{}, apierrors.NewBadRequestError(ctx, err, apierrors.InvalidParameters{
-					apierrors.InvalidParameter{
-						Field:  "page",
-						Reason: err.Error(),
-						Source: apierrors.InvalidParamSourceQuery,
-					},
-				})
+			order, err := request.ParseSortOrder(ctx, params.Sort, "created_at", request.SortOrderAsc)
+			if err != nil {
+				return ListNotificationRulesRequest{}, err
 			}
 
 			req := ListNotificationRulesRequest{
-				Namespace:       ns,
-				IncludeDisabled: true,
-				Page:            page,
-			}
-
-			if params.Sort != nil {
-				sort, err := request.ParseSortBy(*params.Sort)
-				if err != nil {
-					return ListNotificationRulesRequest{}, apierrors.NewBadRequestError(ctx, err, apierrors.InvalidParameters{
-						apierrors.InvalidParameter{
-							Field:  "sort",
-							Reason: err.Error(),
-							Source: apierrors.InvalidParamSourceQuery,
-						},
-					})
-				}
-
-				orderBy, err := FromAPIRuleSortField(ctx, sort.Field)
-				if err != nil {
-					return ListNotificationRulesRequest{}, err
-				}
-
-				req.OrderBy = orderBy
-				req.Order = sort.Order.ToSortxOrder()
+				NamespacedModel: models.NamespacedModel{Namespace: ns},
+				Page:            pagination.CursorPage{Size: page.Size, After: page.After, Before: page.Before},
+				Order:           order.ToSortxOrder(),
+				IncludeDeleted:  lo.FromPtr(params.IncludeDeleted),
 			}
 
 			if params.Filter != nil {
@@ -87,30 +61,28 @@ func (h *handler) ListNotificationRules() ListNotificationRulesHandler {
 			return req, nil
 		},
 		func(ctx context.Context, req ListNotificationRulesRequest) (ListNotificationRulesResponse, error) {
-			result, err := h.service.ListRuleViews(ctx, req)
+			result, err := h.service.ListRules(ctx, req)
 			if err != nil {
-				return ListNotificationRulesResponse{}, fmt.Errorf("failed to list notification rules: %w", err)
+				return ListNotificationRulesResponse{}, err
 			}
 
-			items, err := lo.MapErr(result.Items, func(item notification.RuleView, _ int) (apiv3models.BillingNotificationRule, error) {
+			items, err := lo.MapErr(result.Items, func(item v4.Rule, _ int) (apiv3models.BillingNotificationRule, error) {
 				return ToAPIBillingNotificationRule(item)
 			})
 			if err != nil {
 				return ListNotificationRulesResponse{}, err
 			}
 
-			return response.NewPagePaginationResponse(items, response.PageMetaPage{
-				Size:   req.Page.PageSize,
-				Number: req.Page.PageNumber,
-				Total:  lo.ToPtr(result.TotalCount),
-			}), nil
+			return ListNotificationRulesResponse{
+				Data: items,
+				Meta: response.NewCursorMeta(req.Page.Size, response.NewCursorPageEdges(result)),
+			}, nil
 		},
 		commonhttp.JSONResponseEncoderWithStatus[ListNotificationRulesResponse](http.StatusOK),
 		httptransport.AppendOptions(
 			h.options,
 			httptransport.WithOperationName("list-billing-notification-rules"),
 			httptransport.WithErrorEncoder(apierrors.GenericErrorEncoder()),
-			httptransport.WithErrorEncoder(errorEncoder()),
 		)...,
 	)
 }
@@ -136,26 +108,28 @@ func applyAPIRuleFilters(ctx context.Context, req *ListNotificationRulesRequest,
 
 	req.Name = name
 
-	typeFilter, err := filters.FromAPIFilterStringExact(params.Type)
+	values, err := filters.ExactValues(params.EventType)
 	if err != nil {
-		return badRequest("filter[type]", err)
+		return badRequest("filter[event_type]", err)
 	}
 
-	typeFilter, err = typeFilter.Map(func(v string) (string, error) {
-		return v, notification.EventType(v).Validate()
-	})
-	if err != nil {
-		return badRequest("filter[type]", err)
-	}
+	for _, value := range values {
+		eventType, err := v4.ParseEventType(value)
+		if err != nil {
+			return badRequest("filter[event_type]", err)
+		}
 
-	req.Type = typeFilter
+		req.EventTypes = append(req.EventTypes, eventType)
+	}
 
 	disabled, err := filters.FromAPIFilterBoolean(params.Disabled)
 	if err != nil {
 		return badRequest("filter[disabled]", err)
 	}
 
-	req.Disabled = disabled
+	if disabled != nil {
+		req.Disabled = disabled.Eq
+	}
 
 	createdAt, err := filters.FromAPIFilterDateTime(params.CreatedAt)
 	if err != nil {
@@ -170,15 +144,6 @@ func applyAPIRuleFilters(ctx context.Context, req *ListNotificationRulesRequest,
 	}
 
 	req.UpdatedAt = updatedAt
-
-	channelID, err := filters.FromAPIFilterULID(params.ChannelId)
-	if err != nil {
-		return badRequest("filter[channel_id]", err)
-	}
-
-	if channelID != nil {
-		req.ChannelID = &channelID.FilterString
-	}
 
 	return nil
 }

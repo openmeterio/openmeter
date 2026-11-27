@@ -4048,24 +4048,35 @@ paths:
     get:
       operationId: list-billing-notification-rules
       summary: List notification rules
-      description: List all notification rules.
+      description: |-
+        List notification rules, by creation time then id. Oldest first unless `sort`
+        says otherwise.
       parameters:
-        - $ref: '#/components/parameters/PagePaginationQuery'
+        - $ref: '#/components/parameters/CursorPaginationQuery'
         - name: sort
           in: query
           required: false
           description: |-
-            Sort notification rules returned in the response. Supported sort attributes are:
+            Sort notification rules returned in the response. The only supported sort
+            attribute is `created_at`; any other attribute is rejected with `400`.
 
-            - `id` (default)
-            - `type`
-            - `created_at`
-            - `updated_at`
+            Results are ordered by `created_at`, then by `id` in the same direction, so the
+            order is stable across pages. Without `sort`, notification rules are returned
+            oldest first (`created_at asc`). With `sort=created_at`, the order is ascending
+            unless the `desc` suffix is given, for example `sort=created_at desc`.
 
-            The `asc` suffix is optional as the default sort order is ascending. The `desc`
-            suffix is used to specify a descending order.
+            Cursors are relative to the requested order: send them back with the same
+            `sort`.
           schema:
             $ref: '#/components/schemas/SortQuery'
+          explode: false
+          style: form
+        - name: include_deleted
+          in: query
+          required: false
+          description: Include deleted rules in the response. Deleted rules are excluded by default.
+          schema:
+            type: boolean
           explode: false
           style: form
         - name: filter
@@ -4076,19 +4087,21 @@ paths:
 
             Examples:
 
-            - `filter[type]=entitlements.balance.threshold`
+            - `filter[event_type]=v1.billing.invoice.created`
+            - `filter[event_type][oeq]=v1.billing.invoice.created,v1.billing.invoice.updated`
             - `filter[disabled]=false`
-            - `filter[channel_id]=01ARZ3NDEKTSV4RRFFQ69G5FAV`
+            - `filter[name][contains]=invoice`
+            - `filter[created_at][gte]=2026-01-01T00:00:00Z`
           schema:
             $ref: '#/components/schemas/ListNotificationRulesParamsFilter'
           style: deepObject
       responses:
         '200':
-          description: Page paginated response.
+          description: Cursor paginated response.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/NotificationRulePagePaginatedResponse'
+                $ref: '#/components/schemas/NotificationRulePaginatedResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -4161,8 +4174,10 @@ paths:
       x-unstable: true
     put:
       operationId: update-billing-notification-rule
-      summary: Update notification rule
-      description: Update a notification rule by id.
+      summary: Replace notification rule
+      description: |-
+        Replace a notification rule by id. Every mutable field is replaced and the
+        revision increases.
       parameters:
         - name: notificationRuleId
           in: path
@@ -4184,8 +4199,6 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
       tags:
         - OpenMeter Notifications
       requestBody:
@@ -4200,7 +4213,9 @@ paths:
     delete:
       operationId: delete-billing-notification-rule
       summary: Delete notification rule
-      description: Delete a notification rule by id.
+      description: |-
+        Delete a notification rule by id. Deletion is soft and does not touch historical
+        events or channel filters.
       parameters:
         - name: notificationRuleId
           in: path
@@ -11425,31 +11440,6 @@ components:
         - `system`: The resource lifecycle is controlled by OpenMeter.
         - `manual`: The resource lifecycle was manually overridden by the API user.
       title: Lifecycle controller
-    BillingNotificationBalanceThreshold:
-      type: object
-      required:
-        - type
-        - value
-      properties:
-        type:
-          allOf:
-            - $ref: '#/components/schemas/BillingNotificationBalanceThresholdType'
-          description: What the threshold value is measured against.
-        value:
-          type: number
-          format: double
-          description: The threshold value.
-      additionalProperties: false
-      description: |-
-        A balance threshold of a notification rule. Crossing it generates an
-        `entitlements.balance.threshold` event.
-    BillingNotificationBalanceThresholdType:
-      type: string
-      enum:
-        - balance_value
-        - usage_percentage
-        - usage_value
-      description: What a balance threshold is measured against.
     BillingNotificationChannel:
       type: object
       required:
@@ -11884,46 +11874,58 @@ components:
         when rules can produce it, the rule configuration.
     BillingNotificationRule:
       type: object
-      oneOf:
-        - $ref: '#/components/schemas/BillingNotificationRuleBalanceThreshold'
-        - $ref: '#/components/schemas/BillingNotificationRuleEntitlementReset'
-        - $ref: '#/components/schemas/BillingNotificationRuleInvoiceCreated'
-        - $ref: '#/components/schemas/BillingNotificationRuleInvoiceUpdated'
-      discriminator:
-        propertyName: type
-        mapping:
-          entitlements.balance.threshold: '#/components/schemas/BillingNotificationRuleBalanceThreshold'
-          entitlements.reset: '#/components/schemas/BillingNotificationRuleEntitlementReset'
-          invoice.created: '#/components/schemas/BillingNotificationRuleInvoiceCreated'
-          invoice.updated: '#/components/schemas/BillingNotificationRuleInvoiceUpdated'
-      description: |-
-        A notification rule selects the type of event to generate, the conditions
-        specific to that type, and the channels to deliver the events to.
-    BillingNotificationRuleBalanceThreshold:
-      type: object
       required:
         - id
+        - event_type
         - name
+        - disabled
+        - configuration
+        - revision
         - created_at
         - updated_at
-        - type
-        - channels
-        - thresholds
+        - deleted_at
       properties:
         id:
           allOf:
             - $ref: '#/components/schemas/ULID'
+          description: The unique identifier of the rule.
+          readOnly: true
+        event_type:
+          type: string
+          description: |-
+            The canonical event type the rule emits, for example
+            `v1.billing.invoice.created`.
           readOnly: true
         name:
           type: string
-          minLength: 1
-          maxLength: 256
+          description: Display name of the rule.
+          readOnly: true
+        disabled:
+          type: boolean
+          description: Whether the rule is disabled. Disabled rules do not generate events.
+          readOnly: true
+        configuration:
+          type: object
+          additionalProperties: {}
           description: |-
-            Display name of the resource.
-
-            Between 1 and 256 characters.
+            The rule configuration. Its shape is defined by the JSON Schema of the event
+            type.
+          x-go-type: json.RawMessage
+          readOnly: true
+        revision:
+          type: integer
+          format: int64
+          description: |-
+            The revision of the rule. It increases on every replace, so the rule snapshot of
+            an event tells which configuration produced it.
+          readOnly: true
         labels:
-          $ref: '#/components/schemas/Labels'
+          allOf:
+            - $ref: '#/components/schemas/Labels'
+          description: |-
+            Labels attached to the rule. User labels are stored as written; system
+            annotations are returned with the `openmeter_` prefix.
+          readOnly: true
         created_at:
           allOf:
             - $ref: '#/components/schemas/DateTime'
@@ -11935,418 +11937,57 @@ components:
           description: An ISO-8601 timestamp representation of entity last update date.
           readOnly: true
         deleted_at:
+          type: string
           allOf:
             - $ref: '#/components/schemas/DateTime'
-          description: An ISO-8601 timestamp representation of entity deletion date.
+          nullable: true
+          description: |-
+            An ISO-8601 timestamp representation of entity deletion date. Null while the
+            rule is not deleted.
           readOnly: true
-        type:
-          type: string
-          enum:
-            - entitlements.balance.threshold
-          description: The type of event the rule generates. Immutable after creation.
-        disabled:
-          type: boolean
-          description: Whether the rule is disabled. Disabled rules do not generate events.
-          default: false
-        channels:
-          type: array
-          items:
-            $ref: '#/components/schemas/NotificationChannelReference'
-          maxItems: 5
-          description: |-
-            The channels the rule delivers its events to. At least one and at most five
-            channels are required. Responses omit channels that have since been disabled or
-            deleted.
-        thresholds:
-          type: array
-          items:
-            $ref: '#/components/schemas/BillingNotificationBalanceThreshold'
-          minItems: 1
-          maxItems: 10
-          description: The thresholds that generate an event when crossed.
-        features:
-          type: array
-          items:
-            $ref: '#/components/schemas/FeatureReference'
-          description: |-
-            The features the rule applies to. When omitted, the rule applies to every
-            feature.
       additionalProperties: false
       description: |-
-        A rule that generates an event when an entitlement balance crosses one of its
-        thresholds.
-    BillingNotificationRuleBalanceThresholdRequest:
-      type: object
-      required:
-        - name
-        - type
-        - channels
-        - thresholds
-      properties:
-        name:
-          type: string
-          minLength: 1
-          maxLength: 256
-          description: |-
-            Display name of the resource.
-
-            Between 1 and 256 characters.
-        labels:
-          $ref: '#/components/schemas/Labels'
-        type:
-          type: string
-          enum:
-            - entitlements.balance.threshold
-          description: The type of event the rule generates. Immutable after creation.
-        disabled:
-          type: boolean
-          description: Whether the rule is disabled. Disabled rules do not generate events.
-          default: false
-        channels:
-          type: array
-          items:
-            $ref: '#/components/schemas/NotificationChannelReference'
-          maxItems: 5
-          description: |-
-            The channels the rule delivers its events to. At least one and at most five
-            channels are required. Responses omit channels that have since been disabled or
-            deleted.
-        thresholds:
-          type: array
-          items:
-            $ref: '#/components/schemas/BillingNotificationBalanceThreshold'
-          minItems: 1
-          maxItems: 10
-          description: The thresholds that generate an event when crossed.
-        features:
-          type: array
-          items:
-            $ref: '#/components/schemas/FeatureReference'
-          description: |-
-            The features the rule applies to. When omitted, the rule applies to every
-            feature.
-      additionalProperties: false
-      description: Request body for a balance threshold rule.
-    BillingNotificationRuleEntitlementReset:
-      type: object
-      required:
-        - id
-        - name
-        - created_at
-        - updated_at
-        - type
-        - channels
-      properties:
-        id:
-          allOf:
-            - $ref: '#/components/schemas/ULID'
-          readOnly: true
-        name:
-          type: string
-          minLength: 1
-          maxLength: 256
-          description: |-
-            Display name of the resource.
-
-            Between 1 and 256 characters.
-        labels:
-          $ref: '#/components/schemas/Labels'
-        created_at:
-          allOf:
-            - $ref: '#/components/schemas/DateTime'
-          description: An ISO-8601 timestamp representation of entity creation date.
-          readOnly: true
-        updated_at:
-          allOf:
-            - $ref: '#/components/schemas/DateTime'
-          description: An ISO-8601 timestamp representation of entity last update date.
-          readOnly: true
-        deleted_at:
-          allOf:
-            - $ref: '#/components/schemas/DateTime'
-          description: An ISO-8601 timestamp representation of entity deletion date.
-          readOnly: true
-        type:
-          type: string
-          enum:
-            - entitlements.reset
-          description: The type of event the rule generates. Immutable after creation.
-        disabled:
-          type: boolean
-          description: Whether the rule is disabled. Disabled rules do not generate events.
-          default: false
-        channels:
-          type: array
-          items:
-            $ref: '#/components/schemas/NotificationChannelReference'
-          maxItems: 5
-          description: |-
-            The channels the rule delivers its events to. At least one and at most five
-            channels are required. Responses omit channels that have since been disabled or
-            deleted.
-        features:
-          type: array
-          items:
-            $ref: '#/components/schemas/FeatureReference'
-          description: |-
-            The features the rule applies to. When omitted, the rule applies to every
-            feature.
-      additionalProperties: false
-      description: A rule that generates an event when an entitlement usage period is reset.
-    BillingNotificationRuleEntitlementResetRequest:
-      type: object
-      required:
-        - name
-        - type
-        - channels
-      properties:
-        name:
-          type: string
-          minLength: 1
-          maxLength: 256
-          description: |-
-            Display name of the resource.
-
-            Between 1 and 256 characters.
-        labels:
-          $ref: '#/components/schemas/Labels'
-        type:
-          type: string
-          enum:
-            - entitlements.reset
-          description: The type of event the rule generates. Immutable after creation.
-        disabled:
-          type: boolean
-          description: Whether the rule is disabled. Disabled rules do not generate events.
-          default: false
-        channels:
-          type: array
-          items:
-            $ref: '#/components/schemas/NotificationChannelReference'
-          maxItems: 5
-          description: |-
-            The channels the rule delivers its events to. At least one and at most five
-            channels are required. Responses omit channels that have since been disabled or
-            deleted.
-        features:
-          type: array
-          items:
-            $ref: '#/components/schemas/FeatureReference'
-          description: |-
-            The features the rule applies to. When omitted, the rule applies to every
-            feature.
-      additionalProperties: false
-      description: Request body for an entitlement reset rule.
-    BillingNotificationRuleInvoiceCreated:
-      type: object
-      required:
-        - id
-        - name
-        - created_at
-        - updated_at
-        - type
-        - channels
-      properties:
-        id:
-          allOf:
-            - $ref: '#/components/schemas/ULID'
-          readOnly: true
-        name:
-          type: string
-          minLength: 1
-          maxLength: 256
-          description: |-
-            Display name of the resource.
-
-            Between 1 and 256 characters.
-        labels:
-          $ref: '#/components/schemas/Labels'
-        created_at:
-          allOf:
-            - $ref: '#/components/schemas/DateTime'
-          description: An ISO-8601 timestamp representation of entity creation date.
-          readOnly: true
-        updated_at:
-          allOf:
-            - $ref: '#/components/schemas/DateTime'
-          description: An ISO-8601 timestamp representation of entity last update date.
-          readOnly: true
-        deleted_at:
-          allOf:
-            - $ref: '#/components/schemas/DateTime'
-          description: An ISO-8601 timestamp representation of entity deletion date.
-          readOnly: true
-        type:
-          type: string
-          enum:
-            - invoice.created
-          description: The type of event the rule generates. Immutable after creation.
-        disabled:
-          type: boolean
-          description: Whether the rule is disabled. Disabled rules do not generate events.
-          default: false
-        channels:
-          type: array
-          items:
-            $ref: '#/components/schemas/NotificationChannelReference'
-          maxItems: 5
-          description: |-
-            The channels the rule delivers its events to. At least one and at most five
-            channels are required. Responses omit channels that have since been disabled or
-            deleted.
-      additionalProperties: false
-      description: A rule that generates an event when an invoice is created.
-    BillingNotificationRuleInvoiceCreatedRequest:
-      type: object
-      required:
-        - name
-        - type
-        - channels
-      properties:
-        name:
-          type: string
-          minLength: 1
-          maxLength: 256
-          description: |-
-            Display name of the resource.
-
-            Between 1 and 256 characters.
-        labels:
-          $ref: '#/components/schemas/Labels'
-        type:
-          type: string
-          enum:
-            - invoice.created
-          description: The type of event the rule generates. Immutable after creation.
-        disabled:
-          type: boolean
-          description: Whether the rule is disabled. Disabled rules do not generate events.
-          default: false
-        channels:
-          type: array
-          items:
-            $ref: '#/components/schemas/NotificationChannelReference'
-          maxItems: 5
-          description: |-
-            The channels the rule delivers its events to. At least one and at most five
-            channels are required. Responses omit channels that have since been disabled or
-            deleted.
-      additionalProperties: false
-      description: Request body for an invoice created rule.
-    BillingNotificationRuleInvoiceUpdated:
-      type: object
-      required:
-        - id
-        - name
-        - created_at
-        - updated_at
-        - type
-        - channels
-      properties:
-        id:
-          allOf:
-            - $ref: '#/components/schemas/ULID'
-          readOnly: true
-        name:
-          type: string
-          minLength: 1
-          maxLength: 256
-          description: |-
-            Display name of the resource.
-
-            Between 1 and 256 characters.
-        labels:
-          $ref: '#/components/schemas/Labels'
-        created_at:
-          allOf:
-            - $ref: '#/components/schemas/DateTime'
-          description: An ISO-8601 timestamp representation of entity creation date.
-          readOnly: true
-        updated_at:
-          allOf:
-            - $ref: '#/components/schemas/DateTime'
-          description: An ISO-8601 timestamp representation of entity last update date.
-          readOnly: true
-        deleted_at:
-          allOf:
-            - $ref: '#/components/schemas/DateTime'
-          description: An ISO-8601 timestamp representation of entity deletion date.
-          readOnly: true
-        type:
-          type: string
-          enum:
-            - invoice.updated
-          description: The type of event the rule generates. Immutable after creation.
-        disabled:
-          type: boolean
-          description: Whether the rule is disabled. Disabled rules do not generate events.
-          default: false
-        channels:
-          type: array
-          items:
-            $ref: '#/components/schemas/NotificationChannelReference'
-          maxItems: 5
-          description: |-
-            The channels the rule delivers its events to. At least one and at most five
-            channels are required. Responses omit channels that have since been disabled or
-            deleted.
-      additionalProperties: false
-      description: A rule that generates an event when an invoice is updated.
-    BillingNotificationRuleInvoiceUpdatedRequest:
-      type: object
-      required:
-        - name
-        - type
-        - channels
-      properties:
-        name:
-          type: string
-          minLength: 1
-          maxLength: 256
-          description: |-
-            Display name of the resource.
-
-            Between 1 and 256 characters.
-        labels:
-          $ref: '#/components/schemas/Labels'
-        type:
-          type: string
-          enum:
-            - invoice.updated
-          description: The type of event the rule generates. Immutable after creation.
-        disabled:
-          type: boolean
-          description: Whether the rule is disabled. Disabled rules do not generate events.
-          default: false
-        channels:
-          type: array
-          items:
-            $ref: '#/components/schemas/NotificationChannelReference'
-          maxItems: 5
-          description: |-
-            The channels the rule delivers its events to. At least one and at most five
-            channels are required. Responses omit channels that have since been disabled or
-            deleted.
-      additionalProperties: false
-      description: Request body for an invoice updated rule.
+        A notification rule tells a domain worker when to emit events of one event type.
+        It has no channels: channels subscribe to event types through their filters.
     BillingNotificationRuleRequest:
       type: object
-      oneOf:
-        - $ref: '#/components/schemas/BillingNotificationRuleBalanceThresholdRequest'
-        - $ref: '#/components/schemas/BillingNotificationRuleEntitlementResetRequest'
-        - $ref: '#/components/schemas/BillingNotificationRuleInvoiceCreatedRequest'
-        - $ref: '#/components/schemas/BillingNotificationRuleInvoiceUpdatedRequest'
-      discriminator:
-        propertyName: type
-        mapping:
-          entitlements.balance.threshold: '#/components/schemas/BillingNotificationRuleBalanceThresholdRequest'
-          entitlements.reset: '#/components/schemas/BillingNotificationRuleEntitlementResetRequest'
-          invoice.created: '#/components/schemas/BillingNotificationRuleInvoiceCreatedRequest'
-          invoice.updated: '#/components/schemas/BillingNotificationRuleInvoiceUpdatedRequest'
+      required:
+        - event_type
+        - name
+      properties:
+        event_type:
+          type: string
+          description: |-
+            The canonical event type the rule emits, for example
+            `v1.billing.invoice.created`.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Display name of the rule.
+        disabled:
+          type: boolean
+          description: Whether the rule is disabled. Disabled rules do not generate events.
+          default: false
+        configuration:
+          type: object
+          additionalProperties: {}
+          description: |-
+            The rule configuration. Its shape is defined by the JSON Schema of the event
+            type; event types without rule configuration take none.
+          x-go-type: json.RawMessage
+        labels:
+          allOf:
+            - $ref: '#/components/schemas/Labels'
+          description: |-
+            Labels attached to the rule. Keys starting with `openmeter_` are reserved for
+            the system and ignored.
+      additionalProperties: false
       description: |-
-        Request body for creating or updating a notification rule. Updates replace the
-        rule's mutable state: omitting `disabled`, `labels`, or `features` resets them
-        to their defaults. The `type` must match the existing rule on update.
+        Request body for creating or replacing a notification rule. A replace overwrites
+        every field rather than merging: omitted `disabled`, `configuration` and
+        `labels` reset to their defaults, and changing `event_type` together with
+        `configuration` moves the rule to another event type.
     BillingParty:
       type: object
       properties:
@@ -17884,20 +17525,18 @@ components:
           $ref: '#/components/schemas/ULIDFieldFilter'
         name:
           $ref: '#/components/schemas/StringFieldFilter'
-        type:
-          $ref: '#/components/schemas/StringFieldFilterExact'
+        event_type:
+          allOf:
+            - $ref: '#/components/schemas/StringFieldFilterExact'
+          description: |-
+            Filter by the canonical event type, for example `v1.billing.invoice.created`.
+            Only `eq` and `oeq` are supported.
         disabled:
           $ref: '#/components/schemas/BooleanFieldFilter'
         created_at:
           $ref: '#/components/schemas/DateTimeFieldFilter'
         updated_at:
           $ref: '#/components/schemas/DateTimeFieldFilter'
-        channel_id:
-          allOf:
-            - $ref: '#/components/schemas/ULIDFieldFilter'
-          description: |-
-            Filter by an assigned channel. Matches rules that deliver to at least one of the
-            given channels. Only `eq` and `oeq` are supported.
       additionalProperties: false
       description: Filter options for listing notification rules.
     ListPlanAddonsParamsFilter:
@@ -18370,15 +18009,6 @@ components:
           $ref: '#/components/schemas/PaginatedMeta'
       additionalProperties: false
       description: Page paginated response.
-    NotificationChannelReference:
-      type: object
-      required:
-        - id
-      properties:
-        id:
-          $ref: '#/components/schemas/ULID'
-      additionalProperties: false
-      description: NotificationChannel reference.
     NotificationEventSummaryPaginatedResponse:
       type: object
       required:
@@ -18407,7 +18037,7 @@ components:
           $ref: '#/components/schemas/CursorMeta'
       additionalProperties: false
       description: Cursor paginated response.
-    NotificationRulePagePaginatedResponse:
+    NotificationRulePaginatedResponse:
       type: object
       required:
         - data
@@ -18418,9 +18048,9 @@ components:
           items:
             $ref: '#/components/schemas/BillingNotificationRule'
         meta:
-          $ref: '#/components/schemas/PaginatedMeta'
+          $ref: '#/components/schemas/CursorMeta'
       additionalProperties: false
-      description: Page paginated response.
+      description: Cursor paginated response.
     Numeric:
       type: string
       pattern: ^\-?[0-9]+(\.[0-9]+)?$

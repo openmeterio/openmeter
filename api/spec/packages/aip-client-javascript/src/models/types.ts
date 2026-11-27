@@ -994,6 +994,34 @@ export interface AppCustomerDataExternalInvoicing {
   labels?: Labels
 }
 
+/**
+ * Request body for creating or replacing a notification rule. A replace overwrites
+ * every field rather than merging: omitted `disabled`, `configuration` and
+ * `labels` reset to their defaults, and changing `event_type` together with
+ * `configuration` moves the rule to another event type.
+ */
+export interface NotificationRuleRequest {
+  /**
+   * The canonical event type the rule emits, for example
+   * `v1.billing.invoice.created`.
+   */
+  eventType: string
+  /** Display name of the rule. */
+  name: string
+  /** Whether the rule is disabled. Disabled rules do not generate events. */
+  disabled: boolean
+  /**
+   * The rule configuration. Its shape is defined by the JSON Schema of the event
+   * type; event types without rule configuration take none.
+   */
+  configuration?: Record<string, unknown>
+  /**
+   * Labels attached to the rule. Keys starting with `openmeter_` are reserved for
+   * the system and ignored.
+   */
+  labels?: Labels
+}
+
 /** Cost basis resolved at the charge's full service period start. */
 export interface CreateChargeCostBasisDynamic {
   /** Discriminator selecting the cost basis mode. */
@@ -1535,11 +1563,6 @@ export interface UpdateResourceReference {
   id: string
 }
 
-/** NotificationChannel reference. */
-export interface NotificationChannelReference {
-  id: string
-}
-
 /** Request body for resending a notification event. */
 export interface ResendBillingNotificationEventRequest {
   /**
@@ -1859,6 +1882,48 @@ export interface FeatureCostQueryRow {
    * reserved dimensions.
    */
   dimensions: Record<string, string>
+}
+
+/**
+ * A notification rule tells a domain worker when to emit events of one event type.
+ * It has no channels: channels subscribe to event types through their filters.
+ */
+export interface NotificationRule {
+  /** The unique identifier of the rule. */
+  id: string
+  /**
+   * The canonical event type the rule emits, for example
+   * `v1.billing.invoice.created`.
+   */
+  eventType: string
+  /** Display name of the rule. */
+  name: string
+  /** Whether the rule is disabled. Disabled rules do not generate events. */
+  disabled: boolean
+  /**
+   * The rule configuration. Its shape is defined by the JSON Schema of the event
+   * type.
+   */
+  configuration: Record<string, unknown>
+  /**
+   * The revision of the rule. It increases on every replace, so the rule snapshot of
+   * an event tells which configuration produced it.
+   */
+  revision: bigint
+  /**
+   * Labels attached to the rule. User labels are stored as written; system
+   * annotations are returned with the `openmeter_` prefix.
+   */
+  labels?: Labels
+  /** An ISO-8601 timestamp representation of entity creation date. */
+  createdAt: Date
+  /** An ISO-8601 timestamp representation of entity last update date. */
+  updatedAt: Date
+  /**
+   * An ISO-8601 timestamp representation of entity deletion date. Null while the
+   * rule is not deleted.
+   */
+  deletedAt: Date | null
 }
 
 /** Represents common fields of resources. */
@@ -3087,17 +3152,6 @@ export interface UpdateBillingNotificationChannelRequest {
 }
 
 /**
- * A balance threshold of a notification rule. Crossing it generates an
- * `entitlements.balance.threshold` event.
- */
-export interface NotificationBalanceThreshold {
-  /** What the threshold value is measured against. */
-  type: 'balance_value' | 'usage_percentage' | 'usage_value'
-  /** The threshold value. */
-  value: number
-}
-
-/**
  * A notification event in a list: the event with a count of its deliveries per
  * state. Events are created by the system and cannot be modified.
  */
@@ -3132,6 +3186,17 @@ export interface NotificationEventChannelDeliveryAttempt {
    * type. Absent when the provider reported nothing.
    */
   response?: Record<string, unknown>
+}
+
+/**
+ * A balance threshold of a notification rule. Crossing it generates an
+ * `entitlements.balance.threshold` event.
+ */
+export interface NotificationBalanceThreshold {
+  /** What the threshold value is measured against. */
+  type: 'balance_value' | 'usage_percentage' | 'usage_value'
+  /** The threshold value. */
+  value: number
 }
 
 /**
@@ -4329,163 +4394,6 @@ export interface UpdateTaxCodeConfig {
   code?: UpdateResourceReference
 }
 
-/** A rule that generates an event when an entitlement usage period is reset. */
-export interface NotificationRuleEntitlementReset {
-  id: string
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
-  name: string
-  labels?: Labels
-  /** An ISO-8601 timestamp representation of entity creation date. */
-  createdAt: Date
-  /** An ISO-8601 timestamp representation of entity last update date. */
-  updatedAt: Date
-  /** An ISO-8601 timestamp representation of entity deletion date. */
-  deletedAt?: Date
-  /** The type of event the rule generates. Immutable after creation. */
-  type: 'entitlements.reset'
-  /** Whether the rule is disabled. Disabled rules do not generate events. */
-  disabled: boolean
-  /**
-   * The channels the rule delivers its events to. At least one and at most five
-   * channels are required. Responses omit channels that have since been disabled or
-   * deleted.
-   */
-  channels: NotificationChannelReference[]
-  /**
-   * The features the rule applies to. When omitted, the rule applies to every
-   * feature.
-   */
-  features?: FeatureReference[]
-}
-
-/** A rule that generates an event when an invoice is created. */
-export interface NotificationRuleInvoiceCreated {
-  id: string
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
-  name: string
-  labels?: Labels
-  /** An ISO-8601 timestamp representation of entity creation date. */
-  createdAt: Date
-  /** An ISO-8601 timestamp representation of entity last update date. */
-  updatedAt: Date
-  /** An ISO-8601 timestamp representation of entity deletion date. */
-  deletedAt?: Date
-  /** The type of event the rule generates. Immutable after creation. */
-  type: 'invoice.created'
-  /** Whether the rule is disabled. Disabled rules do not generate events. */
-  disabled: boolean
-  /**
-   * The channels the rule delivers its events to. At least one and at most five
-   * channels are required. Responses omit channels that have since been disabled or
-   * deleted.
-   */
-  channels: NotificationChannelReference[]
-}
-
-/** A rule that generates an event when an invoice is updated. */
-export interface NotificationRuleInvoiceUpdated {
-  id: string
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
-  name: string
-  labels?: Labels
-  /** An ISO-8601 timestamp representation of entity creation date. */
-  createdAt: Date
-  /** An ISO-8601 timestamp representation of entity last update date. */
-  updatedAt: Date
-  /** An ISO-8601 timestamp representation of entity deletion date. */
-  deletedAt?: Date
-  /** The type of event the rule generates. Immutable after creation. */
-  type: 'invoice.updated'
-  /** Whether the rule is disabled. Disabled rules do not generate events. */
-  disabled: boolean
-  /**
-   * The channels the rule delivers its events to. At least one and at most five
-   * channels are required. Responses omit channels that have since been disabled or
-   * deleted.
-   */
-  channels: NotificationChannelReference[]
-}
-
-/** Request body for an entitlement reset rule. */
-export interface NotificationRuleEntitlementResetRequest {
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
-  name: string
-  labels?: Labels
-  /** The type of event the rule generates. Immutable after creation. */
-  type: 'entitlements.reset'
-  /** Whether the rule is disabled. Disabled rules do not generate events. */
-  disabled: boolean
-  /**
-   * The channels the rule delivers its events to. At least one and at most five
-   * channels are required. Responses omit channels that have since been disabled or
-   * deleted.
-   */
-  channels: NotificationChannelReference[]
-  /**
-   * The features the rule applies to. When omitted, the rule applies to every
-   * feature.
-   */
-  features?: FeatureReference[]
-}
-
-/** Request body for an invoice created rule. */
-export interface NotificationRuleInvoiceCreatedRequest {
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
-  name: string
-  labels?: Labels
-  /** The type of event the rule generates. Immutable after creation. */
-  type: 'invoice.created'
-  /** Whether the rule is disabled. Disabled rules do not generate events. */
-  disabled: boolean
-  /**
-   * The channels the rule delivers its events to. At least one and at most five
-   * channels are required. Responses omit channels that have since been disabled or
-   * deleted.
-   */
-  channels: NotificationChannelReference[]
-}
-
-/** Request body for an invoice updated rule. */
-export interface NotificationRuleInvoiceUpdatedRequest {
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
-  name: string
-  labels?: Labels
-  /** The type of event the rule generates. Immutable after creation. */
-  type: 'invoice.updated'
-  /** Whether the rule is disabled. Disabled rules do not generate events. */
-  disabled: boolean
-  /**
-   * The channels the rule delivers its events to. At least one and at most five
-   * channels are required. Responses omit channels that have since been disabled or
-   * deleted.
-   */
-  channels: NotificationChannelReference[]
-}
-
 /** Filter options for listing ingested events. */
 export interface ListEventsParamsFilter {
   /** Filter events by ID. */
@@ -4591,15 +4499,14 @@ export interface ListNotificationChannelsParamsFilter {
 export interface ListNotificationRulesParamsFilter {
   id?: UlidFieldFilter
   name?: StringFieldFilter
-  type?: StringFieldFilterExact
+  /**
+   * Filter by the canonical event type, for example `v1.billing.invoice.created`.
+   * Only `eq` and `oeq` are supported.
+   */
+  eventType?: StringFieldFilterExact
   disabled?: BooleanFieldFilter
   createdAt?: DateTimeFieldFilter
   updatedAt?: DateTimeFieldFilter
-  /**
-   * Filter by an assigned channel. Matches rules that deliver to at least one of the
-   * given channels. Only `eq` and `oeq` are supported.
-   */
-  channelId?: UlidFieldFilter
 }
 
 /** Filter options for listing notification events. */
@@ -4824,6 +4731,12 @@ export interface FeatureCostQueryResult {
   to?: Date
   /** The cost data rows. */
   data: FeatureCostQueryRow[]
+}
+
+/** Cursor paginated response. */
+export interface NotificationRulePaginatedResponse {
+  data: NotificationRule[]
+  meta: CursorMeta
 }
 
 /** Cursor paginated response. */
@@ -5649,83 +5562,6 @@ export interface NotificationChannelPagePaginatedResponse {
   meta: PaginatedMeta
 }
 
-/**
- * A rule that generates an event when an entitlement balance crosses one of its
- * thresholds.
- */
-export interface NotificationRuleBalanceThreshold {
-  id: string
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
-  name: string
-  labels?: Labels
-  /** An ISO-8601 timestamp representation of entity creation date. */
-  createdAt: Date
-  /** An ISO-8601 timestamp representation of entity last update date. */
-  updatedAt: Date
-  /** An ISO-8601 timestamp representation of entity deletion date. */
-  deletedAt?: Date
-  /** The type of event the rule generates. Immutable after creation. */
-  type: 'entitlements.balance.threshold'
-  /** Whether the rule is disabled. Disabled rules do not generate events. */
-  disabled: boolean
-  /**
-   * The channels the rule delivers its events to. At least one and at most five
-   * channels are required. Responses omit channels that have since been disabled or
-   * deleted.
-   */
-  channels: NotificationChannelReference[]
-  /** The thresholds that generate an event when crossed. */
-  thresholds: NotificationBalanceThreshold[]
-  /**
-   * The features the rule applies to. When omitted, the rule applies to every
-   * feature.
-   */
-  features?: FeatureReference[]
-}
-
-/** Request body for a balance threshold rule. */
-export interface NotificationRuleBalanceThresholdRequest {
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
-  name: string
-  labels?: Labels
-  /** The type of event the rule generates. Immutable after creation. */
-  type: 'entitlements.balance.threshold'
-  /** Whether the rule is disabled. Disabled rules do not generate events. */
-  disabled: boolean
-  /**
-   * The channels the rule delivers its events to. At least one and at most five
-   * channels are required. Responses omit channels that have since been disabled or
-   * deleted.
-   */
-  channels: NotificationChannelReference[]
-  /** The thresholds that generate an event when crossed. */
-  thresholds: NotificationBalanceThreshold[]
-  /**
-   * The features the rule applies to. When omitted, the rule applies to every
-   * feature.
-   */
-  features?: FeatureReference[]
-}
-
-/** Rule configuration of `v1.entitlement.balance_threshold.triggered`. */
-export interface EntitlementBalanceThresholdTriggeredV1RuleConfig {
-  /** The thresholds that generate an event when crossed. */
-  thresholds: NotificationBalanceThreshold[]
-  /**
-   * The features the rule applies to. When omitted, the rule applies to every
-   * feature.
-   */
-  features?: FeatureReference[]
-}
-
 /** Cursor paginated response. */
 export interface NotificationEventSummaryPaginatedResponse {
   data: NotificationEventSummary[]
@@ -5751,6 +5587,17 @@ export interface NotificationEventChannelDeliveryStatus {
   updatedAt: Date
   /** The delivery attempts made so far. */
   attempts: NotificationEventChannelDeliveryAttempt[]
+}
+
+/** Rule configuration of `v1.entitlement.balance_threshold.triggered`. */
+export interface EntitlementBalanceThresholdTriggeredV1RuleConfig {
+  /** The thresholds that generate an event when crossed. */
+  thresholds: NotificationBalanceThreshold[]
+  /**
+   * The features the rule applies to. When omitted, the rule applies to every
+   * feature.
+   */
+  features?: FeatureReference[]
 }
 
 /** Party represents a person or business entity. */
@@ -7837,12 +7684,6 @@ export interface EntitlementAccessQueryResponse {
    * response would exceed server-side limits.
    */
   meta: CursorMeta
-}
-
-/** Page paginated response. */
-export interface NotificationRulePagePaginatedResponse {
-  data: NotificationRule[]
-  meta: PaginatedMeta
 }
 
 /**
@@ -10509,27 +10350,6 @@ export type Entitlement =
 export type WorkflowCollectionAlignment =
   WorkflowCollectionAlignmentSubscription | WorkflowCollectionAlignmentAnchored
 
-/**
- * A notification rule selects the type of event to generate, the conditions
- * specific to that type, and the channels to deliver the events to.
- */
-export type NotificationRule =
-  | NotificationRuleBalanceThreshold
-  | NotificationRuleEntitlementReset
-  | NotificationRuleInvoiceCreated
-  | NotificationRuleInvoiceUpdated
-
-/**
- * Request body for creating or updating a notification rule. Updates replace the
- * rule's mutable state: omitting `disabled`, `labels`, or `features` resets them
- * to their defaults. The `type` must match the existing rule on update.
- */
-export type NotificationRuleRequest =
-  | NotificationRuleBalanceThresholdRequest
-  | NotificationRuleEntitlementResetRequest
-  | NotificationRuleInvoiceCreatedRequest
-  | NotificationRuleInvoiceUpdatedRequest
-
 /** Price. */
 export type Price =
   PriceFree | PriceFlat | PriceUnit | PriceGraduated | PriceVolume
@@ -10709,6 +10529,34 @@ export interface UpdateBillingWorkflowPaymentSendInvoiceSettingsInput {
    * applicable for manual collection method.
    */
   dueAfter?: string
+}
+
+/**
+ * Request body for creating or replacing a notification rule. A replace overwrites
+ * every field rather than merging: omitted `disabled`, `configuration` and
+ * `labels` reset to their defaults, and changing `event_type` together with
+ * `configuration` moves the rule to another event type.
+ */
+export interface NotificationRuleRequestInput {
+  /**
+   * The canonical event type the rule emits, for example
+   * `v1.billing.invoice.created`.
+   */
+  eventType: string
+  /** Display name of the rule. */
+  name: string
+  /** Whether the rule is disabled. Disabled rules do not generate events. */
+  disabled?: boolean
+  /**
+   * The rule configuration. Its shape is defined by the JSON Schema of the event
+   * type; event types without rule configuration take none.
+   */
+  configuration?: Record<string, unknown>
+  /**
+   * Labels attached to the rule. Keys starting with `openmeter_` are reserved for
+   * the system and ignored.
+   */
+  labels?: Labels
 }
 
 /**
@@ -11090,163 +10938,6 @@ export interface UpdateBillingNotificationChannelRequestInput {
   signingSecret?: string
 }
 
-/** A rule that generates an event when an entitlement usage period is reset. */
-export interface NotificationRuleEntitlementResetInput {
-  id: string
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
-  name: string
-  labels?: Labels
-  /** An ISO-8601 timestamp representation of entity creation date. */
-  createdAt: Date
-  /** An ISO-8601 timestamp representation of entity last update date. */
-  updatedAt: Date
-  /** An ISO-8601 timestamp representation of entity deletion date. */
-  deletedAt?: Date
-  /** The type of event the rule generates. Immutable after creation. */
-  type: 'entitlements.reset'
-  /** Whether the rule is disabled. Disabled rules do not generate events. */
-  disabled?: boolean
-  /**
-   * The channels the rule delivers its events to. At least one and at most five
-   * channels are required. Responses omit channels that have since been disabled or
-   * deleted.
-   */
-  channels: NotificationChannelReference[]
-  /**
-   * The features the rule applies to. When omitted, the rule applies to every
-   * feature.
-   */
-  features?: FeatureReference[]
-}
-
-/** A rule that generates an event when an invoice is created. */
-export interface NotificationRuleInvoiceCreatedInput {
-  id: string
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
-  name: string
-  labels?: Labels
-  /** An ISO-8601 timestamp representation of entity creation date. */
-  createdAt: Date
-  /** An ISO-8601 timestamp representation of entity last update date. */
-  updatedAt: Date
-  /** An ISO-8601 timestamp representation of entity deletion date. */
-  deletedAt?: Date
-  /** The type of event the rule generates. Immutable after creation. */
-  type: 'invoice.created'
-  /** Whether the rule is disabled. Disabled rules do not generate events. */
-  disabled?: boolean
-  /**
-   * The channels the rule delivers its events to. At least one and at most five
-   * channels are required. Responses omit channels that have since been disabled or
-   * deleted.
-   */
-  channels: NotificationChannelReference[]
-}
-
-/** A rule that generates an event when an invoice is updated. */
-export interface NotificationRuleInvoiceUpdatedInput {
-  id: string
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
-  name: string
-  labels?: Labels
-  /** An ISO-8601 timestamp representation of entity creation date. */
-  createdAt: Date
-  /** An ISO-8601 timestamp representation of entity last update date. */
-  updatedAt: Date
-  /** An ISO-8601 timestamp representation of entity deletion date. */
-  deletedAt?: Date
-  /** The type of event the rule generates. Immutable after creation. */
-  type: 'invoice.updated'
-  /** Whether the rule is disabled. Disabled rules do not generate events. */
-  disabled?: boolean
-  /**
-   * The channels the rule delivers its events to. At least one and at most five
-   * channels are required. Responses omit channels that have since been disabled or
-   * deleted.
-   */
-  channels: NotificationChannelReference[]
-}
-
-/** Request body for an entitlement reset rule. */
-export interface NotificationRuleEntitlementResetRequestInput {
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
-  name: string
-  labels?: Labels
-  /** The type of event the rule generates. Immutable after creation. */
-  type: 'entitlements.reset'
-  /** Whether the rule is disabled. Disabled rules do not generate events. */
-  disabled?: boolean
-  /**
-   * The channels the rule delivers its events to. At least one and at most five
-   * channels are required. Responses omit channels that have since been disabled or
-   * deleted.
-   */
-  channels: NotificationChannelReference[]
-  /**
-   * The features the rule applies to. When omitted, the rule applies to every
-   * feature.
-   */
-  features?: FeatureReference[]
-}
-
-/** Request body for an invoice created rule. */
-export interface NotificationRuleInvoiceCreatedRequestInput {
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
-  name: string
-  labels?: Labels
-  /** The type of event the rule generates. Immutable after creation. */
-  type: 'invoice.created'
-  /** Whether the rule is disabled. Disabled rules do not generate events. */
-  disabled?: boolean
-  /**
-   * The channels the rule delivers its events to. At least one and at most five
-   * channels are required. Responses omit channels that have since been disabled or
-   * deleted.
-   */
-  channels: NotificationChannelReference[]
-}
-
-/** Request body for an invoice updated rule. */
-export interface NotificationRuleInvoiceUpdatedRequestInput {
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
-  name: string
-  labels?: Labels
-  /** The type of event the rule generates. Immutable after creation. */
-  type: 'invoice.updated'
-  /** Whether the rule is disabled. Disabled rules do not generate events. */
-  disabled?: boolean
-  /**
-   * The channels the rule delivers its events to. At least one and at most five
-   * channels are required. Responses omit channels that have since been disabled or
-   * deleted.
-   */
-  channels: NotificationChannelReference[]
-}
-
 /** An ingested metering event with ingestion metadata. */
 export interface IngestedEventInput {
   /** The original event ingested. */
@@ -11469,72 +11160,6 @@ export interface UpdateBillingInvoiceWorkflowInput {
 export interface NotificationChannelPagePaginatedResponseInput {
   data: NotificationChannelInput[]
   meta: PaginatedMeta
-}
-
-/**
- * A rule that generates an event when an entitlement balance crosses one of its
- * thresholds.
- */
-export interface NotificationRuleBalanceThresholdInput {
-  id: string
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
-  name: string
-  labels?: Labels
-  /** An ISO-8601 timestamp representation of entity creation date. */
-  createdAt: Date
-  /** An ISO-8601 timestamp representation of entity last update date. */
-  updatedAt: Date
-  /** An ISO-8601 timestamp representation of entity deletion date. */
-  deletedAt?: Date
-  /** The type of event the rule generates. Immutable after creation. */
-  type: 'entitlements.balance.threshold'
-  /** Whether the rule is disabled. Disabled rules do not generate events. */
-  disabled?: boolean
-  /**
-   * The channels the rule delivers its events to. At least one and at most five
-   * channels are required. Responses omit channels that have since been disabled or
-   * deleted.
-   */
-  channels: NotificationChannelReference[]
-  /** The thresholds that generate an event when crossed. */
-  thresholds: NotificationBalanceThreshold[]
-  /**
-   * The features the rule applies to. When omitted, the rule applies to every
-   * feature.
-   */
-  features?: FeatureReference[]
-}
-
-/** Request body for a balance threshold rule. */
-export interface NotificationRuleBalanceThresholdRequestInput {
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
-  name: string
-  labels?: Labels
-  /** The type of event the rule generates. Immutable after creation. */
-  type: 'entitlements.balance.threshold'
-  /** Whether the rule is disabled. Disabled rules do not generate events. */
-  disabled?: boolean
-  /**
-   * The channels the rule delivers its events to. At least one and at most five
-   * channels are required. Responses omit channels that have since been disabled or
-   * deleted.
-   */
-  channels: NotificationChannelReference[]
-  /** The thresholds that generate an event when crossed. */
-  thresholds: NotificationBalanceThreshold[]
-  /**
-   * The features the rule applies to. When omitted, the rule applies to every
-   * feature.
-   */
-  features?: FeatureReference[]
 }
 
 /** Purchase and payment terms of the grant. */
@@ -12157,12 +11782,6 @@ export interface ChargeRealizationInvoiceInput {
   sentToCustomerAt?: Date
   /** Workflow configuration snapshot captured at invoice creation time. */
   workflow: InvoiceWorkflowSettingsInput
-}
-
-/** Page paginated response. */
-export interface NotificationRulePagePaginatedResponseInput {
-  data: NotificationRuleInput[]
-  meta: PaginatedMeta
 }
 
 /** A rate card defines the pricing and entitlement of a feature or service. */
@@ -13751,27 +13370,6 @@ export type RateCardEntitlementInput =
 /** An entitlement grants a customer access to a feature. */
 export type EntitlementInput =
   EntitlementMeteredInput | EntitlementStatic | EntitlementBoolean
-
-/**
- * A notification rule selects the type of event to generate, the conditions
- * specific to that type, and the channels to deliver the events to.
- */
-export type NotificationRuleInput =
-  | NotificationRuleBalanceThresholdInput
-  | NotificationRuleEntitlementResetInput
-  | NotificationRuleInvoiceCreatedInput
-  | NotificationRuleInvoiceUpdatedInput
-
-/**
- * Request body for creating or updating a notification rule. Updates replace the
- * rule's mutable state: omitting `disabled`, `labels`, or `features` resets them
- * to their defaults. The `type` must match the existing rule on update.
- */
-export type NotificationRuleRequestInput =
-  | NotificationRuleBalanceThresholdRequestInput
-  | NotificationRuleEntitlementResetRequestInput
-  | NotificationRuleInvoiceCreatedRequestInput
-  | NotificationRuleInvoiceUpdatedRequestInput
 
 /** Entitlement create request. */
 export type CreateEntitlementRequestInput =

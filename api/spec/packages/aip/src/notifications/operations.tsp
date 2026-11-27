@@ -138,25 +138,25 @@ model ListNotificationRulesParamsFilter {
   id?: Common.ULIDFieldFilter;
   #suppress "@openmeter/api-spec-aip/doc-decorator" "filter field"
   name?: Common.StringFieldFilter;
-  #suppress "@openmeter/api-spec-aip/doc-decorator" "filter field"
-  type?: Common.StringFieldFilterExact;
+
+  /**
+   * Filter by the canonical event type, for example `v1.billing.invoice.created`.
+   * Only `eq` and `oeq` are supported.
+   */
+  event_type?: Common.StringFieldFilterExact;
+
   #suppress "@openmeter/api-spec-aip/doc-decorator" "filter field"
   disabled?: Common.BooleanFieldFilter;
   #suppress "@openmeter/api-spec-aip/doc-decorator" "filter field"
   created_at?: Common.DateTimeFieldFilter;
   #suppress "@openmeter/api-spec-aip/doc-decorator" "filter field"
   updated_at?: Common.DateTimeFieldFilter;
-
-  /**
-   * Filter by an assigned channel. Matches rules that deliver to at least one of the
-   * given channels. Only `eq` and `oeq` are supported.
-   */
-  channel_id?: Common.ULIDFieldFilter;
 }
 
 interface NotificationRuleOperations {
   /**
-   * List all notification rules.
+   * List notification rules, by creation time then id. Oldest first unless `sort`
+   * says otherwise.
    */
   @get
   @operationId("list-billing-notification-rules")
@@ -165,34 +165,43 @@ interface NotificationRuleOperations {
   @extension(Shared.InternalExtension, true)
   @extension(Shared.PrivateExtension, true)
   list(
-    ...Common.PagePaginationQuery,
+    ...Common.CursorPaginationQuery,
 
     /**
-     * Sort notification rules returned in the response. Supported sort attributes are:
+     * Sort notification rules returned in the response. The only supported sort
+     * attribute is `created_at`; any other attribute is rejected with `400`.
      *
-     * - `id` (default)
-     * - `type`
-     * - `created_at`
-     * - `updated_at`
+     * Results are ordered by `created_at`, then by `id` in the same direction, so the
+     * order is stable across pages. Without `sort`, notification rules are returned
+     * oldest first (`created_at asc`). With `sort=created_at`, the order is ascending
+     * unless the `desc` suffix is given, for example `sort=created_at desc`.
      *
-     * The `asc` suffix is optional as the default sort order is ascending. The `desc`
-     * suffix is used to specify a descending order.
+     * Cursors are relative to the requested order: send them back with the same
+     * `sort`.
      */
     @query(#{ name: "sort" })
     sort?: Common.SortQuery,
+
+    /**
+     * Include deleted rules in the response. Deleted rules are excluded by default.
+     */
+    @query(#{ name: "include_deleted" })
+    includeDeleted?: boolean,
 
     /**
      * Filter notification rules returned in the response.
      *
      * Examples:
      *
-     * - `filter[type]=entitlements.balance.threshold`
+     * - `filter[event_type]=v1.billing.invoice.created`
+     * - `filter[event_type][oeq]=v1.billing.invoice.created,v1.billing.invoice.updated`
      * - `filter[disabled]=false`
-     * - `filter[channel_id]=01ARZ3NDEKTSV4RRFFQ69G5FAV`
+     * - `filter[name][contains]=invoice`
+     * - `filter[created_at][gte]=2026-01-01T00:00:00Z`
      */
     @query(#{ style: "deepObject", explode: true })
     filter?: ListNotificationRulesParamsFilter,
-  ): Shared.PagePaginatedResponse<NotificationRule> | Common.ErrorResponses;
+  ): Shared.CursorPaginatedResponse<NotificationRule> | Common.ErrorResponses;
 
   /**
    * Create a notification rule.
@@ -224,12 +233,13 @@ interface NotificationRuleOperations {
     | Common.ErrorResponses;
 
   /**
-   * Update a notification rule by id.
+   * Replace a notification rule by id. Every mutable field is replaced and the
+   * revision increases.
    */
   @put
   @route("/{notificationRuleId}")
   @operationId("update-billing-notification-rule")
-  @summary("Update notification rule")
+  @summary("Replace notification rule")
   @extension(Shared.UnstableExtension, true)
   @extension(Shared.InternalExtension, true)
   @extension(Shared.PrivateExtension, true)
@@ -241,11 +251,11 @@ interface NotificationRuleOperations {
   ):
     | Shared.UpdateResponse<NotificationRule>
     | Common.NotFound
-    | Common.Conflict
     | Common.ErrorResponses;
 
   /**
-   * Delete a notification rule by id.
+   * Delete a notification rule by id. Deletion is soft and does not touch historical
+   * events or channel filters.
    */
   @delete
   @route("/{notificationRuleId}")

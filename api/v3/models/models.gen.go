@@ -1192,27 +1192,6 @@ func (e BillingLifecycleController) Valid() bool {
 	}
 }
 
-// Defines values for BillingNotificationBalanceThresholdType.
-const (
-	BillingNotificationBalanceThresholdTypeBalanceValue    BillingNotificationBalanceThresholdType = "balance_value"
-	BillingNotificationBalanceThresholdTypeUsagePercentage BillingNotificationBalanceThresholdType = "usage_percentage"
-	BillingNotificationBalanceThresholdTypeUsageValue      BillingNotificationBalanceThresholdType = "usage_value"
-)
-
-// Valid indicates whether the value is a known member of the BillingNotificationBalanceThresholdType enum.
-func (e BillingNotificationBalanceThresholdType) Valid() bool {
-	switch e {
-	case BillingNotificationBalanceThresholdTypeBalanceValue:
-		return true
-	case BillingNotificationBalanceThresholdTypeUsagePercentage:
-		return true
-	case BillingNotificationBalanceThresholdTypeUsageValue:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for BillingNotificationChannelType.
 const (
 	BillingNotificationChannelTypeWebhook BillingNotificationChannelType = "webhook"
@@ -1249,126 +1228,6 @@ func (e BillingNotificationEventDeliveryState) Valid() bool {
 	case BillingNotificationEventDeliveryStateSending:
 		return true
 	case BillingNotificationEventDeliveryStateSuccess:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for BillingNotificationRuleBalanceThresholdType.
-const (
-	BillingNotificationRuleBalanceThresholdTypeEntitlementsBalanceThreshold BillingNotificationRuleBalanceThresholdType = "entitlements.balance.threshold"
-)
-
-// Valid indicates whether the value is a known member of the BillingNotificationRuleBalanceThresholdType enum.
-func (e BillingNotificationRuleBalanceThresholdType) Valid() bool {
-	switch e {
-	case BillingNotificationRuleBalanceThresholdTypeEntitlementsBalanceThreshold:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for BillingNotificationRuleBalanceThresholdRequestType.
-const (
-	BillingNotificationRuleBalanceThresholdRequestTypeEntitlementsBalanceThreshold BillingNotificationRuleBalanceThresholdRequestType = "entitlements.balance.threshold"
-)
-
-// Valid indicates whether the value is a known member of the BillingNotificationRuleBalanceThresholdRequestType enum.
-func (e BillingNotificationRuleBalanceThresholdRequestType) Valid() bool {
-	switch e {
-	case BillingNotificationRuleBalanceThresholdRequestTypeEntitlementsBalanceThreshold:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for BillingNotificationRuleEntitlementResetType.
-const (
-	BillingNotificationRuleEntitlementResetTypeEntitlementsReset BillingNotificationRuleEntitlementResetType = "entitlements.reset"
-)
-
-// Valid indicates whether the value is a known member of the BillingNotificationRuleEntitlementResetType enum.
-func (e BillingNotificationRuleEntitlementResetType) Valid() bool {
-	switch e {
-	case BillingNotificationRuleEntitlementResetTypeEntitlementsReset:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for BillingNotificationRuleEntitlementResetRequestType.
-const (
-	BillingNotificationRuleEntitlementResetRequestTypeEntitlementsReset BillingNotificationRuleEntitlementResetRequestType = "entitlements.reset"
-)
-
-// Valid indicates whether the value is a known member of the BillingNotificationRuleEntitlementResetRequestType enum.
-func (e BillingNotificationRuleEntitlementResetRequestType) Valid() bool {
-	switch e {
-	case BillingNotificationRuleEntitlementResetRequestTypeEntitlementsReset:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for BillingNotificationRuleInvoiceCreatedType.
-const (
-	BillingNotificationRuleInvoiceCreatedTypeInvoiceCreated BillingNotificationRuleInvoiceCreatedType = "invoice.created"
-)
-
-// Valid indicates whether the value is a known member of the BillingNotificationRuleInvoiceCreatedType enum.
-func (e BillingNotificationRuleInvoiceCreatedType) Valid() bool {
-	switch e {
-	case BillingNotificationRuleInvoiceCreatedTypeInvoiceCreated:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for BillingNotificationRuleInvoiceCreatedRequestType.
-const (
-	BillingNotificationRuleInvoiceCreatedRequestTypeInvoiceCreated BillingNotificationRuleInvoiceCreatedRequestType = "invoice.created"
-)
-
-// Valid indicates whether the value is a known member of the BillingNotificationRuleInvoiceCreatedRequestType enum.
-func (e BillingNotificationRuleInvoiceCreatedRequestType) Valid() bool {
-	switch e {
-	case BillingNotificationRuleInvoiceCreatedRequestTypeInvoiceCreated:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for BillingNotificationRuleInvoiceUpdatedType.
-const (
-	BillingNotificationRuleInvoiceUpdatedTypeInvoiceUpdated BillingNotificationRuleInvoiceUpdatedType = "invoice.updated"
-)
-
-// Valid indicates whether the value is a known member of the BillingNotificationRuleInvoiceUpdatedType enum.
-func (e BillingNotificationRuleInvoiceUpdatedType) Valid() bool {
-	switch e {
-	case BillingNotificationRuleInvoiceUpdatedTypeInvoiceUpdated:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for BillingNotificationRuleInvoiceUpdatedRequestType.
-const (
-	BillingNotificationRuleInvoiceUpdatedRequestTypeInvoiceUpdated BillingNotificationRuleInvoiceUpdatedRequestType = "invoice.updated"
-)
-
-// Valid indicates whether the value is a known member of the BillingNotificationRuleInvoiceUpdatedRequestType enum.
-func (e BillingNotificationRuleInvoiceUpdatedRequestType) Valid() bool {
-	switch e {
-	case BillingNotificationRuleInvoiceUpdatedRequestTypeInvoiceUpdated:
 		return true
 	default:
 		return false
@@ -5961,19 +5820,6 @@ type BillingInvoiceWorkflowSettings struct {
 // - `manual`: The resource lifecycle was manually overridden by the API user.
 type BillingLifecycleController string
 
-// BillingNotificationBalanceThreshold A balance threshold of a notification rule. Crossing it generates an
-// `entitlements.balance.threshold` event.
-type BillingNotificationBalanceThreshold struct {
-	// Type What the threshold value is measured against.
-	Type BillingNotificationBalanceThresholdType `json:"type"`
-
-	// Value The threshold value.
-	Value float64 `json:"value"`
-}
-
-// BillingNotificationBalanceThresholdType What a balance threshold is measured against.
-type BillingNotificationBalanceThresholdType string
-
 // BillingNotificationChannel A notification channel delivers notification events, such as entitlement balance
 // threshold crossings, to an external system. Today the only supported channel
 // type is a webhook delivered via Svix.
@@ -6205,296 +6051,67 @@ type BillingNotificationEventTypeSummary struct {
 	Type string `json:"type"`
 }
 
-// BillingNotificationRule A notification rule selects the type of event to generate, the conditions
-// specific to that type, and the channels to deliver the events to.
+// BillingNotificationRule A notification rule tells a domain worker when to emit events of one event type.
+// It has no channels: channels subscribe to event types through their filters.
 type BillingNotificationRule struct {
-	union json.RawMessage
-}
-
-// BillingNotificationRuleBalanceThreshold A rule that generates an event when an entitlement balance crosses one of its
-// thresholds.
-type BillingNotificationRuleBalanceThreshold struct {
-	// Channels The channels the rule delivers its events to. At least one and at most five
-	// channels are required. Responses omit channels that have since been disabled or
-	// deleted.
-	Channels []NotificationChannelReference `json:"channels"`
+	// Configuration The rule configuration. Its shape is defined by the JSON Schema of the event
+	// type.
+	Configuration json.RawMessage `json:"configuration"`
 
 	// CreatedAt An ISO-8601 timestamp representation of entity creation date.
 	CreatedAt DateTime `json:"created_at"`
 
-	// DeletedAt An ISO-8601 timestamp representation of entity deletion date.
-	DeletedAt *DateTime `json:"deleted_at,omitempty"`
+	// DeletedAt An ISO-8601 timestamp representation of entity deletion date. Null while the
+	// rule is not deleted.
+	DeletedAt nullable.Nullable[DateTime] `json:"deleted_at"`
 
 	// Disabled Whether the rule is disabled. Disabled rules do not generate events.
-	Disabled *bool `json:"disabled,omitempty"`
+	Disabled bool `json:"disabled"`
 
-	// Features The features the rule applies to. When omitted, the rule applies to every
-	// feature.
-	Features *[]FeatureReference `json:"features,omitempty"`
-	Id       ULID                `json:"id"`
+	// EventType The canonical event type the rule emits, for example
+	// `v1.billing.invoice.created`.
+	EventType string `json:"event_type"`
 
-	// Labels Labels store metadata of an entity that can be used for filtering an entity list or for searching across entity types.
-	//
-	// Keys must be of length 1-63 characters, and cannot start with "kong", "konnect", "mesh", "kic", or "_".
+	// Id The unique identifier of the rule.
+	Id ULID `json:"id"`
+
+	// Labels Labels attached to the rule. User labels are stored as written; system
+	// annotations are returned with the `openmeter_` prefix.
 	Labels *Labels `json:"labels,omitempty"`
 
-	// Name Display name of the resource.
-	//
-	// Between 1 and 256 characters.
+	// Name Display name of the rule.
 	Name string `json:"name"`
 
-	// Thresholds The thresholds that generate an event when crossed.
-	Thresholds []BillingNotificationBalanceThreshold `json:"thresholds"`
-
-	// Type The type of event the rule generates. Immutable after creation.
-	Type BillingNotificationRuleBalanceThresholdType `json:"type"`
+	// Revision The revision of the rule. It increases on every replace, so the rule snapshot of
+	// an event tells which configuration produced it.
+	Revision int64 `json:"revision"`
 
 	// UpdatedAt An ISO-8601 timestamp representation of entity last update date.
 	UpdatedAt DateTime `json:"updated_at"`
 }
 
-// BillingNotificationRuleBalanceThresholdType The type of event the rule generates. Immutable after creation.
-type BillingNotificationRuleBalanceThresholdType string
-
-// BillingNotificationRuleBalanceThresholdRequest Request body for a balance threshold rule.
-type BillingNotificationRuleBalanceThresholdRequest struct {
-	// Channels The channels the rule delivers its events to. At least one and at most five
-	// channels are required. Responses omit channels that have since been disabled or
-	// deleted.
-	Channels []NotificationChannelReference `json:"channels"`
-
-	// Disabled Whether the rule is disabled. Disabled rules do not generate events.
-	Disabled *bool `json:"disabled,omitempty"`
-
-	// Features The features the rule applies to. When omitted, the rule applies to every
-	// feature.
-	Features *[]FeatureReference `json:"features,omitempty"`
-
-	// Labels Labels store metadata of an entity that can be used for filtering an entity list or for searching across entity types.
-	//
-	// Keys must be of length 1-63 characters, and cannot start with "kong", "konnect", "mesh", "kic", or "_".
-	Labels *Labels `json:"labels,omitempty"`
-
-	// Name Display name of the resource.
-	//
-	// Between 1 and 256 characters.
-	Name string `json:"name"`
-
-	// Thresholds The thresholds that generate an event when crossed.
-	Thresholds []BillingNotificationBalanceThreshold `json:"thresholds"`
-
-	// Type The type of event the rule generates. Immutable after creation.
-	Type BillingNotificationRuleBalanceThresholdRequestType `json:"type"`
-}
-
-// BillingNotificationRuleBalanceThresholdRequestType The type of event the rule generates. Immutable after creation.
-type BillingNotificationRuleBalanceThresholdRequestType string
-
-// BillingNotificationRuleEntitlementReset A rule that generates an event when an entitlement usage period is reset.
-type BillingNotificationRuleEntitlementReset struct {
-	// Channels The channels the rule delivers its events to. At least one and at most five
-	// channels are required. Responses omit channels that have since been disabled or
-	// deleted.
-	Channels []NotificationChannelReference `json:"channels"`
-
-	// CreatedAt An ISO-8601 timestamp representation of entity creation date.
-	CreatedAt DateTime `json:"created_at"`
-
-	// DeletedAt An ISO-8601 timestamp representation of entity deletion date.
-	DeletedAt *DateTime `json:"deleted_at,omitempty"`
-
-	// Disabled Whether the rule is disabled. Disabled rules do not generate events.
-	Disabled *bool `json:"disabled,omitempty"`
-
-	// Features The features the rule applies to. When omitted, the rule applies to every
-	// feature.
-	Features *[]FeatureReference `json:"features,omitempty"`
-	Id       ULID                `json:"id"`
-
-	// Labels Labels store metadata of an entity that can be used for filtering an entity list or for searching across entity types.
-	//
-	// Keys must be of length 1-63 characters, and cannot start with "kong", "konnect", "mesh", "kic", or "_".
-	Labels *Labels `json:"labels,omitempty"`
-
-	// Name Display name of the resource.
-	//
-	// Between 1 and 256 characters.
-	Name string `json:"name"`
-
-	// Type The type of event the rule generates. Immutable after creation.
-	Type BillingNotificationRuleEntitlementResetType `json:"type"`
-
-	// UpdatedAt An ISO-8601 timestamp representation of entity last update date.
-	UpdatedAt DateTime `json:"updated_at"`
-}
-
-// BillingNotificationRuleEntitlementResetType The type of event the rule generates. Immutable after creation.
-type BillingNotificationRuleEntitlementResetType string
-
-// BillingNotificationRuleEntitlementResetRequest Request body for an entitlement reset rule.
-type BillingNotificationRuleEntitlementResetRequest struct {
-	// Channels The channels the rule delivers its events to. At least one and at most five
-	// channels are required. Responses omit channels that have since been disabled or
-	// deleted.
-	Channels []NotificationChannelReference `json:"channels"`
-
-	// Disabled Whether the rule is disabled. Disabled rules do not generate events.
-	Disabled *bool `json:"disabled,omitempty"`
-
-	// Features The features the rule applies to. When omitted, the rule applies to every
-	// feature.
-	Features *[]FeatureReference `json:"features,omitempty"`
-
-	// Labels Labels store metadata of an entity that can be used for filtering an entity list or for searching across entity types.
-	//
-	// Keys must be of length 1-63 characters, and cannot start with "kong", "konnect", "mesh", "kic", or "_".
-	Labels *Labels `json:"labels,omitempty"`
-
-	// Name Display name of the resource.
-	//
-	// Between 1 and 256 characters.
-	Name string `json:"name"`
-
-	// Type The type of event the rule generates. Immutable after creation.
-	Type BillingNotificationRuleEntitlementResetRequestType `json:"type"`
-}
-
-// BillingNotificationRuleEntitlementResetRequestType The type of event the rule generates. Immutable after creation.
-type BillingNotificationRuleEntitlementResetRequestType string
-
-// BillingNotificationRuleInvoiceCreated A rule that generates an event when an invoice is created.
-type BillingNotificationRuleInvoiceCreated struct {
-	// Channels The channels the rule delivers its events to. At least one and at most five
-	// channels are required. Responses omit channels that have since been disabled or
-	// deleted.
-	Channels []NotificationChannelReference `json:"channels"`
-
-	// CreatedAt An ISO-8601 timestamp representation of entity creation date.
-	CreatedAt DateTime `json:"created_at"`
-
-	// DeletedAt An ISO-8601 timestamp representation of entity deletion date.
-	DeletedAt *DateTime `json:"deleted_at,omitempty"`
-
-	// Disabled Whether the rule is disabled. Disabled rules do not generate events.
-	Disabled *bool `json:"disabled,omitempty"`
-	Id       ULID  `json:"id"`
-
-	// Labels Labels store metadata of an entity that can be used for filtering an entity list or for searching across entity types.
-	//
-	// Keys must be of length 1-63 characters, and cannot start with "kong", "konnect", "mesh", "kic", or "_".
-	Labels *Labels `json:"labels,omitempty"`
-
-	// Name Display name of the resource.
-	//
-	// Between 1 and 256 characters.
-	Name string `json:"name"`
-
-	// Type The type of event the rule generates. Immutable after creation.
-	Type BillingNotificationRuleInvoiceCreatedType `json:"type"`
-
-	// UpdatedAt An ISO-8601 timestamp representation of entity last update date.
-	UpdatedAt DateTime `json:"updated_at"`
-}
-
-// BillingNotificationRuleInvoiceCreatedType The type of event the rule generates. Immutable after creation.
-type BillingNotificationRuleInvoiceCreatedType string
-
-// BillingNotificationRuleInvoiceCreatedRequest Request body for an invoice created rule.
-type BillingNotificationRuleInvoiceCreatedRequest struct {
-	// Channels The channels the rule delivers its events to. At least one and at most five
-	// channels are required. Responses omit channels that have since been disabled or
-	// deleted.
-	Channels []NotificationChannelReference `json:"channels"`
-
-	// Disabled Whether the rule is disabled. Disabled rules do not generate events.
-	Disabled *bool `json:"disabled,omitempty"`
-
-	// Labels Labels store metadata of an entity that can be used for filtering an entity list or for searching across entity types.
-	//
-	// Keys must be of length 1-63 characters, and cannot start with "kong", "konnect", "mesh", "kic", or "_".
-	Labels *Labels `json:"labels,omitempty"`
-
-	// Name Display name of the resource.
-	//
-	// Between 1 and 256 characters.
-	Name string `json:"name"`
-
-	// Type The type of event the rule generates. Immutable after creation.
-	Type BillingNotificationRuleInvoiceCreatedRequestType `json:"type"`
-}
-
-// BillingNotificationRuleInvoiceCreatedRequestType The type of event the rule generates. Immutable after creation.
-type BillingNotificationRuleInvoiceCreatedRequestType string
-
-// BillingNotificationRuleInvoiceUpdated A rule that generates an event when an invoice is updated.
-type BillingNotificationRuleInvoiceUpdated struct {
-	// Channels The channels the rule delivers its events to. At least one and at most five
-	// channels are required. Responses omit channels that have since been disabled or
-	// deleted.
-	Channels []NotificationChannelReference `json:"channels"`
-
-	// CreatedAt An ISO-8601 timestamp representation of entity creation date.
-	CreatedAt DateTime `json:"created_at"`
-
-	// DeletedAt An ISO-8601 timestamp representation of entity deletion date.
-	DeletedAt *DateTime `json:"deleted_at,omitempty"`
-
-	// Disabled Whether the rule is disabled. Disabled rules do not generate events.
-	Disabled *bool `json:"disabled,omitempty"`
-	Id       ULID  `json:"id"`
-
-	// Labels Labels store metadata of an entity that can be used for filtering an entity list or for searching across entity types.
-	//
-	// Keys must be of length 1-63 characters, and cannot start with "kong", "konnect", "mesh", "kic", or "_".
-	Labels *Labels `json:"labels,omitempty"`
-
-	// Name Display name of the resource.
-	//
-	// Between 1 and 256 characters.
-	Name string `json:"name"`
-
-	// Type The type of event the rule generates. Immutable after creation.
-	Type BillingNotificationRuleInvoiceUpdatedType `json:"type"`
-
-	// UpdatedAt An ISO-8601 timestamp representation of entity last update date.
-	UpdatedAt DateTime `json:"updated_at"`
-}
-
-// BillingNotificationRuleInvoiceUpdatedType The type of event the rule generates. Immutable after creation.
-type BillingNotificationRuleInvoiceUpdatedType string
-
-// BillingNotificationRuleInvoiceUpdatedRequest Request body for an invoice updated rule.
-type BillingNotificationRuleInvoiceUpdatedRequest struct {
-	// Channels The channels the rule delivers its events to. At least one and at most five
-	// channels are required. Responses omit channels that have since been disabled or
-	// deleted.
-	Channels []NotificationChannelReference `json:"channels"`
-
-	// Disabled Whether the rule is disabled. Disabled rules do not generate events.
-	Disabled *bool `json:"disabled,omitempty"`
-
-	// Labels Labels store metadata of an entity that can be used for filtering an entity list or for searching across entity types.
-	//
-	// Keys must be of length 1-63 characters, and cannot start with "kong", "konnect", "mesh", "kic", or "_".
-	Labels *Labels `json:"labels,omitempty"`
-
-	// Name Display name of the resource.
-	//
-	// Between 1 and 256 characters.
-	Name string `json:"name"`
-
-	// Type The type of event the rule generates. Immutable after creation.
-	Type BillingNotificationRuleInvoiceUpdatedRequestType `json:"type"`
-}
-
-// BillingNotificationRuleInvoiceUpdatedRequestType The type of event the rule generates. Immutable after creation.
-type BillingNotificationRuleInvoiceUpdatedRequestType string
-
-// BillingNotificationRuleRequest Request body for creating or updating a notification rule. Updates replace the
-// rule's mutable state: omitting `disabled`, `labels`, or `features` resets them
-// to their defaults. The `type` must match the existing rule on update.
+// BillingNotificationRuleRequest Request body for creating or replacing a notification rule. A replace overwrites
+// every field rather than merging: omitted `disabled`, `configuration` and
+// `labels` reset to their defaults, and changing `event_type` together with
+// `configuration` moves the rule to another event type.
 type BillingNotificationRuleRequest struct {
-	union json.RawMessage
+	// Configuration The rule configuration. Its shape is defined by the JSON Schema of the event
+	// type; event types without rule configuration take none.
+	Configuration *json.RawMessage `json:"configuration,omitempty"`
+
+	// Disabled Whether the rule is disabled. Disabled rules do not generate events.
+	Disabled *bool `json:"disabled,omitempty"`
+
+	// EventType The canonical event type the rule emits, for example
+	// `v1.billing.invoice.created`.
+	EventType string `json:"event_type"`
+
+	// Labels Labels attached to the rule. Keys starting with `openmeter_` are reserved for
+	// the system and ignored.
+	Labels *Labels `json:"labels,omitempty"`
+
+	// Name Display name of the rule.
+	Name string `json:"name"`
 }
 
 // BillingParty Party represents a person or business entity.
@@ -10048,16 +9665,16 @@ type ListNotificationEventsParamsFilter struct {
 
 // ListNotificationRulesParamsFilter Filter options for listing notification rules.
 type ListNotificationRulesParamsFilter struct {
-	// ChannelId Filter by an assigned channel. Matches rules that deliver to at least one of the
-	// given channels. Only `eq` and `oeq` are supported.
-	ChannelId *ULIDFieldFilter `json:"channel_id,omitempty"`
-
 	// CreatedAt Filters on the given datetime (RFC-3339) field value. All properties are
 	// optional; provide exactly one to specify the comparison.
 	CreatedAt *DateTimeFieldFilter `json:"created_at,omitempty"`
 
 	// Disabled Filter by a boolean value (true/false).
 	Disabled *BooleanFieldFilter `json:"disabled,omitempty"`
+
+	// EventType Filter by the canonical event type, for example `v1.billing.invoice.created`.
+	// Only `eq` and `oeq` are supported.
+	EventType *StringFieldFilterExact `json:"event_type,omitempty"`
 
 	// Id Filters on the given ULID field value by exact match. All properties are
 	// optional; provide exactly one to specify the comparison.
@@ -10066,10 +9683,6 @@ type ListNotificationRulesParamsFilter struct {
 	// Name Filters on the given string field value by either exact or fuzzy match. All
 	// properties are optional; provide exactly one to specify the comparison.
 	Name *StringFieldFilter `json:"name,omitempty"`
-
-	// Type Filters on the given string field value by exact match. All properties are
-	// optional; provide exactly one to specify the comparison.
-	Type *StringFieldFilterExact `json:"type,omitempty"`
 
 	// UpdatedAt Filters on the given datetime (RFC-3339) field value. All properties are
 	// optional; provide exactly one to specify the comparison.
@@ -10359,12 +9972,6 @@ type NotificationChannelPagePaginatedResponse struct {
 	Meta PaginatedMeta `json:"meta"`
 }
 
-// NotificationChannelReference NotificationChannel reference.
-type NotificationChannelReference struct {
-	// Id ULID (Universally Unique Lexicographically Sortable Identifier).
-	Id ULID `json:"id"`
-}
-
 // NotificationEventSummaryPaginatedResponse Cursor paginated response.
 type NotificationEventSummaryPaginatedResponse struct {
 	Data []BillingNotificationEventSummary `json:"data"`
@@ -10381,12 +9988,12 @@ type NotificationEventTypeSummaryPaginatedResponse struct {
 	Meta CursorMeta `json:"meta"`
 }
 
-// NotificationRulePagePaginatedResponse Page paginated response.
-type NotificationRulePagePaginatedResponse struct {
+// NotificationRulePaginatedResponse Cursor paginated response.
+type NotificationRulePaginatedResponse struct {
 	Data []BillingNotificationRule `json:"data"`
 
-	// Meta returns the pagination information
-	Meta PaginatedMeta `json:"meta"`
+	// Meta Pagination metadata.
+	Meta CursorMeta `json:"meta"`
 }
 
 // Numeric Numeric represents an arbitrary precision number.
@@ -12211,27 +11818,32 @@ type ListBillingNotificationEventsParams struct {
 
 // ListBillingNotificationRulesParams defines parameters for ListBillingNotificationRules.
 type ListBillingNotificationRulesParams struct {
-	// Page Determines which page of the collection to retrieve.
-	Page *PagePaginationQuery `json:"page,omitempty"`
+	Page *CursorPaginationQuery `json:"page,omitempty"`
 
-	// Sort Sort notification rules returned in the response. Supported sort attributes are:
+	// Sort Sort notification rules returned in the response. The only supported sort
+	// attribute is `created_at`; any other attribute is rejected with `400`.
 	//
-	// - `id` (default)
-	// - `type`
-	// - `created_at`
-	// - `updated_at`
+	// Results are ordered by `created_at`, then by `id` in the same direction, so the
+	// order is stable across pages. Without `sort`, notification rules are returned
+	// oldest first (`created_at asc`). With `sort=created_at`, the order is ascending
+	// unless the `desc` suffix is given, for example `sort=created_at desc`.
 	//
-	// The `asc` suffix is optional as the default sort order is ascending. The `desc`
-	// suffix is used to specify a descending order.
+	// Cursors are relative to the requested order: send them back with the same
+	// `sort`.
 	Sort *SortQuery `form:"sort,omitempty" json:"sort,omitempty"`
+
+	// IncludeDeleted Include deleted rules in the response. Deleted rules are excluded by default.
+	IncludeDeleted *bool `form:"include_deleted,omitempty" json:"include_deleted,omitempty"`
 
 	// Filter Filter notification rules returned in the response.
 	//
 	// Examples:
 	//
-	// - `filter[type]=entitlements.balance.threshold`
+	// - `filter[event_type]=v1.billing.invoice.created`
+	// - `filter[event_type][oeq]=v1.billing.invoice.created,v1.billing.invoice.updated`
 	// - `filter[disabled]=false`
-	// - `filter[channel_id]=01ARZ3NDEKTSV4RRFFQ69G5FAV`
+	// - `filter[name][contains]=invoice`
+	// - `filter[created_at][gte]=2026-01-01T00:00:00Z`
 	Filter *ListNotificationRulesParamsFilter `json:"filter,omitempty"`
 }
 
@@ -13696,304 +13308,6 @@ func (t BillingInvoiceLine) MarshalJSON() ([]byte, error) {
 }
 
 func (t *BillingInvoiceLine) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsBillingNotificationRuleBalanceThreshold returns the union data inside the BillingNotificationRule as a BillingNotificationRuleBalanceThreshold
-func (t BillingNotificationRule) AsBillingNotificationRuleBalanceThreshold() (BillingNotificationRuleBalanceThreshold, error) {
-	var body BillingNotificationRuleBalanceThreshold
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromBillingNotificationRuleBalanceThreshold overwrites any union data inside the BillingNotificationRule as the provided BillingNotificationRuleBalanceThreshold
-func (t *BillingNotificationRule) FromBillingNotificationRuleBalanceThreshold(v BillingNotificationRuleBalanceThreshold) error {
-	v.Type = "entitlements.balance.threshold"
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeBillingNotificationRuleBalanceThreshold performs a merge with any union data inside the BillingNotificationRule, using the provided BillingNotificationRuleBalanceThreshold
-func (t *BillingNotificationRule) MergeBillingNotificationRuleBalanceThreshold(v BillingNotificationRuleBalanceThreshold) error {
-	v.Type = "entitlements.balance.threshold"
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsBillingNotificationRuleEntitlementReset returns the union data inside the BillingNotificationRule as a BillingNotificationRuleEntitlementReset
-func (t BillingNotificationRule) AsBillingNotificationRuleEntitlementReset() (BillingNotificationRuleEntitlementReset, error) {
-	var body BillingNotificationRuleEntitlementReset
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromBillingNotificationRuleEntitlementReset overwrites any union data inside the BillingNotificationRule as the provided BillingNotificationRuleEntitlementReset
-func (t *BillingNotificationRule) FromBillingNotificationRuleEntitlementReset(v BillingNotificationRuleEntitlementReset) error {
-	v.Type = "entitlements.reset"
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeBillingNotificationRuleEntitlementReset performs a merge with any union data inside the BillingNotificationRule, using the provided BillingNotificationRuleEntitlementReset
-func (t *BillingNotificationRule) MergeBillingNotificationRuleEntitlementReset(v BillingNotificationRuleEntitlementReset) error {
-	v.Type = "entitlements.reset"
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsBillingNotificationRuleInvoiceCreated returns the union data inside the BillingNotificationRule as a BillingNotificationRuleInvoiceCreated
-func (t BillingNotificationRule) AsBillingNotificationRuleInvoiceCreated() (BillingNotificationRuleInvoiceCreated, error) {
-	var body BillingNotificationRuleInvoiceCreated
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromBillingNotificationRuleInvoiceCreated overwrites any union data inside the BillingNotificationRule as the provided BillingNotificationRuleInvoiceCreated
-func (t *BillingNotificationRule) FromBillingNotificationRuleInvoiceCreated(v BillingNotificationRuleInvoiceCreated) error {
-	v.Type = "invoice.created"
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeBillingNotificationRuleInvoiceCreated performs a merge with any union data inside the BillingNotificationRule, using the provided BillingNotificationRuleInvoiceCreated
-func (t *BillingNotificationRule) MergeBillingNotificationRuleInvoiceCreated(v BillingNotificationRuleInvoiceCreated) error {
-	v.Type = "invoice.created"
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsBillingNotificationRuleInvoiceUpdated returns the union data inside the BillingNotificationRule as a BillingNotificationRuleInvoiceUpdated
-func (t BillingNotificationRule) AsBillingNotificationRuleInvoiceUpdated() (BillingNotificationRuleInvoiceUpdated, error) {
-	var body BillingNotificationRuleInvoiceUpdated
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromBillingNotificationRuleInvoiceUpdated overwrites any union data inside the BillingNotificationRule as the provided BillingNotificationRuleInvoiceUpdated
-func (t *BillingNotificationRule) FromBillingNotificationRuleInvoiceUpdated(v BillingNotificationRuleInvoiceUpdated) error {
-	v.Type = "invoice.updated"
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeBillingNotificationRuleInvoiceUpdated performs a merge with any union data inside the BillingNotificationRule, using the provided BillingNotificationRuleInvoiceUpdated
-func (t *BillingNotificationRule) MergeBillingNotificationRuleInvoiceUpdated(v BillingNotificationRuleInvoiceUpdated) error {
-	v.Type = "invoice.updated"
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t BillingNotificationRule) Discriminator() (string, error) {
-	var discriminator struct {
-		Discriminator string `json:"type"`
-	}
-	err := json.Unmarshal(t.union, &discriminator)
-	return discriminator.Discriminator, err
-}
-
-func (t BillingNotificationRule) ValueByDiscriminator() (interface{}, error) {
-	discriminator, err := t.Discriminator()
-	if err != nil {
-		return nil, err
-	}
-	switch discriminator {
-	case "entitlements.balance.threshold":
-		return t.AsBillingNotificationRuleBalanceThreshold()
-	case "entitlements.reset":
-		return t.AsBillingNotificationRuleEntitlementReset()
-	case "invoice.created":
-		return t.AsBillingNotificationRuleInvoiceCreated()
-	case "invoice.updated":
-		return t.AsBillingNotificationRuleInvoiceUpdated()
-	default:
-		return nil, errors.New("unknown discriminator value: " + discriminator)
-	}
-}
-
-func (t BillingNotificationRule) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *BillingNotificationRule) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsBillingNotificationRuleBalanceThresholdRequest returns the union data inside the BillingNotificationRuleRequest as a BillingNotificationRuleBalanceThresholdRequest
-func (t BillingNotificationRuleRequest) AsBillingNotificationRuleBalanceThresholdRequest() (BillingNotificationRuleBalanceThresholdRequest, error) {
-	var body BillingNotificationRuleBalanceThresholdRequest
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromBillingNotificationRuleBalanceThresholdRequest overwrites any union data inside the BillingNotificationRuleRequest as the provided BillingNotificationRuleBalanceThresholdRequest
-func (t *BillingNotificationRuleRequest) FromBillingNotificationRuleBalanceThresholdRequest(v BillingNotificationRuleBalanceThresholdRequest) error {
-	v.Type = "entitlements.balance.threshold"
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeBillingNotificationRuleBalanceThresholdRequest performs a merge with any union data inside the BillingNotificationRuleRequest, using the provided BillingNotificationRuleBalanceThresholdRequest
-func (t *BillingNotificationRuleRequest) MergeBillingNotificationRuleBalanceThresholdRequest(v BillingNotificationRuleBalanceThresholdRequest) error {
-	v.Type = "entitlements.balance.threshold"
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsBillingNotificationRuleEntitlementResetRequest returns the union data inside the BillingNotificationRuleRequest as a BillingNotificationRuleEntitlementResetRequest
-func (t BillingNotificationRuleRequest) AsBillingNotificationRuleEntitlementResetRequest() (BillingNotificationRuleEntitlementResetRequest, error) {
-	var body BillingNotificationRuleEntitlementResetRequest
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromBillingNotificationRuleEntitlementResetRequest overwrites any union data inside the BillingNotificationRuleRequest as the provided BillingNotificationRuleEntitlementResetRequest
-func (t *BillingNotificationRuleRequest) FromBillingNotificationRuleEntitlementResetRequest(v BillingNotificationRuleEntitlementResetRequest) error {
-	v.Type = "entitlements.reset"
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeBillingNotificationRuleEntitlementResetRequest performs a merge with any union data inside the BillingNotificationRuleRequest, using the provided BillingNotificationRuleEntitlementResetRequest
-func (t *BillingNotificationRuleRequest) MergeBillingNotificationRuleEntitlementResetRequest(v BillingNotificationRuleEntitlementResetRequest) error {
-	v.Type = "entitlements.reset"
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsBillingNotificationRuleInvoiceCreatedRequest returns the union data inside the BillingNotificationRuleRequest as a BillingNotificationRuleInvoiceCreatedRequest
-func (t BillingNotificationRuleRequest) AsBillingNotificationRuleInvoiceCreatedRequest() (BillingNotificationRuleInvoiceCreatedRequest, error) {
-	var body BillingNotificationRuleInvoiceCreatedRequest
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromBillingNotificationRuleInvoiceCreatedRequest overwrites any union data inside the BillingNotificationRuleRequest as the provided BillingNotificationRuleInvoiceCreatedRequest
-func (t *BillingNotificationRuleRequest) FromBillingNotificationRuleInvoiceCreatedRequest(v BillingNotificationRuleInvoiceCreatedRequest) error {
-	v.Type = "invoice.created"
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeBillingNotificationRuleInvoiceCreatedRequest performs a merge with any union data inside the BillingNotificationRuleRequest, using the provided BillingNotificationRuleInvoiceCreatedRequest
-func (t *BillingNotificationRuleRequest) MergeBillingNotificationRuleInvoiceCreatedRequest(v BillingNotificationRuleInvoiceCreatedRequest) error {
-	v.Type = "invoice.created"
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsBillingNotificationRuleInvoiceUpdatedRequest returns the union data inside the BillingNotificationRuleRequest as a BillingNotificationRuleInvoiceUpdatedRequest
-func (t BillingNotificationRuleRequest) AsBillingNotificationRuleInvoiceUpdatedRequest() (BillingNotificationRuleInvoiceUpdatedRequest, error) {
-	var body BillingNotificationRuleInvoiceUpdatedRequest
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromBillingNotificationRuleInvoiceUpdatedRequest overwrites any union data inside the BillingNotificationRuleRequest as the provided BillingNotificationRuleInvoiceUpdatedRequest
-func (t *BillingNotificationRuleRequest) FromBillingNotificationRuleInvoiceUpdatedRequest(v BillingNotificationRuleInvoiceUpdatedRequest) error {
-	v.Type = "invoice.updated"
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeBillingNotificationRuleInvoiceUpdatedRequest performs a merge with any union data inside the BillingNotificationRuleRequest, using the provided BillingNotificationRuleInvoiceUpdatedRequest
-func (t *BillingNotificationRuleRequest) MergeBillingNotificationRuleInvoiceUpdatedRequest(v BillingNotificationRuleInvoiceUpdatedRequest) error {
-	v.Type = "invoice.updated"
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t BillingNotificationRuleRequest) Discriminator() (string, error) {
-	var discriminator struct {
-		Discriminator string `json:"type"`
-	}
-	err := json.Unmarshal(t.union, &discriminator)
-	return discriminator.Discriminator, err
-}
-
-func (t BillingNotificationRuleRequest) ValueByDiscriminator() (interface{}, error) {
-	discriminator, err := t.Discriminator()
-	if err != nil {
-		return nil, err
-	}
-	switch discriminator {
-	case "entitlements.balance.threshold":
-		return t.AsBillingNotificationRuleBalanceThresholdRequest()
-	case "entitlements.reset":
-		return t.AsBillingNotificationRuleEntitlementResetRequest()
-	case "invoice.created":
-		return t.AsBillingNotificationRuleInvoiceCreatedRequest()
-	case "invoice.updated":
-		return t.AsBillingNotificationRuleInvoiceUpdatedRequest()
-	default:
-		return nil, errors.New("unknown discriminator value: " + discriminator)
-	}
-}
-
-func (t BillingNotificationRuleRequest) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *BillingNotificationRuleRequest) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

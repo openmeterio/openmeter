@@ -17,7 +17,7 @@ import type {
   NotificationEventTypeDefinition,
   NotificationEventTypeSummaryPaginatedResponse,
   NotificationRule,
-  NotificationRulePagePaginatedResponse,
+  NotificationRulePaginatedResponse,
   NotificationRuleRequestInput,
   ResendBillingNotificationEventRequest as ResendBillingNotificationEventRequestBody,
   SortQueryInput,
@@ -75,28 +75,32 @@ export type DeleteBillingNotificationChannelRequest = {
 export type DeleteBillingNotificationChannelResponse = void
 
 export interface ListBillingNotificationRulesQuery {
-  /** Determines which page of the collection to retrieve. */
-  page?: { size?: number; number?: number }
+  page?: CursorPaginationQueryPage
   /**
-   * Sort notification rules returned in the response. Supported sort attributes are:
+   * Sort notification rules returned in the response. The only supported sort
+   * attribute is `created_at`; any other attribute is rejected with `400`.
    *
-   * - `id` (default)
-   * - `type`
-   * - `created_at`
-   * - `updated_at`
+   * Results are ordered by `created_at`, then by `id` in the same direction, so the
+   * order is stable across pages. Without `sort`, notification rules are returned
+   * oldest first (`created_at asc`). With `sort=created_at`, the order is ascending
+   * unless the `desc` suffix is given, for example `sort=created_at desc`.
    *
-   * The `asc` suffix is optional as the default sort order is ascending. The `desc`
-   * suffix is used to specify a descending order.
+   * Cursors are relative to the requested order: send them back with the same
+   * `sort`.
    */
   sort?: SortQueryInput
+  /** Include deleted rules in the response. Deleted rules are excluded by default. */
+  includeDeleted?: boolean
   /**
    * Filter notification rules returned in the response.
    *
    * Examples:
    *
-   * - `filter[type]=entitlements.balance.threshold`
+   * - `filter[event_type]=v1.billing.invoice.created`
+   * - `filter[event_type][oeq]=v1.billing.invoice.created,v1.billing.invoice.updated`
    * - `filter[disabled]=false`
-   * - `filter[channel_id]=01ARZ3NDEKTSV4RRFFQ69G5FAV`
+   * - `filter[name][contains]=invoice`
+   * - `filter[created_at][gte]=2026-01-01T00:00:00Z`
    */
   filter?: ListNotificationRulesParamsFilter
 }
@@ -104,7 +108,7 @@ export interface ListBillingNotificationRulesQuery {
 export type ListBillingNotificationRulesRequest =
   AcceptDateStrings<ListBillingNotificationRulesQuery>
 export type ListBillingNotificationRulesResponse =
-  NotificationRulePagePaginatedResponse
+  NotificationRulePaginatedResponse
 
 export type CreateBillingNotificationRuleRequest =
   AcceptDateStrings<NotificationRuleRequestInput>

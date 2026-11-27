@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	channels "github.com/openmeterio/openmeter/api/v3/handlers/notification/channels"
-	rules "github.com/openmeterio/openmeter/api/v3/handlers/notification/rules"
 	"github.com/openmeterio/openmeter/openmeter/namespace/namespacedriver"
 	"github.com/openmeterio/openmeter/openmeter/notification"
 	"github.com/openmeterio/openmeter/openmeter/notification/httpdriver"
@@ -74,13 +73,6 @@ func TestWebhookErrorResponses(t *testing.T) {
 			body:   `{"type":"webhook","name":"test","url":"http://example.com/webhook"}`,
 			handler: func(service notification.Service) http.Handler {
 				return channels.New(resolveNamespace, service).UpdateNotificationChannel().With(resourceID)
-			},
-		},
-		{
-			name:   "v3 delete rule",
-			method: http.MethodDelete,
-			handler: func(service notification.Service) http.Handler {
-				return rules.New(resolveNamespace, service).DeleteNotificationRule().With(resourceID)
 			},
 		},
 	}

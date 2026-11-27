@@ -1403,10 +1403,6 @@ export const notificationChannelType = z
     'The type of a notification channel. Currently the only supported channel type is `webhook`; the domain model anticipates additional channel types (e.g. email, Slack) in the future, so this is modeled as an enum rather than a boolean/constant even though it has a single member today.',
   )
 
-export const notificationBalanceThresholdType = z
-  .enum(['balance_value', 'usage_percentage', 'usage_value'])
-  .describe('What a balance threshold is measured against.')
-
 export const notificationEventRuleSnapshot = z
   .object({
     name: z.string().describe('The user-provided name of the rule.'),
@@ -1791,6 +1787,10 @@ export const subscriptionEditOperationType = z
   .describe(
     'The type of a subscription edit operation. - `add_item`: Add a rate card to a phase. - `remove_item`: Remove a rate card from a phase. - `add_phase`: Add a new phase to the subscription. - `remove_phase`: Remove a phase from the subscription. - `stretch_phase`: Extend the duration of a phase. - `unschedule_edit`: Discard scheduled edits on the current phase.',
   )
+
+export const notificationBalanceThresholdType = z
+  .enum(['balance_value', 'usage_percentage', 'usage_value'])
+  .describe('What a balance threshold is measured against.')
 
 export const notificationEventV1Metadata = z
   .record(z.string(), z.string())
@@ -2399,18 +2399,6 @@ export const notificationEventV1RuleBalanceThresholdValueType = z
     'Type of the rule in the balance threshold specification: - `balance_value`: threshold defined by the remaining balance value based on usage and the total of grants in the current usage period - `usage_percentage`: threshold defined by the usage percentage compared to the total of grants in the current usage period - `usage_value`: threshold defined by the usage value in the current usage period - `NUMBER` (**deprecated**): see `usage_value` - `PERCENT` (**deprecated**): see `usage_percentage`',
   )
 
-export const notificationEventType = z
-  .enum([
-    'entitlements.balance.threshold',
-    'entitlements.reset',
-    'invoice.created',
-    'invoice.updated',
-  ])
-
-  .describe(
-    'The type of a notification event. It determines which payload variant the event carries.',
-  )
-
 export const systemAccountAccessToken = z
   .object({
     type: z.literal('http').describe('Http authentication'),
@@ -2484,6 +2472,37 @@ export const appCustomerDataExternalInvoicing = z
     labels: labels.optional(),
   })
   .describe('External invoicing customer data.')
+
+export const notificationRuleRequest = z
+  .object({
+    eventType: z
+      .string()
+
+      .describe(
+        'The canonical event type the rule emits, for example `v1.billing.invoice.created`.',
+      ),
+    name: z.string().min(1).max(256).describe('Display name of the rule.'),
+    disabled: z
+      .boolean()
+      .optional()
+      .default(false)
+
+      .describe(
+        'Whether the rule is disabled. Disabled rules do not generate events.',
+      ),
+    configuration: z
+      .record(z.string(), z.unknown())
+      .optional()
+
+      .describe(
+        'The rule configuration. Its shape is defined by the JSON Schema of the event type; event types without rule configuration take none.',
+      ),
+    labels: labels.optional(),
+  })
+
+  .describe(
+    'Request body for creating or replacing a notification rule. A replace overwrites every field rather than merging: omitted `disabled`, `configuration` and `labels` reset to their defaults, and changing `event_type` together with `configuration` moves the rule to another event type.',
+  )
 
 export const createChargeCostBasisDynamic = z
   .object({
@@ -3116,12 +3135,6 @@ export const updateResourceReference = z
   })
   .describe('TaxCode reference.')
 
-export const notificationChannelReference = z
-  .object({
-    id: ulid,
-  })
-  .describe('NotificationChannel reference.')
-
 export const resendBillingNotificationEventRequest = z
   .object({
     channelIds: z
@@ -3431,6 +3444,51 @@ export const featureCostQueryRow = z
       ),
   })
   .describe('A row in the result of a feature cost query.')
+
+export const notificationRule = z
+  .object({
+    id: ulid,
+    eventType: z
+      .string()
+
+      .describe(
+        'The canonical event type the rule emits, for example `v1.billing.invoice.created`.',
+      ),
+    name: z.string().describe('Display name of the rule.'),
+    disabled: z
+      .boolean()
+
+      .describe(
+        'Whether the rule is disabled. Disabled rules do not generate events.',
+      ),
+    configuration: z
+      .record(z.string(), z.unknown())
+
+      .describe(
+        'The rule configuration. Its shape is defined by the JSON Schema of the event type.',
+      ),
+    revision: z.coerce
+      .bigint()
+      .gte(-9223372036854775808n)
+      .lte(9223372036854775807n)
+
+      .describe(
+        'The revision of the rule. It increases on every replace, so the rule snapshot of an event tells which configuration produced it.',
+      ),
+    labels: labels.optional(),
+    createdAt: dateTime,
+    updatedAt: dateTime,
+    deletedAt: dateTime
+      .nullable()
+
+      .describe(
+        'An ISO-8601 timestamp representation of entity deletion date. Null while the rule is not deleted.',
+      ),
+  })
+
+  .describe(
+    'A notification rule tells a domain worker when to emit events of one event type. It has no channels: channels subscribe to event types through their filters.',
+  )
 
 export const resource = z
   .object({
@@ -4710,16 +4768,6 @@ export const updateBillingNotificationChannelRequest = z
     "Request body for updating a notification channel. Updates replace the channel's mutable state rather than merging it: `type`, `name`, and `url` must always be provided, and omitting `disabled`, `labels`, or `custom_headers` resets them to their defaults (enabled, no labels, no custom headers). `signing_secret` is the one exception: omitting it keeps the channel's current signing secret instead of clearing the credential.",
   )
 
-export const notificationBalanceThreshold = z
-  .object({
-    type: notificationBalanceThresholdType,
-    value: z.number().describe('The threshold value.'),
-  })
-
-  .describe(
-    'A balance threshold of a notification rule. Crossing it generates an `entitlements.balance.threshold` event.',
-  )
-
 export const notificationEventSummary = z
   .object({
     id: ulid,
@@ -4763,6 +4811,16 @@ export const notificationEventChannelDeliveryAttempt = z
       ),
   })
   .describe('A delivery attempt of an event to a channel.')
+
+export const notificationBalanceThreshold = z
+  .object({
+    type: notificationBalanceThresholdType,
+    value: z.number().describe('The threshold value.'),
+  })
+
+  .describe(
+    'A balance threshold of a notification rule. Crossing it generates an `entitlements.balance.threshold` event.',
+  )
 
 export const notificationEventV1BillingPartyTaxIdentity = z
   .object({
@@ -5771,227 +5829,6 @@ export const updateTaxCodeConfig = z
     'Tax configuration for a billable resource. Applies a tax code and tax behavior to the resulting invoice line items. When not set, the applicable default is used: the billing profile default tax configuration, then the organization default tax code.',
   )
 
-export const notificationRuleEntitlementReset = z
-  .object({
-    id: ulid,
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    labels: labels.optional(),
-    createdAt: dateTime,
-    updatedAt: dateTime,
-    deletedAt: dateTime.optional(),
-    type: z
-      .literal('entitlements.reset')
-
-      .describe(
-        'The type of event the rule generates. Immutable after creation.',
-      ),
-    disabled: z
-      .boolean()
-      .optional()
-      .default(false)
-
-      .describe(
-        'Whether the rule is disabled. Disabled rules do not generate events.',
-      ),
-    channels: z
-      .array(notificationChannelReference)
-      .max(5)
-
-      .describe(
-        'The channels the rule delivers its events to. At least one and at most five channels are required. Responses omit channels that have since been disabled or deleted.',
-      ),
-    features: z
-      .array(featureReference)
-      .optional()
-
-      .describe(
-        'The features the rule applies to. When omitted, the rule applies to every feature.',
-      ),
-  })
-
-  .describe(
-    'A rule that generates an event when an entitlement usage period is reset.',
-  )
-
-export const notificationRuleInvoiceCreated = z
-  .object({
-    id: ulid,
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    labels: labels.optional(),
-    createdAt: dateTime,
-    updatedAt: dateTime,
-    deletedAt: dateTime.optional(),
-    type: z
-      .literal('invoice.created')
-
-      .describe(
-        'The type of event the rule generates. Immutable after creation.',
-      ),
-    disabled: z
-      .boolean()
-      .optional()
-      .default(false)
-
-      .describe(
-        'Whether the rule is disabled. Disabled rules do not generate events.',
-      ),
-    channels: z
-      .array(notificationChannelReference)
-      .max(5)
-
-      .describe(
-        'The channels the rule delivers its events to. At least one and at most five channels are required. Responses omit channels that have since been disabled or deleted.',
-      ),
-  })
-  .describe('A rule that generates an event when an invoice is created.')
-
-export const notificationRuleInvoiceUpdated = z
-  .object({
-    id: ulid,
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    labels: labels.optional(),
-    createdAt: dateTime,
-    updatedAt: dateTime,
-    deletedAt: dateTime.optional(),
-    type: z
-      .literal('invoice.updated')
-
-      .describe(
-        'The type of event the rule generates. Immutable after creation.',
-      ),
-    disabled: z
-      .boolean()
-      .optional()
-      .default(false)
-
-      .describe(
-        'Whether the rule is disabled. Disabled rules do not generate events.',
-      ),
-    channels: z
-      .array(notificationChannelReference)
-      .max(5)
-
-      .describe(
-        'The channels the rule delivers its events to. At least one and at most five channels are required. Responses omit channels that have since been disabled or deleted.',
-      ),
-  })
-  .describe('A rule that generates an event when an invoice is updated.')
-
-export const notificationRuleEntitlementResetRequest = z
-  .object({
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    labels: labels.optional(),
-    type: z
-      .literal('entitlements.reset')
-
-      .describe(
-        'The type of event the rule generates. Immutable after creation.',
-      ),
-    disabled: z
-      .boolean()
-      .optional()
-      .default(false)
-
-      .describe(
-        'Whether the rule is disabled. Disabled rules do not generate events.',
-      ),
-    channels: z
-      .array(notificationChannelReference)
-      .max(5)
-
-      .describe(
-        'The channels the rule delivers its events to. At least one and at most five channels are required. Responses omit channels that have since been disabled or deleted.',
-      ),
-    features: z
-      .array(featureReference)
-      .optional()
-
-      .describe(
-        'The features the rule applies to. When omitted, the rule applies to every feature.',
-      ),
-  })
-  .describe('Request body for an entitlement reset rule.')
-
-export const notificationRuleInvoiceCreatedRequest = z
-  .object({
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    labels: labels.optional(),
-    type: z
-      .literal('invoice.created')
-
-      .describe(
-        'The type of event the rule generates. Immutable after creation.',
-      ),
-    disabled: z
-      .boolean()
-      .optional()
-      .default(false)
-
-      .describe(
-        'Whether the rule is disabled. Disabled rules do not generate events.',
-      ),
-    channels: z
-      .array(notificationChannelReference)
-      .max(5)
-
-      .describe(
-        'The channels the rule delivers its events to. At least one and at most five channels are required. Responses omit channels that have since been disabled or deleted.',
-      ),
-  })
-  .describe('Request body for an invoice created rule.')
-
-export const notificationRuleInvoiceUpdatedRequest = z
-  .object({
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    labels: labels.optional(),
-    type: z
-      .literal('invoice.updated')
-
-      .describe(
-        'The type of event the rule generates. Immutable after creation.',
-      ),
-    disabled: z
-      .boolean()
-      .optional()
-      .default(false)
-
-      .describe(
-        'Whether the rule is disabled. Disabled rules do not generate events.',
-      ),
-    channels: z
-      .array(notificationChannelReference)
-      .max(5)
-
-      .describe(
-        'The channels the rule delivers its events to. At least one and at most five channels are required. Responses omit channels that have since been disabled or deleted.',
-      ),
-  })
-  .describe('Request body for an invoice updated rule.')
-
 export const listEventsParamsFilter = z
   .object({
     id: stringFieldFilter.optional(),
@@ -6052,11 +5889,10 @@ export const listNotificationRulesParamsFilter = z
   .object({
     id: ulidFieldFilter.optional(),
     name: stringFieldFilter.optional(),
-    type: stringFieldFilterExact.optional(),
+    eventType: stringFieldFilterExact.optional(),
     disabled: booleanFieldFilter.optional(),
     createdAt: dateTimeFieldFilter.optional(),
     updatedAt: dateTimeFieldFilter.optional(),
-    channelId: ulidFieldFilter.optional(),
   })
   .describe('Filter options for listing notification rules.')
 
@@ -6265,6 +6101,13 @@ export const featureCostQueryResult = z
     data: z.array(featureCostQueryRow).describe('The cost data rows.'),
   })
   .describe('Result of a feature cost query.')
+
+export const notificationRulePaginatedResponse = z
+  .object({
+    data: z.array(notificationRule),
+    meta: cursorMeta,
+  })
+  .describe('Cursor paginated response.')
 
 export const notificationEventTypeSummaryPaginatedResponse = z
   .object({
@@ -6982,121 +6825,6 @@ export const notificationChannelPagePaginatedResponse = z
   })
   .describe('Page paginated response.')
 
-export const notificationRuleBalanceThreshold = z
-  .object({
-    id: ulid,
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    labels: labels.optional(),
-    createdAt: dateTime,
-    updatedAt: dateTime,
-    deletedAt: dateTime.optional(),
-    type: z
-      .literal('entitlements.balance.threshold')
-
-      .describe(
-        'The type of event the rule generates. Immutable after creation.',
-      ),
-    disabled: z
-      .boolean()
-      .optional()
-      .default(false)
-
-      .describe(
-        'Whether the rule is disabled. Disabled rules do not generate events.',
-      ),
-    channels: z
-      .array(notificationChannelReference)
-      .max(5)
-
-      .describe(
-        'The channels the rule delivers its events to. At least one and at most five channels are required. Responses omit channels that have since been disabled or deleted.',
-      ),
-    thresholds: z
-      .array(notificationBalanceThreshold)
-      .min(1)
-      .max(10)
-      .describe('The thresholds that generate an event when crossed.'),
-    features: z
-      .array(featureReference)
-      .optional()
-
-      .describe(
-        'The features the rule applies to. When omitted, the rule applies to every feature.',
-      ),
-  })
-
-  .describe(
-    'A rule that generates an event when an entitlement balance crosses one of its thresholds.',
-  )
-
-export const notificationRuleBalanceThresholdRequest = z
-  .object({
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    labels: labels.optional(),
-    type: z
-      .literal('entitlements.balance.threshold')
-
-      .describe(
-        'The type of event the rule generates. Immutable after creation.',
-      ),
-    disabled: z
-      .boolean()
-      .optional()
-      .default(false)
-
-      .describe(
-        'Whether the rule is disabled. Disabled rules do not generate events.',
-      ),
-    channels: z
-      .array(notificationChannelReference)
-      .max(5)
-
-      .describe(
-        'The channels the rule delivers its events to. At least one and at most five channels are required. Responses omit channels that have since been disabled or deleted.',
-      ),
-    thresholds: z
-      .array(notificationBalanceThreshold)
-      .min(1)
-      .max(10)
-      .describe('The thresholds that generate an event when crossed.'),
-    features: z
-      .array(featureReference)
-      .optional()
-
-      .describe(
-        'The features the rule applies to. When omitted, the rule applies to every feature.',
-      ),
-  })
-  .describe('Request body for a balance threshold rule.')
-
-export const entitlementBalanceThresholdTriggeredV1RuleConfig = z
-  .object({
-    thresholds: z
-      .array(notificationBalanceThreshold)
-      .min(1)
-      .max(10)
-      .describe('The thresholds that generate an event when crossed.'),
-    features: z
-      .array(featureReference)
-      .optional()
-
-      .describe(
-        'The features the rule applies to. When omitted, the rule applies to every feature.',
-      ),
-  })
-
-  .describe(
-    'Rule configuration of `v1.entitlement.balance_threshold.triggered`.',
-  )
-
 export const notificationEventSummaryPaginatedResponse = z
   .object({
     data: z.array(notificationEventSummary),
@@ -7134,6 +6862,26 @@ export const notificationEventChannelDeliveryStatus = z
       .describe('The delivery attempts made so far.'),
   })
   .describe('The delivery of an event to one channel.')
+
+export const entitlementBalanceThresholdTriggeredV1RuleConfig = z
+  .object({
+    thresholds: z
+      .array(notificationBalanceThreshold)
+      .min(1)
+      .max(10)
+      .describe('The thresholds that generate an event when crossed.'),
+    features: z
+      .array(featureReference)
+      .optional()
+
+      .describe(
+        'The features the rule applies to. When omitted, the rule applies to every feature.',
+      ),
+  })
+
+  .describe(
+    'Rule configuration of `v1.entitlement.balance_threshold.triggered`.',
+  )
 
 export const notificationEventV1BillingParty = z
   .object({
@@ -8340,30 +8088,6 @@ export const entitlementAccessQueryResult = z
   })
   .describe('Access evaluation result for a single resolved customer.')
 
-export const notificationRule = z
-  .discriminatedUnion('type', [
-    notificationRuleBalanceThreshold,
-    notificationRuleEntitlementReset,
-    notificationRuleInvoiceCreated,
-    notificationRuleInvoiceUpdated,
-  ])
-
-  .describe(
-    'A notification rule selects the type of event to generate, the conditions specific to that type, and the channels to deliver the events to.',
-  )
-
-export const notificationRuleRequest = z
-  .discriminatedUnion('type', [
-    notificationRuleBalanceThresholdRequest,
-    notificationRuleEntitlementResetRequest,
-    notificationRuleInvoiceCreatedRequest,
-    notificationRuleInvoiceUpdatedRequest,
-  ])
-
-  .describe(
-    "Request body for creating or updating a notification rule. Updates replace the rule's mutable state: omitting `disabled`, `labels`, or `features` resets them to their defaults. The `type` must match the existing rule on update.",
-  )
-
 export const notificationEvent = z
   .object({
     id: ulid,
@@ -9161,13 +8885,6 @@ export const entitlementAccessQueryResponse = z
     meta: cursorMeta,
   })
   .describe('Response of the entitlement access query.')
-
-export const notificationRulePagePaginatedResponse = z
-  .object({
-    data: z.array(notificationRule),
-    meta: paginatedMeta,
-  })
-  .describe('Page paginated response.')
 
 export const notificationEventV1RateCardUsageBasedPrice = z
   .discriminatedUnion('type', [
@@ -12603,31 +12320,21 @@ export const deleteBillingNotificationChannelPathParams = z.object({
 })
 
 export const listBillingNotificationRulesQueryParams = z.object({
-  page: z
-    .object({
-      size: z.coerce
-        .number()
-        .int()
-        .gte(1)
-        .lte(1000)
-        .optional()
-        .describe('The number of items to include per page.'),
-      number: z.coerce
-        .number()
-        .int()
-        .gte(1)
-        .optional()
-        .describe('The page number.'),
-    })
-    .optional()
-    .describe('Determines which page of the collection to retrieve.'),
+  page: cursorPaginationQueryPage.optional(),
   sort: sortQuery.optional(),
+  includeDeleted: z.coerce
+    .boolean()
+    .optional()
+
+    .describe(
+      'Include deleted rules in the response. Deleted rules are excluded by default.',
+    ),
   filter: listNotificationRulesParamsFilter.optional(),
 })
 
 export const listBillingNotificationRulesResponse = z.object({
   data: z.array(notificationRule),
-  meta: paginatedMeta,
+  meta: cursorMeta,
 })
 
 export const createBillingNotificationRuleBody = notificationRuleRequest
@@ -14104,10 +13811,6 @@ export const notificationChannelTypeWire = z
     'The type of a notification channel. Currently the only supported channel type is `webhook`; the domain model anticipates additional channel types (e.g. email, Slack) in the future, so this is modeled as an enum rather than a boolean/constant even though it has a single member today.',
   )
 
-export const notificationBalanceThresholdTypeWire = z
-  .enum(['balance_value', 'usage_percentage', 'usage_value'])
-  .describe('What a balance threshold is measured against.')
-
 export const notificationEventRuleSnapshotWire = z
   .strictObject({
     name: z.string().describe('The user-provided name of the rule.'),
@@ -14492,6 +14195,10 @@ export const subscriptionEditOperationTypeWire = z
   .describe(
     'The type of a subscription edit operation. - `add_item`: Add a rate card to a phase. - `remove_item`: Remove a rate card from a phase. - `add_phase`: Add a new phase to the subscription. - `remove_phase`: Remove a phase from the subscription. - `stretch_phase`: Extend the duration of a phase. - `unschedule_edit`: Discard scheduled edits on the current phase.',
   )
+
+export const notificationBalanceThresholdTypeWire = z
+  .enum(['balance_value', 'usage_percentage', 'usage_value'])
+  .describe('What a balance threshold is measured against.')
 
 export const notificationEventV1MetadataWire = z
   .record(z.string(), z.string())
@@ -15107,18 +14814,6 @@ export const notificationEventV1RuleBalanceThresholdValueTypeWire = z
     'Type of the rule in the balance threshold specification: - `balance_value`: threshold defined by the remaining balance value based on usage and the total of grants in the current usage period - `usage_percentage`: threshold defined by the usage percentage compared to the total of grants in the current usage period - `usage_value`: threshold defined by the usage value in the current usage period - `NUMBER` (**deprecated**): see `usage_value` - `PERCENT` (**deprecated**): see `usage_percentage`',
   )
 
-export const notificationEventTypeWire = z
-  .enum([
-    'entitlements.balance.threshold',
-    'entitlements.reset',
-    'invoice.created',
-    'invoice.updated',
-  ])
-
-  .describe(
-    'The type of a notification event. It determines which payload variant the event carries.',
-  )
-
 export const systemAccountAccessTokenWire = z
   .strictObject({
     type: z.literal('http').describe('Http authentication'),
@@ -15192,6 +14887,36 @@ export const appCustomerDataExternalInvoicingWire = z
     labels: labelsWire.optional(),
   })
   .describe('External invoicing customer data.')
+
+export const notificationRuleRequestWire = z
+  .strictObject({
+    event_type: z
+      .string()
+
+      .describe(
+        'The canonical event type the rule emits, for example `v1.billing.invoice.created`.',
+      ),
+    name: z.string().min(1).max(256).describe('Display name of the rule.'),
+    disabled: z
+      .boolean()
+      .optional()
+
+      .describe(
+        'Whether the rule is disabled. Disabled rules do not generate events.',
+      ),
+    configuration: z
+      .record(z.string(), z.unknown())
+      .optional()
+
+      .describe(
+        'The rule configuration. Its shape is defined by the JSON Schema of the event type; event types without rule configuration take none.',
+      ),
+    labels: labelsWire.optional(),
+  })
+
+  .describe(
+    'Request body for creating or replacing a notification rule. A replace overwrites every field rather than merging: omitted `disabled`, `configuration` and `labels` reset to their defaults, and changing `event_type` together with `configuration` moves the rule to another event type.',
+  )
 
 export const createChargeCostBasisDynamicWire = z
   .strictObject({
@@ -15823,12 +15548,6 @@ export const updateResourceReferenceWire = z
   })
   .describe('TaxCode reference.')
 
-export const notificationChannelReferenceWire = z
-  .strictObject({
-    id: ulidWire,
-  })
-  .describe('NotificationChannel reference.')
-
 export const resendBillingNotificationEventRequestWire = z
   .strictObject({
     channel_ids: z
@@ -16136,6 +15855,51 @@ export const featureCostQueryRowWire = z
       ),
   })
   .describe('A row in the result of a feature cost query.')
+
+export const notificationRuleWire = z
+  .strictObject({
+    id: ulidWire,
+    event_type: z
+      .string()
+
+      .describe(
+        'The canonical event type the rule emits, for example `v1.billing.invoice.created`.',
+      ),
+    name: z.string().describe('Display name of the rule.'),
+    disabled: z
+      .boolean()
+
+      .describe(
+        'Whether the rule is disabled. Disabled rules do not generate events.',
+      ),
+    configuration: z
+      .record(z.string(), z.unknown())
+
+      .describe(
+        'The rule configuration. Its shape is defined by the JSON Schema of the event type.',
+      ),
+    revision: z.coerce
+      .bigint()
+      .gte(-9223372036854775808n)
+      .lte(9223372036854775807n)
+
+      .describe(
+        'The revision of the rule. It increases on every replace, so the rule snapshot of an event tells which configuration produced it.',
+      ),
+    labels: labelsWire.optional(),
+    created_at: dateTimeWire,
+    updated_at: dateTimeWire,
+    deleted_at: dateTimeWire
+      .nullable()
+
+      .describe(
+        'An ISO-8601 timestamp representation of entity deletion date. Null while the rule is not deleted.',
+      ),
+  })
+
+  .describe(
+    'A notification rule tells a domain worker when to emit events of one event type. It has no channels: channels subscribe to event types through their filters.',
+  )
 
 export const resourceWire = z
   .strictObject({
@@ -17399,16 +17163,6 @@ export const updateBillingNotificationChannelRequestWire = z
     "Request body for updating a notification channel. Updates replace the channel's mutable state rather than merging it: `type`, `name`, and `url` must always be provided, and omitting `disabled`, `labels`, or `custom_headers` resets them to their defaults (enabled, no labels, no custom headers). `signing_secret` is the one exception: omitting it keeps the channel's current signing secret instead of clearing the credential.",
   )
 
-export const notificationBalanceThresholdWire = z
-  .strictObject({
-    type: notificationBalanceThresholdTypeWire,
-    value: z.number().describe('The threshold value.'),
-  })
-
-  .describe(
-    'A balance threshold of a notification rule. Crossing it generates an `entitlements.balance.threshold` event.',
-  )
-
 export const notificationEventSummaryWire = z
   .strictObject({
     id: ulidWire,
@@ -17452,6 +17206,16 @@ export const notificationEventChannelDeliveryAttemptWire = z
       ),
   })
   .describe('A delivery attempt of an event to a channel.')
+
+export const notificationBalanceThresholdWire = z
+  .strictObject({
+    type: notificationBalanceThresholdTypeWire,
+    value: z.number().describe('The threshold value.'),
+  })
+
+  .describe(
+    'A balance threshold of a notification rule. Crossing it generates an `entitlements.balance.threshold` event.',
+  )
 
 export const notificationEventV1BillingPartyTaxIdentityWire = z
   .strictObject({
@@ -18470,221 +18234,6 @@ export const updateTaxCodeConfigWire = z
     'Tax configuration for a billable resource. Applies a tax code and tax behavior to the resulting invoice line items. When not set, the applicable default is used: the billing profile default tax configuration, then the organization default tax code.',
   )
 
-export const notificationRuleEntitlementResetWire = z
-  .strictObject({
-    id: ulidWire,
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    labels: labelsWire.optional(),
-    created_at: dateTimeWire,
-    updated_at: dateTimeWire,
-    deleted_at: dateTimeWire.optional(),
-    type: z
-      .literal('entitlements.reset')
-
-      .describe(
-        'The type of event the rule generates. Immutable after creation.',
-      ),
-    disabled: z
-      .boolean()
-      .optional()
-
-      .describe(
-        'Whether the rule is disabled. Disabled rules do not generate events.',
-      ),
-    channels: z
-      .array(notificationChannelReferenceWire)
-      .max(5)
-
-      .describe(
-        'The channels the rule delivers its events to. At least one and at most five channels are required. Responses omit channels that have since been disabled or deleted.',
-      ),
-    features: z
-      .array(featureReferenceWire)
-      .optional()
-
-      .describe(
-        'The features the rule applies to. When omitted, the rule applies to every feature.',
-      ),
-  })
-
-  .describe(
-    'A rule that generates an event when an entitlement usage period is reset.',
-  )
-
-export const notificationRuleInvoiceCreatedWire = z
-  .strictObject({
-    id: ulidWire,
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    labels: labelsWire.optional(),
-    created_at: dateTimeWire,
-    updated_at: dateTimeWire,
-    deleted_at: dateTimeWire.optional(),
-    type: z
-      .literal('invoice.created')
-
-      .describe(
-        'The type of event the rule generates. Immutable after creation.',
-      ),
-    disabled: z
-      .boolean()
-      .optional()
-
-      .describe(
-        'Whether the rule is disabled. Disabled rules do not generate events.',
-      ),
-    channels: z
-      .array(notificationChannelReferenceWire)
-      .max(5)
-
-      .describe(
-        'The channels the rule delivers its events to. At least one and at most five channels are required. Responses omit channels that have since been disabled or deleted.',
-      ),
-  })
-  .describe('A rule that generates an event when an invoice is created.')
-
-export const notificationRuleInvoiceUpdatedWire = z
-  .strictObject({
-    id: ulidWire,
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    labels: labelsWire.optional(),
-    created_at: dateTimeWire,
-    updated_at: dateTimeWire,
-    deleted_at: dateTimeWire.optional(),
-    type: z
-      .literal('invoice.updated')
-
-      .describe(
-        'The type of event the rule generates. Immutable after creation.',
-      ),
-    disabled: z
-      .boolean()
-      .optional()
-
-      .describe(
-        'Whether the rule is disabled. Disabled rules do not generate events.',
-      ),
-    channels: z
-      .array(notificationChannelReferenceWire)
-      .max(5)
-
-      .describe(
-        'The channels the rule delivers its events to. At least one and at most five channels are required. Responses omit channels that have since been disabled or deleted.',
-      ),
-  })
-  .describe('A rule that generates an event when an invoice is updated.')
-
-export const notificationRuleEntitlementResetRequestWire = z
-  .strictObject({
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    labels: labelsWire.optional(),
-    type: z
-      .literal('entitlements.reset')
-
-      .describe(
-        'The type of event the rule generates. Immutable after creation.',
-      ),
-    disabled: z
-      .boolean()
-      .optional()
-
-      .describe(
-        'Whether the rule is disabled. Disabled rules do not generate events.',
-      ),
-    channels: z
-      .array(notificationChannelReferenceWire)
-      .max(5)
-
-      .describe(
-        'The channels the rule delivers its events to. At least one and at most five channels are required. Responses omit channels that have since been disabled or deleted.',
-      ),
-    features: z
-      .array(featureReferenceWire)
-      .optional()
-
-      .describe(
-        'The features the rule applies to. When omitted, the rule applies to every feature.',
-      ),
-  })
-  .describe('Request body for an entitlement reset rule.')
-
-export const notificationRuleInvoiceCreatedRequestWire = z
-  .strictObject({
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    labels: labelsWire.optional(),
-    type: z
-      .literal('invoice.created')
-
-      .describe(
-        'The type of event the rule generates. Immutable after creation.',
-      ),
-    disabled: z
-      .boolean()
-      .optional()
-
-      .describe(
-        'Whether the rule is disabled. Disabled rules do not generate events.',
-      ),
-    channels: z
-      .array(notificationChannelReferenceWire)
-      .max(5)
-
-      .describe(
-        'The channels the rule delivers its events to. At least one and at most five channels are required. Responses omit channels that have since been disabled or deleted.',
-      ),
-  })
-  .describe('Request body for an invoice created rule.')
-
-export const notificationRuleInvoiceUpdatedRequestWire = z
-  .strictObject({
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    labels: labelsWire.optional(),
-    type: z
-      .literal('invoice.updated')
-
-      .describe(
-        'The type of event the rule generates. Immutable after creation.',
-      ),
-    disabled: z
-      .boolean()
-      .optional()
-
-      .describe(
-        'Whether the rule is disabled. Disabled rules do not generate events.',
-      ),
-    channels: z
-      .array(notificationChannelReferenceWire)
-      .max(5)
-
-      .describe(
-        'The channels the rule delivers its events to. At least one and at most five channels are required. Responses omit channels that have since been disabled or deleted.',
-      ),
-  })
-  .describe('Request body for an invoice updated rule.')
-
 export const listEventsParamsFilterWire = z
   .strictObject({
     id: stringFieldFilterWire.optional(),
@@ -18745,11 +18294,10 @@ export const listNotificationRulesParamsFilterWire = z
   .strictObject({
     id: ulidFieldFilterWire.optional(),
     name: stringFieldFilterWire.optional(),
-    type: stringFieldFilterExactWire.optional(),
+    event_type: stringFieldFilterExactWire.optional(),
     disabled: booleanFieldFilterWire.optional(),
     created_at: dateTimeFieldFilterWire.optional(),
     updated_at: dateTimeFieldFilterWire.optional(),
-    channel_id: ulidFieldFilterWire.optional(),
   })
   .describe('Filter options for listing notification rules.')
 
@@ -18958,6 +18506,13 @@ export const featureCostQueryResultWire = z
     data: z.array(featureCostQueryRowWire).describe('The cost data rows.'),
   })
   .describe('Result of a feature cost query.')
+
+export const notificationRulePaginatedResponseWire = z
+  .strictObject({
+    data: z.array(notificationRuleWire),
+    meta: cursorMetaWire,
+  })
+  .describe('Cursor paginated response.')
 
 export const notificationEventTypeSummaryPaginatedResponseWire = z
   .strictObject({
@@ -19674,119 +19229,6 @@ export const notificationChannelPagePaginatedResponseWire = z
   })
   .describe('Page paginated response.')
 
-export const notificationRuleBalanceThresholdWire = z
-  .strictObject({
-    id: ulidWire,
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    labels: labelsWire.optional(),
-    created_at: dateTimeWire,
-    updated_at: dateTimeWire,
-    deleted_at: dateTimeWire.optional(),
-    type: z
-      .literal('entitlements.balance.threshold')
-
-      .describe(
-        'The type of event the rule generates. Immutable after creation.',
-      ),
-    disabled: z
-      .boolean()
-      .optional()
-
-      .describe(
-        'Whether the rule is disabled. Disabled rules do not generate events.',
-      ),
-    channels: z
-      .array(notificationChannelReferenceWire)
-      .max(5)
-
-      .describe(
-        'The channels the rule delivers its events to. At least one and at most five channels are required. Responses omit channels that have since been disabled or deleted.',
-      ),
-    thresholds: z
-      .array(notificationBalanceThresholdWire)
-      .min(1)
-      .max(10)
-      .describe('The thresholds that generate an event when crossed.'),
-    features: z
-      .array(featureReferenceWire)
-      .optional()
-
-      .describe(
-        'The features the rule applies to. When omitted, the rule applies to every feature.',
-      ),
-  })
-
-  .describe(
-    'A rule that generates an event when an entitlement balance crosses one of its thresholds.',
-  )
-
-export const notificationRuleBalanceThresholdRequestWire = z
-  .strictObject({
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    labels: labelsWire.optional(),
-    type: z
-      .literal('entitlements.balance.threshold')
-
-      .describe(
-        'The type of event the rule generates. Immutable after creation.',
-      ),
-    disabled: z
-      .boolean()
-      .optional()
-
-      .describe(
-        'Whether the rule is disabled. Disabled rules do not generate events.',
-      ),
-    channels: z
-      .array(notificationChannelReferenceWire)
-      .max(5)
-
-      .describe(
-        'The channels the rule delivers its events to. At least one and at most five channels are required. Responses omit channels that have since been disabled or deleted.',
-      ),
-    thresholds: z
-      .array(notificationBalanceThresholdWire)
-      .min(1)
-      .max(10)
-      .describe('The thresholds that generate an event when crossed.'),
-    features: z
-      .array(featureReferenceWire)
-      .optional()
-
-      .describe(
-        'The features the rule applies to. When omitted, the rule applies to every feature.',
-      ),
-  })
-  .describe('Request body for a balance threshold rule.')
-
-export const entitlementBalanceThresholdTriggeredV1RuleConfigWire = z
-  .strictObject({
-    thresholds: z
-      .array(notificationBalanceThresholdWire)
-      .min(1)
-      .max(10)
-      .describe('The thresholds that generate an event when crossed.'),
-    features: z
-      .array(featureReferenceWire)
-      .optional()
-
-      .describe(
-        'The features the rule applies to. When omitted, the rule applies to every feature.',
-      ),
-  })
-
-  .describe(
-    'Rule configuration of `v1.entitlement.balance_threshold.triggered`.',
-  )
-
 export const notificationEventSummaryPaginatedResponseWire = z
   .strictObject({
     data: z.array(notificationEventSummaryWire),
@@ -19824,6 +19266,26 @@ export const notificationEventChannelDeliveryStatusWire = z
       .describe('The delivery attempts made so far.'),
   })
   .describe('The delivery of an event to one channel.')
+
+export const entitlementBalanceThresholdTriggeredV1RuleConfigWire = z
+  .strictObject({
+    thresholds: z
+      .array(notificationBalanceThresholdWire)
+      .min(1)
+      .max(10)
+      .describe('The thresholds that generate an event when crossed.'),
+    features: z
+      .array(featureReferenceWire)
+      .optional()
+
+      .describe(
+        'The features the rule applies to. When omitted, the rule applies to every feature.',
+      ),
+  })
+
+  .describe(
+    'Rule configuration of `v1.entitlement.balance_threshold.triggered`.',
+  )
 
 export const notificationEventV1BillingPartyWire = z
   .strictObject({
@@ -21040,30 +20502,6 @@ export const entitlementAccessQueryResultWire = z
   })
   .describe('Access evaluation result for a single resolved customer.')
 
-export const notificationRuleWire = z
-  .discriminatedUnion('type', [
-    notificationRuleBalanceThresholdWire,
-    notificationRuleEntitlementResetWire,
-    notificationRuleInvoiceCreatedWire,
-    notificationRuleInvoiceUpdatedWire,
-  ])
-
-  .describe(
-    'A notification rule selects the type of event to generate, the conditions specific to that type, and the channels to deliver the events to.',
-  )
-
-export const notificationRuleRequestWire = z
-  .discriminatedUnion('type', [
-    notificationRuleBalanceThresholdRequestWire,
-    notificationRuleEntitlementResetRequestWire,
-    notificationRuleInvoiceCreatedRequestWire,
-    notificationRuleInvoiceUpdatedRequestWire,
-  ])
-
-  .describe(
-    "Request body for creating or updating a notification rule. Updates replace the rule's mutable state: omitting `disabled`, `labels`, or `features` resets them to their defaults. The `type` must match the existing rule on update.",
-  )
-
 export const notificationEventWire = z
   .strictObject({
     id: ulidWire,
@@ -21912,13 +21350,6 @@ export const entitlementAccessQueryResponseWire = z
     meta: cursorMetaWire,
   })
   .describe('Response of the entitlement access query.')
-
-export const notificationRulePagePaginatedResponseWire = z
-  .strictObject({
-    data: z.array(notificationRuleWire),
-    meta: paginatedMetaWire,
-  })
-  .describe('Page paginated response.')
 
 export const notificationEventV1RateCardUsageBasedPriceWire = z
   .discriminatedUnion('type', [
@@ -25553,37 +24984,27 @@ export const deleteBillingNotificationChannelPathParamsWire = z.object({
 })
 
 export const listBillingNotificationRulesQueryParamsWire = z.object({
-  page: z
-    .strictObject({
-      size: z.coerce
-        .number()
-        .int()
-        .gte(1)
-        .lte(1000)
-        .optional()
-        .describe('The number of items to include per page.'),
-      number: z.coerce
-        .number()
-        .int()
-        .gte(1)
-        .optional()
-        .describe('The page number.'),
-    })
-    .optional()
-    .describe('Determines which page of the collection to retrieve.'),
+  page: cursorPaginationQueryPageWire.optional(),
   sort: z
     .string()
     .optional()
 
     .describe(
-      'Sort notification rules returned in the response. Supported sort attributes are: - `id` (default) - `type` - `created_at` - `updated_at` The `asc` suffix is optional as the default sort order is ascending. The `desc` suffix is used to specify a descending order.',
+      'Sort notification rules returned in the response. The only supported sort attribute is `created_at`; any other attribute is rejected with `400`. Results are ordered by `created_at`, then by `id` in the same direction, so the order is stable across pages. Without `sort`, notification rules are returned oldest first (`created_at asc`). With `sort=created_at`, the order is ascending unless the `desc` suffix is given, for example `sort=created_at desc`. Cursors are relative to the requested order: send them back with the same `sort`.',
+    ),
+  include_deleted: z.coerce
+    .boolean()
+    .optional()
+
+    .describe(
+      'Include deleted rules in the response. Deleted rules are excluded by default.',
     ),
   filter: listNotificationRulesParamsFilterWire.optional(),
 })
 
 export const listBillingNotificationRulesResponseWire = z.strictObject({
   data: z.array(notificationRuleWire),
-  meta: paginatedMetaWire,
+  meta: cursorMetaWire,
 })
 
 export const createBillingNotificationRuleBodyWire = notificationRuleRequestWire

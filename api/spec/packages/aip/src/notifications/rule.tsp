@@ -1,8 +1,8 @@
+import "@typespec/openapi";
 import "../shared/index.tsp";
-import "../features/index.tsp";
-import "./channel.tsp";
-import "./event.tsp";
 import "./legacy-v1-event-types.tsp";
+
+using TypeSpec.OpenAPI;
 
 namespace Notifications;
 
@@ -46,128 +46,119 @@ model NotificationBalanceThreshold {
   value: float64;
 }
 
+// Not built on Shared.Resource: that template adds `description` and an optional
+// `deleted_at`, while this resource has neither a description nor an omittable
+// deletion time. Replace is a full PUT, so it has its own request model instead of
+// the Create/Update lifecycle split, and `deleted_at` is required and nullable.
 /**
- * The fields shared by every notification rule type.
+ * A notification rule tells a domain worker when to emit events of one event type.
+ * It has no channels: channels subscribe to event types through their filters.
  */
-model NotificationRuleBase<T extends NotificationEventType> {
-  ...OmitProperties<Shared.Resource, "description">;
+@friendlyName("BillingNotificationRule")
+model NotificationRule {
+  /**
+   * The unique identifier of the rule.
+   */
+  @visibility(Lifecycle.Read)
+  id: Shared.ULID;
 
   /**
-   * The type of event the rule generates. Immutable after creation.
+   * The canonical event type the rule emits, for example
+   * `v1.billing.invoice.created`.
    */
-  @visibility(Lifecycle.Read, Lifecycle.Create, Lifecycle.Update)
-  type: T;
+  @visibility(Lifecycle.Read)
+  event_type: string;
+
+  /**
+   * Display name of the rule.
+   */
+  @visibility(Lifecycle.Read)
+  name: string;
 
   /**
    * Whether the rule is disabled. Disabled rules do not generate events.
    */
-  @visibility(Lifecycle.Read, Lifecycle.Create, Lifecycle.Update)
+  @visibility(Lifecycle.Read)
+  disabled: boolean;
+
+  /**
+   * The rule configuration. Its shape is defined by the JSON Schema of the event
+   * type.
+   */
+  @visibility(Lifecycle.Read)
+  @extension("x-go-type", "json.RawMessage")
+  configuration: Record<unknown>;
+
+  /**
+   * The revision of the rule. It increases on every replace, so the rule snapshot of
+   * an event tells which configuration produced it.
+   */
+  @visibility(Lifecycle.Read)
+  revision: int64;
+
+  /**
+   * Labels attached to the rule. User labels are stored as written; system
+   * annotations are returned with the `openmeter_` prefix.
+   */
+  @visibility(Lifecycle.Read)
+  labels?: Common.Labels;
+
+  /**
+   * An ISO-8601 timestamp representation of entity creation date.
+   */
+  @visibility(Lifecycle.Read)
+  created_at: Shared.DateTime;
+
+  /**
+   * An ISO-8601 timestamp representation of entity last update date.
+   */
+  @visibility(Lifecycle.Read)
+  updated_at: Shared.DateTime;
+
+  /**
+   * An ISO-8601 timestamp representation of entity deletion date. Null while the
+   * rule is not deleted.
+   */
+  @visibility(Lifecycle.Read)
+  deleted_at: Shared.DateTime | null;
+}
+
+/**
+ * Request body for creating or replacing a notification rule. A replace overwrites
+ * every field rather than merging: omitted `disabled`, `configuration` and
+ * `labels` reset to their defaults, and changing `event_type` together with
+ * `configuration` moves the rule to another event type.
+ */
+@friendlyName("BillingNotificationRuleRequest")
+model NotificationRuleRequest {
+  /**
+   * The canonical event type the rule emits, for example
+   * `v1.billing.invoice.created`.
+   */
+  event_type: string;
+
+  /**
+   * Display name of the rule.
+   */
+  @minLength(1)
+  @maxLength(256)
+  name: string;
+
+  /**
+   * Whether the rule is disabled. Disabled rules do not generate events.
+   */
   disabled?: boolean = false;
 
   /**
-   * The channels the rule delivers its events to. At least one and at most five
-   * channels are required. Responses omit channels that have since been disabled or
-   * deleted.
+   * The rule configuration. Its shape is defined by the JSON Schema of the event
+   * type; event types without rule configuration take none.
    */
-  @visibility(Lifecycle.Read, Lifecycle.Create, Lifecycle.Update)
-  @maxItems(5)
-  channels: Array<Shared.ResourceReference<NotificationChannel>>;
-}
+  @extension("x-go-type", "json.RawMessage")
+  configuration?: Record<unknown>;
 
-/**
- * A rule that generates an event when an entitlement balance crosses one of its
- * thresholds.
- */
-@friendlyName("BillingNotificationRuleBalanceThreshold")
-model NotificationRuleBalanceThreshold {
-  ...NotificationRuleBase<NotificationEventType.EntitlementsBalanceThreshold>;
-  ...LegacyV1.BalanceThresholdTriggeredV1RuleConfig;
-}
-
-/**
- * A rule that generates an event when an entitlement usage period is reset.
- */
-@friendlyName("BillingNotificationRuleEntitlementReset")
-model NotificationRuleEntitlementReset {
-  ...NotificationRuleBase<NotificationEventType.EntitlementsReset>;
-  ...LegacyV1.UsagePeriodResetV1RuleConfig;
-}
-
-/**
- * A rule that generates an event when an invoice is created.
- */
-@friendlyName("BillingNotificationRuleInvoiceCreated")
-model NotificationRuleInvoiceCreated {
-  ...NotificationRuleBase<NotificationEventType.InvoiceCreated>;
-}
-
-/**
- * A rule that generates an event when an invoice is updated.
- */
-@friendlyName("BillingNotificationRuleInvoiceUpdated")
-model NotificationRuleInvoiceUpdated {
-  ...NotificationRuleBase<NotificationEventType.InvoiceUpdated>;
-}
-
-/**
- * A notification rule selects the type of event to generate, the conditions
- * specific to that type, and the channels to deliver the events to.
- */
-@friendlyName("BillingNotificationRule")
-@discriminated(#{ envelope: "none", discriminatorPropertyName: "type" })
-union NotificationRule {
-  `entitlements.balance.threshold`: NotificationRuleBalanceThreshold,
-  `entitlements.reset`: NotificationRuleEntitlementReset,
-  `invoice.created`: NotificationRuleInvoiceCreated,
-  `invoice.updated`: NotificationRuleInvoiceUpdated,
-}
-
-/**
- * Request body for a balance threshold rule.
- */
-@withVisibility(Lifecycle.Create, Lifecycle.Update)
-@friendlyName("BillingNotificationRuleBalanceThresholdRequest")
-model NotificationRuleBalanceThresholdRequest {
-  ...NotificationRuleBalanceThreshold;
-}
-
-/**
- * Request body for an entitlement reset rule.
- */
-@withVisibility(Lifecycle.Create, Lifecycle.Update)
-@friendlyName("BillingNotificationRuleEntitlementResetRequest")
-model NotificationRuleEntitlementResetRequest {
-  ...NotificationRuleEntitlementReset;
-}
-
-/**
- * Request body for an invoice created rule.
- */
-@withVisibility(Lifecycle.Create, Lifecycle.Update)
-@friendlyName("BillingNotificationRuleInvoiceCreatedRequest")
-model NotificationRuleInvoiceCreatedRequest {
-  ...NotificationRuleInvoiceCreated;
-}
-
-/**
- * Request body for an invoice updated rule.
- */
-@withVisibility(Lifecycle.Create, Lifecycle.Update)
-@friendlyName("BillingNotificationRuleInvoiceUpdatedRequest")
-model NotificationRuleInvoiceUpdatedRequest {
-  ...NotificationRuleInvoiceUpdated;
-}
-
-/**
- * Request body for creating or updating a notification rule. Updates replace the
- * rule's mutable state: omitting `disabled`, `labels`, or `features` resets them
- * to their defaults. The `type` must match the existing rule on update.
- */
-@friendlyName("BillingNotificationRuleRequest")
-@discriminated(#{ envelope: "none", discriminatorPropertyName: "type" })
-union NotificationRuleRequest {
-  `entitlements.balance.threshold`: NotificationRuleBalanceThresholdRequest,
-  `entitlements.reset`: NotificationRuleEntitlementResetRequest,
-  `invoice.created`: NotificationRuleInvoiceCreatedRequest,
-  `invoice.updated`: NotificationRuleInvoiceUpdatedRequest,
+  /**
+   * Labels attached to the rule. Keys starting with `openmeter_` are reserved for
+   * the system and ignored.
+   */
+  labels?: Common.Labels;
 }

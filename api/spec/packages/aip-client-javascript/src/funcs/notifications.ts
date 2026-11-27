@@ -262,7 +262,8 @@ export function deleteBillingNotificationChannel(
 /**
  * List notification rules
  *
- * List all notification rules.
+ * List notification rules, by creation time then id. Oldest first unless `sort`
+ * says otherwise.
  *
  * GET /openmeter/notification/rules
  */
@@ -282,6 +283,7 @@ export function listBillingNotificationRules(
       {
         page: req.page,
         sort: encodeSort(req.sort, toSnakeCase),
+        includeDeleted: req.includeDeleted,
         filter: req.filter,
       },
       schemas.listBillingNotificationRulesQueryParams,
@@ -375,9 +377,10 @@ export function getBillingNotificationRule(
 }
 
 /**
- * Update notification rule
+ * Replace notification rule
  *
- * Update a notification rule by id.
+ * Replace a notification rule by id. Every mutable field is replaced and the
+ * revision increases.
  *
  * PUT /openmeter/notification/rules/{notificationRuleId}
  */
@@ -427,7 +430,8 @@ export function updateBillingNotificationRule(
 /**
  * Delete notification rule
  *
- * Delete a notification rule by id.
+ * Delete a notification rule by id. Deletion is soft and does not touch historical
+ * events or channel filters.
  *
  * DELETE /openmeter/notification/rules/{notificationRuleId}
  */

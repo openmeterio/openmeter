@@ -2,11 +2,7 @@
 
 package openmeter
 
-import (
-	"encoding/json"
-	"fmt"
-	"time"
-)
+import "time"
 
 // NotificationChannel create request.
 type CreateNotificationChannelRequest struct {
@@ -31,33 +27,6 @@ type CreateNotificationChannelRequest struct {
 	// most secrets) specifically so clients can retrieve a server-generated value and
 	// verify webhook signatures; handle it with the same care as any other credential.
 	SigningSecret *string `json:"signing_secret,omitempty"`
-}
-
-// A balance threshold of a notification rule. Crossing it generates an
-// `entitlements.balance.threshold` event.
-type NotificationBalanceThreshold struct {
-	// What the threshold value is measured against.
-	Type NotificationBalanceThresholdType `json:"type"`
-	// The threshold value.
-	Value float64 `json:"value"`
-}
-
-// What a balance threshold is measured against.
-type NotificationBalanceThresholdType string
-
-const (
-	NotificationBalanceThresholdTypeBalanceValue    NotificationBalanceThresholdType = "balance_value"
-	NotificationBalanceThresholdTypeUsagePercentage NotificationBalanceThresholdType = "usage_percentage"
-	NotificationBalanceThresholdTypeUsageValue      NotificationBalanceThresholdType = "usage_value"
-)
-
-func (value NotificationBalanceThresholdType) Valid() bool {
-	switch value {
-	case NotificationBalanceThresholdTypeBalanceValue, NotificationBalanceThresholdTypeUsagePercentage, NotificationBalanceThresholdTypeUsageValue:
-		return true
-	default:
-		return false
-	}
 }
 
 // A notification channel delivers notification events, such as entitlement balance
@@ -98,11 +67,6 @@ type NotificationChannel struct {
 type NotificationChannelPagePaginatedResponse struct {
 	Data []NotificationChannel `json:"data"`
 	Meta PaginatedMeta         `json:"meta"`
-}
-
-// NotificationChannel reference.
-type NotificationChannelReference struct {
-	ID string `json:"id"`
 }
 
 // The type of a notification channel.
@@ -261,26 +225,6 @@ type NotificationEventSummaryPaginatedResponse struct {
 	Meta CursorMeta                 `json:"meta"`
 }
 
-// The type of a notification event. It determines which payload variant the event
-// carries.
-type NotificationEventType string
-
-const (
-	NotificationEventTypeEntitlementsBalanceThreshold NotificationEventType = "entitlements.balance.threshold"
-	NotificationEventTypeEntitlementsReset            NotificationEventType = "entitlements.reset"
-	NotificationEventTypeInvoiceCreated               NotificationEventType = "invoice.created"
-	NotificationEventTypeInvoiceUpdated               NotificationEventType = "invoice.updated"
-)
-
-func (value NotificationEventType) Valid() bool {
-	switch value {
-	case NotificationEventTypeEntitlementsBalanceThreshold, NotificationEventTypeEntitlementsReset, NotificationEventTypeInvoiceCreated, NotificationEventTypeInvoiceUpdated:
-		return true
-	default:
-		return false
-	}
-}
-
 // A notification event type with the JSON Schemas of its contract.
 type NotificationEventTypeDefinition struct {
 	// The canonical event type, `v<version>.<name>`, for example
@@ -317,452 +261,60 @@ type NotificationEventTypeSummaryPaginatedResponse struct {
 	Meta CursorMeta                     `json:"meta"`
 }
 
-// A notification rule selects the type of event to generate, the conditions
-// specific to that type, and the channels to deliver the events to.
-//
-// NotificationRule is a JSON-preserving tagged union: its zero value marshals as JSON null, and values must be built with the NotificationRuleFrom* constructors.
-// The exported Type field is decode-side metadata; MarshalJSON round-trips the original payload and ignores writes to it.
+// A notification rule tells a domain worker when to emit events of one event type.
+// It has no channels: channels subscribe to event types through their filters.
 type NotificationRule struct {
-	Type string `json:"type"`
-	raw  json.RawMessage
-}
-
-func (u *NotificationRule) UnmarshalJSON(data []byte) error {
-	u.raw = append([]byte(nil), data...)
-	if string(data) == "null" {
-		u.Type = ""
-		return nil
-	}
-
-	var envelope struct {
-		Value string `json:"type"`
-	}
-	if err := json.Unmarshal(data, &envelope); err != nil {
-		return err
-	}
-	u.Type = envelope.Value
-	return nil
-}
-
-func (u NotificationRule) MarshalJSON() ([]byte, error) {
-	if len(u.raw) == 0 {
-		return []byte("null"), nil
-	}
-	return append([]byte(nil), u.raw...), nil
-}
-
-func (u NotificationRule) AsNotificationRuleBalanceThreshold() (*NotificationRuleBalanceThreshold, error) {
-	if u.Type != "entitlements.balance.threshold" {
-		return nil, fmt.Errorf("NotificationRule: expected type %q, got %q", "entitlements.balance.threshold", u.Type)
-	}
-	var value NotificationRuleBalanceThreshold
-	if err := json.Unmarshal(u.raw, &value); err != nil {
-		return nil, err
-	}
-	return &value, nil
-}
-
-func NotificationRuleFromNotificationRuleBalanceThreshold(value NotificationRuleBalanceThreshold) (NotificationRule, error) {
-	value.Type = "entitlements.balance.threshold"
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return NotificationRule{}, err
-	}
-	var result NotificationRule
-	if err := result.UnmarshalJSON(raw); err != nil {
-		return NotificationRule{}, err
-	}
-	return result, nil
-}
-
-func (u NotificationRule) AsNotificationRuleEntitlementReset() (*NotificationRuleEntitlementReset, error) {
-	if u.Type != "entitlements.reset" {
-		return nil, fmt.Errorf("NotificationRule: expected type %q, got %q", "entitlements.reset", u.Type)
-	}
-	var value NotificationRuleEntitlementReset
-	if err := json.Unmarshal(u.raw, &value); err != nil {
-		return nil, err
-	}
-	return &value, nil
-}
-
-func NotificationRuleFromNotificationRuleEntitlementReset(value NotificationRuleEntitlementReset) (NotificationRule, error) {
-	value.Type = "entitlements.reset"
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return NotificationRule{}, err
-	}
-	var result NotificationRule
-	if err := result.UnmarshalJSON(raw); err != nil {
-		return NotificationRule{}, err
-	}
-	return result, nil
-}
-
-func (u NotificationRule) AsNotificationRuleInvoiceCreated() (*NotificationRuleInvoiceCreated, error) {
-	if u.Type != "invoice.created" {
-		return nil, fmt.Errorf("NotificationRule: expected type %q, got %q", "invoice.created", u.Type)
-	}
-	var value NotificationRuleInvoiceCreated
-	if err := json.Unmarshal(u.raw, &value); err != nil {
-		return nil, err
-	}
-	return &value, nil
-}
-
-func NotificationRuleFromNotificationRuleInvoiceCreated(value NotificationRuleInvoiceCreated) (NotificationRule, error) {
-	value.Type = "invoice.created"
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return NotificationRule{}, err
-	}
-	var result NotificationRule
-	if err := result.UnmarshalJSON(raw); err != nil {
-		return NotificationRule{}, err
-	}
-	return result, nil
-}
-
-func (u NotificationRule) AsNotificationRuleInvoiceUpdated() (*NotificationRuleInvoiceUpdated, error) {
-	if u.Type != "invoice.updated" {
-		return nil, fmt.Errorf("NotificationRule: expected type %q, got %q", "invoice.updated", u.Type)
-	}
-	var value NotificationRuleInvoiceUpdated
-	if err := json.Unmarshal(u.raw, &value); err != nil {
-		return nil, err
-	}
-	return &value, nil
-}
-
-func NotificationRuleFromNotificationRuleInvoiceUpdated(value NotificationRuleInvoiceUpdated) (NotificationRule, error) {
-	value.Type = "invoice.updated"
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return NotificationRule{}, err
-	}
-	var result NotificationRule
-	if err := result.UnmarshalJSON(raw); err != nil {
-		return NotificationRule{}, err
-	}
-	return result, nil
-}
-
-// A rule that generates an event when an entitlement balance crosses one of its
-// thresholds.
-type NotificationRuleBalanceThreshold struct {
+	// The unique identifier of the rule.
 	ID string `json:"id"`
-	// Display name of the resource.
-	//
-	// Between 1 and 256 characters.
-	Name   string            `json:"name"`
+	// The canonical event type the rule emits, for example
+	// `v1.billing.invoice.created`.
+	EventType string `json:"event_type"`
+	// Display name of the rule.
+	Name string `json:"name"`
+	// Whether the rule is disabled. Disabled rules do not generate events.
+	Disabled bool `json:"disabled"`
+	// The rule configuration. Its shape is defined by the JSON Schema of the event
+	// type.
+	Configuration map[string]any `json:"configuration"`
+	// The revision of the rule. It increases on every replace, so the rule snapshot of
+	// an event tells which configuration produced it.
+	Revision int64 `json:"revision"`
+	// Labels attached to the rule. User labels are stored as written; system
+	// annotations are returned with the `openmeter_` prefix.
 	Labels map[string]string `json:"labels,omitempty"`
 	// An ISO-8601 timestamp representation of entity creation date.
 	CreatedAt time.Time `json:"created_at"`
 	// An ISO-8601 timestamp representation of entity last update date.
 	UpdatedAt time.Time `json:"updated_at"`
-	// An ISO-8601 timestamp representation of entity deletion date.
-	DeletedAt *time.Time `json:"deleted_at,omitempty"`
-	// The type of event the rule generates. Immutable after creation.
-	Type NotificationEventType `json:"type"`
-	// Whether the rule is disabled. Disabled rules do not generate events.
-	Disabled *bool `json:"disabled,omitempty"`
-	// The channels the rule delivers its events to. At least one and at most five
-	// channels are required. Responses omit channels that have since been disabled or
-	// deleted.
-	Channels []NotificationChannelReference `json:"channels"`
-	// The thresholds that generate an event when crossed.
-	Thresholds []NotificationBalanceThreshold `json:"thresholds"`
-	// The features the rule applies to. When omitted, the rule applies to every
-	// feature.
-	Features []FeatureReference `json:"features,omitempty"`
+	// An ISO-8601 timestamp representation of entity deletion date. Null while the
+	// rule is not deleted.
+	DeletedAt Nullable[time.Time] `json:"deleted_at"`
 }
 
-// Request body for a balance threshold rule.
-type NotificationRuleBalanceThresholdRequest struct {
-	// Display name of the resource.
-	//
-	// Between 1 and 256 characters.
-	Name   string             `json:"name"`
-	Labels *map[string]string `json:"labels,omitempty"`
-	// The type of event the rule generates. Immutable after creation.
-	Type NotificationEventType `json:"type"`
-	// Whether the rule is disabled. Disabled rules do not generate events.
-	Disabled *bool `json:"disabled,omitempty"`
-	// The channels the rule delivers its events to. At least one and at most five
-	// channels are required. Responses omit channels that have since been disabled or
-	// deleted.
-	Channels []NotificationChannelReference `json:"channels"`
-	// The thresholds that generate an event when crossed.
-	Thresholds []NotificationBalanceThreshold `json:"thresholds"`
-	// The features the rule applies to. When omitted, the rule applies to every
-	// feature.
-	Features *[]FeatureReference `json:"features,omitempty"`
-}
-
-// A rule that generates an event when an entitlement usage period is reset.
-type NotificationRuleEntitlementReset struct {
-	ID string `json:"id"`
-	// Display name of the resource.
-	//
-	// Between 1 and 256 characters.
-	Name   string            `json:"name"`
-	Labels map[string]string `json:"labels,omitempty"`
-	// An ISO-8601 timestamp representation of entity creation date.
-	CreatedAt time.Time `json:"created_at"`
-	// An ISO-8601 timestamp representation of entity last update date.
-	UpdatedAt time.Time `json:"updated_at"`
-	// An ISO-8601 timestamp representation of entity deletion date.
-	DeletedAt *time.Time `json:"deleted_at,omitempty"`
-	// The type of event the rule generates. Immutable after creation.
-	Type NotificationEventType `json:"type"`
-	// Whether the rule is disabled. Disabled rules do not generate events.
-	Disabled *bool `json:"disabled,omitempty"`
-	// The channels the rule delivers its events to. At least one and at most five
-	// channels are required. Responses omit channels that have since been disabled or
-	// deleted.
-	Channels []NotificationChannelReference `json:"channels"`
-	// The features the rule applies to. When omitted, the rule applies to every
-	// feature.
-	Features []FeatureReference `json:"features,omitempty"`
-}
-
-// Request body for an entitlement reset rule.
-type NotificationRuleEntitlementResetRequest struct {
-	// Display name of the resource.
-	//
-	// Between 1 and 256 characters.
-	Name   string             `json:"name"`
-	Labels *map[string]string `json:"labels,omitempty"`
-	// The type of event the rule generates. Immutable after creation.
-	Type NotificationEventType `json:"type"`
-	// Whether the rule is disabled. Disabled rules do not generate events.
-	Disabled *bool `json:"disabled,omitempty"`
-	// The channels the rule delivers its events to. At least one and at most five
-	// channels are required. Responses omit channels that have since been disabled or
-	// deleted.
-	Channels []NotificationChannelReference `json:"channels"`
-	// The features the rule applies to. When omitted, the rule applies to every
-	// feature.
-	Features *[]FeatureReference `json:"features,omitempty"`
-}
-
-// A rule that generates an event when an invoice is created.
-type NotificationRuleInvoiceCreated struct {
-	ID string `json:"id"`
-	// Display name of the resource.
-	//
-	// Between 1 and 256 characters.
-	Name   string            `json:"name"`
-	Labels map[string]string `json:"labels,omitempty"`
-	// An ISO-8601 timestamp representation of entity creation date.
-	CreatedAt time.Time `json:"created_at"`
-	// An ISO-8601 timestamp representation of entity last update date.
-	UpdatedAt time.Time `json:"updated_at"`
-	// An ISO-8601 timestamp representation of entity deletion date.
-	DeletedAt *time.Time `json:"deleted_at,omitempty"`
-	// The type of event the rule generates. Immutable after creation.
-	Type NotificationEventType `json:"type"`
-	// Whether the rule is disabled. Disabled rules do not generate events.
-	Disabled *bool `json:"disabled,omitempty"`
-	// The channels the rule delivers its events to. At least one and at most five
-	// channels are required. Responses omit channels that have since been disabled or
-	// deleted.
-	Channels []NotificationChannelReference `json:"channels"`
-}
-
-// Request body for an invoice created rule.
-type NotificationRuleInvoiceCreatedRequest struct {
-	// Display name of the resource.
-	//
-	// Between 1 and 256 characters.
-	Name   string             `json:"name"`
-	Labels *map[string]string `json:"labels,omitempty"`
-	// The type of event the rule generates. Immutable after creation.
-	Type NotificationEventType `json:"type"`
-	// Whether the rule is disabled. Disabled rules do not generate events.
-	Disabled *bool `json:"disabled,omitempty"`
-	// The channels the rule delivers its events to. At least one and at most five
-	// channels are required. Responses omit channels that have since been disabled or
-	// deleted.
-	Channels []NotificationChannelReference `json:"channels"`
-}
-
-// A rule that generates an event when an invoice is updated.
-type NotificationRuleInvoiceUpdated struct {
-	ID string `json:"id"`
-	// Display name of the resource.
-	//
-	// Between 1 and 256 characters.
-	Name   string            `json:"name"`
-	Labels map[string]string `json:"labels,omitempty"`
-	// An ISO-8601 timestamp representation of entity creation date.
-	CreatedAt time.Time `json:"created_at"`
-	// An ISO-8601 timestamp representation of entity last update date.
-	UpdatedAt time.Time `json:"updated_at"`
-	// An ISO-8601 timestamp representation of entity deletion date.
-	DeletedAt *time.Time `json:"deleted_at,omitempty"`
-	// The type of event the rule generates. Immutable after creation.
-	Type NotificationEventType `json:"type"`
-	// Whether the rule is disabled. Disabled rules do not generate events.
-	Disabled *bool `json:"disabled,omitempty"`
-	// The channels the rule delivers its events to. At least one and at most five
-	// channels are required. Responses omit channels that have since been disabled or
-	// deleted.
-	Channels []NotificationChannelReference `json:"channels"`
-}
-
-// Request body for an invoice updated rule.
-type NotificationRuleInvoiceUpdatedRequest struct {
-	// Display name of the resource.
-	//
-	// Between 1 and 256 characters.
-	Name   string             `json:"name"`
-	Labels *map[string]string `json:"labels,omitempty"`
-	// The type of event the rule generates. Immutable after creation.
-	Type NotificationEventType `json:"type"`
-	// Whether the rule is disabled. Disabled rules do not generate events.
-	Disabled *bool `json:"disabled,omitempty"`
-	// The channels the rule delivers its events to. At least one and at most five
-	// channels are required. Responses omit channels that have since been disabled or
-	// deleted.
-	Channels []NotificationChannelReference `json:"channels"`
-}
-
-// Page paginated response.
-type NotificationRulePagePaginatedResponse struct {
+// Cursor paginated response.
+type NotificationRulePaginatedResponse struct {
 	Data []NotificationRule `json:"data"`
-	Meta PaginatedMeta      `json:"meta"`
+	Meta CursorMeta         `json:"meta"`
 }
 
-// Request body for creating or updating a notification rule. Updates replace the
-// rule's mutable state: omitting `disabled`, `labels`, or `features` resets them
-// to their defaults. The `type` must match the existing rule on update.
-//
-// NotificationRuleRequest is a JSON-preserving tagged union: its zero value marshals as JSON null, and values must be built with the NotificationRuleRequestFrom* constructors.
-// The exported Type field is decode-side metadata; MarshalJSON round-trips the original payload and ignores writes to it.
+// Request body for creating or replacing a notification rule. A replace overwrites
+// every field rather than merging: omitted `disabled`, `configuration` and
+// `labels` reset to their defaults, and changing `event_type` together with
+// `configuration` moves the rule to another event type.
 type NotificationRuleRequest struct {
-	Type string `json:"type"`
-	raw  json.RawMessage
-}
-
-func (u *NotificationRuleRequest) UnmarshalJSON(data []byte) error {
-	u.raw = append([]byte(nil), data...)
-	if string(data) == "null" {
-		u.Type = ""
-		return nil
-	}
-
-	var envelope struct {
-		Value string `json:"type"`
-	}
-	if err := json.Unmarshal(data, &envelope); err != nil {
-		return err
-	}
-	u.Type = envelope.Value
-	return nil
-}
-
-func (u NotificationRuleRequest) MarshalJSON() ([]byte, error) {
-	if len(u.raw) == 0 {
-		return []byte("null"), nil
-	}
-	return append([]byte(nil), u.raw...), nil
-}
-
-func (u NotificationRuleRequest) AsNotificationRuleBalanceThresholdRequest() (*NotificationRuleBalanceThresholdRequest, error) {
-	if u.Type != "entitlements.balance.threshold" {
-		return nil, fmt.Errorf("NotificationRuleRequest: expected type %q, got %q", "entitlements.balance.threshold", u.Type)
-	}
-	var value NotificationRuleBalanceThresholdRequest
-	if err := json.Unmarshal(u.raw, &value); err != nil {
-		return nil, err
-	}
-	return &value, nil
-}
-
-func NotificationRuleRequestFromNotificationRuleBalanceThresholdRequest(value NotificationRuleBalanceThresholdRequest) (NotificationRuleRequest, error) {
-	value.Type = "entitlements.balance.threshold"
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return NotificationRuleRequest{}, err
-	}
-	var result NotificationRuleRequest
-	if err := result.UnmarshalJSON(raw); err != nil {
-		return NotificationRuleRequest{}, err
-	}
-	return result, nil
-}
-
-func (u NotificationRuleRequest) AsNotificationRuleEntitlementResetRequest() (*NotificationRuleEntitlementResetRequest, error) {
-	if u.Type != "entitlements.reset" {
-		return nil, fmt.Errorf("NotificationRuleRequest: expected type %q, got %q", "entitlements.reset", u.Type)
-	}
-	var value NotificationRuleEntitlementResetRequest
-	if err := json.Unmarshal(u.raw, &value); err != nil {
-		return nil, err
-	}
-	return &value, nil
-}
-
-func NotificationRuleRequestFromNotificationRuleEntitlementResetRequest(value NotificationRuleEntitlementResetRequest) (NotificationRuleRequest, error) {
-	value.Type = "entitlements.reset"
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return NotificationRuleRequest{}, err
-	}
-	var result NotificationRuleRequest
-	if err := result.UnmarshalJSON(raw); err != nil {
-		return NotificationRuleRequest{}, err
-	}
-	return result, nil
-}
-
-func (u NotificationRuleRequest) AsNotificationRuleInvoiceCreatedRequest() (*NotificationRuleInvoiceCreatedRequest, error) {
-	if u.Type != "invoice.created" {
-		return nil, fmt.Errorf("NotificationRuleRequest: expected type %q, got %q", "invoice.created", u.Type)
-	}
-	var value NotificationRuleInvoiceCreatedRequest
-	if err := json.Unmarshal(u.raw, &value); err != nil {
-		return nil, err
-	}
-	return &value, nil
-}
-
-func NotificationRuleRequestFromNotificationRuleInvoiceCreatedRequest(value NotificationRuleInvoiceCreatedRequest) (NotificationRuleRequest, error) {
-	value.Type = "invoice.created"
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return NotificationRuleRequest{}, err
-	}
-	var result NotificationRuleRequest
-	if err := result.UnmarshalJSON(raw); err != nil {
-		return NotificationRuleRequest{}, err
-	}
-	return result, nil
-}
-
-func (u NotificationRuleRequest) AsNotificationRuleInvoiceUpdatedRequest() (*NotificationRuleInvoiceUpdatedRequest, error) {
-	if u.Type != "invoice.updated" {
-		return nil, fmt.Errorf("NotificationRuleRequest: expected type %q, got %q", "invoice.updated", u.Type)
-	}
-	var value NotificationRuleInvoiceUpdatedRequest
-	if err := json.Unmarshal(u.raw, &value); err != nil {
-		return nil, err
-	}
-	return &value, nil
-}
-
-func NotificationRuleRequestFromNotificationRuleInvoiceUpdatedRequest(value NotificationRuleInvoiceUpdatedRequest) (NotificationRuleRequest, error) {
-	value.Type = "invoice.updated"
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return NotificationRuleRequest{}, err
-	}
-	var result NotificationRuleRequest
-	if err := result.UnmarshalJSON(raw); err != nil {
-		return NotificationRuleRequest{}, err
-	}
-	return result, nil
+	// The canonical event type the rule emits, for example
+	// `v1.billing.invoice.created`.
+	EventType string `json:"event_type"`
+	// Display name of the rule.
+	Name string `json:"name"`
+	// Whether the rule is disabled. Disabled rules do not generate events.
+	Disabled *bool `json:"disabled,omitempty"`
+	// The rule configuration. Its shape is defined by the JSON Schema of the event
+	// type; event types without rule configuration take none.
+	Configuration *map[string]any `json:"configuration,omitempty"`
+	// Labels attached to the rule. Keys starting with `openmeter_` are reserved for
+	// the system and ignored.
+	Labels *map[string]string `json:"labels,omitempty"`
 }
 
 // Request body for resending a notification event.

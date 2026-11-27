@@ -5,13 +5,13 @@ import (
 	"net/http"
 
 	"github.com/openmeterio/openmeter/api/v3/apierrors"
-	"github.com/openmeterio/openmeter/openmeter/notification"
 	"github.com/openmeterio/openmeter/pkg/framework/commonhttp"
 	"github.com/openmeterio/openmeter/pkg/framework/transport/httptransport"
+	"github.com/openmeterio/openmeter/pkg/models"
 )
 
 type (
-	DeleteNotificationRuleRequest  = notification.DeleteRuleInput
+	DeleteNotificationRuleRequest  = models.NamespacedID
 	DeleteNotificationRuleResponse = any
 	DeleteNotificationRuleParams   = string
 	DeleteNotificationRuleHandler  = httptransport.HandlerWithArgs[DeleteNotificationRuleRequest, DeleteNotificationRuleResponse, DeleteNotificationRuleParams]
@@ -25,10 +25,7 @@ func (h *handler) DeleteNotificationRule() DeleteNotificationRuleHandler {
 				return DeleteNotificationRuleRequest{}, err
 			}
 
-			return DeleteNotificationRuleRequest{
-				Namespace: ns,
-				ID:        ruleID,
-			}, nil
+			return DeleteNotificationRuleRequest{Namespace: ns, ID: ruleID}, nil
 		},
 		func(ctx context.Context, req DeleteNotificationRuleRequest) (DeleteNotificationRuleResponse, error) {
 			return nil, h.service.DeleteRule(ctx, req)
@@ -38,7 +35,6 @@ func (h *handler) DeleteNotificationRule() DeleteNotificationRuleHandler {
 			h.options,
 			httptransport.WithOperationName("delete-billing-notification-rule"),
 			httptransport.WithErrorEncoder(apierrors.GenericErrorEncoder()),
-			httptransport.WithErrorEncoder(errorEncoder()),
 		)...,
 	)
 }

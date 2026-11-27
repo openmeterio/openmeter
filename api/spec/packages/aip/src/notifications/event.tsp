@@ -3,33 +3,6 @@ import "../shared/index.tsp";
 namespace Notifications;
 
 /**
- * The type of a notification event. It determines which payload variant the event
- * carries.
- */
-@friendlyName("BillingNotificationEventType")
-enum NotificationEventType {
-  /**
-   * A metered entitlement's balance crossed a threshold configured on the rule.
-   */
-  EntitlementsBalanceThreshold: "entitlements.balance.threshold",
-
-  /**
-   * A metered entitlement's usage period was reset.
-   */
-  EntitlementsReset: "entitlements.reset",
-
-  /**
-   * An invoice was created.
-   */
-  InvoiceCreated: "invoice.created",
-
-  /**
-   * An invoice was updated.
-   */
-  InvoiceUpdated: "invoice.updated",
-}
-
-/**
  * The delivery state of a notification event for a single channel.
  */
 @friendlyName("BillingNotificationEventDeliveryState")

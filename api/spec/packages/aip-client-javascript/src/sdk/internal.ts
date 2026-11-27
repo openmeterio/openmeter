@@ -2,7 +2,7 @@
 
 import { type Client } from '../core.js'
 import { unwrap, type RequestOptions } from '../lib/types.js'
-import { paginateCursor, paginatePages } from '../lib/paginate.js'
+import { paginateCursor } from '../lib/paginate.js'
 import { invoiceCustomerCharges } from '../funcs/customers.js'
 import {
   createSubscriptionAddon,
@@ -187,7 +187,8 @@ export class InternalNotifications {
   /**
    * List notification rules
    *
-   * List all notification rules.
+   * List notification rules, by creation time then id. Oldest first unless `sort`
+   * says otherwise.
    *
    * GET /openmeter/notification/rules
    */
@@ -203,7 +204,8 @@ export class InternalNotifications {
   /**
    * List notification rules
    *
-   * List all notification rules.
+   * List notification rules, by creation time then id. Oldest first unless `sort`
+   * says otherwise.
    *
    * Iterates every item across all pages, fetching more as the returned iterable is consumed.
    *
@@ -213,7 +215,7 @@ export class InternalNotifications {
     request?: ListBillingNotificationRulesRequest,
     options?: RequestOptions,
   ): AsyncIterable<NotificationRule> {
-    return paginatePages(
+    return paginateCursor(
       (req, opts) => listBillingNotificationRules(this._client, req, opts),
       request ?? {},
       options,
@@ -253,9 +255,10 @@ export class InternalNotifications {
   }
 
   /**
-   * Update notification rule
+   * Replace notification rule
    *
-   * Update a notification rule by id.
+   * Replace a notification rule by id. Every mutable field is replaced and the
+   * revision increases.
    *
    * PUT /openmeter/notification/rules/{notificationRuleId}
    */
@@ -271,7 +274,8 @@ export class InternalNotifications {
   /**
    * Delete notification rule
    *
-   * Delete a notification rule by id.
+   * Delete a notification rule by id. Deletion is soft and does not touch historical
+   * events or channel filters.
    *
    * DELETE /openmeter/notification/rules/{notificationRuleId}
    */

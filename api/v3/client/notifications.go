@@ -8,6 +8,7 @@ import (
 	"iter"
 	"net/http"
 	"net/url"
+	"strconv"
 )
 
 type NotificationsService struct {
@@ -49,38 +50,41 @@ func (p NotificationChannelListParams) values() url.Values {
 }
 
 type NotificationRuleFilter struct {
-	ID        *StringExactFilter
-	Name      *StringFilter
-	Type      *StringExactFilter
+	ID   *StringExactFilter
+	Name *StringFilter
+	// Filter by the canonical event type, for example `v1.billing.invoice.created`.
+	// Only `eq` and `oeq` are supported.
+	EventType *StringExactFilter
 	Disabled  *BooleanFilter
 	CreatedAt *DateTimeFilter
 	UpdatedAt *DateTimeFilter
-	// Filter by an assigned channel. Matches rules that deliver to at least one of the
-	// given channels. Only `eq` and `oeq` are supported.
-	ChannelID *StringExactFilter
 }
 
 type NotificationRuleListParams struct {
-	Page   *PageParams
-	Sort   *Sort
-	Filter *NotificationRuleFilter
+	Page           *CursorPageParams
+	Sort           *Sort
+	IncludeDeleted *bool
+	Filter         *NotificationRuleFilter
 }
 
 func (p NotificationRuleListParams) values() url.Values {
 	q := url.Values{}
 
-	addPageParams(q, p.Page)
+	addCursorPageParams(q, p.Page)
 
 	addSort(q, "sort", p.Sort)
+
+	if p.IncludeDeleted != nil {
+		q.Set("include_deleted", strconv.FormatBool(*p.IncludeDeleted))
+	}
 
 	if p.Filter != nil {
 		addStringExactFilter(q, "filter[id]", p.Filter.ID)
 		addStringFilter(q, "filter[name]", p.Filter.Name)
-		addStringExactFilter(q, "filter[type]", p.Filter.Type)
+		addStringExactFilter(q, "filter[event_type]", p.Filter.EventType)
 		addBooleanFilter(q, "filter[disabled]", p.Filter.Disabled)
 		addDateTimeFilter(q, "filter[created_at]", p.Filter.CreatedAt)
 		addDateTimeFilter(q, "filter[updated_at]", p.Filter.UpdatedAt)
-		addStringExactFilter(q, "filter[channel_id]", p.Filter.ChannelID)
 	}
 
 	return q
@@ -267,8 +271,9 @@ func (s *NotificationsService) DeleteBillingChannel(ctx context.Context, notific
 	return err
 }
 
-// List all notification rules.
-func (s *NotificationsService) ListBillingRules(ctx context.Context, params NotificationRuleListParams) (*NotificationRulePagePaginatedResponse, error) {
+// List notification rules, by creation time then id. Oldest first unless `sort`
+// says otherwise.
+func (s *NotificationsService) ListBillingRules(ctx context.Context, params NotificationRuleListParams) (*NotificationRulePaginatedResponse, error) {
 	path := "/openmeter/notification/rules"
 
 	req, err := s.client.newRequestWithContentType(ctx, http.MethodGet, path, params.values(), nil, "", "application/json")
@@ -276,7 +281,7 @@ func (s *NotificationsService) ListBillingRules(ctx context.Context, params Noti
 		return nil, err
 	}
 
-	var out NotificationRulePagePaginatedResponse
+	var out NotificationRulePaginatedResponse
 	if err := s.client.doJSON(req, &out); err != nil {
 		return nil, err
 	}
@@ -286,16 +291,16 @@ func (s *NotificationsService) ListBillingRules(ctx context.Context, params Noti
 
 // ListBillingRulesAll returns an iterator over all NotificationRule results, fetching pages of ListBillingRules transparently. Iteration stops at the first error, which is yielded as the second value.
 func (s *NotificationsService) ListBillingRulesAll(ctx context.Context, params NotificationRuleListParams) iter.Seq2[NotificationRule, error] {
-	return paginate(params.Page, func(page, size int) ([]NotificationRule, int, error) {
+	return paginateCursor(params.Page, func(after, before *string, size int) ([]NotificationRule, *string, *string, error) {
 		pageParams := params
-		pageParams.Page = &PageParams{Size: Int(size), Number: Int(page)}
+		pageParams.Page = &CursorPageParams{Size: Int(size), After: after, Before: before}
 
 		resp, err := s.ListBillingRules(ctx, pageParams)
 		if err != nil {
-			return nil, 0, err
+			return nil, nil, nil, err
 		}
 
-		return resp.Data, resp.Meta.Page.Total, nil
+		return resp.Data, String(resp.Meta.Page.Next.GetOrEmpty()), String(resp.Meta.Page.Previous.GetOrEmpty()), nil
 	})
 }
 
@@ -339,7 +344,8 @@ func (s *NotificationsService) GetBillingRule(ctx context.Context, notificationR
 	return &out, nil
 }
 
-// Update a notification rule by id.
+// Replace a notification rule by id. Every mutable field is replaced and the
+// revision increases.
 func (s *NotificationsService) UpdateBillingRule(ctx context.Context, notificationRuleID string, request NotificationRuleRequest) (*NotificationRule, error) {
 	if notificationRuleID == "" {
 		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "notificationRuleID", ErrEmptyID)
@@ -362,7 +368,8 @@ func (s *NotificationsService) UpdateBillingRule(ctx context.Context, notificati
 	return &out, nil
 }
 
-// Delete a notification rule by id.
+// Delete a notification rule by id. Deletion is soft and does not touch historical
+// events or channel filters.
 func (s *NotificationsService) DeleteBillingRule(ctx context.Context, notificationRuleID string) error {
 	if notificationRuleID == "" {
 		return fmt.Errorf("openmeter: %s must not be empty: %w", "notificationRuleID", ErrEmptyID)

@@ -5,7 +5,6 @@ import (
 
 	"github.com/oapi-codegen/nullable"
 
-	apiv1models "github.com/openmeterio/openmeter/api/models"
 	"github.com/openmeterio/openmeter/api/v3/labels"
 	apiv3models "github.com/openmeterio/openmeter/api/v3/models"
 	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
@@ -172,24 +171,6 @@ func toAPIBillingNotificationEventDeliveryState(v v4.EventDeliveryStatusState) (
 		return apiv3models.BillingNotificationEventDeliveryStateResending, nil
 	default:
 		return "", fmt.Errorf("invalid notification event delivery state: %s", v)
-	}
-}
-
-// The stored value is the v1 API model, where `NUMBER` and `PERCENT` are deprecated
-// aliases of `usage_value` and `usage_percentage`. Rules written before the rename
-// must not show the legacy spelling on the v3 rules API.
-func ToAPIBillingNotificationBalanceThresholdType(v apiv1models.NotificationRuleBalanceThresholdValueType) (apiv3models.BillingNotificationBalanceThresholdType, error) {
-	switch v {
-	case apiv1models.NotificationRuleBalanceThresholdValueTypeBalanceValue:
-		return apiv3models.BillingNotificationBalanceThresholdTypeBalanceValue, nil
-	case apiv1models.NotificationRuleBalanceThresholdValueTypeUsagePercentage,
-		apiv1models.NotificationRuleBalanceThresholdValueTypePercent:
-		return apiv3models.BillingNotificationBalanceThresholdTypeUsagePercentage, nil
-	case apiv1models.NotificationRuleBalanceThresholdValueTypeUsageValue,
-		apiv1models.NotificationRuleBalanceThresholdValueTypeNumber:
-		return apiv3models.BillingNotificationBalanceThresholdTypeUsageValue, nil
-	default:
-		return "", fmt.Errorf("invalid notification balance threshold type: %s", v)
 	}
 }
 
