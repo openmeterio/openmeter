@@ -191,6 +191,37 @@ func TestFromMetadataAnnotations(t *testing.T) {
 			wantLabels: &apiv3models.Labels{},
 		},
 		{
+			name:     "annotation bool and numeric values",
+			metadata: nil,
+			annotations: models.Annotations{
+				"flag":     true,
+				"off":      false,
+				"count":    42,
+				"signed":   int64(7),
+				"negative": -7, // dropped: label values cannot start with "-"
+				"size":     uint64(9),
+				"ratio":    1.5,
+				"ratio32":  float32(0.25),
+			},
+			wantLabels: &apiv3models.Labels{
+				"openmeter_flag":    "true",
+				"openmeter_off":     "false",
+				"openmeter_count":   "42",
+				"openmeter_signed":  "7",
+				"openmeter_size":    "9",
+				"openmeter_ratio":   "1.5",
+				"openmeter_ratio32": "0.25",
+			},
+		},
+		{
+			name:     "annotation unsupported value is skipped",
+			metadata: nil,
+			annotations: models.Annotations{
+				"nested": map[string]any{"a": 1},
+			},
+			wantLabels: &apiv3models.Labels{},
+		},
+		{
 			name: "invalid metadata key is skipped",
 			metadata: models.Metadata{
 				"_invalid": "value",

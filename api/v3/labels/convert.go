@@ -4,6 +4,7 @@ import (
 	"encoding"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/samber/lo"
@@ -81,6 +82,32 @@ func FromMetadataAnnotations(metadata models.Metadata, annotations models.Annota
 			}
 
 			val = string(b)
+		case bool:
+			val = strconv.FormatBool(vv)
+		case int:
+			val = strconv.FormatInt(int64(vv), 10)
+		case int8:
+			val = strconv.FormatInt(int64(vv), 10)
+		case int16:
+			val = strconv.FormatInt(int64(vv), 10)
+		case int32:
+			val = strconv.FormatInt(int64(vv), 10)
+		case int64:
+			val = strconv.FormatInt(vv, 10)
+		case uint:
+			val = strconv.FormatUint(uint64(vv), 10)
+		case uint8:
+			val = strconv.FormatUint(uint64(vv), 10)
+		case uint16:
+			val = strconv.FormatUint(uint64(vv), 10)
+		case uint32:
+			val = strconv.FormatUint(uint64(vv), 10)
+		case uint64:
+			val = strconv.FormatUint(vv, 10)
+		case float32:
+			val = strconv.FormatFloat(float64(vv), 'f', -1, 32)
+		case float64:
+			val = strconv.FormatFloat(vv, 'f', -1, 64)
 		}
 
 		if err := ValidateLabel(k, val); err != nil {
