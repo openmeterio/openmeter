@@ -134,6 +134,7 @@ type Config struct {
 	MeterEventService           meterevent.Service
 	Notification                notification.Service
 	NotificationEventRegistry   *notificationv4.EventRegistry
+	NotificationV4Service       notificationv4.Service
 	Plan                        plan.Service
 	PlanAddon                   planaddon.Service
 	PlanSubscriptionService     plansubscription.PlanSubscriptionService
@@ -226,6 +227,10 @@ func (c Config) Validate() error {
 
 	if c.NotificationEventRegistry == nil {
 		return errors.New("notification event registry is required")
+	}
+
+	if c.NotificationV4Service == nil {
+		return errors.New("notification v4 service is required")
 	}
 
 	if c.PlanAddon == nil {

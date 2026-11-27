@@ -38,6 +38,11 @@ var NotificationEventRegistry = wire.NewSet(
 	NewNotificationEventRegistry,
 )
 
+// NotificationV4Service is a wire set for the v4 Notification service.
+var NotificationV4Service = wire.NewSet(
+	NewNotificationV4Service,
+)
+
 // NotificationService is a wire set for the notification service, it can be used at
 // places where only the service is required without svix and event handler.
 var NotificationService = wire.NewSet(
@@ -169,4 +174,10 @@ func NewNotificationEventRegistry(logger *slog.Logger) (*notificationv4.EventReg
 	}
 
 	return registry, nil
+}
+
+// NewNotificationV4Service returns a stand-in until the v4 service exists: every
+// operation returns a not implemented error, so the v3 API answers 501.
+func NewNotificationV4Service() notificationv4.Service {
+	return notificationv4.UnimplementedService{}
 }

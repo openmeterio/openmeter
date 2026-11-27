@@ -162,6 +162,7 @@ func NewServer(config *Config) (*Server, error) {
 		FeatureConnector:            config.RouterConfig.FeatureConnector,
 		NotificationService:         config.RouterConfig.Notification,
 		NotificationEventRegistry:   config.RouterConfig.NotificationEventRegistry,
+		NotificationV4Service:       config.RouterConfig.NotificationV4Service,
 		Middlewares:                 v3Middlewares,
 		PostAuthMiddlewares:         config.PostAuthMiddlewares,
 		ResponseValidation:          config.ResponseValidation,

@@ -89,6 +89,7 @@ type Application struct {
 	NamespaceManager                 *namespace.Manager
 	Notification                     notification.Service
 	NotificationEventRegistry        *notificationv4.EventRegistry
+	NotificationV4Service            notificationv4.Service
 	NotificationEventHandler         notification.EventHandler
 	Plan                             plan.Service
 	PlanAddon                        planaddon.Service
@@ -147,6 +148,7 @@ func initializeApplication(ctx context.Context, conf config.Configuration) (Appl
 		common.NewServerPublisher,
 		common.Notification,
 		common.NotificationEventRegistry,
+		common.NotificationV4Service,
 		common.Streaming,
 		common.Portal,
 		common.ProductCatalog,

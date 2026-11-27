@@ -255,7 +255,7 @@ func TestWebhookChannel(t *testing.T) {
 			// Then channel fields and configuration are retained.
 			require.Equal(t, *channel, decoded)
 
-			var typedChannel v4.Channel = channel
+			var typedChannel v4.TypedChannel = channel
 
 			require.Equal(t, v4.ChannelTypeWebhook, typedChannel.ChannelType())
 

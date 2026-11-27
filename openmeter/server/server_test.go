@@ -917,6 +917,7 @@ func getTestServer(t *testing.T, opts ...func(*router.Config)) (*Server, *MockSt
 			MeterEventService:         meterEventService,
 			Notification:              &NoopNotificationService{},
 			NotificationEventRegistry: notificationEventRegistry,
+			NotificationV4Service:     notificationv4.UnimplementedService{},
 			// Use the plan service
 			Plan:      planService,
 			PlanAddon: planAddonService,

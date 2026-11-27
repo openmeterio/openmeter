@@ -867,6 +867,7 @@ func initializeApplication(ctx context.Context, conf config.Configuration) (Appl
 		cleanup()
 		return Application{}, nil, err
 	}
+	v4Service := common.NewNotificationV4Service()
 	eventHandler, err := common.NewNotificationEventHandler(notificationConfiguration, logger, tracer, notificationRepository, webhookHandler, driver)
 	if err != nil {
 		cleanup10()
@@ -1035,6 +1036,7 @@ func initializeApplication(ctx context.Context, conf config.Configuration) (Appl
 		NamespaceManager:                 manager,
 		Notification:                     notificationService,
 		NotificationEventRegistry:        eventRegistry,
+		NotificationV4Service:            v4Service,
 		NotificationEventHandler:         eventHandler,
 		Plan:                             planService,
 		PlanAddon:                        planaddonService,
@@ -1113,6 +1115,7 @@ type Application struct {
 	NamespaceManager                 *namespace.Manager
 	Notification                     notification.Service
 	NotificationEventRegistry        *v4.EventRegistry
+	NotificationV4Service            v4.Service
 	NotificationEventHandler         notification.EventHandler
 	Plan                             plan.Service
 	PlanAddon                        planaddon.Service

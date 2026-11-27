@@ -124,6 +124,7 @@ type Config struct {
 	FeatureConnector            feature.FeatureConnector
 	NotificationService         notification.Service
 	NotificationEventRegistry   *notificationv4.EventRegistry
+	NotificationV4Service       notificationv4.Service
 
 	FeatureGate *featuregate.FeatureGateChecker
 }
@@ -229,6 +230,10 @@ func (c *Config) Validate() error {
 
 	if c.NotificationEventRegistry == nil {
 		errs = append(errs, errors.New("notification event registry is required"))
+	}
+
+	if c.NotificationV4Service == nil {
+		errs = append(errs, errors.New("notification v4 service is required"))
 	}
 
 	if c.Credits.Enabled {

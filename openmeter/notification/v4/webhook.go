@@ -115,12 +115,22 @@ func (w WebhookConfigUpdate) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
+// validateReplace requires the URL: a replace always supplies the
+// non-write-only fields.
+func (w WebhookConfigUpdate) validateReplace() error {
+	if w.URL == nil {
+		return errors.New("url is required")
+	}
+
+	return nil
+}
+
 func (WebhookConfigUpdate) isChannelConfigUpdate() {}
 
 // WebhookChannel binds shared channel attributes to webhook configuration.
 type WebhookChannel channel[WebhookConfig]
 
-var _ Channel = (*WebhookChannel)(nil)
+var _ TypedChannel = (*WebhookChannel)(nil)
 
 // ChannelType identifies webhook channels independently of their configuration.
 func (WebhookChannel) ChannelType() ChannelType {

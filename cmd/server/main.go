@@ -188,6 +188,7 @@ func main() {
 			MeterEventService:           app.MeterEventService,
 			Notification:                app.Notification,
 			NotificationEventRegistry:   app.NotificationEventRegistry,
+			NotificationV4Service:       app.NotificationV4Service,
 			Plan:                        app.Plan,
 			PlanAddon:                   app.PlanAddon,
 			PlanSubscriptionService:     app.Subscription.PlanSubscriptionService,
