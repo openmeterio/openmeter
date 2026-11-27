@@ -2,7 +2,7 @@
 
 import { type Client } from '../core.js'
 import { unwrap, type RequestOptions } from '../lib/types.js'
-import { paginatePages } from '../lib/paginate.js'
+import { paginateCursor } from '../lib/paginate.js'
 import {
   listBillingNotificationChannels,
   createBillingNotificationChannel,
@@ -30,7 +30,8 @@ export class Notifications {
   /**
    * List notification channels
    *
-   * List all notification channels.
+   * List notification channels, by creation time then id. Oldest first unless `sort`
+   * says otherwise.
    *
    * GET /openmeter/notification/channels
    */
@@ -46,7 +47,8 @@ export class Notifications {
   /**
    * List notification channels
    *
-   * List all notification channels.
+   * List notification channels, by creation time then id. Oldest first unless `sort`
+   * says otherwise.
    *
    * Iterates every item across all pages, fetching more as the returned iterable is consumed.
    *
@@ -56,7 +58,7 @@ export class Notifications {
     request?: ListBillingNotificationChannelsRequest,
     options?: RequestOptions,
   ): AsyncIterable<NotificationChannel> {
-    return paginatePages(
+    return paginateCursor(
       (req, opts) => listBillingNotificationChannels(this._client, req, opts),
       request ?? {},
       options,
@@ -66,7 +68,8 @@ export class Notifications {
   /**
    * Create notification channel
    *
-   * Create a notification channel.
+   * Create a notification channel. The response holds the desired state; the
+   * delivery provider is provisioned asynchronously and `status` shows its progress.
    *
    * POST /openmeter/notification/channels
    */
@@ -82,7 +85,7 @@ export class Notifications {
   /**
    * Get notification channel
    *
-   * Get a notification channel by id.
+   * Get a notification channel by id. Deleted channels are returned too.
    *
    * GET /openmeter/notification/channels/{notificationChannelId}
    */
@@ -96,9 +99,10 @@ export class Notifications {
   }
 
   /**
-   * Update notification channel
+   * Replace notification channel
    *
-   * Update a notification channel by id.
+   * Replace a notification channel by id. The type cannot change. Replacing a
+   * deleted channel is rejected as gone.
    *
    * PUT /openmeter/notification/channels/{notificationChannelId}
    */
@@ -114,7 +118,10 @@ export class Notifications {
   /**
    * Delete notification channel
    *
-   * Delete a notification channel by id.
+   * Delete a notification channel by id and return it. Deletion is soft and
+   * asynchronous: the response is `202` while the delivery provider has not
+   * confirmed it and `200` once the channel is deleted. Repeating the request is
+   * safe.
    *
    * DELETE /openmeter/notification/channels/{notificationChannelId}
    */

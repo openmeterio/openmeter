@@ -485,13 +485,13 @@ The full call path, HTTP route, and a short description are listed below.
 
 ### Notifications
 
-| Method                                      | HTTP                                                              | Description                          |
-| ------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------ |
-| `client.notifications.listBillingChannels`  | `GET /openmeter/notification/channels`                            | List all notification channels.      |
-| `client.notifications.createBillingChannel` | `POST /openmeter/notification/channels`                           | Create a notification channel.       |
-| `client.notifications.getBillingChannel`    | `GET /openmeter/notification/channels/{notificationChannelId}`    | Get a notification channel by id.    |
-| `client.notifications.updateBillingChannel` | `PUT /openmeter/notification/channels/{notificationChannelId}`    | Update a notification channel by id. |
-| `client.notifications.deleteBillingChannel` | `DELETE /openmeter/notification/channels/{notificationChannelId}` | Delete a notification channel by id. |
+| Method                                      | HTTP                                                              | Description                                                                                                                                                                                                                        |
+| ------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `client.notifications.listBillingChannels`  | `GET /openmeter/notification/channels`                            | List notification channels, by creation time then id. Oldest first unless `sort` says otherwise.                                                                                                                                   |
+| `client.notifications.createBillingChannel` | `POST /openmeter/notification/channels`                           | Create a notification channel. The response holds the desired state; the delivery provider is provisioned asynchronously and `status` shows its progress.                                                                          |
+| `client.notifications.getBillingChannel`    | `GET /openmeter/notification/channels/{notificationChannelId}`    | Get a notification channel by id. Deleted channels are returned too.                                                                                                                                                               |
+| `client.notifications.updateBillingChannel` | `PUT /openmeter/notification/channels/{notificationChannelId}`    | Replace a notification channel by id. The type cannot change. Replacing a deleted channel is rejected as gone.                                                                                                                     |
+| `client.notifications.deleteBillingChannel` | `DELETE /openmeter/notification/channels/{notificationChannelId}` | Delete a notification channel by id and return it. Deletion is soft and asynchronous: the response is `202` while the delivery provider has not confirmed it and `200` once the channel is deleted. Repeating the request is safe. |
 
 ## Internal Operations
 

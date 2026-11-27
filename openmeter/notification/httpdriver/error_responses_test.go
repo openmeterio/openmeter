@@ -12,7 +12,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	channels "github.com/openmeterio/openmeter/api/v3/handlers/notification/channels"
 	"github.com/openmeterio/openmeter/openmeter/namespace/namespacedriver"
 	"github.com/openmeterio/openmeter/openmeter/notification"
 	"github.com/openmeterio/openmeter/openmeter/notification/httpdriver"
@@ -25,10 +24,6 @@ func TestWebhookErrorResponses(t *testing.T) {
 		sensitiveDetail   = "provider detail: credential=example-sensitive-value provider_app_id=example-app server=http://provider.invalid/internal"
 		resourceID        = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
 	)
-
-	resolveNamespace := func(context.Context) (string, error) {
-		return "test", nil
-	}
 
 	routes := []struct {
 		name    string
@@ -57,22 +52,6 @@ func TestWebhookErrorResponses(t *testing.T) {
 			method: http.MethodDelete,
 			handler: func(service notification.Service) http.Handler {
 				return httpdriver.New(namespacedriver.StaticNamespaceDecoder("test"), service, nil, nil).DeleteRule().With(resourceID)
-			},
-		},
-		{
-			name:   "v3 create channel",
-			method: http.MethodPost,
-			body:   `{"type":"webhook","name":"test","url":"http://example.com/webhook"}`,
-			handler: func(service notification.Service) http.Handler {
-				return channels.New(resolveNamespace, service).CreateNotificationChannel()
-			},
-		},
-		{
-			name:   "v3 update channel",
-			method: http.MethodPut,
-			body:   `{"type":"webhook","name":"test","url":"http://example.com/webhook"}`,
-			handler: func(service notification.Service) http.Handler {
-				return channels.New(resolveNamespace, service).UpdateNotificationChannel().With(resourceID)
 			},
 		},
 	}

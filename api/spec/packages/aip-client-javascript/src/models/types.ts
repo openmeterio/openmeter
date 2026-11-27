@@ -486,6 +486,48 @@ export interface EntitlementAccessQueryRequestFeatures {
   keys: string[]
 }
 
+/** A sanitized, provider-neutral reconciliation error. */
+export interface NotificationChannelStatusError {
+  /** A machine-readable error code. */
+  code: string
+  /** A human-readable description of the error. */
+  message: string
+}
+
+/**
+ * The configuration of a webhook channel as returned in responses. The signing
+ * secret is write-only and never returned.
+ */
+export interface NotificationChannelWebhookConfig {
+  /** The URL that webhook notification events are delivered to. */
+  url: string
+  /**
+   * Custom HTTP headers to include on every webhook delivery request, keyed by
+   * header name.
+   */
+  customHeaders: Record<string, string>
+}
+
+/** The configuration of a webhook channel as accepted in requests. */
+export interface NotificationChannelWebhookConfigRequest {
+  /**
+   * The URL that webhook notification events are delivered to. It must be an
+   * absolute http(s) URL.
+   */
+  url: string
+  /**
+   * Custom HTTP headers to include on every webhook delivery request, keyed by
+   * header name. Omitting it removes all custom headers.
+   */
+  customHeaders?: Record<string, string>
+  /**
+   * Secret used to sign outgoing webhook payloads so recipients can verify their
+   * authenticity. It is write-only and never returned. If omitted on create, a
+   * secret is generated. If omitted on replace, the stored secret is kept.
+   */
+  signingSecret?: string
+}
+
 /**
  * The Notification rule as it was when the event was created. Later changes to or
  * deletion of the rule do not alter it.
@@ -3035,120 +3077,51 @@ export interface EntitlementAccessQueryError {
 }
 
 /**
- * A notification channel delivers notification events, such as entitlement balance
- * threshold crossings, to an external system. Today the only supported channel
- * type is a webhook delivered via Svix.
+ * Read-only reconciliation state of a notification channel. Every change to the
+ * desired state bumps `desired_generation`; `observed_generation` only advances
+ * once the delivery provider confirms that exact generation, and only then is the
+ * state `in_sync`.
  */
-export interface NotificationChannel {
-  id: string
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
-  name: string
-  labels?: Labels
-  /** An ISO-8601 timestamp representation of entity creation date. */
-  createdAt: Date
-  /** An ISO-8601 timestamp representation of entity last update date. */
-  updatedAt: Date
-  /** An ISO-8601 timestamp representation of entity deletion date. */
-  deletedAt?: Date
-  /** The type of the channel. Immutable after creation. */
-  type: 'webhook'
-  /**
-   * Whether the channel is disabled. Disabled channels do not receive notification
-   * events.
-   */
-  disabled: boolean
-  /** The URL that webhook notification events are delivered to. */
-  url: string
-  /**
-   * Custom HTTP headers to include on every webhook delivery request, keyed by
-   * header name.
-   */
-  customHeaders?: Record<string, string>
-  /**
-   * Secret used to sign outgoing webhook payloads so recipients can verify their
-   * authenticity. If omitted on create, a secret is generated automatically by the
-   * delivery provider. This is a sensitive credential returned in responses (unlike
-   * most secrets) specifically so clients can retrieve a server-generated value and
-   * verify webhook signatures; handle it with the same care as any other credential.
-   */
-  signingSecret?: string
+export interface NotificationChannelStatus {
+  /** The reconciliation state. */
+  state: 'pending' | 'in_sync' | 'out_of_sync' | 'failed' | 'deleting'
+  /** The generation of the latest desired state. */
+  desiredGeneration: bigint
+  /** The latest generation the delivery provider has confirmed. */
+  observedGeneration: bigint
+  /** When the channel was last reconciled. Null when it never was. */
+  lastReconciledAt: Date | null
+  /** When the channel is reconciled next. Null when no reconciliation is scheduled. */
+  nextReconcileAt: Date | null
+  /** The error of the last failed reconciliation. Null when there is none. */
+  error: NotificationChannelStatusError | null
 }
 
-/** NotificationChannel create request. */
-export interface CreateNotificationChannelRequest {
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
-  name: string
-  labels?: Labels
+/** Request body for creating or replacing a webhook channel. */
+export interface NotificationChannelWebhookRequest {
   /** The type of the channel. Immutable after creation. */
   type: 'webhook'
-  /**
-   * Whether the channel is disabled. Disabled channels do not receive notification
-   * events.
-   */
-  disabled: boolean
-  /** The URL that webhook notification events are delivered to. */
-  url: string
-  /**
-   * Custom HTTP headers to include on every webhook delivery request, keyed by
-   * header name.
-   */
-  customHeaders?: Record<string, string>
-  /**
-   * Secret used to sign outgoing webhook payloads so recipients can verify their
-   * authenticity. If omitted on create, a secret is generated automatically by the
-   * delivery provider. This is a sensitive credential returned in responses (unlike
-   * most secrets) specifically so clients can retrieve a server-generated value and
-   * verify webhook signatures; handle it with the same care as any other credential.
-   */
-  signingSecret?: string
-}
-
-/**
- * Request body for updating a notification channel. Updates replace the channel's
- * mutable state rather than merging it: `type`, `name`, and `url` must always be
- * provided, and omitting `disabled`, `labels`, or `custom_headers` resets them to
- * their defaults (enabled, no labels, no custom headers). `signing_secret` is the
- * one exception: omitting it keeps the channel's current signing secret instead of
- * clearing the credential.
- */
-export interface UpdateBillingNotificationChannelRequest {
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
+  /** Display name of the channel. */
   name: string
-  /** The type of the channel. Immutable after creation. */
-  type: 'webhook'
-  /** The URL that webhook notification events are delivered to. */
-  url: string
-  labels?: Labels
+  /** The webhook configuration. */
+  config: NotificationChannelWebhookConfigRequest
   /**
    * Whether the channel is disabled. Disabled channels do not receive notification
    * events.
    */
   disabled: boolean
   /**
-   * Custom HTTP headers to include on every webhook delivery request, keyed by
-   * header name.
+   * The event types the channel receives, as exact canonical event types, for
+   * example `v1.billing.invoice.created`. Wildcards are not accepted; list the
+   * notification event types with `filter[type][contains]` to find exact names. At
+   * least one event type is required.
    */
-  customHeaders?: Record<string, string>
+  eventTypeFilter: string[]
   /**
-   * Secret used to sign outgoing webhook payloads so recipients can verify their
-   * authenticity. If omitted on create, a secret is generated automatically by the
-   * delivery provider. This is a sensitive credential returned in responses (unlike
-   * most secrets) specifically so clients can retrieve a server-generated value and
-   * verify webhook signatures; handle it with the same care as any other credential.
+   * Labels attached to the channel. Keys starting with `openmeter_` are reserved for
+   * the system and ignored.
    */
-  signingSecret?: string
+  labels?: Labels
 }
 
 /**
@@ -4489,6 +4462,7 @@ export interface ListChargesParamsFilter {
 export interface ListNotificationChannelsParamsFilter {
   id?: UlidFieldFilter
   name?: StringFieldFilter
+  /** Filter by the channel type. Only `eq` and `oeq` are supported. */
   type?: StringFieldFilterExact
   disabled?: BooleanFieldFilter
   createdAt?: DateTimeFieldFilter
@@ -5556,10 +5530,46 @@ export interface EntitlementFeatureAccess {
   reason?: EntitlementFeatureAccessReason
 }
 
-/** Page paginated response. */
-export interface NotificationChannelPagePaginatedResponse {
-  data: NotificationChannel[]
-  meta: PaginatedMeta
+/**
+ * A webhook channel delivers notification events as signed HTTP POST requests to a
+ * configured URL.
+ */
+export interface NotificationChannelWebhook {
+  /** The unique identifier of the channel. */
+  id: string
+  /** The type of the channel. Immutable after creation. */
+  type: 'webhook'
+  /** Display name of the channel. */
+  name: string
+  /**
+   * Whether the channel is disabled. Disabled channels do not receive notification
+   * events.
+   */
+  disabled: boolean
+  /**
+   * The event types the channel receives, as exact canonical event types, for
+   * example `v1.billing.invoice.created`. Channels created before this API may
+   * return an empty list; they receive every event type.
+   */
+  eventTypeFilter: string[]
+  /**
+   * Labels attached to the channel. User labels are stored as written; system
+   * annotations are returned with the `openmeter_` prefix.
+   */
+  labels?: Labels
+  /** The reconciliation state of the channel. */
+  status: NotificationChannelStatus
+  /** An ISO-8601 timestamp representation of entity creation date. */
+  createdAt: Date
+  /** An ISO-8601 timestamp representation of entity last update date. */
+  updatedAt: Date
+  /**
+   * An ISO-8601 timestamp representation of entity deletion date. Null until the
+   * delivery provider has confirmed the deletion.
+   */
+  deletedAt: Date | null
+  /** The webhook configuration. */
+  config: NotificationChannelWebhookConfig
 }
 
 /** Cursor paginated response. */
@@ -7683,6 +7693,12 @@ export interface EntitlementAccessQueryResponse {
    * Pagination metadata. The endpoint may return a partial response if the full
    * response would exceed server-side limits.
    */
+  meta: CursorMeta
+}
+
+/** Cursor paginated response. */
+export interface NotificationChannelPaginatedResponse {
+  data: NotificationChannel[]
   meta: CursorMeta
 }
 
@@ -10313,6 +10329,15 @@ export type UpdateAppRequest =
   | UpdateAppExternalInvoicingRequest
 
 /**
+ * Request body for creating or replacing a notification channel. A replace
+ * overwrites the channel's mutable state rather than merging it: omitted
+ * `disabled` and `labels` reset to their defaults (enabled, no labels), and an
+ * omitted `config.signing_secret` keeps the stored secret. The `type` must match
+ * the existing channel on replace.
+ */
+export type NotificationChannelRequest = NotificationChannelWebhookRequest
+
+/**
  * Per-unit cost configuration for a feature. Either a fixed manual amount or a
  * dynamic LLM cost lookup.
  */
@@ -10349,6 +10374,14 @@ export type Entitlement =
  */
 export type WorkflowCollectionAlignment =
   WorkflowCollectionAlignmentSubscription | WorkflowCollectionAlignmentAnchored
+
+/**
+ * A notification channel is a destination that receives every notification event
+ * whose type matches its filter. It holds the desired state; `status` reports how
+ * far the delivery provider has caught up with it. The `type` selects the shape of
+ * `config`.
+ */
+export type NotificationChannel = NotificationChannelWebhook
 
 /** Price. */
 export type Price =
@@ -10821,121 +10854,31 @@ export interface EntitlementAccessQueryRequestInput {
   feature?: EntitlementAccessQueryRequestFeatures
 }
 
-/**
- * A notification channel delivers notification events, such as entitlement balance
- * threshold crossings, to an external system. Today the only supported channel
- * type is a webhook delivered via Svix.
- */
-export interface NotificationChannelInput {
-  id: string
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
-  name: string
-  labels?: Labels
-  /** An ISO-8601 timestamp representation of entity creation date. */
-  createdAt: Date
-  /** An ISO-8601 timestamp representation of entity last update date. */
-  updatedAt: Date
-  /** An ISO-8601 timestamp representation of entity deletion date. */
-  deletedAt?: Date
+/** Request body for creating or replacing a webhook channel. */
+export interface NotificationChannelWebhookRequestInput {
   /** The type of the channel. Immutable after creation. */
   type: 'webhook'
-  /**
-   * Whether the channel is disabled. Disabled channels do not receive notification
-   * events.
-   */
-  disabled?: boolean
-  /** The URL that webhook notification events are delivered to. */
-  url: string
-  /**
-   * Custom HTTP headers to include on every webhook delivery request, keyed by
-   * header name.
-   */
-  customHeaders?: Record<string, string>
-  /**
-   * Secret used to sign outgoing webhook payloads so recipients can verify their
-   * authenticity. If omitted on create, a secret is generated automatically by the
-   * delivery provider. This is a sensitive credential returned in responses (unlike
-   * most secrets) specifically so clients can retrieve a server-generated value and
-   * verify webhook signatures; handle it with the same care as any other credential.
-   */
-  signingSecret?: string
-}
-
-/** NotificationChannel create request. */
-export interface CreateNotificationChannelRequestInput {
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
+  /** Display name of the channel. */
   name: string
-  labels?: Labels
-  /** The type of the channel. Immutable after creation. */
-  type: 'webhook'
-  /**
-   * Whether the channel is disabled. Disabled channels do not receive notification
-   * events.
-   */
-  disabled?: boolean
-  /** The URL that webhook notification events are delivered to. */
-  url: string
-  /**
-   * Custom HTTP headers to include on every webhook delivery request, keyed by
-   * header name.
-   */
-  customHeaders?: Record<string, string>
-  /**
-   * Secret used to sign outgoing webhook payloads so recipients can verify their
-   * authenticity. If omitted on create, a secret is generated automatically by the
-   * delivery provider. This is a sensitive credential returned in responses (unlike
-   * most secrets) specifically so clients can retrieve a server-generated value and
-   * verify webhook signatures; handle it with the same care as any other credential.
-   */
-  signingSecret?: string
-}
-
-/**
- * Request body for updating a notification channel. Updates replace the channel's
- * mutable state rather than merging it: `type`, `name`, and `url` must always be
- * provided, and omitting `disabled`, `labels`, or `custom_headers` resets them to
- * their defaults (enabled, no labels, no custom headers). `signing_secret` is the
- * one exception: omitting it keeps the channel's current signing secret instead of
- * clearing the credential.
- */
-export interface UpdateBillingNotificationChannelRequestInput {
-  /**
-   * Display name of the resource.
-   *
-   * Between 1 and 256 characters.
-   */
-  name: string
-  /** The type of the channel. Immutable after creation. */
-  type: 'webhook'
-  /** The URL that webhook notification events are delivered to. */
-  url: string
-  labels?: Labels
+  /** The webhook configuration. */
+  config: NotificationChannelWebhookConfigRequest
   /**
    * Whether the channel is disabled. Disabled channels do not receive notification
    * events.
    */
   disabled?: boolean
   /**
-   * Custom HTTP headers to include on every webhook delivery request, keyed by
-   * header name.
+   * The event types the channel receives, as exact canonical event types, for
+   * example `v1.billing.invoice.created`. Wildcards are not accepted; list the
+   * notification event types with `filter[type][contains]` to find exact names. At
+   * least one event type is required.
    */
-  customHeaders?: Record<string, string>
+  eventTypeFilter: string[]
   /**
-   * Secret used to sign outgoing webhook payloads so recipients can verify their
-   * authenticity. If omitted on create, a secret is generated automatically by the
-   * delivery provider. This is a sensitive credential returned in responses (unlike
-   * most secrets) specifically so clients can retrieve a server-generated value and
-   * verify webhook signatures; handle it with the same care as any other credential.
+   * Labels attached to the channel. Keys starting with `openmeter_` are reserved for
+   * the system and ignored.
    */
-  signingSecret?: string
+  labels?: Labels
 }
 
 /** An ingested metering event with ingestion metadata. */
@@ -11154,12 +11097,6 @@ export interface UpdateBillingInvoiceWorkflowInput {
   invoicing?: UpdateBillingInvoiceWorkflowInvoicingSettingsInput
   /** Payment settings for this invoice. */
   payment?: UpdateBillingWorkflowPaymentSettingsInput
-}
-
-/** Page paginated response. */
-export interface NotificationChannelPagePaginatedResponseInput {
-  data: NotificationChannelInput[]
-  meta: PaginatedMeta
 }
 
 /** Purchase and payment terms of the grant. */
@@ -13366,6 +13303,16 @@ export type RateCardEntitlementInput =
   | RateCardMeteredEntitlementInput
   | RateCardStaticEntitlement
   | RateCardBooleanEntitlement
+
+/**
+ * Request body for creating or replacing a notification channel. A replace
+ * overwrites the channel's mutable state rather than merging it: omitted
+ * `disabled` and `labels` reset to their defaults (enabled, no labels), and an
+ * omitted `config.signing_secret` keeps the stored secret. The `type` must match
+ * the existing channel on replace.
+ */
+export type NotificationChannelRequestInput =
+  NotificationChannelWebhookRequestInput
 
 /** An entitlement grants a customer access to a feature. */
 export type EntitlementInput =

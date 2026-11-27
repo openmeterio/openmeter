@@ -1396,12 +1396,58 @@ export const booleanFieldFilter = z
   ])
   .describe('Filter by a boolean value (true/false).')
 
-export const notificationChannelType = z
-  .enum(['webhook'])
+export const notificationChannelState = z
+  .enum(['pending', 'in_sync', 'out_of_sync', 'failed', 'deleting'])
+  .describe('The reconciliation state of a notification channel.')
+
+export const notificationChannelStatusError = z
+  .object({
+    code: z.string().describe('A machine-readable error code.'),
+    message: z.string().describe('A human-readable description of the error.'),
+  })
+  .describe('A sanitized, provider-neutral reconciliation error.')
+
+export const notificationChannelWebhookConfig = z
+  .object({
+    url: z
+      .string()
+      .describe('The URL that webhook notification events are delivered to.'),
+    customHeaders: z
+      .record(z.string(), z.string())
+
+      .describe(
+        'Custom HTTP headers to include on every webhook delivery request, keyed by header name.',
+      ),
+  })
 
   .describe(
-    'The type of a notification channel. Currently the only supported channel type is `webhook`; the domain model anticipates additional channel types (e.g. email, Slack) in the future, so this is modeled as an enum rather than a boolean/constant even though it has a single member today.',
+    'The configuration of a webhook channel as returned in responses. The signing secret is write-only and never returned.',
   )
+
+export const notificationChannelWebhookConfigRequest = z
+  .object({
+    url: z
+      .string()
+
+      .describe(
+        'The URL that webhook notification events are delivered to. It must be an absolute http(s) URL.',
+      ),
+    customHeaders: z
+      .record(z.string(), z.string())
+      .optional()
+
+      .describe(
+        'Custom HTTP headers to include on every webhook delivery request, keyed by header name. Omitting it removes all custom headers.',
+      ),
+    signingSecret: z
+      .string()
+      .optional()
+
+      .describe(
+        'Secret used to sign outgoing webhook payloads so recipients can verify their authenticity. It is write-only and never returned. If omitted on create, a secret is generated. If omitted on replace, the stored secret is kept.',
+      ),
+  })
+  .describe('The configuration of a webhook channel as accepted in requests.')
 
 export const notificationEventRuleSnapshot = z
   .object({
@@ -2397,6 +2443,13 @@ export const notificationEventV1RuleBalanceThresholdValueType = z
 
   .describe(
     'Type of the rule in the balance threshold specification: - `balance_value`: threshold defined by the remaining balance value based on usage and the total of grants in the current usage period - `usage_percentage`: threshold defined by the usage percentage compared to the total of grants in the current usage period - `usage_value`: threshold defined by the usage value in the current usage period - `NUMBER` (**deprecated**): see `usage_value` - `PERCENT` (**deprecated**): see `usage_percentage`',
+  )
+
+export const notificationChannelType = z
+  .enum(['webhook'])
+
+  .describe(
+    'The type of a notification channel. Currently the only supported channel type is `webhook`; the domain model anticipates additional channel types (e.g. email, Slack) in the future, so this is modeled as an enum rather than a boolean/constant even though it has a single member today.',
   )
 
 export const systemAccountAccessToken = z
@@ -4647,59 +4700,50 @@ export const entitlementAccessQueryError = z
     'Query error within a partially successful entitlement access query response.',
   )
 
-export const notificationChannel = z
+export const notificationChannelStatus = z
   .object({
-    id: ulid,
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    labels: labels.optional(),
-    createdAt: dateTime,
-    updatedAt: dateTime,
-    deletedAt: dateTime.optional(),
-    type: notificationChannelType,
-    disabled: z
-      .boolean()
-      .optional()
-      .default(false)
+    state: notificationChannelState,
+    desiredGeneration: z.coerce
+      .bigint()
+      .gte(-9223372036854775808n)
+      .lte(9223372036854775807n)
+      .describe('The generation of the latest desired state.'),
+    observedGeneration: z.coerce
+      .bigint()
+      .gte(-9223372036854775808n)
+      .lte(9223372036854775807n)
+      .describe('The latest generation the delivery provider has confirmed.'),
+    lastReconciledAt: dateTime
+      .nullable()
 
       .describe(
-        'Whether the channel is disabled. Disabled channels do not receive notification events.',
+        'When the channel was last reconciled. Null when it never was.',
       ),
-    url: z
-      .string()
-      .describe('The URL that webhook notification events are delivered to.'),
-    customHeaders: z
-      .record(z.string(), z.string())
-      .optional()
+    nextReconcileAt: dateTime
+      .nullable()
 
       .describe(
-        'Custom HTTP headers to include on every webhook delivery request, keyed by header name.',
+        'When the channel is reconciled next. Null when no reconciliation is scheduled.',
       ),
-    signingSecret: z
-      .string()
-      .optional()
+    error: notificationChannelStatusError
+      .nullable()
 
       .describe(
-        'Secret used to sign outgoing webhook payloads so recipients can verify their authenticity. If omitted on create, a secret is generated automatically by the delivery provider. This is a sensitive credential returned in responses (unlike most secrets) specifically so clients can retrieve a server-generated value and verify webhook signatures; handle it with the same care as any other credential.',
+        'The error of the last failed reconciliation. Null when there is none.',
       ),
   })
 
   .describe(
-    'A notification channel delivers notification events, such as entitlement balance threshold crossings, to an external system. Today the only supported channel type is a webhook delivered via Svix.',
+    'Read-only reconciliation state of a notification channel. Every change to the desired state bumps `desired_generation`; `observed_generation` only advances once the delivery provider confirms that exact generation, and only then is the state `in_sync`.',
   )
 
-export const createNotificationChannelRequest = z
+export const notificationChannelWebhookRequest = z
   .object({
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    labels: labels.optional(),
-    type: notificationChannelType,
+    type: z
+      .literal('webhook')
+      .describe('The type of the channel. Immutable after creation.'),
+    name: z.string().min(1).max(256).describe('Display name of the channel.'),
+    config: notificationChannelWebhookConfigRequest,
     disabled: z
       .boolean()
       .optional()
@@ -4708,65 +4752,16 @@ export const createNotificationChannelRequest = z
       .describe(
         'Whether the channel is disabled. Disabled channels do not receive notification events.',
       ),
-    url: z
-      .string()
-      .describe('The URL that webhook notification events are delivered to.'),
-    customHeaders: z
-      .record(z.string(), z.string())
-      .optional()
-
-      .describe(
-        'Custom HTTP headers to include on every webhook delivery request, keyed by header name.',
-      ),
-    signingSecret: z
-      .string()
-      .optional()
-
-      .describe(
-        'Secret used to sign outgoing webhook payloads so recipients can verify their authenticity. If omitted on create, a secret is generated automatically by the delivery provider. This is a sensitive credential returned in responses (unlike most secrets) specifically so clients can retrieve a server-generated value and verify webhook signatures; handle it with the same care as any other credential.',
-      ),
-  })
-  .describe('NotificationChannel create request.')
-
-export const updateBillingNotificationChannelRequest = z
-  .object({
-    name: z
-      .string()
+    eventTypeFilter: z
+      .array(z.string())
       .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    type: notificationChannelType,
-    url: z
-      .string()
-      .describe('The URL that webhook notification events are delivered to.'),
+
+      .describe(
+        'The event types the channel receives, as exact canonical event types, for example `v1.billing.invoice.created`. Wildcards are not accepted; list the notification event types with `filter[type][contains]` to find exact names. At least one event type is required.',
+      ),
     labels: labels.optional(),
-    disabled: z
-      .boolean()
-      .optional()
-      .default(false)
-
-      .describe(
-        'Whether the channel is disabled. Disabled channels do not receive notification events.',
-      ),
-    customHeaders: z
-      .record(z.string(), z.string())
-      .optional()
-
-      .describe(
-        'Custom HTTP headers to include on every webhook delivery request, keyed by header name.',
-      ),
-    signingSecret: z
-      .string()
-      .optional()
-
-      .describe(
-        'Secret used to sign outgoing webhook payloads so recipients can verify their authenticity. If omitted on create, a secret is generated automatically by the delivery provider. This is a sensitive credential returned in responses (unlike most secrets) specifically so clients can retrieve a server-generated value and verify webhook signatures; handle it with the same care as any other credential.',
-      ),
   })
-
-  .describe(
-    "Request body for updating a notification channel. Updates replace the channel's mutable state rather than merging it: `type`, `name`, and `url` must always be provided, and omitting `disabled`, `labels`, or `custom_headers` resets them to their defaults (enabled, no labels, no custom headers). `signing_secret` is the one exception: omitting it keeps the channel's current signing secret instead of clearing the credential.",
-  )
+  .describe('Request body for creating or replacing a webhook channel.')
 
 export const notificationEventSummary = z
   .object({
@@ -6818,12 +6813,48 @@ export const entitlementFeatureAccess = z
   })
   .describe('Access status for a single feature.')
 
-export const notificationChannelPagePaginatedResponse = z
+export const notificationChannelWebhook = z
   .object({
-    data: z.array(notificationChannel),
-    meta: paginatedMeta,
+    id: ulid,
+    type: z
+      .literal('webhook')
+      .describe('The type of the channel. Immutable after creation.'),
+    name: z.string().describe('Display name of the channel.'),
+    disabled: z
+      .boolean()
+
+      .describe(
+        'Whether the channel is disabled. Disabled channels do not receive notification events.',
+      ),
+    eventTypeFilter: z
+      .array(z.string())
+
+      .describe(
+        'The event types the channel receives, as exact canonical event types, for example `v1.billing.invoice.created`. Channels created before this API may return an empty list; they receive every event type.',
+      ),
+    labels: labels.optional(),
+    status: notificationChannelStatus,
+    createdAt: dateTime,
+    updatedAt: dateTime,
+    deletedAt: dateTime
+      .nullable()
+
+      .describe(
+        'An ISO-8601 timestamp representation of entity deletion date. Null until the delivery provider has confirmed the deletion.',
+      ),
+    config: notificationChannelWebhookConfig,
   })
-  .describe('Page paginated response.')
+
+  .describe(
+    'A webhook channel delivers notification events as signed HTTP POST requests to a configured URL.',
+  )
+
+export const notificationChannelRequest = z
+  .discriminatedUnion('type', [notificationChannelWebhookRequest])
+
+  .describe(
+    "Request body for creating or replacing a notification channel. A replace overwrites the channel's mutable state rather than merging it: omitted `disabled` and `labels` reset to their defaults (enabled, no labels), and an omitted `config.signing_secret` keeps the stored secret. The `type` must match the existing channel on replace.",
+  )
 
 export const notificationEventSummaryPaginatedResponse = z
   .object({
@@ -8088,6 +8119,13 @@ export const entitlementAccessQueryResult = z
   })
   .describe('Access evaluation result for a single resolved customer.')
 
+export const notificationChannel = z
+  .discriminatedUnion('type', [notificationChannelWebhook])
+
+  .describe(
+    'A notification channel is a destination that receives every notification event whose type matches its filter. It holds the desired state; `status` reports how far the delivery provider has caught up with it. The `type` selects the shape of `config`.',
+  )
+
 export const notificationEvent = z
   .object({
     id: ulid,
@@ -8885,6 +8923,13 @@ export const entitlementAccessQueryResponse = z
     meta: cursorMeta,
   })
   .describe('Response of the entitlement access query.')
+
+export const notificationChannelPaginatedResponse = z
+  .object({
+    data: z.array(notificationChannel),
+    meta: cursorMeta,
+  })
+  .describe('Cursor paginated response.')
 
 export const notificationEventV1RateCardUsageBasedPrice = z
   .discriminatedUnion('type', [
@@ -12268,35 +12313,24 @@ export const queryEntitlementAccessBody = entitlementAccessQueryRequest
 export const queryEntitlementAccessResponse = entitlementAccessQueryResponse
 
 export const listBillingNotificationChannelsQueryParams = z.object({
-  page: z
-    .object({
-      size: z.coerce
-        .number()
-        .int()
-        .gte(1)
-        .lte(1000)
-        .optional()
-        .describe('The number of items to include per page.'),
-      number: z.coerce
-        .number()
-        .int()
-        .gte(1)
-        .optional()
-        .describe('The page number.'),
-    })
-    .optional()
-    .describe('Determines which page of the collection to retrieve.'),
+  page: cursorPaginationQueryPage.optional(),
   sort: sortQuery.optional(),
+  includeDeleted: z.coerce
+    .boolean()
+    .optional()
+
+    .describe(
+      'Include deleted channels in the response. Deleted channels are excluded by default.',
+    ),
   filter: listNotificationChannelsParamsFilter.optional(),
 })
 
 export const listBillingNotificationChannelsResponse = z.object({
   data: z.array(notificationChannel),
-  meta: paginatedMeta,
+  meta: cursorMeta,
 })
 
-export const createBillingNotificationChannelBody =
-  createNotificationChannelRequest
+export const createBillingNotificationChannelBody = notificationChannelRequest
 
 export const createBillingNotificationChannelResponse = notificationChannel
 
@@ -12310,14 +12344,15 @@ export const updateBillingNotificationChannelPathParams = z.object({
   notificationChannelId: ulid,
 })
 
-export const updateBillingNotificationChannelBody =
-  updateBillingNotificationChannelRequest
+export const updateBillingNotificationChannelBody = notificationChannelRequest
 
 export const updateBillingNotificationChannelResponse = notificationChannel
 
 export const deleteBillingNotificationChannelPathParams = z.object({
   notificationChannelId: ulid,
 })
+
+export const deleteBillingNotificationChannelResponse = notificationChannel
 
 export const listBillingNotificationRulesQueryParams = z.object({
   page: cursorPaginationQueryPage.optional(),
@@ -13804,12 +13839,58 @@ export const booleanFieldFilterWire = z
   ])
   .describe('Filter by a boolean value (true/false).')
 
-export const notificationChannelTypeWire = z
-  .enum(['webhook'])
+export const notificationChannelStateWire = z
+  .enum(['pending', 'in_sync', 'out_of_sync', 'failed', 'deleting'])
+  .describe('The reconciliation state of a notification channel.')
+
+export const notificationChannelStatusErrorWire = z
+  .strictObject({
+    code: z.string().describe('A machine-readable error code.'),
+    message: z.string().describe('A human-readable description of the error.'),
+  })
+  .describe('A sanitized, provider-neutral reconciliation error.')
+
+export const notificationChannelWebhookConfigWire = z
+  .strictObject({
+    url: z
+      .string()
+      .describe('The URL that webhook notification events are delivered to.'),
+    custom_headers: z
+      .record(z.string(), z.string())
+
+      .describe(
+        'Custom HTTP headers to include on every webhook delivery request, keyed by header name.',
+      ),
+  })
 
   .describe(
-    'The type of a notification channel. Currently the only supported channel type is `webhook`; the domain model anticipates additional channel types (e.g. email, Slack) in the future, so this is modeled as an enum rather than a boolean/constant even though it has a single member today.',
+    'The configuration of a webhook channel as returned in responses. The signing secret is write-only and never returned.',
   )
+
+export const notificationChannelWebhookConfigRequestWire = z
+  .strictObject({
+    url: z
+      .string()
+
+      .describe(
+        'The URL that webhook notification events are delivered to. It must be an absolute http(s) URL.',
+      ),
+    custom_headers: z
+      .record(z.string(), z.string())
+      .optional()
+
+      .describe(
+        'Custom HTTP headers to include on every webhook delivery request, keyed by header name. Omitting it removes all custom headers.',
+      ),
+    signing_secret: z
+      .string()
+      .optional()
+
+      .describe(
+        'Secret used to sign outgoing webhook payloads so recipients can verify their authenticity. It is write-only and never returned. If omitted on create, a secret is generated. If omitted on replace, the stored secret is kept.',
+      ),
+  })
+  .describe('The configuration of a webhook channel as accepted in requests.')
 
 export const notificationEventRuleSnapshotWire = z
   .strictObject({
@@ -14812,6 +14893,13 @@ export const notificationEventV1RuleBalanceThresholdValueTypeWire = z
 
   .describe(
     'Type of the rule in the balance threshold specification: - `balance_value`: threshold defined by the remaining balance value based on usage and the total of grants in the current usage period - `usage_percentage`: threshold defined by the usage percentage compared to the total of grants in the current usage period - `usage_value`: threshold defined by the usage value in the current usage period - `NUMBER` (**deprecated**): see `usage_value` - `PERCENT` (**deprecated**): see `usage_percentage`',
+  )
+
+export const notificationChannelTypeWire = z
+  .enum(['webhook'])
+
+  .describe(
+    'The type of a notification channel. Currently the only supported channel type is `webhook`; the domain model anticipates additional channel types (e.g. email, Slack) in the future, so this is modeled as an enum rather than a boolean/constant even though it has a single member today.',
   )
 
 export const systemAccountAccessTokenWire = z
@@ -17045,58 +17133,50 @@ export const entitlementAccessQueryErrorWire = z
     'Query error within a partially successful entitlement access query response.',
   )
 
-export const notificationChannelWire = z
+export const notificationChannelStatusWire = z
   .strictObject({
-    id: ulidWire,
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    labels: labelsWire.optional(),
-    created_at: dateTimeWire,
-    updated_at: dateTimeWire,
-    deleted_at: dateTimeWire.optional(),
-    type: notificationChannelTypeWire,
-    disabled: z
-      .boolean()
-      .optional()
+    state: notificationChannelStateWire,
+    desired_generation: z.coerce
+      .bigint()
+      .gte(-9223372036854775808n)
+      .lte(9223372036854775807n)
+      .describe('The generation of the latest desired state.'),
+    observed_generation: z.coerce
+      .bigint()
+      .gte(-9223372036854775808n)
+      .lte(9223372036854775807n)
+      .describe('The latest generation the delivery provider has confirmed.'),
+    last_reconciled_at: dateTimeWire
+      .nullable()
 
       .describe(
-        'Whether the channel is disabled. Disabled channels do not receive notification events.',
+        'When the channel was last reconciled. Null when it never was.',
       ),
-    url: z
-      .string()
-      .describe('The URL that webhook notification events are delivered to.'),
-    custom_headers: z
-      .record(z.string(), z.string())
-      .optional()
+    next_reconcile_at: dateTimeWire
+      .nullable()
 
       .describe(
-        'Custom HTTP headers to include on every webhook delivery request, keyed by header name.',
+        'When the channel is reconciled next. Null when no reconciliation is scheduled.',
       ),
-    signing_secret: z
-      .string()
-      .optional()
+    error: notificationChannelStatusErrorWire
+      .nullable()
 
       .describe(
-        'Secret used to sign outgoing webhook payloads so recipients can verify their authenticity. If omitted on create, a secret is generated automatically by the delivery provider. This is a sensitive credential returned in responses (unlike most secrets) specifically so clients can retrieve a server-generated value and verify webhook signatures; handle it with the same care as any other credential.',
+        'The error of the last failed reconciliation. Null when there is none.',
       ),
   })
 
   .describe(
-    'A notification channel delivers notification events, such as entitlement balance threshold crossings, to an external system. Today the only supported channel type is a webhook delivered via Svix.',
+    'Read-only reconciliation state of a notification channel. Every change to the desired state bumps `desired_generation`; `observed_generation` only advances once the delivery provider confirms that exact generation, and only then is the state `in_sync`.',
   )
 
-export const createNotificationChannelRequestWire = z
+export const notificationChannelWebhookRequestWire = z
   .strictObject({
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    labels: labelsWire.optional(),
-    type: notificationChannelTypeWire,
+    type: z
+      .literal('webhook')
+      .describe('The type of the channel. Immutable after creation.'),
+    name: z.string().min(1).max(256).describe('Display name of the channel.'),
+    config: notificationChannelWebhookConfigRequestWire,
     disabled: z
       .boolean()
       .optional()
@@ -17104,64 +17184,16 @@ export const createNotificationChannelRequestWire = z
       .describe(
         'Whether the channel is disabled. Disabled channels do not receive notification events.',
       ),
-    url: z
-      .string()
-      .describe('The URL that webhook notification events are delivered to.'),
-    custom_headers: z
-      .record(z.string(), z.string())
-      .optional()
-
-      .describe(
-        'Custom HTTP headers to include on every webhook delivery request, keyed by header name.',
-      ),
-    signing_secret: z
-      .string()
-      .optional()
-
-      .describe(
-        'Secret used to sign outgoing webhook payloads so recipients can verify their authenticity. If omitted on create, a secret is generated automatically by the delivery provider. This is a sensitive credential returned in responses (unlike most secrets) specifically so clients can retrieve a server-generated value and verify webhook signatures; handle it with the same care as any other credential.',
-      ),
-  })
-  .describe('NotificationChannel create request.')
-
-export const updateBillingNotificationChannelRequestWire = z
-  .strictObject({
-    name: z
-      .string()
+    event_type_filter: z
+      .array(z.string())
       .min(1)
-      .max(256)
-      .describe('Display name of the resource. Between 1 and 256 characters.'),
-    type: notificationChannelTypeWire,
-    url: z
-      .string()
-      .describe('The URL that webhook notification events are delivered to.'),
+
+      .describe(
+        'The event types the channel receives, as exact canonical event types, for example `v1.billing.invoice.created`. Wildcards are not accepted; list the notification event types with `filter[type][contains]` to find exact names. At least one event type is required.',
+      ),
     labels: labelsWire.optional(),
-    disabled: z
-      .boolean()
-      .optional()
-
-      .describe(
-        'Whether the channel is disabled. Disabled channels do not receive notification events.',
-      ),
-    custom_headers: z
-      .record(z.string(), z.string())
-      .optional()
-
-      .describe(
-        'Custom HTTP headers to include on every webhook delivery request, keyed by header name.',
-      ),
-    signing_secret: z
-      .string()
-      .optional()
-
-      .describe(
-        'Secret used to sign outgoing webhook payloads so recipients can verify their authenticity. If omitted on create, a secret is generated automatically by the delivery provider. This is a sensitive credential returned in responses (unlike most secrets) specifically so clients can retrieve a server-generated value and verify webhook signatures; handle it with the same care as any other credential.',
-      ),
   })
-
-  .describe(
-    "Request body for updating a notification channel. Updates replace the channel's mutable state rather than merging it: `type`, `name`, and `url` must always be provided, and omitting `disabled`, `labels`, or `custom_headers` resets them to their defaults (enabled, no labels, no custom headers). `signing_secret` is the one exception: omitting it keeps the channel's current signing secret instead of clearing the credential.",
-  )
+  .describe('Request body for creating or replacing a webhook channel.')
 
 export const notificationEventSummaryWire = z
   .strictObject({
@@ -19222,12 +19254,48 @@ export const entitlementFeatureAccessWire = z
   })
   .describe('Access status for a single feature.')
 
-export const notificationChannelPagePaginatedResponseWire = z
+export const notificationChannelWebhookWire = z
   .strictObject({
-    data: z.array(notificationChannelWire),
-    meta: paginatedMetaWire,
+    id: ulidWire,
+    type: z
+      .literal('webhook')
+      .describe('The type of the channel. Immutable after creation.'),
+    name: z.string().describe('Display name of the channel.'),
+    disabled: z
+      .boolean()
+
+      .describe(
+        'Whether the channel is disabled. Disabled channels do not receive notification events.',
+      ),
+    event_type_filter: z
+      .array(z.string())
+
+      .describe(
+        'The event types the channel receives, as exact canonical event types, for example `v1.billing.invoice.created`. Channels created before this API may return an empty list; they receive every event type.',
+      ),
+    labels: labelsWire.optional(),
+    status: notificationChannelStatusWire,
+    created_at: dateTimeWire,
+    updated_at: dateTimeWire,
+    deleted_at: dateTimeWire
+      .nullable()
+
+      .describe(
+        'An ISO-8601 timestamp representation of entity deletion date. Null until the delivery provider has confirmed the deletion.',
+      ),
+    config: notificationChannelWebhookConfigWire,
   })
-  .describe('Page paginated response.')
+
+  .describe(
+    'A webhook channel delivers notification events as signed HTTP POST requests to a configured URL.',
+  )
+
+export const notificationChannelRequestWire = z
+  .discriminatedUnion('type', [notificationChannelWebhookRequestWire])
+
+  .describe(
+    "Request body for creating or replacing a notification channel. A replace overwrites the channel's mutable state rather than merging it: omitted `disabled` and `labels` reset to their defaults (enabled, no labels), and an omitted `config.signing_secret` keeps the stored secret. The `type` must match the existing channel on replace.",
+  )
 
 export const notificationEventSummaryPaginatedResponseWire = z
   .strictObject({
@@ -20502,6 +20570,13 @@ export const entitlementAccessQueryResultWire = z
   })
   .describe('Access evaluation result for a single resolved customer.')
 
+export const notificationChannelWire = z
+  .discriminatedUnion('type', [notificationChannelWebhookWire])
+
+  .describe(
+    'A notification channel is a destination that receives every notification event whose type matches its filter. It holds the desired state; `status` reports how far the delivery provider has caught up with it. The `type` selects the shape of `config`.',
+  )
+
 export const notificationEventWire = z
   .strictObject({
     id: ulidWire,
@@ -21350,6 +21425,13 @@ export const entitlementAccessQueryResponseWire = z
     meta: cursorMetaWire,
   })
   .describe('Response of the entitlement access query.')
+
+export const notificationChannelPaginatedResponseWire = z
+  .strictObject({
+    data: z.array(notificationChannelWire),
+    meta: cursorMetaWire,
+  })
+  .describe('Cursor paginated response.')
 
 export const notificationEventV1RateCardUsageBasedPriceWire = z
   .discriminatedUnion('type', [
@@ -24924,41 +25006,31 @@ export const queryEntitlementAccessResponseWire =
   entitlementAccessQueryResponseWire
 
 export const listBillingNotificationChannelsQueryParamsWire = z.object({
-  page: z
-    .strictObject({
-      size: z.coerce
-        .number()
-        .int()
-        .gte(1)
-        .lte(1000)
-        .optional()
-        .describe('The number of items to include per page.'),
-      number: z.coerce
-        .number()
-        .int()
-        .gte(1)
-        .optional()
-        .describe('The page number.'),
-    })
-    .optional()
-    .describe('Determines which page of the collection to retrieve.'),
+  page: cursorPaginationQueryPageWire.optional(),
   sort: z
     .string()
     .optional()
 
     .describe(
-      'Sort notification channels returned in the response. Supported sort attributes are: - `id` (default) - `type` - `created_at` - `updated_at` The `asc` suffix is optional as the default sort order is ascending. The `desc` suffix is used to specify a descending order.',
+      'Sort notification channels returned in the response. The only supported sort attribute is `created_at`; any other attribute is rejected with `400`. Results are ordered by `created_at`, then by `id` in the same direction, so the order is stable across pages. Without `sort`, notification channels are returned oldest first (`created_at asc`). With `sort=created_at`, the order is ascending unless the `desc` suffix is given, for example `sort=created_at desc`. Cursors are relative to the requested order: send them back with the same `sort`.',
+    ),
+  include_deleted: z.coerce
+    .boolean()
+    .optional()
+
+    .describe(
+      'Include deleted channels in the response. Deleted channels are excluded by default.',
     ),
   filter: listNotificationChannelsParamsFilterWire.optional(),
 })
 
 export const listBillingNotificationChannelsResponseWire = z.strictObject({
   data: z.array(notificationChannelWire),
-  meta: paginatedMetaWire,
+  meta: cursorMetaWire,
 })
 
 export const createBillingNotificationChannelBodyWire =
-  createNotificationChannelRequestWire
+  notificationChannelRequestWire
 
 export const createBillingNotificationChannelResponseWire =
   notificationChannelWire
@@ -24974,7 +25046,7 @@ export const updateBillingNotificationChannelPathParamsWire = z.object({
 })
 
 export const updateBillingNotificationChannelBodyWire =
-  updateBillingNotificationChannelRequestWire
+  notificationChannelRequestWire
 
 export const updateBillingNotificationChannelResponseWire =
   notificationChannelWire
@@ -24982,6 +25054,9 @@ export const updateBillingNotificationChannelResponseWire =
 export const deleteBillingNotificationChannelPathParamsWire = z.object({
   notificationChannelId: ulidWire,
 })
+
+export const deleteBillingNotificationChannelResponseWire =
+  notificationChannelWire
 
 export const listBillingNotificationRulesQueryParamsWire = z.object({
   page: cursorPaginationQueryPageWire.optional(),

@@ -362,11 +362,11 @@ The full call path, HTTP route, and a short description are listed below.
 
 | Method | HTTP | Description |
 | --- | --- | --- |
-| `om.Notifications.ListBillingChannels` | `GET /openmeter/notification/channels` | List all notification channels. |
-| `om.Notifications.CreateBillingChannel` | `POST /openmeter/notification/channels` | Create a notification channel. |
-| `om.Notifications.GetBillingChannel` | `GET /openmeter/notification/channels/{notificationChannelId}` | Get a notification channel by id. |
-| `om.Notifications.UpdateBillingChannel` | `PUT /openmeter/notification/channels/{notificationChannelId}` | Update a notification channel by id. |
-| `om.Notifications.DeleteBillingChannel` | `DELETE /openmeter/notification/channels/{notificationChannelId}` | Delete a notification channel by id. |
+| `om.Notifications.ListBillingChannels` | `GET /openmeter/notification/channels` | List notification channels, by creation time then id. Oldest first unless `sort` says otherwise. |
+| `om.Notifications.CreateBillingChannel` | `POST /openmeter/notification/channels` | Create a notification channel. The response holds the desired state; the delivery provider is provisioned asynchronously and `status` shows its progress. |
+| `om.Notifications.GetBillingChannel` | `GET /openmeter/notification/channels/{notificationChannelId}` | Get a notification channel by id. Deleted channels are returned too. |
+| `om.Notifications.UpdateBillingChannel` | `PUT /openmeter/notification/channels/{notificationChannelId}` | Replace a notification channel by id. The type cannot change. Replacing a deleted channel is rejected as gone. |
+| `om.Notifications.DeleteBillingChannel` | `DELETE /openmeter/notification/channels/{notificationChannelId}` | Delete a notification channel by id and return it. Deletion is soft and asynchronous: the response is `202` while the delivery provider has not confirmed it and `200` once the channel is deleted. Repeating the request is safe. |
 | `om.Notifications.ListBillingRules` | `GET /openmeter/notification/rules` | List notification rules, by creation time then id. Oldest first unless `sort` says otherwise. |
 | `om.Notifications.CreateBillingRule` | `POST /openmeter/notification/rules` | Create a notification rule. |
 | `om.Notifications.GetBillingRule` | `GET /openmeter/notification/rules/{notificationRuleId}` | Get a notification rule by id. |

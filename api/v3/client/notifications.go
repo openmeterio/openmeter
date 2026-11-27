@@ -16,8 +16,9 @@ type NotificationsService struct {
 }
 
 type NotificationChannelFilter struct {
-	ID        *StringExactFilter
-	Name      *StringFilter
+	ID   *StringExactFilter
+	Name *StringFilter
+	// Filter by the channel type. Only `eq` and `oeq` are supported.
 	Type      *StringExactFilter
 	Disabled  *BooleanFilter
 	CreatedAt *DateTimeFilter
@@ -25,17 +26,22 @@ type NotificationChannelFilter struct {
 }
 
 type NotificationChannelListParams struct {
-	Page   *PageParams
-	Sort   *Sort
-	Filter *NotificationChannelFilter
+	Page           *CursorPageParams
+	Sort           *Sort
+	IncludeDeleted *bool
+	Filter         *NotificationChannelFilter
 }
 
 func (p NotificationChannelListParams) values() url.Values {
 	q := url.Values{}
 
-	addPageParams(q, p.Page)
+	addCursorPageParams(q, p.Page)
 
 	addSort(q, "sort", p.Sort)
+
+	if p.IncludeDeleted != nil {
+		q.Set("include_deleted", strconv.FormatBool(*p.IncludeDeleted))
+	}
 
 	if p.Filter != nil {
 		addStringExactFilter(q, "filter[id]", p.Filter.ID)
@@ -157,8 +163,9 @@ func (p NotificationEventTypeSummaryListParams) values() url.Values {
 	return q
 }
 
-// List all notification channels.
-func (s *NotificationsService) ListBillingChannels(ctx context.Context, params NotificationChannelListParams) (*NotificationChannelPagePaginatedResponse, error) {
+// List notification channels, by creation time then id. Oldest first unless `sort`
+// says otherwise.
+func (s *NotificationsService) ListBillingChannels(ctx context.Context, params NotificationChannelListParams) (*NotificationChannelPaginatedResponse, error) {
 	path := "/openmeter/notification/channels"
 
 	req, err := s.client.newRequestWithContentType(ctx, http.MethodGet, path, params.values(), nil, "", "application/json")
@@ -166,7 +173,7 @@ func (s *NotificationsService) ListBillingChannels(ctx context.Context, params N
 		return nil, err
 	}
 
-	var out NotificationChannelPagePaginatedResponse
+	var out NotificationChannelPaginatedResponse
 	if err := s.client.doJSON(req, &out); err != nil {
 		return nil, err
 	}
@@ -176,21 +183,22 @@ func (s *NotificationsService) ListBillingChannels(ctx context.Context, params N
 
 // ListBillingChannelsAll returns an iterator over all NotificationChannel results, fetching pages of ListBillingChannels transparently. Iteration stops at the first error, which is yielded as the second value.
 func (s *NotificationsService) ListBillingChannelsAll(ctx context.Context, params NotificationChannelListParams) iter.Seq2[NotificationChannel, error] {
-	return paginate(params.Page, func(page, size int) ([]NotificationChannel, int, error) {
+	return paginateCursor(params.Page, func(after, before *string, size int) ([]NotificationChannel, *string, *string, error) {
 		pageParams := params
-		pageParams.Page = &PageParams{Size: Int(size), Number: Int(page)}
+		pageParams.Page = &CursorPageParams{Size: Int(size), After: after, Before: before}
 
 		resp, err := s.ListBillingChannels(ctx, pageParams)
 		if err != nil {
-			return nil, 0, err
+			return nil, nil, nil, err
 		}
 
-		return resp.Data, resp.Meta.Page.Total, nil
+		return resp.Data, String(resp.Meta.Page.Next.GetOrEmpty()), String(resp.Meta.Page.Previous.GetOrEmpty()), nil
 	})
 }
 
-// Create a notification channel.
-func (s *NotificationsService) CreateBillingChannel(ctx context.Context, request CreateNotificationChannelRequest) (*NotificationChannel, error) {
+// Create a notification channel. The response holds the desired state; the
+// delivery provider is provisioned asynchronously and `status` shows its progress.
+func (s *NotificationsService) CreateBillingChannel(ctx context.Context, request NotificationChannelRequest) (*NotificationChannel, error) {
 	path := "/openmeter/notification/channels"
 
 	req, err := s.client.newRequestWithContentType(ctx, http.MethodPost, path, nil, request, "application/json", "application/json")
@@ -206,7 +214,7 @@ func (s *NotificationsService) CreateBillingChannel(ctx context.Context, request
 	return &out, nil
 }
 
-// Get a notification channel by id.
+// Get a notification channel by id. Deleted channels are returned too.
 func (s *NotificationsService) GetBillingChannel(ctx context.Context, notificationChannelID string) (*NotificationChannel, error) {
 	if notificationChannelID == "" {
 		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "notificationChannelID", ErrEmptyID)
@@ -229,8 +237,9 @@ func (s *NotificationsService) GetBillingChannel(ctx context.Context, notificati
 	return &out, nil
 }
 
-// Update a notification channel by id.
-func (s *NotificationsService) UpdateBillingChannel(ctx context.Context, notificationChannelID string, request UpdateBillingNotificationChannelRequest) (*NotificationChannel, error) {
+// Replace a notification channel by id. The type cannot change. Replacing a
+// deleted channel is rejected as gone.
+func (s *NotificationsService) UpdateBillingChannel(ctx context.Context, notificationChannelID string, request NotificationChannelRequest) (*NotificationChannel, error) {
 	if notificationChannelID == "" {
 		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "notificationChannelID", ErrEmptyID)
 	}
@@ -252,23 +261,30 @@ func (s *NotificationsService) UpdateBillingChannel(ctx context.Context, notific
 	return &out, nil
 }
 
-// Delete a notification channel by id.
-func (s *NotificationsService) DeleteBillingChannel(ctx context.Context, notificationChannelID string) error {
+// Delete a notification channel by id and return it. Deletion is soft and
+// asynchronous: the response is `202` while the delivery provider has not
+// confirmed it and `200` once the channel is deleted. Repeating the request is
+// safe.
+func (s *NotificationsService) DeleteBillingChannel(ctx context.Context, notificationChannelID string) (*NotificationChannel, error) {
 	if notificationChannelID == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "notificationChannelID", ErrEmptyID)
+		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "notificationChannelID", ErrEmptyID)
 	}
 
 	path := "/openmeter/notification/channels/{notificationChannelId}"
 
 	path = replacePathParam(path, "notificationChannelId", notificationChannelID)
 
-	req, err := s.client.newRequestWithContentType(ctx, http.MethodDelete, path, nil, nil, "", "")
+	req, err := s.client.newRequestWithContentType(ctx, http.MethodDelete, path, nil, nil, "", "application/json")
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	_, err = s.client.doRaw(req)
-	return err
+	var out NotificationChannel
+	if err := s.client.doJSON(req, &out); err != nil {
+		return nil, err
+	}
+
+	return &out, nil
 }
 
 // List notification rules, by creation time then id. Oldest first unless `sort`

@@ -2,71 +2,184 @@
 
 package openmeter
 
-import "time"
+import (
+	"encoding/json"
+	"fmt"
+	"time"
+)
 
-// NotificationChannel create request.
-type CreateNotificationChannelRequest struct {
-	// Display name of the resource.
-	//
-	// Between 1 and 256 characters.
-	Name   string             `json:"name"`
-	Labels *map[string]string `json:"labels,omitempty"`
-	// The type of the channel. Immutable after creation.
-	Type NotificationChannelType `json:"type"`
-	// Whether the channel is disabled. Disabled channels do not receive notification
-	// events.
-	Disabled *bool `json:"disabled,omitempty"`
-	// The URL that webhook notification events are delivered to.
-	URL string `json:"url"`
-	// Custom HTTP headers to include on every webhook delivery request, keyed by
-	// header name.
-	CustomHeaders *map[string]string `json:"custom_headers,omitempty"`
-	// Secret used to sign outgoing webhook payloads so recipients can verify their
-	// authenticity. If omitted on create, a secret is generated automatically by the
-	// delivery provider. This is a sensitive credential returned in responses (unlike
-	// most secrets) specifically so clients can retrieve a server-generated value and
-	// verify webhook signatures; handle it with the same care as any other credential.
-	SigningSecret *string `json:"signing_secret,omitempty"`
-}
-
-// A notification channel delivers notification events, such as entitlement balance
-// threshold crossings, to an external system. Today the only supported channel
-// type is a webhook delivered via Svix.
+// A notification channel is a destination that receives every notification event
+// whose type matches its filter. It holds the desired state; `status` reports how
+// far the delivery provider has caught up with it. The `type` selects the shape of
+// `config`.
+//
+// NotificationChannel is a JSON-preserving tagged union: its zero value marshals as JSON null, and values must be built with the NotificationChannelFrom* constructors.
+// The exported Type field is decode-side metadata; MarshalJSON round-trips the original payload and ignores writes to it.
 type NotificationChannel struct {
-	ID string `json:"id"`
-	// Display name of the resource.
-	//
-	// Between 1 and 256 characters.
-	Name   string            `json:"name"`
-	Labels map[string]string `json:"labels,omitempty"`
-	// An ISO-8601 timestamp representation of entity creation date.
-	CreatedAt time.Time `json:"created_at"`
-	// An ISO-8601 timestamp representation of entity last update date.
-	UpdatedAt time.Time `json:"updated_at"`
-	// An ISO-8601 timestamp representation of entity deletion date.
-	DeletedAt *time.Time `json:"deleted_at,omitempty"`
-	// The type of the channel. Immutable after creation.
-	Type NotificationChannelType `json:"type"`
-	// Whether the channel is disabled. Disabled channels do not receive notification
-	// events.
-	Disabled *bool `json:"disabled,omitempty"`
-	// The URL that webhook notification events are delivered to.
-	URL string `json:"url"`
-	// Custom HTTP headers to include on every webhook delivery request, keyed by
-	// header name.
-	CustomHeaders map[string]string `json:"custom_headers,omitempty"`
-	// Secret used to sign outgoing webhook payloads so recipients can verify their
-	// authenticity. If omitted on create, a secret is generated automatically by the
-	// delivery provider. This is a sensitive credential returned in responses (unlike
-	// most secrets) specifically so clients can retrieve a server-generated value and
-	// verify webhook signatures; handle it with the same care as any other credential.
-	SigningSecret *string `json:"signing_secret,omitempty"`
+	Type string `json:"type"`
+	raw  json.RawMessage
 }
 
-// Page paginated response.
-type NotificationChannelPagePaginatedResponse struct {
+func (u *NotificationChannel) UnmarshalJSON(data []byte) error {
+	u.raw = append([]byte(nil), data...)
+	if string(data) == "null" {
+		u.Type = ""
+		return nil
+	}
+
+	var envelope struct {
+		Value string `json:"type"`
+	}
+	if err := json.Unmarshal(data, &envelope); err != nil {
+		return err
+	}
+	u.Type = envelope.Value
+	return nil
+}
+
+func (u NotificationChannel) MarshalJSON() ([]byte, error) {
+	if len(u.raw) == 0 {
+		return []byte("null"), nil
+	}
+	return append([]byte(nil), u.raw...), nil
+}
+
+func (u NotificationChannel) AsNotificationChannelWebhook() (*NotificationChannelWebhook, error) {
+	if u.Type != "webhook" {
+		return nil, fmt.Errorf("NotificationChannel: expected type %q, got %q", "webhook", u.Type)
+	}
+	var value NotificationChannelWebhook
+	if err := json.Unmarshal(u.raw, &value); err != nil {
+		return nil, err
+	}
+	return &value, nil
+}
+
+func NotificationChannelFromNotificationChannelWebhook(value NotificationChannelWebhook) (NotificationChannel, error) {
+	value.Type = "webhook"
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return NotificationChannel{}, err
+	}
+	var result NotificationChannel
+	if err := result.UnmarshalJSON(raw); err != nil {
+		return NotificationChannel{}, err
+	}
+	return result, nil
+}
+
+// Cursor paginated response.
+type NotificationChannelPaginatedResponse struct {
 	Data []NotificationChannel `json:"data"`
-	Meta PaginatedMeta         `json:"meta"`
+	Meta CursorMeta            `json:"meta"`
+}
+
+// Request body for creating or replacing a notification channel. A replace
+// overwrites the channel's mutable state rather than merging it: omitted
+// `disabled` and `labels` reset to their defaults (enabled, no labels), and an
+// omitted `config.signing_secret` keeps the stored secret. The `type` must match
+// the existing channel on replace.
+//
+// NotificationChannelRequest is a JSON-preserving tagged union: its zero value marshals as JSON null, and values must be built with the NotificationChannelRequestFrom* constructors.
+// The exported Type field is decode-side metadata; MarshalJSON round-trips the original payload and ignores writes to it.
+type NotificationChannelRequest struct {
+	Type string `json:"type"`
+	raw  json.RawMessage
+}
+
+func (u *NotificationChannelRequest) UnmarshalJSON(data []byte) error {
+	u.raw = append([]byte(nil), data...)
+	if string(data) == "null" {
+		u.Type = ""
+		return nil
+	}
+
+	var envelope struct {
+		Value string `json:"type"`
+	}
+	if err := json.Unmarshal(data, &envelope); err != nil {
+		return err
+	}
+	u.Type = envelope.Value
+	return nil
+}
+
+func (u NotificationChannelRequest) MarshalJSON() ([]byte, error) {
+	if len(u.raw) == 0 {
+		return []byte("null"), nil
+	}
+	return append([]byte(nil), u.raw...), nil
+}
+
+func (u NotificationChannelRequest) AsNotificationChannelWebhookRequest() (*NotificationChannelWebhookRequest, error) {
+	if u.Type != "webhook" {
+		return nil, fmt.Errorf("NotificationChannelRequest: expected type %q, got %q", "webhook", u.Type)
+	}
+	var value NotificationChannelWebhookRequest
+	if err := json.Unmarshal(u.raw, &value); err != nil {
+		return nil, err
+	}
+	return &value, nil
+}
+
+func NotificationChannelRequestFromNotificationChannelWebhookRequest(value NotificationChannelWebhookRequest) (NotificationChannelRequest, error) {
+	value.Type = "webhook"
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return NotificationChannelRequest{}, err
+	}
+	var result NotificationChannelRequest
+	if err := result.UnmarshalJSON(raw); err != nil {
+		return NotificationChannelRequest{}, err
+	}
+	return result, nil
+}
+
+// The reconciliation state of a notification channel.
+type NotificationChannelState string
+
+const (
+	NotificationChannelStatePending   NotificationChannelState = "pending"
+	NotificationChannelStateInSync    NotificationChannelState = "in_sync"
+	NotificationChannelStateOutOfSync NotificationChannelState = "out_of_sync"
+	NotificationChannelStateFailed    NotificationChannelState = "failed"
+	NotificationChannelStateDeleting  NotificationChannelState = "deleting"
+)
+
+func (value NotificationChannelState) Valid() bool {
+	switch value {
+	case NotificationChannelStatePending, NotificationChannelStateInSync, NotificationChannelStateOutOfSync, NotificationChannelStateFailed, NotificationChannelStateDeleting:
+		return true
+	default:
+		return false
+	}
+}
+
+// Read-only reconciliation state of a notification channel. Every change to the
+// desired state bumps `desired_generation`; `observed_generation` only advances
+// once the delivery provider confirms that exact generation, and only then is the
+// state `in_sync`.
+type NotificationChannelStatus struct {
+	// The reconciliation state.
+	State NotificationChannelState `json:"state"`
+	// The generation of the latest desired state.
+	DesiredGeneration int64 `json:"desired_generation"`
+	// The latest generation the delivery provider has confirmed.
+	ObservedGeneration int64 `json:"observed_generation"`
+	// When the channel was last reconciled. Null when it never was.
+	LastReconciledAt Nullable[time.Time] `json:"last_reconciled_at"`
+	// When the channel is reconciled next. Null when no reconciliation is scheduled.
+	NextReconcileAt Nullable[time.Time] `json:"next_reconcile_at"`
+	// The error of the last failed reconciliation. Null when there is none.
+	Error Nullable[NotificationChannelStatusError] `json:"error"`
+}
+
+// A sanitized, provider-neutral reconciliation error.
+type NotificationChannelStatusError struct {
+	// A machine-readable error code.
+	Code string `json:"code"`
+	// A human-readable description of the error.
+	Message string `json:"message"`
 }
 
 // The type of a notification channel.
@@ -88,6 +201,83 @@ func (value NotificationChannelType) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// A webhook channel delivers notification events as signed HTTP POST requests to a
+// configured URL.
+type NotificationChannelWebhook struct {
+	// The unique identifier of the channel.
+	ID string `json:"id"`
+	// The type of the channel. Immutable after creation.
+	Type NotificationChannelType `json:"type"`
+	// Display name of the channel.
+	Name string `json:"name"`
+	// Whether the channel is disabled. Disabled channels do not receive notification
+	// events.
+	Disabled bool `json:"disabled"`
+	// The event types the channel receives, as exact canonical event types, for
+	// example `v1.billing.invoice.created`. Channels created before this API may
+	// return an empty list; they receive every event type.
+	EventTypeFilter []string `json:"event_type_filter"`
+	// Labels attached to the channel. User labels are stored as written; system
+	// annotations are returned with the `openmeter_` prefix.
+	Labels map[string]string `json:"labels,omitempty"`
+	// The reconciliation state of the channel.
+	Status NotificationChannelStatus `json:"status"`
+	// An ISO-8601 timestamp representation of entity creation date.
+	CreatedAt time.Time `json:"created_at"`
+	// An ISO-8601 timestamp representation of entity last update date.
+	UpdatedAt time.Time `json:"updated_at"`
+	// An ISO-8601 timestamp representation of entity deletion date. Null until the
+	// delivery provider has confirmed the deletion.
+	DeletedAt Nullable[time.Time] `json:"deleted_at"`
+	// The webhook configuration.
+	Config NotificationChannelWebhookConfig `json:"config"`
+}
+
+// The configuration of a webhook channel as returned in responses. The signing
+// secret is write-only and never returned.
+type NotificationChannelWebhookConfig struct {
+	// The URL that webhook notification events are delivered to.
+	URL string `json:"url"`
+	// Custom HTTP headers to include on every webhook delivery request, keyed by
+	// header name.
+	CustomHeaders map[string]string `json:"custom_headers"`
+}
+
+// The configuration of a webhook channel as accepted in requests.
+type NotificationChannelWebhookConfigRequest struct {
+	// The URL that webhook notification events are delivered to. It must be an
+	// absolute http(s) URL.
+	URL string `json:"url"`
+	// Custom HTTP headers to include on every webhook delivery request, keyed by
+	// header name. Omitting it removes all custom headers.
+	CustomHeaders *map[string]string `json:"custom_headers,omitempty"`
+	// Secret used to sign outgoing webhook payloads so recipients can verify their
+	// authenticity. It is write-only and never returned. If omitted on create, a
+	// secret is generated. If omitted on replace, the stored secret is kept.
+	SigningSecret *string `json:"signing_secret,omitempty"`
+}
+
+// Request body for creating or replacing a webhook channel.
+type NotificationChannelWebhookRequest struct {
+	// The type of the channel. Immutable after creation.
+	Type NotificationChannelType `json:"type"`
+	// Display name of the channel.
+	Name string `json:"name"`
+	// The webhook configuration.
+	Config NotificationChannelWebhookConfigRequest `json:"config"`
+	// Whether the channel is disabled. Disabled channels do not receive notification
+	// events.
+	Disabled *bool `json:"disabled,omitempty"`
+	// The event types the channel receives, as exact canonical event types, for
+	// example `v1.billing.invoice.created`. Wildcards are not accepted; list the
+	// notification event types with `filter[type][contains]` to find exact names. At
+	// least one event type is required.
+	EventTypeFilter []string `json:"event_type_filter"`
+	// Labels attached to the channel. Keys starting with `openmeter_` are reserved for
+	// the system and ignored.
+	Labels *map[string]string `json:"labels,omitempty"`
 }
 
 // A notification event with the delivery status of every channel it is delivered
@@ -323,34 +513,4 @@ type ResendBillingNotificationEventRequest struct {
 	// is resent to every channel whose delivery is finished. Must not be empty when
 	// provided.
 	ChannelIds *[]string `json:"channel_ids,omitempty"`
-}
-
-// Request body for updating a notification channel. Updates replace the channel's
-// mutable state rather than merging it: `type`, `name`, and `url` must always be
-// provided, and omitting `disabled`, `labels`, or `custom_headers` resets them to
-// their defaults (enabled, no labels, no custom headers). `signing_secret` is the
-// one exception: omitting it keeps the channel's current signing secret instead of
-// clearing the credential.
-type UpdateBillingNotificationChannelRequest struct {
-	// Display name of the resource.
-	//
-	// Between 1 and 256 characters.
-	Name string `json:"name"`
-	// The type of the channel. Immutable after creation.
-	Type NotificationChannelType `json:"type"`
-	// The URL that webhook notification events are delivered to.
-	URL    string             `json:"url"`
-	Labels *map[string]string `json:"labels,omitempty"`
-	// Whether the channel is disabled. Disabled channels do not receive notification
-	// events.
-	Disabled *bool `json:"disabled,omitempty"`
-	// Custom HTTP headers to include on every webhook delivery request, keyed by
-	// header name.
-	CustomHeaders *map[string]string `json:"custom_headers,omitempty"`
-	// Secret used to sign outgoing webhook payloads so recipients can verify their
-	// authenticity. If omitted on create, a secret is generated automatically by the
-	// delivery provider. This is a sensitive credential returned in responses (unlike
-	// most secrets) specifically so clients can retrieve a server-generated value and
-	// verify webhook signatures; handle it with the same care as any other credential.
-	SigningSecret *string `json:"signing_secret,omitempty"`
 }

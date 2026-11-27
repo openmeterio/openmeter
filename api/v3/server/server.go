@@ -64,7 +64,6 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/meter"
 	"github.com/openmeterio/openmeter/openmeter/meterevent"
 	"github.com/openmeterio/openmeter/openmeter/namespace/namespacedriver"
-	"github.com/openmeterio/openmeter/openmeter/notification"
 	notificationv4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/addon"
@@ -122,7 +121,6 @@ type Config struct {
 	ChargeService               billingcharges.Service
 	CostService                 cost.Service
 	FeatureConnector            feature.FeatureConnector
-	NotificationService         notification.Service
 	NotificationEventRegistry   *notificationv4.EventRegistry
 	NotificationV4Service       notificationv4.Service
 
@@ -222,10 +220,6 @@ func (c *Config) Validate() error {
 
 	if c.FeatureConnector == nil {
 		errs = append(errs, errors.New("feature connector is required"))
-	}
-
-	if c.NotificationService == nil {
-		errs = append(errs, errors.New("notification service is required"))
 	}
 
 	if c.NotificationEventRegistry == nil {
@@ -382,7 +376,7 @@ func NewServer(config *Config) (*Server, error) {
 	featuresH := featureshandler.New(resolveNamespace, config.FeatureConnector, config.MeterService, config.LLMCostService, httptransport.WithErrorHandler(config.ErrorHandler))
 	entitlementAccessHandler := entitlementaccesshandler.New(resolveNamespace, config.EntitlementAccessService, httptransport.WithErrorHandler(config.ErrorHandler))
 	entitlementsHandler := entitlementshandler.New(resolveNamespace, config.EntitlementService, httptransport.WithErrorHandler(config.ErrorHandler))
-	notificationChannelsHandler := notificationchannelshandler.New(resolveNamespace, config.NotificationService, httptransport.WithErrorHandler(config.ErrorHandler))
+	notificationChannelsHandler := notificationchannelshandler.New(resolveNamespace, config.NotificationV4Service, httptransport.WithErrorHandler(config.ErrorHandler))
 	notificationEventsHandler := notificationeventshandler.New(resolveNamespace, config.NotificationV4Service, httptransport.WithErrorHandler(config.ErrorHandler))
 	notificationEventTypesHandler := notificationeventtypeshandler.New(resolveNamespace, config.NotificationEventRegistry, config.NotificationV4Service, httptransport.WithErrorHandler(config.ErrorHandler))
 	notificationRulesHandler := notificationruleshandler.New(resolveNamespace, config.NotificationV4Service, httptransport.WithErrorHandler(config.ErrorHandler))

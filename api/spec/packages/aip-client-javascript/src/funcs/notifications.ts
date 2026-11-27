@@ -50,7 +50,8 @@ import type {
 /**
  * List notification channels
  *
- * List all notification channels.
+ * List notification channels, by creation time then id. Oldest first unless `sort`
+ * says otherwise.
  *
  * GET /openmeter/notification/channels
  */
@@ -70,6 +71,7 @@ export function listBillingNotificationChannels(
       {
         page: req.page,
         sort: encodeSort(req.sort, toSnakeCase),
+        includeDeleted: req.includeDeleted,
         filter: req.filter,
       },
       schemas.listBillingNotificationChannelsQueryParams,
@@ -93,7 +95,8 @@ export function listBillingNotificationChannels(
 /**
  * Create notification channel
  *
- * Create a notification channel.
+ * Create a notification channel. The response holds the desired state; the
+ * delivery provider is provisioned asynchronously and `status` shows its progress.
  *
  * POST /openmeter/notification/channels
  */
@@ -125,7 +128,7 @@ export function createBillingNotificationChannel(
 /**
  * Get notification channel
  *
- * Get a notification channel by id.
+ * Get a notification channel by id. Deleted channels are returned too.
  *
  * GET /openmeter/notification/channels/{notificationChannelId}
  */
@@ -169,9 +172,10 @@ export function getBillingNotificationChannel(
 }
 
 /**
- * Update notification channel
+ * Replace notification channel
  *
- * Update a notification channel by id.
+ * Replace a notification channel by id. The type cannot change. Replacing a
+ * deleted channel is rejected as gone.
  *
  * PUT /openmeter/notification/channels/{notificationChannelId}
  */
@@ -224,7 +228,10 @@ export function updateBillingNotificationChannel(
 /**
  * Delete notification channel
  *
- * Delete a notification channel by id.
+ * Delete a notification channel by id and return it. Deletion is soft and
+ * asynchronous: the response is `202` while the delivery provider has not
+ * confirmed it and `200` once the channel is deleted. Repeating the request is
+ * safe.
  *
  * DELETE /openmeter/notification/channels/{notificationChannelId}
  */
@@ -233,7 +240,7 @@ export function deleteBillingNotificationChannel(
   req: DeleteBillingNotificationChannelRequest,
   options?: RequestOptions,
 ): Promise<Result<DeleteBillingNotificationChannelResponse>> {
-  return request(async () => {
+  return request(() => {
     const pathParamsInput = {
       notificationChannelId: req.notificationChannelId,
     }
@@ -255,7 +262,18 @@ export function deleteBillingNotificationChannel(
       }
       return encodeURIComponent(String(pathParams.notificationChannelId))
     })()}`
-    await http(client).delete(path, options)
+    return http(client)
+      .delete(path, options)
+      .json()
+      .then((data) => {
+        if (client._options.validate) {
+          assertValid(
+            schemas.deleteBillingNotificationChannelResponseWire,
+            data,
+          )
+        }
+        return fromWire(data, schemas.deleteBillingNotificationChannelResponse)
+      })
   })
 }
 

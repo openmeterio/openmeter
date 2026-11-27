@@ -3,7 +3,7 @@ package channels
 import (
 	"context"
 
-	"github.com/openmeterio/openmeter/openmeter/notification"
+	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	"github.com/openmeterio/openmeter/pkg/framework/transport/httptransport"
 )
 
@@ -17,13 +17,13 @@ type Handler interface {
 
 type handler struct {
 	resolveNamespace func(ctx context.Context) (string, error)
-	service          notification.Service
+	service          v4.ChannelService
 	options          []httptransport.HandlerOption
 }
 
 func New(
 	resolveNamespace func(ctx context.Context) (string, error),
-	service notification.Service,
+	service v4.ChannelService,
 	options ...httptransport.HandlerOption,
 ) Handler {
 	return &handler{

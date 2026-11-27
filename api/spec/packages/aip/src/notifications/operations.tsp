@@ -25,8 +25,12 @@ model ListNotificationChannelsParamsFilter {
   id?: Common.ULIDFieldFilter;
   #suppress "@openmeter/api-spec-aip/doc-decorator" "filter field"
   name?: Common.StringFieldFilter;
-  #suppress "@openmeter/api-spec-aip/doc-decorator" "filter field"
+
+  /**
+   * Filter by the channel type. Only `eq` and `oeq` are supported.
+   */
   type?: Common.StringFieldFilterExact;
+
   #suppress "@openmeter/api-spec-aip/doc-decorator" "filter field"
   disabled?: Common.BooleanFieldFilter;
   #suppress "@openmeter/api-spec-aip/doc-decorator" "filter field"
@@ -35,44 +39,78 @@ model ListNotificationChannelsParamsFilter {
   updated_at?: Common.DateTimeFieldFilter;
 }
 
+/**
+ * The deletion of the notification channel is complete. `deleted_at` is set.
+ */
+@friendlyName("DeleteBillingNotificationChannelResponse")
+model NotificationChannelDeletedResponse {
+  @statusCode _: 200;
+  @body body: NotificationChannel;
+}
+
+/**
+ * The deletion of the notification channel is in progress: the delivery provider
+ * has not confirmed it yet and `deleted_at` is null.
+ */
+@friendlyName("DeleteBillingNotificationChannelAcceptedResponse")
+model NotificationChannelDeletionAcceptedResponse {
+  @statusCode _: 202;
+  @body body: NotificationChannel;
+}
+
 interface NotificationChannelOperations {
   /**
-   * List all notification channels.
+   * List notification channels, by creation time then id. Oldest first unless `sort`
+   * says otherwise.
    */
   @get
   @operationId("list-billing-notification-channels")
   @summary("List notification channels")
   @extension(Shared.UnstableExtension, true)
   list(
-    ...Common.PagePaginationQuery,
+    ...Common.CursorPaginationQuery,
 
     /**
-     * Sort notification channels returned in the response. Supported sort attributes
-     * are:
+     * Sort notification channels returned in the response. The only supported sort
+     * attribute is `created_at`; any other attribute is rejected with `400`.
      *
-     * - `id` (default)
-     * - `type`
-     * - `created_at`
-     * - `updated_at`
+     * Results are ordered by `created_at`, then by `id` in the same direction, so the
+     * order is stable across pages. Without `sort`, notification channels are returned
+     * oldest first (`created_at asc`). With `sort=created_at`, the order is ascending
+     * unless the `desc` suffix is given, for example `sort=created_at desc`.
      *
-     * The `asc` suffix is optional as the default sort order is ascending. The `desc`
-     * suffix is used to specify a descending order.
+     * Cursors are relative to the requested order: send them back with the same
+     * `sort`.
      */
     @query(#{ name: "sort" })
     sort?: Common.SortQuery,
 
     /**
+     * Include deleted channels in the response. Deleted channels are excluded by
+     * default.
+     */
+    @query(#{ name: "include_deleted" })
+    includeDeleted?: boolean,
+
+    /**
      * Filter notification channels returned in the response.
      *
-     * To filter notification channels by type add the following query param:
-     * filter[type]=webhook
+     * Examples:
+     *
+     * - `filter[type]=webhook`
+     * - `filter[disabled]=false`
+     * - `filter[name][contains]=billing`
+     * - `filter[created_at][gte]=2026-01-01T00:00:00Z`
      */
     @query(#{ style: "deepObject", explode: true })
     filter?: ListNotificationChannelsParamsFilter,
-  ): Shared.PagePaginatedResponse<NotificationChannel> | Common.ErrorResponses;
+  ):
+    | Shared.CursorPaginatedResponse<NotificationChannel>
+    | Common.ErrorResponses;
 
   /**
-   * Create a notification channel.
+   * Create a notification channel. The response holds the desired state; the
+   * delivery provider is provisioned asynchronously and `status` shows its progress.
    */
   @post
   @operationId("create-billing-notification-channel")
@@ -80,11 +118,11 @@ interface NotificationChannelOperations {
   @extension(Shared.UnstableExtension, true)
   create(
     @body
-    channel: Shared.CreateRequest<NotificationChannel>,
+    channel: NotificationChannelRequest,
   ): Shared.CreateResponse<NotificationChannel> | Common.ErrorResponses;
 
   /**
-   * Get a notification channel by id.
+   * Get a notification channel by id. Deleted channels are returned too.
    */
   @get
   @route("/{notificationChannelId}")
@@ -97,26 +135,30 @@ interface NotificationChannelOperations {
     | Common.ErrorResponses;
 
   /**
-   * Update a notification channel by id.
+   * Replace a notification channel by id. The type cannot change. Replacing a
+   * deleted channel is rejected as gone.
    */
   @put
   @route("/{notificationChannelId}")
   @operationId("update-billing-notification-channel")
-  @summary("Update notification channel")
+  @summary("Replace notification channel")
   @extension(Shared.UnstableExtension, true)
   update(
     @path notificationChannelId: Shared.ULID,
 
     @body
-    channel: NotificationChannelUpdateRequest,
+    channel: NotificationChannelRequest,
   ):
     | Shared.UpdateResponse<NotificationChannel>
     | Common.NotFound
-    | Common.Conflict
+    | Common.Gone
     | Common.ErrorResponses;
 
   /**
-   * Delete a notification channel by id.
+   * Delete a notification channel by id and return it. Deletion is soft and
+   * asynchronous: the response is `202` while the delivery provider has not
+   * confirmed it and `200` once the channel is deleted. Repeating the request is
+   * safe.
    */
   @delete
   @route("/{notificationChannelId}")
@@ -124,7 +166,8 @@ interface NotificationChannelOperations {
   @summary("Delete notification channel")
   @extension(Shared.UnstableExtension, true)
   delete(@path notificationChannelId: Shared.ULID):
-    | Shared.DeleteResponse
+    | NotificationChannelDeletedResponse
+    | NotificationChannelDeletionAcceptedResponse
     | Common.NotFound
     | Common.ErrorResponses;
 }

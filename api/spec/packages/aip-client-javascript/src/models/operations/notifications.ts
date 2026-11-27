@@ -4,14 +4,14 @@ import { z } from 'zod'
 import * as schemas from '../schemas.js'
 import type { AcceptDateStrings } from '../../lib/wire.js'
 import type {
-  CreateNotificationChannelRequestInput,
   CursorPaginationQueryPage,
   ListNotificationChannelsParamsFilter,
   ListNotificationEventTypesParamsFilter,
   ListNotificationEventsParamsFilter,
   ListNotificationRulesParamsFilter,
   NotificationChannel,
-  NotificationChannelPagePaginatedResponse,
+  NotificationChannelPaginatedResponse,
+  NotificationChannelRequestInput,
   NotificationEvent,
   NotificationEventSummaryPaginatedResponse,
   NotificationEventTypeDefinition,
@@ -21,30 +21,37 @@ import type {
   NotificationRuleRequestInput,
   ResendBillingNotificationEventRequest as ResendBillingNotificationEventRequestBody,
   SortQueryInput,
-  UpdateBillingNotificationChannelRequestInput,
 } from '../types.js'
 
 export interface ListBillingNotificationChannelsQuery {
-  /** Determines which page of the collection to retrieve. */
-  page?: { size?: number; number?: number }
+  page?: CursorPaginationQueryPage
   /**
-   * Sort notification channels returned in the response. Supported sort attributes
-   * are:
+   * Sort notification channels returned in the response. The only supported sort
+   * attribute is `created_at`; any other attribute is rejected with `400`.
    *
-   * - `id` (default)
-   * - `type`
-   * - `created_at`
-   * - `updated_at`
+   * Results are ordered by `created_at`, then by `id` in the same direction, so the
+   * order is stable across pages. Without `sort`, notification channels are returned
+   * oldest first (`created_at asc`). With `sort=created_at`, the order is ascending
+   * unless the `desc` suffix is given, for example `sort=created_at desc`.
    *
-   * The `asc` suffix is optional as the default sort order is ascending. The `desc`
-   * suffix is used to specify a descending order.
+   * Cursors are relative to the requested order: send them back with the same
+   * `sort`.
    */
   sort?: SortQueryInput
   /**
+   * Include deleted channels in the response. Deleted channels are excluded by
+   * default.
+   */
+  includeDeleted?: boolean
+  /**
    * Filter notification channels returned in the response.
    *
-   * To filter notification channels by type add the following query param:
-   * filter[type]=webhook
+   * Examples:
+   *
+   * - `filter[type]=webhook`
+   * - `filter[disabled]=false`
+   * - `filter[name][contains]=billing`
+   * - `filter[created_at][gte]=2026-01-01T00:00:00Z`
    */
   filter?: ListNotificationChannelsParamsFilter
 }
@@ -52,10 +59,10 @@ export interface ListBillingNotificationChannelsQuery {
 export type ListBillingNotificationChannelsRequest =
   AcceptDateStrings<ListBillingNotificationChannelsQuery>
 export type ListBillingNotificationChannelsResponse =
-  NotificationChannelPagePaginatedResponse
+  NotificationChannelPaginatedResponse
 
 export type CreateBillingNotificationChannelRequest =
-  AcceptDateStrings<CreateNotificationChannelRequestInput>
+  AcceptDateStrings<NotificationChannelRequestInput>
 export type CreateBillingNotificationChannelResponse = NotificationChannel
 
 export type GetBillingNotificationChannelRequest = {
@@ -65,14 +72,14 @@ export type GetBillingNotificationChannelResponse = NotificationChannel
 
 export type UpdateBillingNotificationChannelRequest = AcceptDateStrings<{
   notificationChannelId: string
-  body: UpdateBillingNotificationChannelRequestInput
+  body: NotificationChannelRequestInput
 }>
 export type UpdateBillingNotificationChannelResponse = NotificationChannel
 
 export type DeleteBillingNotificationChannelRequest = {
   notificationChannelId: string
 }
-export type DeleteBillingNotificationChannelResponse = void
+export type DeleteBillingNotificationChannelResponse = NotificationChannel
 
 export interface ListBillingNotificationRulesQuery {
   page?: CursorPaginationQueryPage

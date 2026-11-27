@@ -1192,15 +1192,57 @@ func (e BillingLifecycleController) Valid() bool {
 	}
 }
 
-// Defines values for BillingNotificationChannelType.
+// Defines values for BillingNotificationChannelState.
 const (
-	BillingNotificationChannelTypeWebhook BillingNotificationChannelType = "webhook"
+	BillingNotificationChannelStateDeleting  BillingNotificationChannelState = "deleting"
+	BillingNotificationChannelStateFailed    BillingNotificationChannelState = "failed"
+	BillingNotificationChannelStateInSync    BillingNotificationChannelState = "in_sync"
+	BillingNotificationChannelStateOutOfSync BillingNotificationChannelState = "out_of_sync"
+	BillingNotificationChannelStatePending   BillingNotificationChannelState = "pending"
 )
 
-// Valid indicates whether the value is a known member of the BillingNotificationChannelType enum.
-func (e BillingNotificationChannelType) Valid() bool {
+// Valid indicates whether the value is a known member of the BillingNotificationChannelState enum.
+func (e BillingNotificationChannelState) Valid() bool {
 	switch e {
-	case BillingNotificationChannelTypeWebhook:
+	case BillingNotificationChannelStateDeleting:
+		return true
+	case BillingNotificationChannelStateFailed:
+		return true
+	case BillingNotificationChannelStateInSync:
+		return true
+	case BillingNotificationChannelStateOutOfSync:
+		return true
+	case BillingNotificationChannelStatePending:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BillingNotificationChannelWebhookType.
+const (
+	BillingNotificationChannelWebhookTypeWebhook BillingNotificationChannelWebhookType = "webhook"
+)
+
+// Valid indicates whether the value is a known member of the BillingNotificationChannelWebhookType enum.
+func (e BillingNotificationChannelWebhookType) Valid() bool {
+	switch e {
+	case BillingNotificationChannelWebhookTypeWebhook:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BillingNotificationChannelWebhookRequestType.
+const (
+	BillingNotificationChannelWebhookRequestTypeWebhook BillingNotificationChannelWebhookRequestType = "webhook"
+)
+
+// Valid indicates whether the value is a known member of the BillingNotificationChannelWebhookRequestType enum.
+func (e BillingNotificationChannelWebhookRequestType) Valid() bool {
+	switch e {
+	case BillingNotificationChannelWebhookRequestTypeWebhook:
 		return true
 	default:
 		return false
@@ -5820,59 +5862,159 @@ type BillingInvoiceWorkflowSettings struct {
 // - `manual`: The resource lifecycle was manually overridden by the API user.
 type BillingLifecycleController string
 
-// BillingNotificationChannel A notification channel delivers notification events, such as entitlement balance
-// threshold crossings, to an external system. Today the only supported channel
-// type is a webhook delivered via Svix.
+// BillingNotificationChannel A notification channel is a destination that receives every notification event
+// whose type matches its filter. It holds the desired state; `status` reports how
+// far the delivery provider has caught up with it. The `type` selects the shape of
+// `config`.
 type BillingNotificationChannel struct {
+	union json.RawMessage
+}
+
+// BillingNotificationChannelRequest Request body for creating or replacing a notification channel. A replace
+// overwrites the channel's mutable state rather than merging it: omitted
+// `disabled` and `labels` reset to their defaults (enabled, no labels), and an
+// omitted `config.signing_secret` keeps the stored secret. The `type` must match
+// the existing channel on replace.
+type BillingNotificationChannelRequest struct {
+	union json.RawMessage
+}
+
+// BillingNotificationChannelState The reconciliation state of a notification channel.
+type BillingNotificationChannelState string
+
+// BillingNotificationChannelStatus Read-only reconciliation state of a notification channel. Every change to the
+// desired state bumps `desired_generation`; `observed_generation` only advances
+// once the delivery provider confirms that exact generation, and only then is the
+// state `in_sync`.
+type BillingNotificationChannelStatus struct {
+	// DesiredGeneration The generation of the latest desired state.
+	DesiredGeneration int64 `json:"desired_generation"`
+
+	// Error The error of the last failed reconciliation. Null when there is none.
+	Error nullable.Nullable[BillingNotificationChannelStatusError] `json:"error"`
+
+	// LastReconciledAt When the channel was last reconciled. Null when it never was.
+	LastReconciledAt nullable.Nullable[DateTime] `json:"last_reconciled_at"`
+
+	// NextReconcileAt When the channel is reconciled next. Null when no reconciliation is scheduled.
+	NextReconcileAt nullable.Nullable[DateTime] `json:"next_reconcile_at"`
+
+	// ObservedGeneration The latest generation the delivery provider has confirmed.
+	ObservedGeneration int64 `json:"observed_generation"`
+
+	// State The reconciliation state.
+	State BillingNotificationChannelState `json:"state"`
+}
+
+// BillingNotificationChannelStatusError A sanitized, provider-neutral reconciliation error.
+type BillingNotificationChannelStatusError struct {
+	// Code A machine-readable error code.
+	Code string `json:"code"`
+
+	// Message A human-readable description of the error.
+	Message string `json:"message"`
+}
+
+// BillingNotificationChannelWebhook A webhook channel delivers notification events as signed HTTP POST requests to a
+// configured URL.
+type BillingNotificationChannelWebhook struct {
+	// Config The webhook configuration.
+	Config BillingNotificationChannelWebhookConfig `json:"config"`
+
 	// CreatedAt An ISO-8601 timestamp representation of entity creation date.
 	CreatedAt DateTime `json:"created_at"`
 
-	// CustomHeaders Custom HTTP headers to include on every webhook delivery request, keyed by
-	// header name.
-	CustomHeaders *map[string]string `json:"custom_headers,omitempty"`
-
-	// DeletedAt An ISO-8601 timestamp representation of entity deletion date.
-	DeletedAt *DateTime `json:"deleted_at,omitempty"`
+	// DeletedAt An ISO-8601 timestamp representation of entity deletion date. Null until the
+	// delivery provider has confirmed the deletion.
+	DeletedAt nullable.Nullable[DateTime] `json:"deleted_at"`
 
 	// Disabled Whether the channel is disabled. Disabled channels do not receive notification
 	// events.
-	Disabled *bool `json:"disabled,omitempty"`
-	Id       ULID  `json:"id"`
+	Disabled bool `json:"disabled"`
 
-	// Labels Labels store metadata of an entity that can be used for filtering an entity list or for searching across entity types.
-	//
-	// Keys must be of length 1-63 characters, and cannot start with "kong", "konnect", "mesh", "kic", or "_".
+	// EventTypeFilter The event types the channel receives, as exact canonical event types, for
+	// example `v1.billing.invoice.created`. Channels created before this API may
+	// return an empty list; they receive every event type.
+	EventTypeFilter []string `json:"event_type_filter"`
+
+	// Id The unique identifier of the channel.
+	Id ULID `json:"id"`
+
+	// Labels Labels attached to the channel. User labels are stored as written; system
+	// annotations are returned with the `openmeter_` prefix.
 	Labels *Labels `json:"labels,omitempty"`
 
-	// Name Display name of the resource.
-	//
-	// Between 1 and 256 characters.
+	// Name Display name of the channel.
 	Name string `json:"name"`
 
-	// SigningSecret Secret used to sign outgoing webhook payloads so recipients can verify their
-	// authenticity. If omitted on create, a secret is generated automatically by the
-	// delivery provider. This is a sensitive credential returned in responses (unlike
-	// most secrets) specifically so clients can retrieve a server-generated value and
-	// verify webhook signatures; handle it with the same care as any other credential.
-	SigningSecret *string `json:"signing_secret,omitempty"`
+	// Status The reconciliation state of the channel.
+	Status BillingNotificationChannelStatus `json:"status"`
 
 	// Type The type of the channel. Immutable after creation.
-	Type BillingNotificationChannelType `json:"type"`
+	Type BillingNotificationChannelWebhookType `json:"type"`
 
 	// UpdatedAt An ISO-8601 timestamp representation of entity last update date.
 	UpdatedAt DateTime `json:"updated_at"`
+}
+
+// BillingNotificationChannelWebhookType The type of the channel. Immutable after creation.
+type BillingNotificationChannelWebhookType string
+
+// BillingNotificationChannelWebhookConfig The configuration of a webhook channel as returned in responses. The signing
+// secret is write-only and never returned.
+type BillingNotificationChannelWebhookConfig struct {
+	// CustomHeaders Custom HTTP headers to include on every webhook delivery request, keyed by
+	// header name.
+	CustomHeaders map[string]string `json:"custom_headers"`
 
 	// Url The URL that webhook notification events are delivered to.
 	Url string `json:"url"`
 }
 
-// BillingNotificationChannelType The type of a notification channel.
-//
-// Currently the only supported channel type is `webhook`; the domain model
-// anticipates additional channel types (e.g. email, Slack) in the future, so this
-// is modeled as an enum rather than a boolean/constant even though it has a single
-// member today.
-type BillingNotificationChannelType string
+// BillingNotificationChannelWebhookConfigRequest The configuration of a webhook channel as accepted in requests.
+type BillingNotificationChannelWebhookConfigRequest struct {
+	// CustomHeaders Custom HTTP headers to include on every webhook delivery request, keyed by
+	// header name. Omitting it removes all custom headers.
+	CustomHeaders *map[string]string `json:"custom_headers,omitempty"`
+
+	// SigningSecret Secret used to sign outgoing webhook payloads so recipients can verify their
+	// authenticity. It is write-only and never returned. If omitted on create, a
+	// secret is generated. If omitted on replace, the stored secret is kept.
+	SigningSecret *string `json:"signing_secret,omitempty"`
+
+	// Url The URL that webhook notification events are delivered to. It must be an
+	// absolute http(s) URL.
+	Url string `json:"url"`
+}
+
+// BillingNotificationChannelWebhookRequest Request body for creating or replacing a webhook channel.
+type BillingNotificationChannelWebhookRequest struct {
+	// Config The webhook configuration.
+	Config BillingNotificationChannelWebhookConfigRequest `json:"config"`
+
+	// Disabled Whether the channel is disabled. Disabled channels do not receive notification
+	// events.
+	Disabled *bool `json:"disabled,omitempty"`
+
+	// EventTypeFilter The event types the channel receives, as exact canonical event types, for
+	// example `v1.billing.invoice.created`. Wildcards are not accepted; list the
+	// notification event types with `filter[type][contains]` to find exact names. At
+	// least one event type is required.
+	EventTypeFilter []string `json:"event_type_filter"`
+
+	// Labels Labels attached to the channel. Keys starting with `openmeter_` are reserved for
+	// the system and ignored.
+	Labels *Labels `json:"labels,omitempty"`
+
+	// Name Display name of the channel.
+	Name string `json:"name"`
+
+	// Type The type of the channel. Immutable after creation.
+	Type BillingNotificationChannelWebhookRequestType `json:"type"`
+}
+
+// BillingNotificationChannelWebhookRequestType The type of the channel. Immutable after creation.
+type BillingNotificationChannelWebhookRequestType string
 
 // BillingNotificationEvent A notification event with the delivery status of every channel it is delivered
 // to.
@@ -8456,40 +8598,6 @@ type CreateMeterRequest struct {
 	ValueProperty *string `json:"value_property,omitempty"`
 }
 
-// CreateNotificationChannelRequest NotificationChannel create request.
-type CreateNotificationChannelRequest struct {
-	// CustomHeaders Custom HTTP headers to include on every webhook delivery request, keyed by
-	// header name.
-	CustomHeaders *map[string]string `json:"custom_headers,omitempty"`
-
-	// Disabled Whether the channel is disabled. Disabled channels do not receive notification
-	// events.
-	Disabled *bool `json:"disabled,omitempty"`
-
-	// Labels Labels store metadata of an entity that can be used for filtering an entity list or for searching across entity types.
-	//
-	// Keys must be of length 1-63 characters, and cannot start with "kong", "konnect", "mesh", "kic", or "_".
-	Labels *Labels `json:"labels,omitempty"`
-
-	// Name Display name of the resource.
-	//
-	// Between 1 and 256 characters.
-	Name string `json:"name"`
-
-	// SigningSecret Secret used to sign outgoing webhook payloads so recipients can verify their
-	// authenticity. If omitted on create, a secret is generated automatically by the
-	// delivery provider. This is a sensitive credential returned in responses (unlike
-	// most secrets) specifically so clients can retrieve a server-generated value and
-	// verify webhook signatures; handle it with the same care as any other credential.
-	SigningSecret *string `json:"signing_secret,omitempty"`
-
-	// Type The type of the channel. Immutable after creation.
-	Type BillingNotificationChannelType `json:"type"`
-
-	// Url The URL that webhook notification events are delivered to.
-	Url string `json:"url"`
-}
-
 // CreatePlanAddonRequest PlanAddon create request.
 type CreatePlanAddonRequest struct {
 	// Addon The add-on associated with the plan.
@@ -9618,8 +9726,7 @@ type ListNotificationChannelsParamsFilter struct {
 	// properties are optional; provide exactly one to specify the comparison.
 	Name *StringFieldFilter `json:"name,omitempty"`
 
-	// Type Filters on the given string field value by exact match. All properties are
-	// optional; provide exactly one to specify the comparison.
+	// Type Filter by the channel type. Only `eq` and `oeq` are supported.
 	Type *StringFieldFilterExact `json:"type,omitempty"`
 
 	// UpdatedAt Filters on the given datetime (RFC-3339) field value. All properties are
@@ -9964,12 +10071,12 @@ type NotFoundError struct {
 	Type     interface{} `json:"type,omitempty"`
 }
 
-// NotificationChannelPagePaginatedResponse Page paginated response.
-type NotificationChannelPagePaginatedResponse struct {
+// NotificationChannelPaginatedResponse Cursor paginated response.
+type NotificationChannelPaginatedResponse struct {
 	Data []BillingNotificationChannel `json:"data"`
 
-	// Meta returns the pagination information
-	Meta PaginatedMeta `json:"meta"`
+	// Meta Pagination metadata.
+	Meta CursorMeta `json:"meta"`
 }
 
 // NotificationEventSummaryPaginatedResponse Cursor paginated response.
@@ -10516,45 +10623,6 @@ type UpdateBillingInvoiceWorkflowInvoicingSettings struct {
 
 	// DraftPeriod The period for the invoice to be kept in draft status for manual reviews.
 	DraftPeriod *string `json:"draft_period,omitempty"`
-}
-
-// UpdateBillingNotificationChannelRequest Request body for updating a notification channel. Updates replace the channel's
-// mutable state rather than merging it: `type`, `name`, and `url` must always be
-// provided, and omitting `disabled`, `labels`, or `custom_headers` resets them to
-// their defaults (enabled, no labels, no custom headers). `signing_secret` is the
-// one exception: omitting it keeps the channel's current signing secret instead of
-// clearing the credential.
-type UpdateBillingNotificationChannelRequest struct {
-	// CustomHeaders Custom HTTP headers to include on every webhook delivery request, keyed by
-	// header name.
-	CustomHeaders *map[string]string `json:"custom_headers,omitempty"`
-
-	// Disabled Whether the channel is disabled. Disabled channels do not receive notification
-	// events.
-	Disabled *bool `json:"disabled,omitempty"`
-
-	// Labels Labels store metadata of an entity that can be used for filtering an entity list or for searching across entity types.
-	//
-	// Keys must be of length 1-63 characters, and cannot start with "kong", "konnect", "mesh", "kic", or "_".
-	Labels *Labels `json:"labels,omitempty"`
-
-	// Name Display name of the resource.
-	//
-	// Between 1 and 256 characters.
-	Name string `json:"name"`
-
-	// SigningSecret Secret used to sign outgoing webhook payloads so recipients can verify their
-	// authenticity. If omitted on create, a secret is generated automatically by the
-	// delivery provider. This is a sensitive credential returned in responses (unlike
-	// most secrets) specifically so clients can retrieve a server-generated value and
-	// verify webhook signatures; handle it with the same care as any other credential.
-	SigningSecret *string `json:"signing_secret,omitempty"`
-
-	// Type The type of the channel. Immutable after creation.
-	Type BillingNotificationChannelType `json:"type"`
-
-	// Url The URL that webhook notification events are delivered to.
-	Url string `json:"url"`
 }
 
 // UpdateBillingPartyAddresses A collection of addresses for the party.
@@ -11752,25 +11820,32 @@ type ListMetersParams struct {
 
 // ListBillingNotificationChannelsParams defines parameters for ListBillingNotificationChannels.
 type ListBillingNotificationChannelsParams struct {
-	// Page Determines which page of the collection to retrieve.
-	Page *PagePaginationQuery `json:"page,omitempty"`
+	Page *CursorPaginationQuery `json:"page,omitempty"`
 
-	// Sort Sort notification channels returned in the response. Supported sort attributes
-	// are:
+	// Sort Sort notification channels returned in the response. The only supported sort
+	// attribute is `created_at`; any other attribute is rejected with `400`.
 	//
-	// - `id` (default)
-	// - `type`
-	// - `created_at`
-	// - `updated_at`
+	// Results are ordered by `created_at`, then by `id` in the same direction, so the
+	// order is stable across pages. Without `sort`, notification channels are returned
+	// oldest first (`created_at asc`). With `sort=created_at`, the order is ascending
+	// unless the `desc` suffix is given, for example `sort=created_at desc`.
 	//
-	// The `asc` suffix is optional as the default sort order is ascending. The `desc`
-	// suffix is used to specify a descending order.
+	// Cursors are relative to the requested order: send them back with the same
+	// `sort`.
 	Sort *SortQuery `form:"sort,omitempty" json:"sort,omitempty"`
+
+	// IncludeDeleted Include deleted channels in the response. Deleted channels are excluded by
+	// default.
+	IncludeDeleted *bool `form:"include_deleted,omitempty" json:"include_deleted,omitempty"`
 
 	// Filter Filter notification channels returned in the response.
 	//
-	// To filter notification channels by type add the following query param:
-	// filter[type]=webhook
+	// Examples:
+	//
+	// - `filter[type]=webhook`
+	// - `filter[disabled]=false`
+	// - `filter[name][contains]=billing`
+	// - `filter[created_at][gte]=2026-01-01T00:00:00Z`
 	Filter *ListNotificationChannelsParamsFilter `json:"filter,omitempty"`
 }
 
@@ -12063,10 +12138,10 @@ type UpdateMeterJSONRequestBody = UpdateMeterRequest
 type QueryMeterJSONRequestBody = MeterQueryRequest
 
 // CreateBillingNotificationChannelJSONRequestBody defines body for CreateBillingNotificationChannel for application/json ContentType.
-type CreateBillingNotificationChannelJSONRequestBody = CreateNotificationChannelRequest
+type CreateBillingNotificationChannelJSONRequestBody = BillingNotificationChannelRequest
 
 // UpdateBillingNotificationChannelJSONRequestBody defines body for UpdateBillingNotificationChannel for application/json ContentType.
-type UpdateBillingNotificationChannelJSONRequestBody = UpdateBillingNotificationChannelRequest
+type UpdateBillingNotificationChannelJSONRequestBody = BillingNotificationChannelRequest
 
 // ResendBillingNotificationEventJSONRequestBody defines body for ResendBillingNotificationEvent for application/json ContentType.
 type ResendBillingNotificationEventJSONRequestBody = ResendBillingNotificationEventRequest
@@ -13308,6 +13383,124 @@ func (t BillingInvoiceLine) MarshalJSON() ([]byte, error) {
 }
 
 func (t *BillingInvoiceLine) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsBillingNotificationChannelWebhook returns the union data inside the BillingNotificationChannel as a BillingNotificationChannelWebhook
+func (t BillingNotificationChannel) AsBillingNotificationChannelWebhook() (BillingNotificationChannelWebhook, error) {
+	var body BillingNotificationChannelWebhook
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBillingNotificationChannelWebhook overwrites any union data inside the BillingNotificationChannel as the provided BillingNotificationChannelWebhook
+func (t *BillingNotificationChannel) FromBillingNotificationChannelWebhook(v BillingNotificationChannelWebhook) error {
+	v.Type = "webhook"
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBillingNotificationChannelWebhook performs a merge with any union data inside the BillingNotificationChannel, using the provided BillingNotificationChannelWebhook
+func (t *BillingNotificationChannel) MergeBillingNotificationChannelWebhook(v BillingNotificationChannelWebhook) error {
+	v.Type = "webhook"
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t BillingNotificationChannel) Discriminator() (string, error) {
+	var discriminator struct {
+		Discriminator string `json:"type"`
+	}
+	err := json.Unmarshal(t.union, &discriminator)
+	return discriminator.Discriminator, err
+}
+
+func (t BillingNotificationChannel) ValueByDiscriminator() (interface{}, error) {
+	discriminator, err := t.Discriminator()
+	if err != nil {
+		return nil, err
+	}
+	switch discriminator {
+	case "webhook":
+		return t.AsBillingNotificationChannelWebhook()
+	default:
+		return nil, errors.New("unknown discriminator value: " + discriminator)
+	}
+}
+
+func (t BillingNotificationChannel) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *BillingNotificationChannel) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsBillingNotificationChannelWebhookRequest returns the union data inside the BillingNotificationChannelRequest as a BillingNotificationChannelWebhookRequest
+func (t BillingNotificationChannelRequest) AsBillingNotificationChannelWebhookRequest() (BillingNotificationChannelWebhookRequest, error) {
+	var body BillingNotificationChannelWebhookRequest
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBillingNotificationChannelWebhookRequest overwrites any union data inside the BillingNotificationChannelRequest as the provided BillingNotificationChannelWebhookRequest
+func (t *BillingNotificationChannelRequest) FromBillingNotificationChannelWebhookRequest(v BillingNotificationChannelWebhookRequest) error {
+	v.Type = "webhook"
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBillingNotificationChannelWebhookRequest performs a merge with any union data inside the BillingNotificationChannelRequest, using the provided BillingNotificationChannelWebhookRequest
+func (t *BillingNotificationChannelRequest) MergeBillingNotificationChannelWebhookRequest(v BillingNotificationChannelWebhookRequest) error {
+	v.Type = "webhook"
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t BillingNotificationChannelRequest) Discriminator() (string, error) {
+	var discriminator struct {
+		Discriminator string `json:"type"`
+	}
+	err := json.Unmarshal(t.union, &discriminator)
+	return discriminator.Discriminator, err
+}
+
+func (t BillingNotificationChannelRequest) ValueByDiscriminator() (interface{}, error) {
+	discriminator, err := t.Discriminator()
+	if err != nil {
+		return nil, err
+	}
+	switch discriminator {
+	case "webhook":
+		return t.AsBillingNotificationChannelWebhookRequest()
+	default:
+		return nil, errors.New("unknown discriminator value: " + discriminator)
+	}
+}
+
+func (t BillingNotificationChannelRequest) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *BillingNotificationChannelRequest) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
