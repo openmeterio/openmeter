@@ -80,3 +80,37 @@ func TestNewCursorPaginationResponse(t *testing.T) {
 		require.True(t, resp.Meta.Page.Next.IsNull())
 	})
 }
+
+func TestNewCursorPageEdges(t *testing.T) {
+	cursor := func(id string) pagination.Cursor {
+		return cursorItem{id: id}.Cursor()
+	}
+
+	t.Run("edges come from the items and the cursors from the result", func(t *testing.T) {
+		edges := NewCursorPageEdges(pagination.Result[cursorItem]{
+			Items:          []cursorItem{{"a"}, {"b"}, {"c"}},
+			NextCursor:     lo.ToPtr(cursor("n")),
+			PreviousCursor: lo.ToPtr(cursor("p")),
+		})
+
+		require.Equal(t, CursorPageEdges{
+			First:    lo.ToPtr(cursor("a").Encode()),
+			Last:     lo.ToPtr(cursor("c").Encode()),
+			Next:     lo.ToPtr(cursor("n").Encode()),
+			Previous: lo.ToPtr(cursor("p").Encode()),
+		}, edges)
+	})
+
+	t.Run("missing result cursors stay unset", func(t *testing.T) {
+		edges := NewCursorPageEdges(pagination.Result[cursorItem]{Items: []cursorItem{{"a"}}})
+
+		require.Equal(t, lo.ToPtr(cursor("a").Encode()), edges.First)
+		require.Equal(t, lo.ToPtr(cursor("a").Encode()), edges.Last)
+		require.Nil(t, edges.Next)
+		require.Nil(t, edges.Previous)
+	})
+
+	t.Run("empty page has no first or last", func(t *testing.T) {
+		require.Equal(t, CursorPageEdges{}, NewCursorPageEdges(pagination.Result[cursorItem]{}))
+	})
+}

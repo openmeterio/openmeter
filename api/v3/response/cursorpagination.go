@@ -26,6 +26,23 @@ type CursorPageEdges struct {
 	Previous *string
 }
 
+// NewCursorPageEdges builds the edges of a page the service has already cut.
+// First and Last come from the edge items; Next and Previous come from the
+// result, because only the service knows whether more items exist.
+func NewCursorPageEdges[T pagination.Item](result pagination.Result[T]) CursorPageEdges {
+	edges := CursorPageEdges{
+		Next:     result.NextCursor.EncodePtr(),
+		Previous: result.PreviousCursor.EncodePtr(),
+	}
+
+	if len(result.Items) > 0 {
+		edges.First = lo.ToPtr(result.Items[0].Cursor().Encode())
+		edges.Last = lo.ToPtr(result.Items[len(result.Items)-1].Cursor().Encode())
+	}
+
+	return edges
+}
+
 // NewCursorMeta builds the cursor pagination metadata. The cursors are opaque
 // tokens that clients send back in page[after] or page[before], not URIs, even
 // though the shared schema annotates them as URIs. A missing next or previous

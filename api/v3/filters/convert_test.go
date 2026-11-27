@@ -385,3 +385,33 @@ func TestConvertFilterBoolean(t *testing.T) {
 		assert.Nil(t, out)
 	})
 }
+
+func TestExactValues(t *testing.T) {
+	t.Run("nil filter", func(t *testing.T) {
+		out, err := ExactValues(nil)
+		require.NoError(t, err)
+		assert.Empty(t, out)
+	})
+
+	t.Run("eq", func(t *testing.T) {
+		out, err := ExactValues(&FilterStringExact{Eq: lo.ToPtr("a")})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"a"}, out)
+	})
+
+	t.Run("oeq", func(t *testing.T) {
+		out, err := ExactValues(&FilterStringExact{Oeq: []string{"a", "b"}})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"a", "b"}, out)
+	})
+
+	t.Run("neq is rejected", func(t *testing.T) {
+		_, err := ExactValues(&FilterStringExact{Neq: lo.ToPtr("a")})
+		require.Error(t, err)
+	})
+
+	t.Run("eq with oeq is rejected", func(t *testing.T) {
+		_, err := ExactValues(&FilterStringExact{Eq: lo.ToPtr("a"), Oeq: []string{"b"}})
+		require.Error(t, err)
+	})
+}

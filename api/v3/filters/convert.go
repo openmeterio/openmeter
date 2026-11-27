@@ -186,6 +186,29 @@ func FromAPIFilterStringExact(f *FilterStringExact) (*filter.FilterString, error
 	return out, nil
 }
 
+// ExactValues reads the values out of an eq or oeq filter for handlers that
+// select by a set of values. neq has no meaning there, and eq combined with oeq
+// is ambiguous, so both are rejected.
+func ExactValues(f *FilterStringExact) ([]string, error) {
+	if f == nil {
+		return nil, nil
+	}
+
+	if f.Neq != nil {
+		return nil, errors.New("only eq and oeq are supported")
+	}
+
+	if f.Eq != nil && len(f.Oeq) > 0 {
+		return nil, errors.New("eq and oeq cannot be combined")
+	}
+
+	if f.Eq != nil {
+		return []string{*f.Eq}, nil
+	}
+
+	return f.Oeq, nil
+}
+
 // FromAPIFilterNumeric converts an API FilterNumeric to filter.FilterFloat.
 func FromAPIFilterNumeric(f *FilterNumeric) (*filter.FilterFloat, error) {
 	if f == nil {

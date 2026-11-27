@@ -1,9 +1,11 @@
 package request
 
 import (
+	"context"
 	"errors"
 	"strings"
 
+	"github.com/openmeterio/openmeter/api/v3/apierrors"
 	"github.com/openmeterio/openmeter/pkg/sortx"
 )
 
@@ -82,4 +84,25 @@ func (s SortOrder) ToSortxOrder() sortx.Order {
 	}
 
 	return sortx.OrderDesc
+}
+
+// ParseSortOrder parses the sort query of a list that can only be sorted by one
+// field. A missing sort selects fallback; any other field is a bad request.
+func ParseSortOrder(ctx context.Context, sort *string, field string, fallback SortOrder) (SortOrder, error) {
+	if sort == nil {
+		return fallback, nil
+	}
+
+	sortBy, err := ParseSortBy(*sort)
+	if err != nil {
+		return "", apierrors.NewBadRequestError(ctx, err, apierrors.InvalidParameters{
+			{Field: "sort", Reason: err.Error(), Source: apierrors.InvalidParamSourceQuery},
+		})
+	}
+
+	if sortBy.Field != field {
+		return "", apierrors.NewUnsupportedSortFieldError(ctx, sortBy.Field, field)
+	}
+
+	return sortBy.Order, nil
 }
