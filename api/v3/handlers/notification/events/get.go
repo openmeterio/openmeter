@@ -7,13 +7,13 @@ import (
 
 	"github.com/openmeterio/openmeter/api/v3/apierrors"
 	apiv3models "github.com/openmeterio/openmeter/api/v3/models"
-	"github.com/openmeterio/openmeter/openmeter/notification"
 	"github.com/openmeterio/openmeter/pkg/framework/commonhttp"
 	"github.com/openmeterio/openmeter/pkg/framework/transport/httptransport"
+	"github.com/openmeterio/openmeter/pkg/models"
 )
 
 type (
-	GetNotificationEventRequest  = notification.GetEventInput
+	GetNotificationEventRequest  = models.NamespacedID
 	GetNotificationEventResponse = apiv3models.BillingNotificationEvent
 	GetNotificationEventParams   = string
 	GetNotificationEventHandler  = httptransport.HandlerWithArgs[GetNotificationEventRequest, GetNotificationEventResponse, GetNotificationEventParams]
@@ -27,11 +27,7 @@ func (h *handler) GetNotificationEvent() GetNotificationEventHandler {
 				return GetNotificationEventRequest{}, err
 			}
 
-			return GetNotificationEventRequest{
-				Expand:    &notification.EventExpand{DeliveryStatus: true},
-				Namespace: ns,
-				ID:        eventID,
-			}, nil
+			return GetNotificationEventRequest{Namespace: ns, ID: eventID}, nil
 		},
 		func(ctx context.Context, req GetNotificationEventRequest) (GetNotificationEventResponse, error) {
 			event, err := h.service.GetEvent(ctx, req)

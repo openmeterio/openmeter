@@ -487,293 +487,46 @@ export interface EntitlementAccessQueryRequestFeatures {
 }
 
 /**
- * The response the recipient returned for a delivery attempt. For webhook channels
- * this is the HTTP response.
+ * The Notification rule as it was when the event was created. Later changes to or
+ * deletion of the rule do not alter it.
  */
-export interface NotificationEventDeliveryAttemptResponse {
+export interface NotificationEventRuleSnapshot {
+  /** The user-provided name of the rule. */
+  name: string
   /**
-   * The HTTP status code returned by the recipient. Absent when no response was
-   * received.
+   * The canonical type of the events the rule generates, for example
+   * `v1.billing.invoice.created`.
    */
-  statusCode?: number
-  /** The response body returned by the recipient. Empty when no body was received. */
-  body: string
-  /** How long the delivery attempt took, in milliseconds. */
-  durationMs: bigint
-  /** The URL the event was delivered to. Only set for webhook channels. */
-  url?: string
+  eventType: string
+  /** The revision of the rule the event was created from. */
+  revision: bigint
+  /**
+   * The rule configuration. Its shape is defined by the JSON Schema of the event
+   * type.
+   */
+  configuration: Record<string, unknown>
 }
 
-/**
- * Set of key-value pairs. Metadata can be used to store additional information
- * about a resource.
- */
-export type NotificationEventV1Metadata = Record<string, string>
-
-/** Set of key-value pairs managed by the system. Cannot be modified by user. */
-export type NotificationEventV1Annotations = Record<string, unknown>
-
-/** A period with a start and end time. */
-export interface NotificationEventV1Period {
-  /** Period start time. */
-  from: Date
-  /** Period end time. */
-  to: Date
+/** The number of channels an event is in each delivery state for. */
+export interface NotificationEventDeliverySummary {
+  /** Channels the event has not been sent to yet. */
+  pending: number
+  /** Channels the event is being sent to. */
+  sending: number
+  /** Channels the event is being sent to again after a resend request. */
+  resending: number
+  /** Channels the event was delivered to. */
+  success: number
+  /** Channels delivery failed for. */
+  failed: number
 }
 
-/** A filter for a string field. */
-export interface NotificationEventV1FilterString {
-  /** The field must be equal to the provided value. */
-  $eq?: string | null
-  /** The field must not be equal to the provided value. */
-  $ne?: string | null
-  /** The field must be in the provided list of values. */
-  $in?: string[] | null
-  /** The field must not be in the provided list of values. */
-  $nin?: string[] | null
-  /** The field must match the provided value. */
-  $like?: string | null
-  /** The field must not match the provided value. */
-  $nlike?: string | null
-  /** The field must match the provided value, ignoring case. */
-  $ilike?: string | null
-  /** The field must not match the provided value, ignoring case. */
-  $nilike?: string | null
-  /** The field must be greater than the provided value. */
-  $gt?: string | null
-  /** The field must be greater than or equal to the provided value. */
-  $gte?: string | null
-  /** The field must be less than the provided value. */
-  $lt?: string | null
-  /** The field must be less than or equal to the provided value. */
-  $lte?: string | null
-  /** Provide a list of filters to be combined with a logical AND. */
-  $and?: NotificationEventV1FilterString[] | null
-  /** Provide a list of filters to be combined with a logical OR. */
-  $or?: NotificationEventV1FilterString[] | null
-}
-
-/**
- * A subject is a unique identifier for a usage attribution by its key. Subjects
- * only exist in the concept of metering. Subjects are optional to create and work
- * as an enrichment for the subject key like displayName, metadata, etc. Subjects
- * are useful when you are reporting usage events with your own database ID but
- * want to enrich the subject with a human-readable name or metadata. For most use
- * cases, a subject is equivalent to a customer.
- *
- * ⚠️ **Deprecated**: Subjects as managable entities are being depracated, use
- * customers with subject key usage attribution instead.
- */
-export interface NotificationEventV1Subject {
-  /** Timestamp of when the resource was created. */
-  createdAt: Date
-  /** Timestamp of when the resource was last updated. */
-  updatedAt: Date
-  /** Timestamp of when the resource was permanently deleted. */
-  deletedAt?: Date
-  /** A unique identifier for the subject. */
-  id: string
-  /**
-   * A unique, human-readable identifier for the subject. This is typically a
-   * database ID or a customer key.
-   */
-  key: string
-  /** A human-readable display name for the subject. */
-  displayName?: string | null
-  /** Metadata for the subject. */
-  metadata?: Record<string, unknown> | null
-  /** The start of the current period for the subject. */
-  currentPeriodStart?: Date
-  /** The end of the current period for the subject. */
-  currentPeriodEnd?: Date
-  /** The Stripe customer ID for the subject. */
-  stripeCustomerId?: string | null
-}
-
-/**
- * Entitlements are the core of OpenMeter access management. They define access to
- * features for subjects. Entitlements can be metered, boolean, or static.
- */
-export interface NotificationEventV1EntitlementValue {
-  /**
-   * Whether the subject has access to the feature. Shared accross all entitlement
-   * types.
-   */
-  hasAccess: boolean
-  /**
-   * Only available for metered entitlements. Metered entitlements are built around a
-   * balance calculation where feature usage is deducted from the issued grants.
-   * Balance represents the remaining balance of the entitlement, it's value never
-   * turns negative.
-   */
-  balance?: number
-  /**
-   * Only available for metered entitlements. Returns the total feature usage in the
-   * current period.
-   */
-  usage?: number
-  /**
-   * Only available for metered entitlements. Overage represents the usage that
-   * wasn't covered by grants, e.g. if the subject had a total feature usage of 100
-   * in the period but they were only granted 80, there would be 20 overage.
-   */
-  overage?: number
-  /**
-   * Only available for metered entitlements. The summed amount of all grant active
-   * at query time PLUS the used amount of since inactive grants.
-   */
-  totalAvailableGrantAmount?: number
-  /**
-   * Only available for static entitlements. The JSON parsable config of the
-   * entitlement.
-   */
-  config?: string
-}
-
-/**
- * Mapping to attribute metered usage to the customer. One customer can have zero
- * or more subjects, but one subject can only belong to one customer.
- */
-export interface NotificationEventV1CustomerUsageAttribution {
-  /**
-   * The subjects that are attributed to the customer. Can be empty when no subjects
-   * are associated with the customer.
-   */
-  subjectKeys: string[] | null
-}
-
-/** Alignment configuration for a plan or subscription. */
-export interface NotificationEventV1Alignment {
-  /**
-   * Whether all Billable items and RateCards must align. Alignment means the Price's
-   * BillingCadence must align for both duration and anchor time.
-   */
-  billablesMustAlign?: boolean
-}
-
-/** References an exact plan. */
-export interface NotificationEventV1PlanReference {
-  /** The plan ID. */
-  id: string
-  /** The plan key. */
-  key: string
-  /** The plan version. */
-  version: number
-}
-
-/**
- * InvoiceAvailableActionInvoiceDetails represents the details of the invoice
- * action for non-gathering invoices.
- */
-export interface NotificationEventV1InvoiceAvailableActionDetails {
-  /**
-   * The state the invoice will reach if the action is activated and all intermediate
-   * steps are successful.
-   *
-   * For example advancing a draft_created invoice will result in a
-   * draft_manual_approval_needed invoice.
-   */
-  resultingState: string
-}
-
-/**
- * InvoiceAvailableActionInvoiceDetails represents the details of the invoice
- * action for gathering invoices.
- */
-export type NotificationEventV1InvoiceAvailableActionInvoiceDetails = Record<
-  string,
-  never
->
-
-/**
- * BillingWorkflowCollectionAlignmentSubscription specifies the alignment for
- * collecting the pending line items into an invoice.
- */
-export interface NotificationEventV1BillingWorkflowCollectionAlignmentSubscription {
-  /** The type of alignment. */
-  type: 'subscription'
-}
-
-/** The tax config for Stripe. */
-export interface NotificationEventV1StripeTaxConfig {
-  /**
-   * Product tax code.
-   *
-   * See: https://docs.stripe.com/tax/tax-codes
-   */
+/** An error reported for a delivery. */
+export interface NotificationEventDeliveryError {
+  /** A machine-readable error code. */
   code: string
-}
-
-/** Custom invoicing tax config. */
-export interface NotificationEventV1CustomInvoicingTaxConfig {
-  /**
-   * Tax code.
-   *
-   * The tax code should be interpreted by the custom invoicing provider.
-   */
-  code: string
-}
-
-/** BillingWorkflowTaxSettings represents the tax settings for a billing workflow */
-export interface NotificationEventV1BillingWorkflowTaxSettings {
-  /**
-   * Enable automatic tax calculation when tax is supported by the app. For example,
-   * with Stripe Invoicing when enabled, tax is calculated via Stripe Tax.
-   */
-  enabled?: boolean
-  /**
-   * Enforce tax calculation when tax is supported by the app. When enabled,
-   * OpenMeter will not allow to create an invoice without tax calculation.
-   * Enforcement is different per apps, for example, Stripe app requires customer to
-   * have a tax location when starting a paid subscription.
-   */
-  enforced?: boolean
-}
-
-/** The reason for the discount is a maximum spend. */
-export interface NotificationEventV1DiscountReasonMaximumSpend {
-  /** type. */
-  type: 'maximum_spend'
-}
-
-/**
- * InvoiceLineAppExternalIds contains the external IDs of the invoice in other apps
- * such as Stripe.
- */
-export interface NotificationEventV1InvoiceLineAppExternalIds {
-  /** The external ID of the invoice in the invoicing app if available. */
-  invoicing?: string
-  /** The external ID of the invoice in the tax app if available. */
-  tax?: string
-}
-
-/** IDResource is a resouce with an ID. */
-export interface NotificationEventV1IdResource {
-  /** A unique identifier for the resource. */
-  id: string
-}
-
-/** PaymentTermInstant defines the terms for payment on receipt of invoice. */
-export interface NotificationEventV1PaymentTermInstant {
-  /** Type of terms to be applied. */
-  type: 'instant'
-  /** Text detail of the chosen payment terms. */
-  detail?: string
-  /** Description of the conditions for payment. */
-  notes?: string
-}
-
-/**
- * InvoiceAppExternalIds contains the external IDs of the invoice in other apps
- * such as Stripe.
- */
-export interface NotificationEventV1InvoiceAppExternalIds {
-  /** The external ID of the invoice in the invoicing app if available. */
-  invoicing?: string
-  /** The external ID of the invoice in the tax app if available. */
-  tax?: string
-  /** The external ID of the invoice in the payment app if available. */
-  payment?: string
+  /** A human-readable description of the error. */
+  message: string
 }
 
 /**
@@ -886,6 +639,147 @@ export interface PagePaginationQuery {
 export type PublicLabels = Record<string, string>
 
 /**
+ * Set of key-value pairs. Metadata can be used to store additional information
+ * about a resource.
+ */
+export type NotificationEventV1Metadata = Record<string, string>
+
+/**
+ * Mapping to attribute metered usage to the customer. One customer can have zero
+ * or more subjects, but one subject can only belong to one customer.
+ */
+export interface NotificationEventV1CustomerUsageAttribution {
+  /**
+   * The subjects that are attributed to the customer. Can be empty when no subjects
+   * are associated with the customer.
+   */
+  subjectKeys: string[] | null
+}
+
+/**
+ * InvoiceAvailableActionInvoiceDetails represents the details of the invoice
+ * action for non-gathering invoices.
+ */
+export interface NotificationEventV1InvoiceAvailableActionDetails {
+  /**
+   * The state the invoice will reach if the action is activated and all intermediate
+   * steps are successful.
+   *
+   * For example advancing a draft_created invoice will result in a
+   * draft_manual_approval_needed invoice.
+   */
+  resultingState: string
+}
+
+/**
+ * InvoiceAvailableActionInvoiceDetails represents the details of the invoice
+ * action for gathering invoices.
+ */
+export type NotificationEventV1InvoiceAvailableActionInvoiceDetails = Record<
+  string,
+  never
+>
+
+/** A period with a start and end time. */
+export interface NotificationEventV1Period {
+  /** Period start time. */
+  from: Date
+  /** Period end time. */
+  to: Date
+}
+
+/**
+ * BillingWorkflowCollectionAlignmentSubscription specifies the alignment for
+ * collecting the pending line items into an invoice.
+ */
+export interface NotificationEventV1BillingWorkflowCollectionAlignmentSubscription {
+  /** The type of alignment. */
+  type: 'subscription'
+}
+
+/** The tax config for Stripe. */
+export interface NotificationEventV1StripeTaxConfig {
+  /**
+   * Product tax code.
+   *
+   * See: https://docs.stripe.com/tax/tax-codes
+   */
+  code: string
+}
+
+/** Custom invoicing tax config. */
+export interface NotificationEventV1CustomInvoicingTaxConfig {
+  /**
+   * Tax code.
+   *
+   * The tax code should be interpreted by the custom invoicing provider.
+   */
+  code: string
+}
+
+/** BillingWorkflowTaxSettings represents the tax settings for a billing workflow */
+export interface NotificationEventV1BillingWorkflowTaxSettings {
+  /**
+   * Enable automatic tax calculation when tax is supported by the app. For example,
+   * with Stripe Invoicing when enabled, tax is calculated via Stripe Tax.
+   */
+  enabled?: boolean
+  /**
+   * Enforce tax calculation when tax is supported by the app. When enabled,
+   * OpenMeter will not allow to create an invoice without tax calculation.
+   * Enforcement is different per apps, for example, Stripe app requires customer to
+   * have a tax location when starting a paid subscription.
+   */
+  enforced?: boolean
+}
+
+/** The reason for the discount is a maximum spend. */
+export interface NotificationEventV1DiscountReasonMaximumSpend {
+  /** type. */
+  type: 'maximum_spend'
+}
+
+/**
+ * InvoiceLineAppExternalIds contains the external IDs of the invoice in other apps
+ * such as Stripe.
+ */
+export interface NotificationEventV1InvoiceLineAppExternalIds {
+  /** The external ID of the invoice in the invoicing app if available. */
+  invoicing?: string
+  /** The external ID of the invoice in the tax app if available. */
+  tax?: string
+}
+
+/** IDResource is a resouce with an ID. */
+export interface NotificationEventV1IdResource {
+  /** A unique identifier for the resource. */
+  id: string
+}
+
+/** PaymentTermInstant defines the terms for payment on receipt of invoice. */
+export interface NotificationEventV1PaymentTermInstant {
+  /** Type of terms to be applied. */
+  type: 'instant'
+  /** Text detail of the chosen payment terms. */
+  detail?: string
+  /** Description of the conditions for payment. */
+  notes?: string
+}
+
+/**
+ * InvoiceAppExternalIds contains the external IDs of the invoice in other apps
+ * such as Stripe.
+ */
+export interface NotificationEventV1InvoiceAppExternalIds {
+  /** The external ID of the invoice in the invoicing app if available. */
+  invoicing?: string
+  /** The external ID of the invoice in the tax app if available. */
+  tax?: string
+  /** The external ID of the invoice in the payment app if available. */
+  payment?: string
+}
+
+/**
  * Rule configuration of `v1.billing.invoice.created`. Invoice Rules have no
  * type-specific settings.
  */
@@ -896,6 +790,137 @@ export type InvoiceCreatedV1RuleConfig = Record<string, never>
  * type-specific settings.
  */
 export type InvoiceUpdatedV1RuleConfig = Record<string, never>
+
+/** Set of key-value pairs managed by the system. Cannot be modified by user. */
+export type NotificationEventV1Annotations = Record<string, unknown>
+
+/** A filter for a string field. */
+export interface NotificationEventV1FilterString {
+  /** The field must be equal to the provided value. */
+  $eq?: string | null
+  /** The field must not be equal to the provided value. */
+  $ne?: string | null
+  /** The field must be in the provided list of values. */
+  $in?: string[] | null
+  /** The field must not be in the provided list of values. */
+  $nin?: string[] | null
+  /** The field must match the provided value. */
+  $like?: string | null
+  /** The field must not match the provided value. */
+  $nlike?: string | null
+  /** The field must match the provided value, ignoring case. */
+  $ilike?: string | null
+  /** The field must not match the provided value, ignoring case. */
+  $nilike?: string | null
+  /** The field must be greater than the provided value. */
+  $gt?: string | null
+  /** The field must be greater than or equal to the provided value. */
+  $gte?: string | null
+  /** The field must be less than the provided value. */
+  $lt?: string | null
+  /** The field must be less than or equal to the provided value. */
+  $lte?: string | null
+  /** Provide a list of filters to be combined with a logical AND. */
+  $and?: NotificationEventV1FilterString[] | null
+  /** Provide a list of filters to be combined with a logical OR. */
+  $or?: NotificationEventV1FilterString[] | null
+}
+
+/**
+ * A subject is a unique identifier for a usage attribution by its key. Subjects
+ * only exist in the concept of metering. Subjects are optional to create and work
+ * as an enrichment for the subject key like displayName, metadata, etc. Subjects
+ * are useful when you are reporting usage events with your own database ID but
+ * want to enrich the subject with a human-readable name or metadata. For most use
+ * cases, a subject is equivalent to a customer.
+ *
+ * ⚠️ **Deprecated**: Subjects as managable entities are being depracated, use
+ * customers with subject key usage attribution instead.
+ */
+export interface NotificationEventV1Subject {
+  /** Timestamp of when the resource was created. */
+  createdAt: Date
+  /** Timestamp of when the resource was last updated. */
+  updatedAt: Date
+  /** Timestamp of when the resource was permanently deleted. */
+  deletedAt?: Date
+  /** A unique identifier for the subject. */
+  id: string
+  /**
+   * A unique, human-readable identifier for the subject. This is typically a
+   * database ID or a customer key.
+   */
+  key: string
+  /** A human-readable display name for the subject. */
+  displayName?: string | null
+  /** Metadata for the subject. */
+  metadata?: Record<string, unknown> | null
+  /** The start of the current period for the subject. */
+  currentPeriodStart?: Date
+  /** The end of the current period for the subject. */
+  currentPeriodEnd?: Date
+  /** The Stripe customer ID for the subject. */
+  stripeCustomerId?: string | null
+}
+
+/**
+ * Entitlements are the core of OpenMeter access management. They define access to
+ * features for subjects. Entitlements can be metered, boolean, or static.
+ */
+export interface NotificationEventV1EntitlementValue {
+  /**
+   * Whether the subject has access to the feature. Shared accross all entitlement
+   * types.
+   */
+  hasAccess: boolean
+  /**
+   * Only available for metered entitlements. Metered entitlements are built around a
+   * balance calculation where feature usage is deducted from the issued grants.
+   * Balance represents the remaining balance of the entitlement, it's value never
+   * turns negative.
+   */
+  balance?: number
+  /**
+   * Only available for metered entitlements. Returns the total feature usage in the
+   * current period.
+   */
+  usage?: number
+  /**
+   * Only available for metered entitlements. Overage represents the usage that
+   * wasn't covered by grants, e.g. if the subject had a total feature usage of 100
+   * in the period but they were only granted 80, there would be 20 overage.
+   */
+  overage?: number
+  /**
+   * Only available for metered entitlements. The summed amount of all grant active
+   * at query time PLUS the used amount of since inactive grants.
+   */
+  totalAvailableGrantAmount?: number
+  /**
+   * Only available for static entitlements. The JSON parsable config of the
+   * entitlement.
+   */
+  config?: string
+}
+
+/** Alignment configuration for a plan or subscription. */
+export interface NotificationEventV1Alignment {
+  /**
+   * Whether all Billable items and RateCards must align. Alignment means the Price's
+   * BillingCadence must align for both duration and anchor time.
+   */
+  billablesMustAlign?: boolean
+}
+
+/** References an exact plan. */
+export interface NotificationEventV1PlanReference {
+  /** The plan ID. */
+  id: string
+  /** The plan key. */
+  key: string
+  /** The plan version. */
+  version: number
+}
 
 /**
  * The system account access token is meant for automations and integrations that
@@ -1513,6 +1538,16 @@ export interface UpdateResourceReference {
 /** NotificationChannel reference. */
 export interface NotificationChannelReference {
   id: string
+}
+
+/** Request body for resending a notification event. */
+export interface ResendBillingNotificationEventRequest {
+  /**
+   * The identifiers of the channels to resend the event to. When omitted, the event
+   * is resent to every channel whose delivery is finished. Must not be empty when
+   * provided.
+   */
+  channelIds?: string[]
 }
 
 /** Customer reference. */
@@ -3062,50 +3097,120 @@ export interface NotificationBalanceThreshold {
   value: number
 }
 
-/** A reference to the notification rule that generated an event. */
-export interface NotificationRuleReference {
-  /** The unique identifier of the rule. */
+/**
+ * A notification event in a list: the event with a count of its deliveries per
+ * state. Events are created by the system and cannot be modified.
+ */
+export interface NotificationEventSummary {
+  /** The unique identifier of the event. */
   id: string
-  /** The type of event the rule generates. */
-  type:
-    | 'entitlements.balance.threshold'
-    | 'entitlements.reset'
-    | 'invoice.created'
-    | 'invoice.updated'
-  /** The user-provided name of the rule. */
-  name: string
+  /** The canonical type of the event, for example `v1.billing.invoice.created`. */
+  eventType: string
+  /** When the event was created. */
+  createdAt: Date
+  /**
+   * The event payload, delivered to the channels as stored. Its shape is defined by
+   * the JSON Schema of the event type.
+   */
+  payload: Record<string, unknown>
+  /** Labels set on the event by the system. Keys start with `openmeter_`. */
+  labels?: Labels
+  /** The rule that generated the event. Null for system and test events. */
+  ruleSnapshot: NotificationEventRuleSnapshot | null
+  /** How many channels the event is in each delivery state for. */
+  deliverySummary: NotificationEventDeliverySummary
 }
 
-/** A single delivery attempt to a channel. */
-export interface NotificationEventDeliveryAttempt {
+/** A delivery attempt of an event to a channel. */
+export interface NotificationEventChannelDeliveryAttempt {
   /** The delivery state reached by this attempt. */
   state: 'success' | 'failed' | 'sending' | 'pending' | 'resending'
-  /** The response returned by the recipient. */
-  response: NotificationEventDeliveryAttemptResponse
   /** When the attempt was made. */
   timestamp: Date
+  /**
+   * What the provider reported for the attempt. Its shape depends on the channel
+   * type. Absent when the provider reported nothing.
+   */
+  response?: Record<string, unknown>
 }
 
-/** A fixed per-unit cost amount. */
-export interface NotificationEventV1FeatureManualUnitCost {
-  /** type. */
-  type: 'manual'
-  /** Fixed per-unit cost amount in USD. */
-  amount: string
+/**
+ * Identity stores the details required to identify an entity for tax purposes in a
+ * specific country.
+ */
+export interface NotificationEventV1BillingPartyTaxIdentity {
+  /** Normalized tax code shown on the original identity document. */
+  code?: string
 }
 
-/** Resolved per-token pricing from the LLM cost database. */
-export interface NotificationEventV1FeatureLlmUnitCostPricing {
-  /** Cost per input token in USD. */
-  inputPerToken: string
-  /** Cost per output token in USD. */
-  outputPerToken: string
-  /** Cost per cache read token in USD. */
-  cacheReadPerToken?: string
-  /** Cost per reasoning token in USD. */
-  reasoningPerToken?: string
-  /** Cost per cache write token in USD. */
-  cacheWritePerToken?: string
+/** Address */
+export interface NotificationEventV1Address {
+  /**
+   * Country code in [ISO 3166-1](https://www.iso.org/iso-3166-country-codes.html)
+   * alpha-2 format.
+   */
+  country?: string
+  /** Postal code. */
+  postalCode?: string
+  /** State or province. */
+  state?: string
+  /** City. */
+  city?: string
+  /** First line of the address. */
+  line1?: string
+  /** Second line of the address. */
+  line2?: string
+  /** Phone number. */
+  phoneNumber?: string
+}
+
+/** Reference to an invoice. */
+export interface NotificationEventV1InvoiceReference {
+  /** The ID of the invoice. */
+  id: string
+  /** The number of the invoice. */
+  number?: string
+}
+
+/** A cost basis pinned to a custom-currency pair for the subscription. */
+export interface NotificationEventV1SubscriptionCostBasisPin {
+  /** The managed custom currency ID. */
+  customCurrencyId: string
+  /** The fiat currency in which the subscription is invoiced. */
+  invoiceCurrency: string
+  /** The pinned cost basis resource ID. */
+  costBasisId: string
+}
+
+/**
+ * InvoiceDocumentRef is used to describe a reference to an existing document
+ * (invoice).
+ *
+ * The v1 schema describes credit note references with issued_at, number and url,
+ * but the v1 API only ever sends the generic fields below.
+ */
+export interface NotificationEventV1InvoiceDocumentRef {
+  /** Type of the document referenced. */
+  type: 'credit_note_original_invoice'
+  /** Human readable description on why this reference is here or needs to be used. */
+  reason?: string
+  /** Additional details about the document. */
+  description?: string
+}
+
+/**
+ * Omitted fields: period: Tax period in which the referred document had an effect
+ * required by some tax regimes and formats. stamps: Seals of approval from other
+ * organisations that may need to be listed. ext: Extensions for additional codes
+ * that may be required.
+ */
+export interface NotificationEventV1InvoiceGenericDocumentRef {
+  /** Type of the document referenced. */
+  type: 'credit_note_original_invoice'
+  /** Human readable description on why this reference is here or needs to be used. */
+  reason?: string
+  /** Additional details about the document. */
+  description?: string
 }
 
 /** Totals contains the summaries of all calculations for the invoice. */
@@ -3246,100 +3351,26 @@ export interface NotificationEventV1BillingDiscountUsage {
   correlationId?: string
 }
 
-/** A cost basis pinned to a custom-currency pair for the subscription. */
-export interface NotificationEventV1SubscriptionCostBasisPin {
-  /** The managed custom currency ID. */
-  customCurrencyId: string
-  /** The fiat currency in which the subscription is invoiced. */
-  invoiceCurrency: string
-  /** The pinned cost basis resource ID. */
-  costBasisId: string
+/** A fixed per-unit cost amount. */
+export interface NotificationEventV1FeatureManualUnitCost {
+  /** type. */
+  type: 'manual'
+  /** Fixed per-unit cost amount in USD. */
+  amount: string
 }
 
-/** Address */
-export interface NotificationEventV1Address {
-  /**
-   * Country code in [ISO 3166-1](https://www.iso.org/iso-3166-country-codes.html)
-   * alpha-2 format.
-   */
-  country?: string
-  /** Postal code. */
-  postalCode?: string
-  /** State or province. */
-  state?: string
-  /** City. */
-  city?: string
-  /** First line of the address. */
-  line1?: string
-  /** Second line of the address. */
-  line2?: string
-  /** Phone number. */
-  phoneNumber?: string
-}
-
-/** Configuration for pro-rating behavior. */
-export interface NotificationEventV1ProRatingConfig {
-  /** Whether pro-rating is enabled for this plan. */
-  enabled: boolean
-  /** How to handle pro-rating for billing period changes. */
-  mode: 'prorate_prices'
-}
-
-/** Threshold value with multiple supported types. */
-export interface NotificationEventV1RuleBalanceThresholdValue {
-  /** Value of the threshold. */
-  value: number
-  /** Type of the threshold. */
-  type:
-    'PERCENT' | 'NUMBER' | 'balance_value' | 'usage_percentage' | 'usage_value'
-}
-
-/**
- * Identity stores the details required to identify an entity for tax purposes in a
- * specific country.
- */
-export interface NotificationEventV1BillingPartyTaxIdentity {
-  /** Normalized tax code shown on the original identity document. */
-  code?: string
-}
-
-/** Reference to an invoice. */
-export interface NotificationEventV1InvoiceReference {
-  /** The ID of the invoice. */
-  id: string
-  /** The number of the invoice. */
-  number?: string
-}
-
-/**
- * InvoiceDocumentRef is used to describe a reference to an existing document
- * (invoice).
- *
- * The v1 schema describes credit note references with issued_at, number and url,
- * but the v1 API only ever sends the generic fields below.
- */
-export interface NotificationEventV1InvoiceDocumentRef {
-  /** Type of the document referenced. */
-  type: 'credit_note_original_invoice'
-  /** Human readable description on why this reference is here or needs to be used. */
-  reason?: string
-  /** Additional details about the document. */
-  description?: string
-}
-
-/**
- * Omitted fields: period: Tax period in which the referred document had an effect
- * required by some tax regimes and formats. stamps: Seals of approval from other
- * organisations that may need to be listed. ext: Extensions for additional codes
- * that may be required.
- */
-export interface NotificationEventV1InvoiceGenericDocumentRef {
-  /** Type of the document referenced. */
-  type: 'credit_note_original_invoice'
-  /** Human readable description on why this reference is here or needs to be used. */
-  reason?: string
-  /** Additional details about the document. */
-  description?: string
+/** Resolved per-token pricing from the LLM cost database. */
+export interface NotificationEventV1FeatureLlmUnitCostPricing {
+  /** Cost per input token in USD. */
+  inputPerToken: string
+  /** Cost per output token in USD. */
+  outputPerToken: string
+  /** Cost per cache read token in USD. */
+  cacheReadPerToken?: string
+  /** Cost per reasoning token in USD. */
+  reasoningPerToken?: string
+  /** Cost per cache write token in USD. */
+  cacheWritePerToken?: string
 }
 
 /**
@@ -3529,6 +3560,23 @@ export interface NotificationEventV1ValidationIssue {
   message: string
   /** Additional context for the issue. */
   metadata?: NotificationEventV1Metadata
+}
+
+/** Configuration for pro-rating behavior. */
+export interface NotificationEventV1ProRatingConfig {
+  /** Whether pro-rating is enabled for this plan. */
+  enabled: boolean
+  /** How to handle pro-rating for billing period changes. */
+  mode: 'prorate_prices'
+}
+
+/** Threshold value with multiple supported types. */
+export interface NotificationEventV1RuleBalanceThresholdValue {
+  /** Value of the threshold. */
+  value: number
+  /** Type of the threshold. */
+  type:
+    'PERCENT' | 'NUMBER' | 'balance_value' | 'usage_percentage' | 'usage_value'
 }
 
 /** App customer data. */
@@ -4438,16 +4486,6 @@ export interface NotificationRuleInvoiceUpdatedRequest {
   channels: NotificationChannelReference[]
 }
 
-/** Request body for resending a notification event. */
-export interface ResendBillingNotificationEventRequest {
-  /**
-   * The channels to resend the event to. When omitted or empty, the event is resent
-   * to every enabled channel of the rule. Channels not targeted by the rule or
-   * disabled are rejected.
-   */
-  channels?: NotificationChannelReference[]
-}
-
 /** Filter options for listing ingested events. */
 export interface ListEventsParamsFilter {
   /** Filter events by ID. */
@@ -4566,38 +4604,32 @@ export interface ListNotificationRulesParamsFilter {
 
 /** Filter options for listing notification events. */
 export interface ListNotificationEventsParamsFilter {
-  id?: UlidFieldFilter
-  type?: StringFieldFilterExact
-  createdAt?: DateTimeFieldFilter
-  ruleId?: UlidFieldFilter
   /**
-   * Filter by a channel of the generating rule. Matches events whose rule targets at
-   * least one of the given channels. Only `eq` and `oeq` are supported.
+   * Filter by the canonical event type, for example `v1.billing.invoice.created`.
+   * Only `eq` and `oeq` are supported.
+   */
+  eventType?: StringFieldFilterExact
+  createdAt?: DateTimeFieldFilter
+  /**
+   * Filter by channel: events with a delivery to any of the given channels. Only
+   * `eq` and `oeq` are supported.
    */
   channelId?: UlidFieldFilter
   /**
-   * Filter by delivery state. Matches events where delivery to at least one channel
-   * is in one of the given states. Only `eq` and `oeq` are supported.
+   * Filter by delivery state: events with a delivery in any of the given states, for
+   * example `failed`. Together with `channel_id`, the same delivery must match both:
+   * a delivery to one of the channels in one of the states. Only `eq` and `oeq` are
+   * supported.
    */
-  deliveryStatus?: StringFieldFilterExact
+  deliveryState?: StringFieldFilterExact
   /**
-   * Filter by the key of the subject the event refers to. Events without a subject
-   * never match, not even with `neq`.
+   * Filter by the customer the event is about. Events that carry no customer, such
+   * as invoice events, never match. Only `eq` and `oeq` are supported.
    */
-  subjectKey?: StringFieldFilterExact
+  customerId?: UlidFieldFilter
   /**
-   * Filter by the id of the subject the event refers to. Events without a subject
-   * never match, not even with `neq`.
-   */
-  subjectId?: UlidFieldFilter
-  /**
-   * Filter by the key of the feature the event refers to. Events without a feature
-   * never match, not even with `neq`.
-   */
-  featureKey?: StringFieldFilterExact
-  /**
-   * Filter by the id of the feature the event refers to. Events without a feature
-   * never match, not even with `neq`.
+   * Filter by the feature the event is about. Events that carry no feature never
+   * match. Only `eq` and `oeq` are supported.
    */
   featureId?: UlidFieldFilter
 }
@@ -5694,50 +5726,86 @@ export interface EntitlementBalanceThresholdTriggeredV1RuleConfig {
   features?: FeatureReference[]
 }
 
-/**
- * The delivery status of a notification event for one channel of the generating
- * rule.
- */
-export interface NotificationEventDeliveryStatus {
-  /** The identifier of the channel this delivery status belongs to. */
+/** Cursor paginated response. */
+export interface NotificationEventSummaryPaginatedResponse {
+  data: NotificationEventSummary[]
+  meta: CursorMeta
+}
+
+/** The delivery of an event to one channel. */
+export interface NotificationEventChannelDeliveryStatus {
+  /** The identifier of the channel the event is delivered to. */
   channelId: string
   /** The current delivery state. */
   state: 'success' | 'failed' | 'sending' | 'pending' | 'resending'
-  /** The reason for the last state change. Empty for successful deliveries. */
-  reason: string
+  /**
+   * The dispatch attempt number of the delivery. The initial dispatch is 1 and each
+   * resend request increments it.
+   */
+  dispatchGeneration: bigint
+  /** The error of the last failed attempt. Null when there is none. */
+  error: NotificationEventDeliveryError | null
+  /** When the delivery is checked next. Null when no check is scheduled. */
+  nextReconcileAt: Date | null
   /** When the delivery state was last updated. */
   updatedAt: Date
-  /**
-   * When the next delivery attempt is scheduled. Absent when no further attempts
-   * will be made.
-   */
-  nextAttempt?: Date
-  /** The delivery attempts made so far, most recent first. */
-  attempts: NotificationEventDeliveryAttempt[]
+  /** The delivery attempts made so far. */
+  attempts: NotificationEventChannelDeliveryAttempt[]
 }
 
-/** Recurring period with an interval and an anchor. */
-export interface NotificationEventV1RecurringPeriod {
+/** Party represents a person or business entity. */
+export interface NotificationEventV1BillingParty {
+  /** Unique identifier for the party (if available) */
+  id?: string
+  /** An optional unique key of the party (if available) */
+  key?: string
+  /** Legal name or representation of the organization. */
+  name?: string
   /**
-   * The unit of time for the interval. Heuristically maps ISO duraitons to enum
-   * values or returns the ISO duration.
+   * The entity's legal ID code used for tax purposes. They may have other numbers,
+   * but we're only interested in those valid for tax purposes.
    */
-  interval: NotificationEventV1RecurringPeriodInterval
-  /** A date-time anchor to base the recurring period on. */
-  anchor: Date
-  /** The unit of time for the interval in ISO8601 format. */
-  intervalIso: string
+  taxId?: NotificationEventV1BillingPartyTaxIdentity
+  /** Regular post addresses for where information should be sent if needed. */
+  addresses?: NotificationEventV1Address[]
 }
 
-/** Recurring period with an interval and an anchor. */
-export interface NotificationEventV1RecurringPeriodV2 {
+/**
+ * BillingInvoiceCustomerExtendedDetails is a collection of fields that are used to
+ * extend the billing party details for invoices.
+ *
+ * These fields contain the OpenMeter specific details for the customer, that are
+ * not strictly required for the invoice itself.
+ */
+export interface NotificationEventV1BillingInvoiceCustomerExtendedDetails {
+  /** Unique identifier for the party (if available) */
+  id?: string
+  /** An optional unique key of the party (if available) */
+  key?: string
+  /** Legal name or representation of the organization. */
+  name?: string
   /**
-   * The unit of time for the interval. Heuristically maps ISO duraitons to enum
-   * values or returns the ISO duration.
+   * The entity's legal ID code used for tax purposes. They may have other numbers,
+   * but we're only interested in those valid for tax purposes.
    */
-  interval: NotificationEventV1RecurringPeriodInterval
-  /** A date-time anchor to base the recurring period on. */
-  anchor: Date
+  taxId?: NotificationEventV1BillingPartyTaxIdentity
+  /** Regular post addresses for where information should be sent if needed. */
+  addresses?: NotificationEventV1Address[]
+  /** Mapping to attribute metered usage to the customer */
+  usageAttribution: NotificationEventV1CustomerUsageAttribution
+}
+
+/** A price tier. At least one price component is required in each tier. */
+export interface NotificationEventV1PriceTier {
+  /**
+   * Up to and including to this quantity will be contained in the tier. If null, the
+   * tier is open-ended.
+   */
+  upToAmount?: string
+  /** The flat price component of the tier. */
+  flatPrice: NotificationEventV1FlatPrice | null
+  /** The unit price component of the tier. */
+  unitPrice: NotificationEventV1UnitPrice | null
 }
 
 /**
@@ -5788,122 +5856,6 @@ export interface NotificationEventV1FeatureLlmUnitCost {
   pricing?: NotificationEventV1FeatureLlmUnitCostPricing
 }
 
-/** A price tier. At least one price component is required in each tier. */
-export interface NotificationEventV1PriceTier {
-  /**
-   * Up to and including to this quantity will be contained in the tier. If null, the
-   * tier is open-ended.
-   */
-  upToAmount?: string
-  /** The flat price component of the tier. */
-  flatPrice: NotificationEventV1FlatPrice | null
-  /** The unit price component of the tier. */
-  unitPrice: NotificationEventV1UnitPrice | null
-}
-
-/** Subscription is an exact subscription instance. */
-export interface NotificationEventV1Subscription {
-  /** A unique identifier for the resource. */
-  id: string
-  /** Human-readable name for the resource. Between 1 and 256 characters. */
-  name: string
-  /** Optional description of the resource. Maximum 1024 characters. */
-  description?: string
-  /** Additional metadata for the resource. */
-  metadata?: NotificationEventV1Metadata | null
-  /** Timestamp of when the resource was created. */
-  createdAt: Date
-  /** Timestamp of when the resource was last updated. */
-  updatedAt: Date
-  /** Timestamp of when the resource was permanently deleted. */
-  deletedAt?: Date
-  /** The cadence start of the resource. */
-  activeFrom: Date
-  /** The cadence end of the resource. */
-  activeTo?: Date
-  /** Set of key-value pairs managed by the system. Cannot be modified by user. */
-  annotations?: NotificationEventV1Annotations
-  /** Alignment configuration for the plan. */
-  alignment?: NotificationEventV1Alignment
-  /** The status of the subscription. */
-  status: 'active' | 'inactive' | 'canceled' | 'scheduled'
-  /** The customer ID of the subscription. */
-  customerId: string
-  /** The plan of the subscription. */
-  plan?: NotificationEventV1PlanReference
-  /** The fiat currency in which the subscription is invoiced. */
-  currency: string
-  /**
-   * Controls whether custom-currency cost bases are resolved dynamically or pinned
-   * when their currency pair is introduced to the subscription.
-   */
-  costBasisMode: 'dynamic' | 'pinned'
-  /** Cost bases pinned to custom-currency pairs for this subscription. */
-  costBasisPins: NotificationEventV1SubscriptionCostBasisPin[]
-  /**
-   * The billing cadence for the subscriptions. Defines how often customers are
-   * billed using ISO8601 duration format. Examples: "P1M" (monthly), "P3M"
-   * (quarterly), "P1Y" (annually).
-   */
-  billingCadence: string
-  /** The pro-rating configuration for the subscriptions. */
-  proRatingConfig?: NotificationEventV1ProRatingConfig
-  /** The normalizedbilling anchor of the subscription. */
-  billingAnchor: Date
-  /**
-   * The settlement mode of the subscription.
-   *
-   * - credit_then_invoice: credits from the previous billing period are applied
-   * first, then the remaining balance is invoiced.
-   * - credit_only: only credits from the previous billing period are generated and
-   * applied. No invoices are generated for the subscription. This is the default
-   * and most common settlement mode.
-   */
-  settlementMode: 'credit_then_invoice' | 'credit_only'
-}
-
-/** Party represents a person or business entity. */
-export interface NotificationEventV1BillingParty {
-  /** Unique identifier for the party (if available) */
-  id?: string
-  /** An optional unique key of the party (if available) */
-  key?: string
-  /** Legal name or representation of the organization. */
-  name?: string
-  /**
-   * The entity's legal ID code used for tax purposes. They may have other numbers,
-   * but we're only interested in those valid for tax purposes.
-   */
-  taxId?: NotificationEventV1BillingPartyTaxIdentity
-  /** Regular post addresses for where information should be sent if needed. */
-  addresses?: NotificationEventV1Address[]
-}
-
-/**
- * BillingInvoiceCustomerExtendedDetails is a collection of fields that are used to
- * extend the billing party details for invoices.
- *
- * These fields contain the OpenMeter specific details for the customer, that are
- * not strictly required for the invoice itself.
- */
-export interface NotificationEventV1BillingInvoiceCustomerExtendedDetails {
-  /** Unique identifier for the party (if available) */
-  id?: string
-  /** An optional unique key of the party (if available) */
-  key?: string
-  /** Legal name or representation of the organization. */
-  name?: string
-  /**
-   * The entity's legal ID code used for tax purposes. They may have other numbers,
-   * but we're only interested in those valid for tax purposes.
-   */
-  taxId?: NotificationEventV1BillingPartyTaxIdentity
-  /** Regular post addresses for where information should be sent if needed. */
-  addresses?: NotificationEventV1Address[]
-  /** Mapping to attribute metered usage to the customer */
-  usageAttribution: NotificationEventV1CustomerUsageAttribution
-}
-
 /**
  * InvoiceStatusDetails represents the details of the invoice status.
  *
@@ -5942,6 +5894,30 @@ export interface NotificationEventV1MarketplaceListing {
    * List of methods to install the app.
    */
   installMethods: ('with_oauth2' | 'with_api_key' | 'no_credentials_required')[]
+}
+
+/** Recurring period with an interval and an anchor. */
+export interface NotificationEventV1RecurringPeriodV2 {
+  /**
+   * The unit of time for the interval. Heuristically maps ISO duraitons to enum
+   * values or returns the ISO duration.
+   */
+  interval: string | 'DAY' | 'WEEK' | 'MONTH' | 'YEAR'
+  /** A date-time anchor to base the recurring period on. */
+  anchor: Date
+}
+
+/** Recurring period with an interval and an anchor. */
+export interface NotificationEventV1RecurringPeriod {
+  /**
+   * The unit of time for the interval. Heuristically maps ISO duraitons to enum
+   * values or returns the ISO duration.
+   */
+  interval: string | 'DAY' | 'WEEK' | 'MONTH' | 'YEAR'
+  /** A date-time anchor to base the recurring period on. */
+  anchor: Date
+  /** The unit of time for the interval in ISO8601 format. */
+  intervalIso: string
 }
 
 /**
@@ -6007,6 +5983,67 @@ export interface NotificationEventV1PaymentTermDueDate {
   notes?: string
   /** When the payment is due. */
   dueAt: NotificationEventV1PaymentDueDate[]
+}
+
+/** Subscription is an exact subscription instance. */
+export interface NotificationEventV1Subscription {
+  /** A unique identifier for the resource. */
+  id: string
+  /** Human-readable name for the resource. Between 1 and 256 characters. */
+  name: string
+  /** Optional description of the resource. Maximum 1024 characters. */
+  description?: string
+  /** Additional metadata for the resource. */
+  metadata?: NotificationEventV1Metadata | null
+  /** Timestamp of when the resource was created. */
+  createdAt: Date
+  /** Timestamp of when the resource was last updated. */
+  updatedAt: Date
+  /** Timestamp of when the resource was permanently deleted. */
+  deletedAt?: Date
+  /** The cadence start of the resource. */
+  activeFrom: Date
+  /** The cadence end of the resource. */
+  activeTo?: Date
+  /** Set of key-value pairs managed by the system. Cannot be modified by user. */
+  annotations?: NotificationEventV1Annotations
+  /** Alignment configuration for the plan. */
+  alignment?: NotificationEventV1Alignment
+  /** The status of the subscription. */
+  status: 'active' | 'inactive' | 'canceled' | 'scheduled'
+  /** The customer ID of the subscription. */
+  customerId: string
+  /** The plan of the subscription. */
+  plan?: NotificationEventV1PlanReference
+  /** The fiat currency in which the subscription is invoiced. */
+  currency: string
+  /**
+   * Controls whether custom-currency cost bases are resolved dynamically or pinned
+   * when their currency pair is introduced to the subscription.
+   */
+  costBasisMode: 'dynamic' | 'pinned'
+  /** Cost bases pinned to custom-currency pairs for this subscription. */
+  costBasisPins: NotificationEventV1SubscriptionCostBasisPin[]
+  /**
+   * The billing cadence for the subscriptions. Defines how often customers are
+   * billed using ISO8601 duration format. Examples: "P1M" (monthly), "P3M"
+   * (quarterly), "P1Y" (annually).
+   */
+  billingCadence: string
+  /** The pro-rating configuration for the subscriptions. */
+  proRatingConfig?: NotificationEventV1ProRatingConfig
+  /** The normalizedbilling anchor of the subscription. */
+  billingAnchor: Date
+  /**
+   * The settlement mode of the subscription.
+   *
+   * - credit_then_invoice: credits from the previous billing period are applied
+   * first, then the remaining balance is invoiced.
+   * - credit_only: only credits from the previous billing period are generated and
+   * applied. No invoices are generated for the subscription. This is the default
+   * and most common settlement mode.
+   */
+  settlementMode: 'credit_then_invoice' | 'credit_only'
 }
 
 /** Billing customer data. */
@@ -7009,85 +7046,29 @@ export interface EntitlementAccessQueryResult {
 }
 
 /**
- * Metered entitlements are useful for many different use cases, from setting up
- * usage based access to implementing complex credit systems. Access is determined
- * based on feature usage using a balance calculation (the "usage allowance"
- * provided by the issued grants is "burnt down" by the usage).
+ * A notification event with the delivery status of every channel it is delivered
+ * to.
  */
-export interface NotificationEventV1EntitlementMetered {
-  /** type. */
-  type: 'metered'
-  /**
-   * If softLimit=true the subject can use the feature even if the entitlement is
-   * exhausted, hasAccess will always be true.
-   */
-  isSoftLimit?: boolean
-  /**
-   * Deprecated, ignored by the backend. Please use isSoftLimit instead; this field
-   * will be removed in the future.
-   */
-  isUnlimited?: boolean
-  /**
-   * You can grant usage automatically alongside the entitlement, the example
-   * scenario would be creating a starting balance. If an amount is specified here, a
-   * grant will be created alongside the entitlement with the specified amount. That
-   * grant will have it's rollover settings configured in a way that after each reset
-   * operation, the balance will return the original amount specified here. Manually
-   * creating such a grant would mean having the "amount", "minRolloverAmount", and
-   * "maxRolloverAmount" fields all be the same.
-   */
-  issueAfterReset?: number
-  /** Defines the grant priority for the default grant. */
-  issueAfterResetPriority?: number
-  /** If true, the overage is preserved at reset. If false, the usage is reset to 0. */
-  preserveOverageAtReset?: boolean
-  /** Timestamp of when the resource was created. */
-  createdAt: Date
-  /** Timestamp of when the resource was last updated. */
-  updatedAt: Date
-  /** Timestamp of when the resource was permanently deleted. */
-  deletedAt?: Date
-  /** Additional metadata for the feature. */
-  metadata?: NotificationEventV1Metadata
-  /** The cadence start of the resource. */
-  activeFrom: Date
-  /** The cadence end of the resource. */
-  activeTo?: Date
-  /** The annotations of the entitlement. */
-  annotations?: NotificationEventV1Annotations
-  /** Readonly unique ULID identifier. */
+export interface NotificationEvent {
+  /** The unique identifier of the event. */
   id: string
+  /** The canonical type of the event, for example `v1.billing.invoice.created`. */
+  eventType: string
+  /** When the event was created. */
+  createdAt: Date
   /**
-   * The identifier key unique to the subject. NOTE: Subjects are being deprecated,
-   * please use the new customer APIs.
+   * The event payload, delivered to the channels as stored. Its shape is defined by
+   * the JSON Schema of the event type.
    */
-  subjectKey: string
-  /** The feature the subject is entitled to use. */
-  featureKey: string
-  /** The feature the subject is entitled to use. */
-  featureId: string
-  /** The time the last reset happened. */
-  lastReset: Date
-  /** The current usage period. */
-  currentUsagePeriod: NotificationEventV1Period
-  /**
-   * The time from which usage is measured. If not specified on creation, defaults to
-   * entitlement creation time.
-   */
-  measureUsageFrom: Date
-  /** THe usage period of the entitlement. */
-  usagePeriod: NotificationEventV1RecurringPeriod
-}
-
-/**
- * BillingWorkflowCollectionAlignmentAnchored specifies the alignment for
- * collecting the pending line items into an invoice.
- */
-export interface NotificationEventV1BillingWorkflowCollectionAlignmentAnchored {
-  /** The type of alignment. */
-  type: 'anchored'
-  /** The recurring period for the alignment. */
-  recurringPeriod: NotificationEventV1RecurringPeriodV2
+  payload: Record<string, unknown>
+  /** Labels set on the event by the system. Keys start with `openmeter_`. */
+  labels?: Labels
+  /** The rule that generated the event. Null for system and test events. */
+  ruleSnapshot: NotificationEventRuleSnapshot | null
+  /** How many channels the event is in each delivery state for. */
+  deliverySummary: NotificationEventDeliverySummary
+  /** The delivery of the event to each channel. */
+  deliveryStatuses: NotificationEventChannelDeliveryStatus[]
 }
 
 /** Tiered price with spend commitments. */
@@ -7115,47 +7096,6 @@ export interface NotificationEventV1TieredPriceWithCommitments {
   minimumAmount?: string
   /** The customer is limited to spend at most the amount. */
   maximumAmount?: string
-}
-
-/** A customer object. */
-export interface NotificationEventV1Customer {
-  /** A unique identifier for the resource. */
-  id: string
-  /** Human-readable name for the resource. Between 1 and 256 characters. */
-  name: string
-  /** Optional description of the resource. Maximum 1024 characters. */
-  description?: string
-  /** Additional metadata for the resource. */
-  metadata?: NotificationEventV1Metadata | null
-  /** Timestamp of when the resource was created. */
-  createdAt: Date
-  /** Timestamp of when the resource was last updated. */
-  updatedAt: Date
-  /** Timestamp of when the resource was permanently deleted. */
-  deletedAt?: Date
-  /**
-   * An optional unique key of the customer. Either key or
-   * usageAttribution.subjectKeys must be provided. Useful to reference the customer
-   * in external systems. For example, your database ID.
-   */
-  key?: string
-  /**
-   * Mapping to attribute metered usage to the customer Either key or
-   * usageAttribution.subjectKeys must be provided.
-   */
-  usageAttribution?: NotificationEventV1CustomerUsageAttribution
-  /** The primary email address of the customer. */
-  primaryEmail?: string
-  /** Currency of the customer. Used for billing, tax and invoicing. */
-  currency?: string
-  /** The billing address of the customer. Used for tax and invoicing. */
-  billingAddress?: NotificationEventV1Address
-  /** The ID of the Subscription if the customer has one. */
-  currentSubscriptionId?: string
-  /** The subscriptions of the customer. Only with the `subscriptions` expand option. */
-  subscriptions?: NotificationEventV1Subscription[]
-  /** Set of key-value pairs managed by the system. Cannot be modified by user. */
-  annotations?: NotificationEventV1Annotations
 }
 
 /** A installed Stripe app object. */
@@ -7263,6 +7203,88 @@ export interface NotificationEventV1CustomInvoicingApp {
 }
 
 /**
+ * BillingWorkflowCollectionAlignmentAnchored specifies the alignment for
+ * collecting the pending line items into an invoice.
+ */
+export interface NotificationEventV1BillingWorkflowCollectionAlignmentAnchored {
+  /** The type of alignment. */
+  type: 'anchored'
+  /** The recurring period for the alignment. */
+  recurringPeriod: NotificationEventV1RecurringPeriodV2
+}
+
+/**
+ * Metered entitlements are useful for many different use cases, from setting up
+ * usage based access to implementing complex credit systems. Access is determined
+ * based on feature usage using a balance calculation (the "usage allowance"
+ * provided by the issued grants is "burnt down" by the usage).
+ */
+export interface NotificationEventV1EntitlementMetered {
+  /** type. */
+  type: 'metered'
+  /**
+   * If softLimit=true the subject can use the feature even if the entitlement is
+   * exhausted, hasAccess will always be true.
+   */
+  isSoftLimit?: boolean
+  /**
+   * Deprecated, ignored by the backend. Please use isSoftLimit instead; this field
+   * will be removed in the future.
+   */
+  isUnlimited?: boolean
+  /**
+   * You can grant usage automatically alongside the entitlement, the example
+   * scenario would be creating a starting balance. If an amount is specified here, a
+   * grant will be created alongside the entitlement with the specified amount. That
+   * grant will have it's rollover settings configured in a way that after each reset
+   * operation, the balance will return the original amount specified here. Manually
+   * creating such a grant would mean having the "amount", "minRolloverAmount", and
+   * "maxRolloverAmount" fields all be the same.
+   */
+  issueAfterReset?: number
+  /** Defines the grant priority for the default grant. */
+  issueAfterResetPriority?: number
+  /** If true, the overage is preserved at reset. If false, the usage is reset to 0. */
+  preserveOverageAtReset?: boolean
+  /** Timestamp of when the resource was created. */
+  createdAt: Date
+  /** Timestamp of when the resource was last updated. */
+  updatedAt: Date
+  /** Timestamp of when the resource was permanently deleted. */
+  deletedAt?: Date
+  /** Additional metadata for the feature. */
+  metadata?: NotificationEventV1Metadata
+  /** The cadence start of the resource. */
+  activeFrom: Date
+  /** The cadence end of the resource. */
+  activeTo?: Date
+  /** The annotations of the entitlement. */
+  annotations?: NotificationEventV1Annotations
+  /** Readonly unique ULID identifier. */
+  id: string
+  /**
+   * The identifier key unique to the subject. NOTE: Subjects are being deprecated,
+   * please use the new customer APIs.
+   */
+  subjectKey: string
+  /** The feature the subject is entitled to use. */
+  featureKey: string
+  /** The feature the subject is entitled to use. */
+  featureId: string
+  /** The time the last reset happened. */
+  lastReset: Date
+  /** The current usage period. */
+  currentUsagePeriod: NotificationEventV1Period
+  /**
+   * The time from which usage is measured. If not specified on creation, defaults to
+   * entitlement creation time.
+   */
+  measureUsageFrom: Date
+  /** THe usage period of the entitlement. */
+  usagePeriod: NotificationEventV1RecurringPeriod
+}
+
+/**
  * InvoiceLineAmountDiscount represents an amount deducted from the line, and will
  * be applied before taxes.
  */
@@ -7276,7 +7298,10 @@ export interface NotificationEventV1InvoiceLineAmountDiscount {
   /** ID of the charge or discount. */
   id: string
   /** Reason code. */
-  reason: NotificationEventV1BillingDiscountReason
+  reason:
+    | NotificationEventV1DiscountReasonMaximumSpend
+    | NotificationEventV1DiscountReasonRatecardPercentage
+    | NotificationEventV1DiscountReasonRatecardUsage
   /** Text description as to why the discount was applied. */
   description?: string
   /** External IDs of the invoice in other apps such as Stripe. */
@@ -7300,7 +7325,10 @@ export interface NotificationEventV1InvoiceLineUsageDiscount {
   /** ID of the charge or discount. */
   id: string
   /** Reason code. */
-  reason: NotificationEventV1BillingDiscountReason
+  reason:
+    | NotificationEventV1DiscountReasonMaximumSpend
+    | NotificationEventV1DiscountReasonRatecardPercentage
+    | NotificationEventV1DiscountReasonRatecardUsage
   /** Text description as to why the discount was applied. */
   description?: string
   /** External IDs of the invoice in other apps such as Stripe. */
@@ -7335,6 +7363,47 @@ export interface NotificationEventV1InvoiceDetailedLineRateCard {
   quantity?: string
   /** The discounts that are applied to the line. */
   discounts?: NotificationEventV1BillingDiscounts
+}
+
+/** A customer object. */
+export interface NotificationEventV1Customer {
+  /** A unique identifier for the resource. */
+  id: string
+  /** Human-readable name for the resource. Between 1 and 256 characters. */
+  name: string
+  /** Optional description of the resource. Maximum 1024 characters. */
+  description?: string
+  /** Additional metadata for the resource. */
+  metadata?: NotificationEventV1Metadata | null
+  /** Timestamp of when the resource was created. */
+  createdAt: Date
+  /** Timestamp of when the resource was last updated. */
+  updatedAt: Date
+  /** Timestamp of when the resource was permanently deleted. */
+  deletedAt?: Date
+  /**
+   * An optional unique key of the customer. Either key or
+   * usageAttribution.subjectKeys must be provided. Useful to reference the customer
+   * in external systems. For example, your database ID.
+   */
+  key?: string
+  /**
+   * Mapping to attribute metered usage to the customer Either key or
+   * usageAttribution.subjectKeys must be provided.
+   */
+  usageAttribution?: NotificationEventV1CustomerUsageAttribution
+  /** The primary email address of the customer. */
+  primaryEmail?: string
+  /** Currency of the customer. Used for billing, tax and invoicing. */
+  currency?: string
+  /** The billing address of the customer. Used for tax and invoicing. */
+  billingAddress?: NotificationEventV1Address
+  /** The ID of the Subscription if the customer has one. */
+  currentSubscriptionId?: string
+  /** The subscriptions of the customer. Only with the `subscriptions` expand option. */
+  subscriptions?: NotificationEventV1Subscription[]
+  /** Set of key-value pairs managed by the system. Cannot be modified by user. */
+  annotations?: NotificationEventV1Annotations
 }
 
 /** A capability or billable dimension offered by a provider. */
@@ -7815,7 +7884,9 @@ export interface NotificationEventV1Feature {
    * "llm" to look up cost from the LLM cost database based on meter group-by
    * properties.
    */
-  unitCost?: NotificationEventV1FeatureUnitCost
+  unitCost?:
+    | NotificationEventV1FeatureManualUnitCost
+    | NotificationEventV1FeatureLlmUnitCost
   /** Readonly unique ULID identifier. */
   id: string
 }
@@ -7843,7 +7914,9 @@ export interface NotificationEventV1InvoiceLineDiscounts {
 /** Payment contains details as to how the invoice should be paid. */
 export interface NotificationEventV1InvoicePaymentTerms {
   /** The terms of payment for the invoice. */
-  terms?: NotificationEventV1PaymentTerms
+  terms?:
+    | NotificationEventV1PaymentTermInstant
+    | NotificationEventV1PaymentTermDueDate
 }
 
 /** A rate card defines the pricing and entitlement of a feature or service. */
@@ -8099,30 +8172,34 @@ export interface ProfileApps {
 }
 
 /**
- * Workflow collection specifies how to collect the pending line items for an
- * invoice
+ * InvoiceUsageBasedRateCard represents the rate card (intent) for an usage-based
+ * line.
  */
-export interface NotificationEventV1BillingWorkflowCollectionSettings {
-  /** The alignment for collecting the pending line items into an invoice. */
-  alignment?: NotificationEventV1BillingWorkflowCollectionAlignment
+export interface NotificationEventV1InvoiceUsageBasedRateCard {
+  /** The feature the customer is entitled to use. */
+  featureKey?: string
   /**
-   * This grace period can be used to delay the collection of the pending line items
-   * specified in alignment.
-   *
-   * This is useful, in case of multiple subscriptions having slightly different
-   * billing periods.
+   * The tax config of the rate card. When undefined, the tax config of the feature
+   * or the default tax config of the plan is used.
    */
-  interval?: string
+  taxConfig?: NotificationEventV1TaxConfig
+  /** The price of the rate card. When null, the feature or service is free. */
+  price:
+    | NotificationEventV1FlatPriceWithPaymentTerm
+    | NotificationEventV1UnitPriceWithCommitments
+    | NotificationEventV1TieredPriceWithCommitments
+    | NotificationEventV1DynamicPriceWithCommitments
+    | NotificationEventV1PackagePriceWithCommitments
+    | null
+  /** The discounts that are applied to the line. */
+  discounts?: NotificationEventV1BillingDiscounts
 }
 
 /**
- * A metered entitlement's balance crossed one of the thresholds configured on the
- * Rule. The payload carries the entitlement, its feature, subject, customer and
- * value, and the threshold that was crossed.
- *
- * Legacy name: `entitlements.balance.threshold`.
+ * Data of the payload for notification event with `entitlements.balance.threshold`
+ * type.
  */
-export interface EntitlementBalanceThresholdTriggeredV1Payload {
+export interface NotificationEventV1BalanceThresholdPayloadData {
   /** Entitlement. */
   entitlement: NotificationEventV1EntitlementMetered
   /** Feature. */
@@ -8138,29 +8215,13 @@ export interface EntitlementBalanceThresholdTriggeredV1Payload {
 }
 
 /**
- * A metered entitlement's usage period was reset. The payload carries the
- * entitlement, its feature, subject, customer and value.
+ * A metered entitlement's balance crossed one of the thresholds configured on the
+ * Rule. The payload carries the entitlement, its feature, subject, customer and
+ * value, and the threshold that was crossed.
  *
- * Legacy name: `entitlements.reset`.
+ * Legacy name: `entitlements.balance.threshold`.
  */
-export interface EntitlementUsagePeriodResetV1Payload {
-  /** Entitlement. */
-  entitlement: NotificationEventV1EntitlementMetered
-  /** Feature. */
-  feature: NotificationEventV1Feature
-  /** Subject. */
-  subject: NotificationEventV1Subject
-  /** Entitlement Value. */
-  value: NotificationEventV1EntitlementValue
-  /** Customer. */
-  customer?: NotificationEventV1Customer
-}
-
-/**
- * Data of the payload for notification event with `entitlements.balance.threshold`
- * type.
- */
-export interface NotificationEventV1BalanceThresholdPayloadData {
+export interface EntitlementBalanceThresholdTriggeredV1Payload {
   /** Entitlement. */
   entitlement: NotificationEventV1EntitlementMetered
   /** Feature. */
@@ -8190,31 +8251,63 @@ export interface NotificationEventV1EntitlementValuePayloadBase {
 }
 
 /**
- * InvoiceUsageBasedRateCard represents the rate card (intent) for an usage-based
- * line.
+ * A metered entitlement's usage period was reset. The payload carries the
+ * entitlement, its feature, subject, customer and value.
+ *
+ * Legacy name: `entitlements.reset`.
  */
-export interface NotificationEventV1InvoiceUsageBasedRateCard {
-  /** The feature the customer is entitled to use. */
-  featureKey?: string
-  /**
-   * The tax config of the rate card. When undefined, the tax config of the feature
-   * or the default tax config of the plan is used.
-   */
-  taxConfig?: NotificationEventV1TaxConfig
-  /** The price of the rate card. When null, the feature or service is free. */
-  price: NotificationEventV1RateCardUsageBasedPrice | null
-  /** The discounts that are applied to the line. */
-  discounts?: NotificationEventV1BillingDiscounts
+export interface EntitlementUsagePeriodResetV1Payload {
+  /** Entitlement. */
+  entitlement: NotificationEventV1EntitlementMetered
+  /** Feature. */
+  feature: NotificationEventV1Feature
+  /** Subject. */
+  subject: NotificationEventV1Subject
+  /** Entitlement Value. */
+  value: NotificationEventV1EntitlementValue
+  /** Customer. */
+  customer?: NotificationEventV1Customer
 }
 
 /** BillingProfileApps represents the applications used by a billing profile */
 export interface NotificationEventV1BillingProfileApps {
   /** The tax app used for this workflow */
-  tax: NotificationEventV1App | null
+  tax:
+    | NotificationEventV1StripeApp
+    | NotificationEventV1SandboxApp
+    | NotificationEventV1CustomInvoicingApp
+    | null
   /** The invoicing app used for this workflow */
-  invoicing: NotificationEventV1App | null
+  invoicing:
+    | NotificationEventV1StripeApp
+    | NotificationEventV1SandboxApp
+    | NotificationEventV1CustomInvoicingApp
+    | null
   /** The payment app used for this workflow */
-  payment: NotificationEventV1App | null
+  payment:
+    | NotificationEventV1StripeApp
+    | NotificationEventV1SandboxApp
+    | NotificationEventV1CustomInvoicingApp
+    | null
+}
+
+/**
+ * Workflow collection specifies how to collect the pending line items for an
+ * invoice
+ */
+export interface NotificationEventV1BillingWorkflowCollectionSettings {
+  /** The alignment for collecting the pending line items into an invoice. */
+  alignment?:
+    | NotificationEventV1BillingWorkflowCollectionAlignmentSubscription
+    | NotificationEventV1BillingWorkflowCollectionAlignmentAnchored
+  /**
+   * This grace period can be used to delay the collection of the pending line items
+   * specified in alignment.
+   *
+   * This is useful, in case of multiple subscriptions having slightly different
+   * billing periods.
+   */
+  interval?: string
 }
 
 /**
@@ -8762,30 +8855,6 @@ export interface NotificationEventV1BillingWorkflow {
   tax?: NotificationEventV1BillingWorkflowTaxSettings
 }
 
-/** A balance threshold notification event payload. */
-export interface NotificationEventBalanceThresholdPayload {
-  /** The identifier of the event the payload belongs to. */
-  id: string
-  /** The type of the event. */
-  type: 'entitlements.balance.threshold'
-  /** When the event was generated. */
-  timestamp: Date
-  /** The entities and threshold the event refers to. */
-  data: EntitlementBalanceThresholdTriggeredV1Payload
-}
-
-/** An entitlement reset notification event payload. */
-export interface NotificationEventResetPayload {
-  /** The identifier of the event the payload belongs to. */
-  id: string
-  /** The type of the event. */
-  type: 'entitlements.reset'
-  /** When the event was generated. */
-  timestamp: Date
-  /** The entities the event refers to. */
-  data: EntitlementUsagePeriodResetV1Payload
-}
-
 /**
  * InvoiceUsageBasedLine represents a line item that is sold to the customer based
  * on usage.
@@ -8858,7 +8927,12 @@ export interface NotificationEventV1InvoiceLine {
   /** Type of the line. */
   type: 'usage_based'
   /** Price of the usage-based item being sold. */
-  price?: NotificationEventV1RateCardUsageBasedPrice
+  price?:
+    | NotificationEventV1FlatPriceWithPaymentTerm
+    | NotificationEventV1UnitPriceWithCommitments
+    | NotificationEventV1TieredPriceWithCommitments
+    | NotificationEventV1DynamicPriceWithCommitments
+    | NotificationEventV1PackagePriceWithCommitments
   /** The feature that the usage is based on. */
   featureKey?: string
   /** The lines detailing the item or service sold. */
@@ -9596,6 +9670,134 @@ export interface UpdateInvoiceStandardRequest {
   lines?: UpdateInvoiceLine[]
 }
 
+/** Invoice represents an invoice in the system. */
+export interface NotificationEventV1Invoice {
+  /** A unique identifier for the resource. */
+  id: string
+  /** Optional description of the resource. Maximum 1024 characters. */
+  description?: string
+  /** Additional metadata for the resource. */
+  metadata?: NotificationEventV1Metadata | null
+  /** Timestamp of when the resource was created. */
+  createdAt: Date
+  /** Timestamp of when the resource was last updated. */
+  updatedAt: Date
+  /** Timestamp of when the resource was permanently deleted. */
+  deletedAt?: Date
+  /**
+   * Type of the invoice.
+   *
+   * The type of invoice determines the purpose of the invoice and how it should be
+   * handled.
+   *
+   * Supported types:
+   *
+   * - standard: A regular commercial invoice document between a supplier and
+   * customer.
+   * - credit_note: Reflects a refund either partial or complete of the preceding
+   * document. A credit note effectively _extends_ the previous document.
+   */
+  type: 'standard' | 'credit_note'
+  /** The taxable entity supplying the goods or services. */
+  supplier: NotificationEventV1BillingParty
+  /** Legal entity receiving the goods or services. */
+  customer: NotificationEventV1BillingInvoiceCustomerExtendedDetails
+  /**
+   * Number specifies the human readable key used to reference this Invoice.
+   *
+   * The invoice number can change in the draft phases, as we are allocating
+   * temporary draft invoice numbers, but it's final as soon as the invoice gets
+   * finalized (issued state).
+   *
+   * Please note that the number is (depending on the upstream settings) either
+   * unique for the whole organization or unique for the customer, or in multi
+   * (stripe) account setups unique for the account.
+   */
+  number: string
+  /**
+   * Currency for all invoice line items.
+   *
+   * Multi currency invoices are not supported yet.
+   */
+  currency: string
+  /**
+   * Key information regarding previous invoices and potentially details as to why
+   * they were corrected.
+   */
+  preceding?: NotificationEventV1InvoiceDocumentRef[]
+  /** Summary of all the invoice totals, including taxes (calculated). */
+  totals: NotificationEventV1InvoiceTotals
+  /**
+   * The status of the invoice.
+   *
+   * This field only conatins a simplified status, for more detailed information use
+   * the statusDetails field.
+   */
+  status:
+    | 'gathering'
+    | 'draft'
+    | 'issuing'
+    | 'issued'
+    | 'payment_processing'
+    | 'overdue'
+    | 'paid'
+    | 'uncollectible'
+    | 'voided'
+  /** The details of the current invoice status. */
+  statusDetails: NotificationEventV1InvoiceStatusDetails
+  /**
+   * The time the invoice was issued.
+   *
+   * Depending on the status of the invoice this can mean multiple things:
+   *
+   * - draft, gathering: The time the invoice will be issued based on the workflow
+   * settings.
+   * - issued: The time the invoice was issued.
+   */
+  issuedAt?: Date
+  /**
+   * The time until the invoice is in draft status.
+   *
+   * On draft invoice creation it is calculated from the workflow settings.
+   *
+   * If manual approval is required, the draftUntil time is set.
+   */
+  draftUntil?: Date
+  /** The time when the quantity snapshots on the invoice lines were taken. */
+  quantitySnapshotedAt?: Date
+  /** The time when the invoice will be/has been collected. */
+  collectionAt?: Date
+  /** Due time of the fulfillment of the invoice (if available). */
+  dueAt?: Date
+  /** The period the invoice covers. If the invoice has no line items, it's not set. */
+  period?: NotificationEventV1Period
+  /**
+   * The time the invoice was voided.
+   *
+   * If the invoice was voided, this field will be set to the time the invoice was
+   * voided.
+   */
+  voidedAt?: Date
+  /** The time the invoice was sent to customer. */
+  sentToCustomerAt?: Date
+  /**
+   * The workflow associated with the invoice.
+   *
+   * It is always a snapshot of the workflow settings at the time of invoice
+   * creation. The field is optional as it should be explicitly requested with expand
+   * options.
+   */
+  workflow: NotificationEventV1InvoiceWorkflowSettings
+  /** List of invoice lines representing each of the items sold to the customer. */
+  lines?: NotificationEventV1InvoiceLine[]
+  /** Information on when, how, and to whom the invoice should be paid. */
+  payment?: NotificationEventV1InvoicePaymentTerms
+  /** Validation issues reported by the invoice workflow. */
+  validationIssues?: NotificationEventV1ValidationIssue[]
+  /** External IDs of the invoice in other apps such as Stripe. */
+  externalIds?: NotificationEventV1InvoiceAppExternalIds
+}
+
 /**
  * An invoice was created. The payload is the invoice as it was created.
  *
@@ -9860,134 +10062,6 @@ export interface InvoiceUpdatedV1Payload {
   externalIds?: NotificationEventV1InvoiceAppExternalIds
 }
 
-/** Invoice represents an invoice in the system. */
-export interface NotificationEventV1Invoice {
-  /** A unique identifier for the resource. */
-  id: string
-  /** Optional description of the resource. Maximum 1024 characters. */
-  description?: string
-  /** Additional metadata for the resource. */
-  metadata?: NotificationEventV1Metadata | null
-  /** Timestamp of when the resource was created. */
-  createdAt: Date
-  /** Timestamp of when the resource was last updated. */
-  updatedAt: Date
-  /** Timestamp of when the resource was permanently deleted. */
-  deletedAt?: Date
-  /**
-   * Type of the invoice.
-   *
-   * The type of invoice determines the purpose of the invoice and how it should be
-   * handled.
-   *
-   * Supported types:
-   *
-   * - standard: A regular commercial invoice document between a supplier and
-   * customer.
-   * - credit_note: Reflects a refund either partial or complete of the preceding
-   * document. A credit note effectively _extends_ the previous document.
-   */
-  type: 'standard' | 'credit_note'
-  /** The taxable entity supplying the goods or services. */
-  supplier: NotificationEventV1BillingParty
-  /** Legal entity receiving the goods or services. */
-  customer: NotificationEventV1BillingInvoiceCustomerExtendedDetails
-  /**
-   * Number specifies the human readable key used to reference this Invoice.
-   *
-   * The invoice number can change in the draft phases, as we are allocating
-   * temporary draft invoice numbers, but it's final as soon as the invoice gets
-   * finalized (issued state).
-   *
-   * Please note that the number is (depending on the upstream settings) either
-   * unique for the whole organization or unique for the customer, or in multi
-   * (stripe) account setups unique for the account.
-   */
-  number: string
-  /**
-   * Currency for all invoice line items.
-   *
-   * Multi currency invoices are not supported yet.
-   */
-  currency: string
-  /**
-   * Key information regarding previous invoices and potentially details as to why
-   * they were corrected.
-   */
-  preceding?: NotificationEventV1InvoiceDocumentRef[]
-  /** Summary of all the invoice totals, including taxes (calculated). */
-  totals: NotificationEventV1InvoiceTotals
-  /**
-   * The status of the invoice.
-   *
-   * This field only conatins a simplified status, for more detailed information use
-   * the statusDetails field.
-   */
-  status:
-    | 'gathering'
-    | 'draft'
-    | 'issuing'
-    | 'issued'
-    | 'payment_processing'
-    | 'overdue'
-    | 'paid'
-    | 'uncollectible'
-    | 'voided'
-  /** The details of the current invoice status. */
-  statusDetails: NotificationEventV1InvoiceStatusDetails
-  /**
-   * The time the invoice was issued.
-   *
-   * Depending on the status of the invoice this can mean multiple things:
-   *
-   * - draft, gathering: The time the invoice will be issued based on the workflow
-   * settings.
-   * - issued: The time the invoice was issued.
-   */
-  issuedAt?: Date
-  /**
-   * The time until the invoice is in draft status.
-   *
-   * On draft invoice creation it is calculated from the workflow settings.
-   *
-   * If manual approval is required, the draftUntil time is set.
-   */
-  draftUntil?: Date
-  /** The time when the quantity snapshots on the invoice lines were taken. */
-  quantitySnapshotedAt?: Date
-  /** The time when the invoice will be/has been collected. */
-  collectionAt?: Date
-  /** Due time of the fulfillment of the invoice (if available). */
-  dueAt?: Date
-  /** The period the invoice covers. If the invoice has no line items, it's not set. */
-  period?: NotificationEventV1Period
-  /**
-   * The time the invoice was voided.
-   *
-   * If the invoice was voided, this field will be set to the time the invoice was
-   * voided.
-   */
-  voidedAt?: Date
-  /** The time the invoice was sent to customer. */
-  sentToCustomerAt?: Date
-  /**
-   * The workflow associated with the invoice.
-   *
-   * It is always a snapshot of the workflow settings at the time of invoice
-   * creation. The field is optional as it should be explicitly requested with expand
-   * options.
-   */
-  workflow: NotificationEventV1InvoiceWorkflowSettings
-  /** List of invoice lines representing each of the items sold to the customer. */
-  lines?: NotificationEventV1InvoiceLine[]
-  /** Information on when, how, and to whom the invoice should be paid. */
-  payment?: NotificationEventV1InvoicePaymentTerms
-  /** Validation issues reported by the invoice workflow. */
-  validationIssues?: NotificationEventV1ValidationIssue[]
-  /** External IDs of the invoice in other apps such as Stripe. */
-  externalIds?: NotificationEventV1InvoiceAppExternalIds
-}
-
 /** Page paginated response. */
 export interface SubscriptionPagePaginatedResponse {
   data: Subscription[]
@@ -10012,30 +10086,6 @@ export interface SubscriptionMigrateResponse {
   current: SubscriptionBase
   /** The resulting subscription, including its phases and items. */
   next: Subscription
-}
-
-/** An invoice created notification event payload. */
-export interface NotificationEventInvoiceCreatedPayload {
-  /** The identifier of the event the payload belongs to. */
-  id: string
-  /** The type of the event. */
-  type: 'invoice.created'
-  /** When the event was generated. */
-  timestamp: Date
-  /** The invoice the event refers to. */
-  data: InvoiceCreatedV1Payload
-}
-
-/** An invoice updated notification event payload. */
-export interface NotificationEventInvoiceUpdatedPayload {
-  /** The identifier of the event the payload belongs to. */
-  id: string
-  /** The type of the event. */
-  type: 'invoice.updated'
-  /** When the event was generated. */
-  timestamp: Date
-  /** The invoice the event refers to. */
-  data: InvoiceUpdatedV1Payload
 }
 
 /** A flat fee charge for a customer. */
@@ -10275,39 +10325,9 @@ export interface InvoicePagePaginatedResponse {
   meta: PaginatedMeta
 }
 
-/**
- * A notification event records that a notification rule fired and tracks the
- * delivery of its payload to each channel of the rule. Events are created by the
- * system and cannot be modified.
- */
-export interface NotificationEvent {
-  /** The unique identifier of the event. */
-  id: string
-  /** The type of the event. */
-  type:
-    | 'entitlements.balance.threshold'
-    | 'entitlements.reset'
-    | 'invoice.created'
-    | 'invoice.updated'
-  /** When the event was generated. */
-  createdAt: Date
-  /** The rule that generated the event. */
-  rule: NotificationRuleReference
-  /** The delivery status of the event, one entry per channel of the rule. */
-  deliveryStatus: NotificationEventDeliveryStatus[]
-  /** The payload delivered to the channels. */
-  payload: NotificationEventPayload
-}
-
 /** Page paginated response. */
 export interface ChargePagePaginatedResponse {
   data: Charge[]
-  meta: PaginatedMeta
-}
-
-/** Page paginated response. */
-export interface NotificationEventPagePaginatedResponse {
-  data: NotificationEvent[]
   meta: PaginatedMeta
 }
 
@@ -10412,10 +10432,6 @@ export type UpdateBillingWorkflowPaymentSettings =
   | UpdateBillingWorkflowPaymentChargeAutomaticallySettings
   | UpdateBillingWorkflowPaymentSendInvoiceSettings
 
-/** Period duration for the recurrence */
-export type NotificationEventV1RecurringPeriodInterval =
-  string | 'DAY' | 'WEEK' | 'MONTH' | 'YEAR'
-
 /**
  * Cost basis selection for a custom-currency charge. The variant chosen fixes when
  * and how the conversion rate is determined.
@@ -10454,12 +10470,6 @@ export type UpdateAppRequest =
   | UpdateAppStripeRequest
   | UpdateAppSandboxRequest
   | UpdateAppExternalInvoicingRequest
-
-/** The reason for the discount. */
-export type NotificationEventV1BillingDiscountReason =
-  | NotificationEventV1DiscountReasonMaximumSpend
-  | NotificationEventV1DiscountReasonRatecardPercentage
-  | NotificationEventV1DiscountReasonRatecardUsage
 
 /**
  * Per-unit cost configuration for a feature. Either a fixed manual amount or a
@@ -10520,18 +10530,6 @@ export type NotificationRuleRequest =
   | NotificationRuleInvoiceCreatedRequest
   | NotificationRuleInvoiceUpdatedRequest
 
-/**
- * Per-unit cost configuration for a feature. Either a fixed manual amount or a
- * dynamic LLM cost lookup.
- */
-export type NotificationEventV1FeatureUnitCost =
-  | NotificationEventV1FeatureManualUnitCost
-  | NotificationEventV1FeatureLlmUnitCost
-
-/** PaymentTerms defines the terms for payment. */
-export type NotificationEventV1PaymentTerms =
-  NotificationEventV1PaymentTermInstant | NotificationEventV1PaymentTermDueDate
-
 /** Price. */
 export type Price =
   PriceFree | PriceFlat | PriceUnit | PriceGraduated | PriceVolume
@@ -10564,31 +10562,6 @@ export type App = AppStripe | AppSandbox | AppExternalInvoicing
 /** Response of the app install. */
 export type BillingInstallAppResponse =
   InstalledAppStripe | InstalledAppSandbox | InstalledAppExternalInvoicing
-
-/**
- * The alignment for collecting the pending line items into an invoice.
- *
- * Defaults to subscription, which means that we are to create a new invoice every
- * time the a subscription period starts (for in advance items) or ends (for in
- * arrears items).
- */
-export type NotificationEventV1BillingWorkflowCollectionAlignment =
-  | NotificationEventV1BillingWorkflowCollectionAlignmentSubscription
-  | NotificationEventV1BillingWorkflowCollectionAlignmentAnchored
-
-/** The price of the usage based rate card. */
-export type NotificationEventV1RateCardUsageBasedPrice =
-  | NotificationEventV1FlatPriceWithPaymentTerm
-  | NotificationEventV1UnitPriceWithCommitments
-  | NotificationEventV1TieredPriceWithCommitments
-  | NotificationEventV1DynamicPriceWithCommitments
-  | NotificationEventV1PackagePriceWithCommitments
-
-/** App. One of: stripe */
-export type NotificationEventV1App =
-  | NotificationEventV1StripeApp
-  | NotificationEventV1SandboxApp
-  | NotificationEventV1CustomInvoicingApp
 
 /** Feature or reference. */
 export type FeatureOrReference = Feature | FeatureReference
@@ -10645,13 +10618,6 @@ export type Invoice = InvoiceStandard
 
 /** UpdateInvoiceRequest update request. */
 export type UpdateInvoiceRequest = UpdateInvoiceStandardRequest
-
-/** The payload delivered to the channels, discriminated by the event type. */
-export type NotificationEventPayload =
-  | NotificationEventBalanceThresholdPayload
-  | NotificationEventResetPayload
-  | NotificationEventInvoiceCreatedPayload
-  | NotificationEventInvoiceUpdatedPayload
 
 /** Customer charge. */
 export type Charge = ChargeFlatFee | ChargeUsageBased

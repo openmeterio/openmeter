@@ -372,12 +372,12 @@ The full call path, HTTP route, and a short description are listed below.
 | `om.Notifications.GetBillingRule` | `GET /openmeter/notification/rules/{notificationRuleId}` | Get a notification rule by id. |
 | `om.Notifications.UpdateBillingRule` | `PUT /openmeter/notification/rules/{notificationRuleId}` | Update a notification rule by id. |
 | `om.Notifications.DeleteBillingRule` | `DELETE /openmeter/notification/rules/{notificationRuleId}` | Delete a notification rule by id. |
-| `om.Notifications.TestBillingRule` | `POST /openmeter/notification/rules/{notificationRuleId}/test` | Test a notification rule by generating an event with sample data and delivering it to the rule's channels. The test event is persisted and listed like any other event. |
-| `om.Notifications.ListBillingEvents` | `GET /openmeter/notification/events` | List all notification events. |
-| `om.Notifications.GetBillingEvent` | `GET /openmeter/notification/events/{notificationEventId}` | Get a notification event by id. |
-| `om.Notifications.ResendBillingEvent` | `POST /openmeter/notification/events/{notificationEventId}/resend` | Resend a notification event to the channels of the rule that generated it. Delivery is asynchronous: the request marks the selected channels for redelivery and returns immediately. Channels whose delivery is still pending or already being resent are left untouched. |
+| `om.Notifications.ListBillingEvents` | `GET /openmeter/notification/events` | List notification events, by creation time then id. Newest first unless `sort` says otherwise. |
+| `om.Notifications.GetBillingEvent` | `GET /openmeter/notification/events/{notificationEventId}` | Get a notification event by id, with the delivery status of every channel. |
+| `om.Notifications.ResendBillingEvent` | `POST /openmeter/notification/events/{notificationEventId}/resend` | Resend a notification event to its channels. Delivery is asynchronous: the request resets the selected deliveries and returns immediately. The selection is all-or-nothing: a channel without a delivery for the event is not found, and a delivery that has not finished is a conflict. |
 | `om.Notifications.ListBillingEventTypes` | `GET /openmeter/notification/event-types` | List the notification event types, without their JSON Schemas. Event types are the same in every namespace. Deprecated event types stay listed. |
 | `om.Notifications.GetBillingEventType` | `GET /openmeter/notification/event-types/{notificationEventType}` | Get a notification event type with the JSON Schemas of its payload and rule configuration. |
+| `om.Notifications.TestBillingEventType` | `POST /openmeter/notification/event-types/{notificationEventType}/test` | Send a test notification event of the given type. The event carries a generated payload, is persisted and routed to the channels like any other event, and is listed with the other events. |
 
 ## Error Handling
 

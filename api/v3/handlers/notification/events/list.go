@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/oklog/ulid/v2"
 	"github.com/samber/lo"
 
 	"github.com/openmeterio/openmeter/api/v3/apierrors"
@@ -12,16 +13,18 @@ import (
 	apiv3models "github.com/openmeterio/openmeter/api/v3/models"
 	"github.com/openmeterio/openmeter/api/v3/request"
 	"github.com/openmeterio/openmeter/api/v3/response"
-	"github.com/openmeterio/openmeter/openmeter/notification"
+	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	"github.com/openmeterio/openmeter/pkg/framework/commonhttp"
 	"github.com/openmeterio/openmeter/pkg/framework/transport/httptransport"
-	"github.com/openmeterio/openmeter/pkg/pagination"
-	"github.com/openmeterio/openmeter/pkg/sortx"
+	"github.com/openmeterio/openmeter/pkg/models"
+	"github.com/openmeterio/openmeter/pkg/pagination/v2"
 )
 
+const defaultListNotificationEventsPageSize = 20
+
 type (
-	ListNotificationEventsRequest  = notification.ListEventsInput
-	ListNotificationEventsResponse = response.PagePaginationResponse[apiv3models.BillingNotificationEvent]
+	ListNotificationEventsRequest  = v4.ListEventsInput
+	ListNotificationEventsResponse = response.CursorPaginationResponse[apiv3models.BillingNotificationEventSummary]
 	ListNotificationEventsParams   = apiv3models.ListBillingNotificationEventsParams
 	ListNotificationEventsHandler  = httptransport.HandlerWithArgs[ListNotificationEventsRequest, ListNotificationEventsResponse, ListNotificationEventsParams]
 )
@@ -34,53 +37,20 @@ func (h *handler) ListNotificationEvents() ListNotificationEventsHandler {
 				return ListNotificationEventsRequest{}, err
 			}
 
-			page := pagination.NewPage(1, 20)
-			if params.Page != nil {
-				page = pagination.NewPage(
-					lo.FromPtrOr(params.Page.Number, 1),
-					lo.FromPtrOr(params.Page.Size, 20),
-				)
+			page, err := request.ParseCursorPage(ctx, params.Page, defaultListNotificationEventsPageSize, pagination.DecodeCursor)
+			if err != nil {
+				return ListNotificationEventsRequest{}, err
 			}
 
-			if err := page.Validate(); err != nil {
-				return ListNotificationEventsRequest{}, apierrors.NewBadRequestError(ctx, err, apierrors.InvalidParameters{
-					apierrors.InvalidParameter{
-						Field:  "page",
-						Reason: err.Error(),
-						Source: apierrors.InvalidParamSourceQuery,
-					},
-				})
+			order, err := request.ParseSortOrder(ctx, params.Sort, "created_at", request.SortOrderDesc)
+			if err != nil {
+				return ListNotificationEventsRequest{}, err
 			}
 
 			req := ListNotificationEventsRequest{
-				Expand:     &notification.EventExpand{DeliveryStatus: true},
-				Namespaces: []string{ns},
-				Page:       page,
-				// The adapter falls back to ordering by id, but v1 lists events newest
-				// first. Set the default explicitly so the two APIs agree.
-				OrderBy: notification.OrderByCreatedAt,
-				Order:   sortx.OrderDesc,
-			}
-
-			if params.Sort != nil {
-				sort, err := request.ParseSortBy(*params.Sort)
-				if err != nil {
-					return ListNotificationEventsRequest{}, apierrors.NewBadRequestError(ctx, err, apierrors.InvalidParameters{
-						apierrors.InvalidParameter{
-							Field:  "sort",
-							Reason: err.Error(),
-							Source: apierrors.InvalidParamSourceQuery,
-						},
-					})
-				}
-
-				orderBy, err := FromAPIEventSortField(ctx, sort.Field)
-				if err != nil {
-					return ListNotificationEventsRequest{}, err
-				}
-
-				req.OrderBy = orderBy
-				req.Order = sort.Order.ToSortxOrder()
+				NamespacedModel: models.NamespacedModel{Namespace: ns},
+				Page:            pagination.CursorPage{Size: page.Size, After: page.After, Before: page.Before},
+				Order:           order.ToSortxOrder(),
 			}
 
 			if params.Filter != nil {
@@ -94,21 +64,20 @@ func (h *handler) ListNotificationEvents() ListNotificationEventsHandler {
 		func(ctx context.Context, req ListNotificationEventsRequest) (ListNotificationEventsResponse, error) {
 			result, err := h.service.ListEvents(ctx, req)
 			if err != nil {
-				return ListNotificationEventsResponse{}, fmt.Errorf("failed to list notification events: %w", err)
+				return ListNotificationEventsResponse{}, err
 			}
 
-			items, err := lo.MapErr(result.Items, func(item notification.Event, _ int) (apiv3models.BillingNotificationEvent, error) {
-				return ToAPIBillingNotificationEvent(item)
+			items, err := lo.MapErr(result.Items, func(item v4.EventWithDeliverySummary, _ int) (apiv3models.BillingNotificationEventSummary, error) {
+				return ToAPIBillingNotificationEventSummary(item)
 			})
 			if err != nil {
 				return ListNotificationEventsResponse{}, err
 			}
 
-			return response.NewPagePaginationResponse(items, response.PageMetaPage{
-				Size:   req.Page.PageSize,
-				Number: req.Page.PageNumber,
-				Total:  lo.ToPtr(result.TotalCount),
-			}), nil
+			return ListNotificationEventsResponse{
+				Data: items,
+				Meta: response.NewCursorMeta(req.Page.Size, response.NewCursorPageEdges(result)),
+			}, nil
 		},
 		commonhttp.JSONResponseEncoderWithStatus[ListNotificationEventsResponse](http.StatusOK),
 		httptransport.AppendOptions(
@@ -126,26 +95,14 @@ func applyAPIEventFilters(ctx context.Context, req *ListNotificationEventsReques
 		})
 	}
 
-	id, err := filters.FromAPIFilterULID(params.Id)
-	if err != nil {
-		return badRequest("filter[id]", err)
+	if params.EventType != nil {
+		eventTypes, err := fromAPIEventTypeFilter(params.EventType)
+		if err != nil {
+			return badRequest("filter[event_type]", err)
+		}
+
+		req.EventTypes = eventTypes
 	}
-
-	req.ID = id
-
-	typeFilter, err := filters.FromAPIFilterStringExact(params.Type)
-	if err != nil {
-		return badRequest("filter[type]", err)
-	}
-
-	typeFilter, err = typeFilter.Map(func(v string) (string, error) {
-		return v, notification.EventType(v).Validate()
-	})
-	if err != nil {
-		return badRequest("filter[type]", err)
-	}
-
-	req.Type = typeFilter
 
 	createdAt, err := filters.FromAPIFilterDateTime(params.CreatedAt)
 	if err != nil {
@@ -154,64 +111,85 @@ func applyAPIEventFilters(ctx context.Context, req *ListNotificationEventsReques
 
 	req.CreatedAt = createdAt
 
-	ruleID, err := filters.FromAPIFilterULID(params.RuleId)
-	if err != nil {
-		return badRequest("filter[rule_id]", err)
-	}
-
-	req.RuleID = ruleID
-
-	channelID, err := filters.FromAPIFilterULID(params.ChannelId)
+	channelIDs, err := exactULIDs(params.ChannelId)
 	if err != nil {
 		return badRequest("filter[channel_id]", err)
 	}
 
-	if channelID != nil {
-		req.ChannelID = &channelID.FilterString
+	states, err := fromAPIDeliveryStateFilter(params.DeliveryState)
+	if err != nil {
+		return badRequest("filter[delivery_state]", err)
 	}
 
-	deliveryStatus, err := filters.FromAPIFilterStringExact(params.DeliveryStatus)
-	if err != nil {
-		return badRequest("filter[delivery_status]", err)
+	if params.ChannelId != nil || params.DeliveryState != nil {
+		req.Delivery = &v4.EventDeliveryFilter{ChannelIDs: channelIDs, States: states}
 	}
 
-	deliveryStatus, err = deliveryStatus.Map(func(v string) (string, error) {
-		domain, err := FromAPIBillingNotificationEventDeliveryState(apiv3models.BillingNotificationEventDeliveryState(v))
-		return string(domain), err
-	})
-	if err != nil {
-		return badRequest("filter[delivery_status]", err)
+	if req.CustomerIDs, err = exactULIDs(params.CustomerId); err != nil {
+		return badRequest("filter[customer_id]", err)
 	}
 
-	req.DeliveryStatus = deliveryStatus
-
-	subjectKey, err := filters.FromAPIFilterStringExact(params.SubjectKey)
-	if err != nil {
-		return badRequest("filter[subject_key]", err)
-	}
-
-	req.SubjectKey = subjectKey
-
-	subjectID, err := filters.FromAPIFilterULID(params.SubjectId)
-	if err != nil {
-		return badRequest("filter[subject_id]", err)
-	}
-
-	req.SubjectID = subjectID
-
-	featureKey, err := filters.FromAPIFilterStringExact(params.FeatureKey)
-	if err != nil {
-		return badRequest("filter[feature_key]", err)
-	}
-
-	req.FeatureKey = featureKey
-
-	featureID, err := filters.FromAPIFilterULID(params.FeatureId)
-	if err != nil {
+	if req.FeatureIDs, err = exactULIDs(params.FeatureId); err != nil {
 		return badRequest("filter[feature_id]", err)
 	}
 
-	req.FeatureID = featureID
-
 	return nil
+}
+
+// These filters ask whether an Event has a matching delivery or annotation, so
+// only eq and oeq apply.
+func exactULIDs(f *filters.FilterULID) ([]string, error) {
+	values, err := filters.ExactValues((*filters.FilterStringExact)(f))
+	if err != nil {
+		return nil, err
+	}
+
+	for _, value := range values {
+		if _, err := ulid.ParseStrict(value); err != nil {
+			return nil, fmt.Errorf("invalid id %q: %w", value, err)
+		}
+	}
+
+	return values, nil
+}
+
+func fromAPIDeliveryStateFilter(f *filters.FilterStringExact) ([]v4.EventDeliveryStatusState, error) {
+	values, err := filters.ExactValues(f)
+	if err != nil || len(values) == 0 {
+		return nil, err
+	}
+
+	states := make([]v4.EventDeliveryStatusState, 0, len(values))
+
+	for _, value := range values {
+		state, err := fromAPIDeliveryState(apiv3models.BillingNotificationEventDeliveryState(value))
+		if err != nil {
+			return nil, err
+		}
+
+		states = append(states, state)
+	}
+
+	return states, nil
+}
+
+// The service filters on a set of exact types, so only eq and oeq apply.
+func fromAPIEventTypeFilter(f *filters.FilterStringExact) ([]v4.EventType, error) {
+	values, err := filters.ExactValues(f)
+	if err != nil {
+		return nil, err
+	}
+
+	eventTypes := make([]v4.EventType, 0, len(values))
+
+	for _, value := range values {
+		eventType, err := v4.ParseEventType(value)
+		if err != nil {
+			return nil, fmt.Errorf("invalid event type: %w", err)
+		}
+
+		eventTypes = append(eventTypes, eventType)
+	}
+
+	return eventTypes, nil
 }

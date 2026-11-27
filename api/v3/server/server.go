@@ -383,9 +383,9 @@ func NewServer(config *Config) (*Server, error) {
 	entitlementAccessHandler := entitlementaccesshandler.New(resolveNamespace, config.EntitlementAccessService, httptransport.WithErrorHandler(config.ErrorHandler))
 	entitlementsHandler := entitlementshandler.New(resolveNamespace, config.EntitlementService, httptransport.WithErrorHandler(config.ErrorHandler))
 	notificationChannelsHandler := notificationchannelshandler.New(resolveNamespace, config.NotificationService, httptransport.WithErrorHandler(config.ErrorHandler))
-	notificationEventsHandler := notificationeventshandler.New(resolveNamespace, config.NotificationService, httptransport.WithErrorHandler(config.ErrorHandler))
-	notificationEventTypesHandler := notificationeventtypeshandler.New(config.NotificationEventRegistry, httptransport.WithErrorHandler(config.ErrorHandler))
-	notificationRulesHandler := notificationruleshandler.New(resolveNamespace, config.NotificationService, config.BillingService, config.TaxCodeResolver, httptransport.WithErrorHandler(config.ErrorHandler))
+	notificationEventsHandler := notificationeventshandler.New(resolveNamespace, config.NotificationV4Service, httptransport.WithErrorHandler(config.ErrorHandler))
+	notificationEventTypesHandler := notificationeventtypeshandler.New(resolveNamespace, config.NotificationEventRegistry, config.NotificationV4Service, httptransport.WithErrorHandler(config.ErrorHandler))
+	notificationRulesHandler := notificationruleshandler.New(resolveNamespace, config.NotificationService, httptransport.WithErrorHandler(config.ErrorHandler))
 
 	var llmcostH llmcosthandler.Handler
 	if config.LLMCostService != nil {

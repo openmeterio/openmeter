@@ -1,7 +1,4 @@
 import "../shared/index.tsp";
-import "../entitlements/index.tsp";
-import "./rule.tsp";
-import "./legacy-v1.tsp";
 
 namespace Notifications;
 
@@ -64,66 +61,150 @@ enum NotificationEventDeliveryState {
 }
 
 /**
- * A reference to the notification rule that generated an event.
+ * The Notification rule as it was when the event was created. Later changes to or
+ * deletion of the rule do not alter it.
  */
-@friendlyName("BillingNotificationRuleReference")
-model NotificationRuleReference {
-  /**
-   * The unique identifier of the rule.
-   */
-  @visibility(Lifecycle.Read)
-  id: Shared.ULID;
-
-  /**
-   * The type of event the rule generates.
-   */
-  @visibility(Lifecycle.Read)
-  type: NotificationEventType;
-
+@friendlyName("BillingNotificationEventRuleSnapshot")
+model NotificationEventRuleSnapshot {
   /**
    * The user-provided name of the rule.
    */
   @visibility(Lifecycle.Read)
   name: string;
+
+  /**
+   * The canonical type of the events the rule generates, for example
+   * `v1.billing.invoice.created`.
+   */
+  @visibility(Lifecycle.Read)
+  event_type: string;
+
+  /**
+   * The revision of the rule the event was created from.
+   */
+  @visibility(Lifecycle.Read)
+  revision: int64;
+
+  /**
+   * The rule configuration. Its shape is defined by the JSON Schema of the event
+   * type.
+   */
+  @visibility(Lifecycle.Read)
+  configuration: Record<unknown>;
 }
 
 /**
- * The response the recipient returned for a delivery attempt. For webhook channels
- * this is the HTTP response.
+ * The number of channels an event is in each delivery state for.
  */
-@friendlyName("BillingNotificationEventDeliveryAttemptResponse")
-model NotificationEventDeliveryAttemptResponse {
+@friendlyName("BillingNotificationEventDeliverySummary")
+model NotificationEventDeliverySummary {
   /**
-   * The HTTP status code returned by the recipient. Absent when no response was
-   * received.
+   * Channels the event has not been sent to yet.
    */
   @visibility(Lifecycle.Read)
-  status_code?: int32;
+  pending: int32;
 
   /**
-   * The response body returned by the recipient. Empty when no body was received.
+   * Channels the event is being sent to.
    */
   @visibility(Lifecycle.Read)
-  body: string;
+  sending: int32;
 
   /**
-   * How long the delivery attempt took, in milliseconds.
+   * Channels the event is being sent to again after a resend request.
    */
   @visibility(Lifecycle.Read)
-  duration_ms: int64;
+  resending: int32;
 
   /**
-   * The URL the event was delivered to. Only set for webhook channels.
+   * Channels the event was delivered to.
    */
   @visibility(Lifecycle.Read)
-  url?: string;
+  success: int32;
+
+  /**
+   * Channels delivery failed for.
+   */
+  @visibility(Lifecycle.Read)
+  failed: int32;
+}
+
+// Not built on Shared.Resource: events are created by the system and are
+// read-only, with no name, description, update time or deletion time, so no
+// request model or Create/Update lifecycle applies.
+/**
+ * A notification event in a list: the event with a count of its deliveries per
+ * state. Events are created by the system and cannot be modified.
+ */
+@friendlyName("BillingNotificationEventSummary")
+model NotificationEventSummary {
+  /**
+   * The unique identifier of the event.
+   */
+  @visibility(Lifecycle.Read)
+  id: Shared.ULID;
+
+  /**
+   * The canonical type of the event, for example `v1.billing.invoice.created`.
+   */
+  @visibility(Lifecycle.Read)
+  event_type: string;
+
+  /**
+   * When the event was created.
+   */
+  @visibility(Lifecycle.Read)
+  created_at: Shared.DateTime;
+
+  /**
+   * The event payload, delivered to the channels as stored. Its shape is defined by
+   * the JSON Schema of the event type.
+   */
+  @visibility(Lifecycle.Read)
+  payload: Record<unknown>;
+
+  /**
+   * Labels set on the event by the system. Keys start with `openmeter_`.
+   */
+  @visibility(Lifecycle.Read)
+  labels?: Common.Labels;
+
+  /**
+   * The rule that generated the event. Null for system and test events.
+   */
+  @visibility(Lifecycle.Read)
+  rule_snapshot: NotificationEventRuleSnapshot | null;
+
+  /**
+   * How many channels the event is in each delivery state for.
+   */
+  @visibility(Lifecycle.Read)
+  delivery_summary: NotificationEventDeliverySummary;
 }
 
 /**
- * A single delivery attempt to a channel.
+ * An error reported for a delivery.
  */
-@friendlyName("BillingNotificationEventDeliveryAttempt")
-model NotificationEventDeliveryAttempt {
+@friendlyName("BillingNotificationEventDeliveryError")
+model NotificationEventDeliveryError {
+  /**
+   * A machine-readable error code.
+   */
+  @visibility(Lifecycle.Read)
+  code: string;
+
+  /**
+   * A human-readable description of the error.
+   */
+  @visibility(Lifecycle.Read)
+  message: string;
+}
+
+/**
+ * A delivery attempt of an event to a channel.
+ */
+@friendlyName("BillingNotificationEventChannelDeliveryAttempt")
+model NotificationEventChannelDeliveryAttempt {
   /**
    * The delivery state reached by this attempt.
    */
@@ -131,26 +212,26 @@ model NotificationEventDeliveryAttempt {
   state: NotificationEventDeliveryState;
 
   /**
-   * The response returned by the recipient.
-   */
-  @visibility(Lifecycle.Read)
-  response: NotificationEventDeliveryAttemptResponse;
-
-  /**
    * When the attempt was made.
    */
   @visibility(Lifecycle.Read)
   timestamp: Shared.DateTime;
+
+  /**
+   * What the provider reported for the attempt. Its shape depends on the channel
+   * type. Absent when the provider reported nothing.
+   */
+  @visibility(Lifecycle.Read)
+  response?: Record<unknown>;
 }
 
 /**
- * The delivery status of a notification event for one channel of the generating
- * rule.
+ * The delivery of an event to one channel.
  */
-@friendlyName("BillingNotificationEventDeliveryStatus")
-model NotificationEventDeliveryStatus {
+@friendlyName("BillingNotificationEventChannelDeliveryStatus")
+model NotificationEventChannelDeliveryStatus {
   /**
-   * The identifier of the channel this delivery status belongs to.
+   * The identifier of the channel the event is delivered to.
    */
   @visibility(Lifecycle.Read)
   channel_id: Shared.ULID;
@@ -162,10 +243,23 @@ model NotificationEventDeliveryStatus {
   state: NotificationEventDeliveryState;
 
   /**
-   * The reason for the last state change. Empty for successful deliveries.
+   * The dispatch attempt number of the delivery. The initial dispatch is 1 and each
+   * resend request increments it.
    */
   @visibility(Lifecycle.Read)
-  reason: string;
+  dispatch_generation: int64;
+
+  /**
+   * The error of the last failed attempt. Null when there is none.
+   */
+  @visibility(Lifecycle.Read)
+  error: NotificationEventDeliveryError | null;
+
+  /**
+   * When the delivery is checked next. Null when no check is scheduled.
+   */
+  @visibility(Lifecycle.Read)
+  next_reconcile_at: Shared.DateTime | null;
 
   /**
    * When the delivery state was last updated.
@@ -174,193 +268,25 @@ model NotificationEventDeliveryStatus {
   updated_at: Shared.DateTime;
 
   /**
-   * When the next delivery attempt is scheduled. Absent when no further attempts
-   * will be made.
+   * The delivery attempts made so far.
    */
   @visibility(Lifecycle.Read)
-  next_attempt?: Shared.DateTime;
-
-  /**
-   * The delivery attempts made so far, most recent first.
-   */
-  @visibility(Lifecycle.Read)
-  attempts: Array<NotificationEventDeliveryAttempt>;
+  attempts: Array<NotificationEventChannelDeliveryAttempt>;
 }
 
 /**
- * A balance threshold notification event payload.
- */
-@friendlyName("BillingNotificationEventBalanceThresholdPayload")
-model NotificationEventBalanceThresholdPayload {
-  /**
-   * The identifier of the event the payload belongs to.
-   */
-  @visibility(Lifecycle.Read)
-  id: Shared.ULID;
-
-  /**
-   * The type of the event.
-   */
-  @visibility(Lifecycle.Read)
-  type: NotificationEventType.EntitlementsBalanceThreshold;
-
-  /**
-   * When the event was generated.
-   */
-  @visibility(Lifecycle.Read)
-  timestamp: Shared.DateTime;
-
-  /**
-   * The entities and threshold the event refers to.
-   */
-  @visibility(Lifecycle.Read)
-  data: LegacyV1.BalanceThresholdTriggeredV1Payload;
-}
-
-/**
- * An entitlement reset notification event payload.
- */
-@friendlyName("BillingNotificationEventResetPayload")
-model NotificationEventResetPayload {
-  /**
-   * The identifier of the event the payload belongs to.
-   */
-  @visibility(Lifecycle.Read)
-  id: Shared.ULID;
-
-  /**
-   * The type of the event.
-   */
-  @visibility(Lifecycle.Read)
-  type: NotificationEventType.EntitlementsReset;
-
-  /**
-   * When the event was generated.
-   */
-  @visibility(Lifecycle.Read)
-  timestamp: Shared.DateTime;
-
-  /**
-   * The entities the event refers to.
-   */
-  @visibility(Lifecycle.Read)
-  data: LegacyV1.UsagePeriodResetV1Payload;
-}
-
-/**
- * An invoice created notification event payload.
- */
-@friendlyName("BillingNotificationEventInvoiceCreatedPayload")
-model NotificationEventInvoiceCreatedPayload {
-  /**
-   * The identifier of the event the payload belongs to.
-   */
-  @visibility(Lifecycle.Read)
-  id: Shared.ULID;
-
-  /**
-   * The type of the event.
-   */
-  @visibility(Lifecycle.Read)
-  type: NotificationEventType.InvoiceCreated;
-
-  /**
-   * When the event was generated.
-   */
-  @visibility(Lifecycle.Read)
-  timestamp: Shared.DateTime;
-
-  /**
-   * The invoice the event refers to.
-   */
-  @visibility(Lifecycle.Read)
-  data: LegacyV1.InvoiceCreatedV1Payload;
-}
-
-/**
- * An invoice updated notification event payload.
- */
-@friendlyName("BillingNotificationEventInvoiceUpdatedPayload")
-model NotificationEventInvoiceUpdatedPayload {
-  /**
-   * The identifier of the event the payload belongs to.
-   */
-  @visibility(Lifecycle.Read)
-  id: Shared.ULID;
-
-  /**
-   * The type of the event.
-   */
-  @visibility(Lifecycle.Read)
-  type: NotificationEventType.InvoiceUpdated;
-
-  /**
-   * When the event was generated.
-   */
-  @visibility(Lifecycle.Read)
-  timestamp: Shared.DateTime;
-
-  /**
-   * The invoice the event refers to.
-   */
-  @visibility(Lifecycle.Read)
-  data: LegacyV1.InvoiceUpdatedV1Payload;
-}
-
-/**
- * The payload delivered to the channels, discriminated by the event type.
- */
-@friendlyName("BillingNotificationEventPayload")
-@discriminated(#{ envelope: "none", discriminatorPropertyName: "type" })
-union NotificationEventPayload {
-  `entitlements.balance.threshold`: NotificationEventBalanceThresholdPayload,
-  `entitlements.reset`: NotificationEventResetPayload,
-  `invoice.created`: NotificationEventInvoiceCreatedPayload,
-  `invoice.updated`: NotificationEventInvoiceUpdatedPayload,
-}
-
-/**
- * A notification event records that a notification rule fired and tracks the
- * delivery of its payload to each channel of the rule. Events are created by the
- * system and cannot be modified.
+ * A notification event with the delivery status of every channel it is delivered
+ * to.
  */
 @friendlyName("BillingNotificationEvent")
 model NotificationEvent {
-  /**
-   * The unique identifier of the event.
-   */
-  @visibility(Lifecycle.Read)
-  id: Shared.ULID;
+  ...NotificationEventSummary;
 
   /**
-   * The type of the event.
+   * The delivery of the event to each channel.
    */
   @visibility(Lifecycle.Read)
-  type: NotificationEventType;
-
-  /**
-   * When the event was generated.
-   */
-  @visibility(Lifecycle.Read)
-  created_at: Shared.DateTime;
-
-  /**
-   * The rule that generated the event.
-   */
-  @visibility(Lifecycle.Read)
-  rule: NotificationRuleReference;
-
-  /**
-   * The delivery status of the event, one entry per channel of the rule.
-   */
-  @visibility(Lifecycle.Read)
-  delivery_status: Array<NotificationEventDeliveryStatus>;
-
-  /**
-   * The payload delivered to the channels.
-   */
-  @visibility(Lifecycle.Read)
-  payload: NotificationEventPayload;
+  delivery_statuses: Array<NotificationEventChannelDeliveryStatus>;
 }
 
 /**
@@ -370,10 +296,10 @@ model NotificationEvent {
 @friendlyName("ResendBillingNotificationEventRequest")
 model NotificationEventResendRequest {
   /**
-   * The channels to resend the event to. When omitted or empty, the event is resent
-   * to every enabled channel of the rule. Channels not targeted by the rule or
-   * disabled are rejected.
+   * The identifiers of the channels to resend the event to. When omitted, the event
+   * is resent to every channel whose delivery is finished. Must not be empty when
+   * provided.
    */
   @visibility(Lifecycle.Create)
-  channels?: Array<Shared.ResourceReference<NotificationChannel>>;
+  channel_ids?: Array<Shared.ULID>;
 }

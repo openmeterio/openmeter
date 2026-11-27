@@ -19,7 +19,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/openmeterio/openmeter/api/v3/filters"
-	eventhandler "github.com/openmeterio/openmeter/api/v3/handlers/notification/events"
 	rulehandler "github.com/openmeterio/openmeter/api/v3/handlers/notification/rules"
 	apiv3models "github.com/openmeterio/openmeter/api/v3/models"
 	"github.com/openmeterio/openmeter/api/v3/response"
@@ -490,9 +489,9 @@ func TestV3NotificationTypeCompatibility(t *testing.T) {
 		Type notification.EventType `json:"type"`
 	}
 
-	// Given two Rules and Events of each invoice type, with one of each pair
-	// using the versioned type column and the original JSON discriminator.
-	var wantRules, wantEvents []item
+	// Given two Rules of each invoice type, with one of each pair using the
+	// versioned type column and the original JSON discriminator.
+	var wantRules []item
 
 	for _, eventType := range []notification.EventType{
 		notification.EventTypeInvoiceCreated,
@@ -511,42 +510,23 @@ func TestV3NotificationTypeCompatibility(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			event, err := env.adapter.CreateEvent(ctx, notification.CreateEventInput{
-				NamespacedModel: models.NamespacedModel{Namespace: namespace},
-				RuleID:          rule.ID,
-				Type:            eventType,
-				Payload: notification.EventPayload{
-					EventPayloadMeta: notification.EventPayloadMeta{Type: eventType, Version: notification.EventPayloadVersionCurrent},
-					Invoice:          &notification.InvoicePayload{},
-				},
-			})
-			require.NoError(t, err)
-
 			if i == 0 {
 				_, err = env.db.ExecContext(ctx, "UPDATE notification_rules SET type = $1 WHERE id = $2", string(eventType), rule.ID)
-				require.NoError(t, err)
-
-				_, err = env.db.ExecContext(ctx, "UPDATE notification_events SET type = $1 WHERE id = $2", string(eventType), event.ID)
 				require.NoError(t, err)
 			}
 
 			wantRules = append(wantRules, item{rule.ID, eventType})
-			wantEvents = append(wantEvents, item{event.ID, eventType})
 		}
 	}
 
 	resolveNamespace := func(context.Context) (string, error) { return namespace, nil }
-	events := eventhandler.New(resolveNamespace, env.service).ListNotificationEvents()
-	rules := rulehandler.New(resolveNamespace, env.service, nil, nil).ListNotificationRules()
+	rules := rulehandler.New(resolveNamespace, env.service).ListNotificationRules()
 
 	for _, resource := range []struct {
 		name    string
 		want    []item
 		handler func(*filters.FilterStringExact, *string, *apiv3models.PagePaginationQuery) http.Handler
 	}{
-		{"events", wantEvents, func(f *filters.FilterStringExact, sort *string, page *apiv3models.PagePaginationQuery) http.Handler {
-			return events.With(apiv3models.ListBillingNotificationEventsParams{Filter: &apiv3models.ListNotificationEventsParamsFilter{Type: f}, Sort: sort, Page: page})
-		}},
 		{"rules", wantRules, func(f *filters.FilterStringExact, sort *string, page *apiv3models.PagePaginationQuery) http.Handler {
 			return rules.With(apiv3models.ListBillingNotificationRulesParams{Filter: &apiv3models.ListNotificationRulesParamsFilter{Type: f}, Sort: sort, Page: page})
 		}},
@@ -575,7 +555,7 @@ func TestV3NotificationTypeCompatibility(t *testing.T) {
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					// When the client requests one row per page, even a pair of aliases spans pages.
-					var parsed apiv3models.ListNotificationEventsParamsFilter
+					var parsed apiv3models.ListNotificationRulesParamsFilter
 					if tc.key != "" {
 						require.NoError(t, filters.Parse(url.Values{tc.key: {tc.value}}, &parsed))
 					}

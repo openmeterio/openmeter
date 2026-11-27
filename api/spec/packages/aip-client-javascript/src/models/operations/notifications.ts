@@ -13,7 +13,7 @@ import type {
   NotificationChannel,
   NotificationChannelPagePaginatedResponse,
   NotificationEvent,
-  NotificationEventPagePaginatedResponse,
+  NotificationEventSummaryPaginatedResponse,
   NotificationEventTypeDefinition,
   NotificationEventTypeSummaryPaginatedResponse,
   NotificationRule,
@@ -126,25 +126,19 @@ export type DeleteBillingNotificationRuleRequest = {
 }
 export type DeleteBillingNotificationRuleResponse = void
 
-export type TestBillingNotificationRuleRequest = {
-  notificationRuleId: string
-}
-export type TestBillingNotificationRuleResponse = NotificationEvent
-
 export interface ListBillingNotificationEventsQuery {
-  /** Determines which page of the collection to retrieve. */
-  page?: { size?: number; number?: number }
+  page?: CursorPaginationQueryPage
   /**
-   * Sort notification events returned in the response. Supported sort attributes
-   * are:
+   * Sort notification events returned in the response. The only supported sort
+   * attribute is `created_at`; any other attribute is rejected with `400`.
    *
-   * - `created_at` (default)
-   * - `id`
-   * - `type`
+   * Results are ordered by `created_at`, then by `id` in the same direction, so the
+   * order is stable across pages. Without `sort`, notification events are returned
+   * newest first (`created_at desc`). With `sort=created_at`, the order is ascending
+   * unless the `desc` suffix is given, for example `sort=created_at desc`.
    *
-   * The `asc` suffix is optional as the default sort order is ascending. The `desc`
-   * suffix is used to specify a descending order. Without a `sort` parameter, events
-   * are returned newest first.
+   * Cursors are relative to the requested order: send them back with the same
+   * `sort`.
    */
   sort?: SortQueryInput
   /**
@@ -152,9 +146,11 @@ export interface ListBillingNotificationEventsQuery {
    *
    * Examples:
    *
-   * - `filter[type]=invoice.created`
-   * - `filter[delivery_status]=failed`
-   * - `filter[subject_key]=customer-1`
+   * - `filter[event_type]=v1.billing.invoice.created`
+   * - `filter[event_type][oeq]=v1.billing.invoice.created,v1.billing.invoice.updated`
+   * - `filter[created_at][gte]=2026-01-01T00:00:00Z`
+   * - `filter[channel_id]=01J0000000000000000000CHN1&filter[delivery_state]=failed`
+   * - `filter[customer_id][oeq]=01J0000000000000000000CST1,01J0000000000000000000CST2`
    */
   filter?: ListNotificationEventsParamsFilter
 }
@@ -162,7 +158,7 @@ export interface ListBillingNotificationEventsQuery {
 export type ListBillingNotificationEventsRequest =
   AcceptDateStrings<ListBillingNotificationEventsQuery>
 export type ListBillingNotificationEventsResponse =
-  NotificationEventPagePaginatedResponse
+  NotificationEventSummaryPaginatedResponse
 
 export type GetBillingNotificationEventRequest = {
   notificationEventId: string
@@ -171,7 +167,7 @@ export type GetBillingNotificationEventResponse = NotificationEvent
 
 export type ResendBillingNotificationEventRequest = AcceptDateStrings<{
   notificationEventId: string
-  body: ResendBillingNotificationEventRequestBody
+  body?: ResendBillingNotificationEventRequestBody
 }>
 export type ResendBillingNotificationEventResponse = void
 
@@ -199,3 +195,8 @@ export type GetBillingNotificationEventTypeRequest = {
 }
 export type GetBillingNotificationEventTypeResponse =
   NotificationEventTypeDefinition
+
+export type TestBillingNotificationEventTypeRequest = {
+  notificationEventType: string
+}
+export type TestBillingNotificationEventTypeResponse = NotificationEvent

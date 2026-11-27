@@ -15,12 +15,12 @@ import {
   getBillingNotificationRule,
   updateBillingNotificationRule,
   deleteBillingNotificationRule,
-  testBillingNotificationRule,
   listBillingNotificationEvents,
   getBillingNotificationEvent,
   resendBillingNotificationEvent,
   listBillingNotificationEventTypes,
   getBillingNotificationEventType,
+  testBillingNotificationEventType,
 } from '../funcs/notifications.js'
 import type {
   InvoiceCustomerChargesRequest,
@@ -47,8 +47,6 @@ import type {
   UpdateBillingNotificationRuleResponse,
   DeleteBillingNotificationRuleRequest,
   DeleteBillingNotificationRuleResponse,
-  TestBillingNotificationRuleRequest,
-  TestBillingNotificationRuleResponse,
   ListBillingNotificationEventsRequest,
   ListBillingNotificationEventsResponse,
   GetBillingNotificationEventRequest,
@@ -59,9 +57,11 @@ import type {
   ListBillingNotificationEventTypesResponse,
   GetBillingNotificationEventTypeRequest,
   GetBillingNotificationEventTypeResponse,
+  TestBillingNotificationEventTypeRequest,
+  TestBillingNotificationEventTypeResponse,
 } from '../models/operations/notifications.js'
 import type {
-  NotificationEvent,
+  NotificationEventSummary,
   NotificationEventTypeSummary,
   NotificationRule,
 } from '../models/types.js'
@@ -285,27 +285,10 @@ export class InternalNotifications {
   }
 
   /**
-   * Test notification rule
-   *
-   * Test a notification rule by generating an event with sample data and delivering
-   * it to the rule's channels. The test event is persisted and listed like any other
-   * event.
-   *
-   * POST /openmeter/notification/rules/{notificationRuleId}/test
-   */
-  async testBillingRule(
-    request: TestBillingNotificationRuleRequest,
-    options?: RequestOptions,
-  ): Promise<TestBillingNotificationRuleResponse> {
-    return unwrap(
-      await testBillingNotificationRule(this._client, request, options),
-    )
-  }
-
-  /**
    * List notification events
    *
-   * List all notification events.
+   * List notification events, by creation time then id. Newest first unless `sort`
+   * says otherwise.
    *
    * GET /openmeter/notification/events
    */
@@ -321,7 +304,8 @@ export class InternalNotifications {
   /**
    * List notification events
    *
-   * List all notification events.
+   * List notification events, by creation time then id. Newest first unless `sort`
+   * says otherwise.
    *
    * Iterates every item across all pages, fetching more as the returned iterable is consumed.
    *
@@ -330,8 +314,8 @@ export class InternalNotifications {
   listBillingEventsAll(
     request?: ListBillingNotificationEventsRequest,
     options?: RequestOptions,
-  ): AsyncIterable<NotificationEvent> {
-    return paginatePages(
+  ): AsyncIterable<NotificationEventSummary> {
+    return paginateCursor(
       (req, opts) => listBillingNotificationEvents(this._client, req, opts),
       request ?? {},
       options,
@@ -341,7 +325,7 @@ export class InternalNotifications {
   /**
    * Get notification event
    *
-   * Get a notification event by id.
+   * Get a notification event by id, with the delivery status of every channel.
    *
    * GET /openmeter/notification/events/{notificationEventId}
    */
@@ -357,11 +341,11 @@ export class InternalNotifications {
   /**
    * Resend notification event
    *
-   * Resend a notification event to the channels of the rule that generated it.
+   * Resend a notification event to its channels.
    *
-   * Delivery is asynchronous: the request marks the selected channels for redelivery
-   * and returns immediately. Channels whose delivery is still pending or already
-   * being resent are left untouched.
+   * Delivery is asynchronous: the request resets the selected deliveries and returns
+   * immediately. The selection is all-or-nothing: a channel without a delivery for
+   * the event is not found, and a delivery that has not finished is a conflict.
    *
    * POST /openmeter/notification/events/{notificationEventId}/resend
    */
@@ -426,6 +410,24 @@ export class InternalNotifications {
   ): Promise<GetBillingNotificationEventTypeResponse> {
     return unwrap(
       await getBillingNotificationEventType(this._client, request, options),
+    )
+  }
+
+  /**
+   * Test notification event type
+   *
+   * Send a test notification event of the given type. The event carries a generated
+   * payload, is persisted and routed to the channels like any other event, and is
+   * listed with the other events.
+   *
+   * POST /openmeter/notification/event-types/{notificationEventType}/test
+   */
+  async testBillingEventType(
+    request: TestBillingNotificationEventTypeRequest,
+    options?: RequestOptions,
+  ): Promise<TestBillingNotificationEventTypeResponse> {
+    return unwrap(
+      await testBillingNotificationEventType(this._client, request, options),
     )
   }
 }

@@ -86,54 +86,46 @@ func (p NotificationRuleListParams) values() url.Values {
 	return q
 }
 
-type NotificationEventFilter struct {
-	ID        *StringExactFilter
-	Type      *StringExactFilter
+type NotificationEventSummaryFilter struct {
+	// Filter by the canonical event type, for example `v1.billing.invoice.created`.
+	// Only `eq` and `oeq` are supported.
+	EventType *StringExactFilter
 	CreatedAt *DateTimeFilter
-	RuleID    *StringExactFilter
-	// Filter by a channel of the generating rule. Matches events whose rule targets at
-	// least one of the given channels. Only `eq` and `oeq` are supported.
+	// Filter by channel: events with a delivery to any of the given channels. Only
+	// `eq` and `oeq` are supported.
 	ChannelID *StringExactFilter
-	// Filter by delivery state. Matches events where delivery to at least one channel
-	// is in one of the given states. Only `eq` and `oeq` are supported.
-	DeliveryStatus *StringExactFilter
-	// Filter by the key of the subject the event refers to. Events without a subject
-	// never match, not even with `neq`.
-	SubjectKey *StringExactFilter
-	// Filter by the id of the subject the event refers to. Events without a subject
-	// never match, not even with `neq`.
-	SubjectID *StringExactFilter
-	// Filter by the key of the feature the event refers to. Events without a feature
-	// never match, not even with `neq`.
-	FeatureKey *StringExactFilter
-	// Filter by the id of the feature the event refers to. Events without a feature
-	// never match, not even with `neq`.
+	// Filter by delivery state: events with a delivery in any of the given states, for
+	// example `failed`. Together with `channel_id`, the same delivery must match both:
+	// a delivery to one of the channels in one of the states. Only `eq` and `oeq` are
+	// supported.
+	DeliveryState *StringExactFilter
+	// Filter by the customer the event is about. Events that carry no customer, such
+	// as invoice events, never match. Only `eq` and `oeq` are supported.
+	CustomerID *StringExactFilter
+	// Filter by the feature the event is about. Events that carry no feature never
+	// match. Only `eq` and `oeq` are supported.
 	FeatureID *StringExactFilter
 }
 
-type NotificationEventListParams struct {
-	Page   *PageParams
+type NotificationEventSummaryListParams struct {
+	Page   *CursorPageParams
 	Sort   *Sort
-	Filter *NotificationEventFilter
+	Filter *NotificationEventSummaryFilter
 }
 
-func (p NotificationEventListParams) values() url.Values {
+func (p NotificationEventSummaryListParams) values() url.Values {
 	q := url.Values{}
 
-	addPageParams(q, p.Page)
+	addCursorPageParams(q, p.Page)
 
 	addSort(q, "sort", p.Sort)
 
 	if p.Filter != nil {
-		addStringExactFilter(q, "filter[id]", p.Filter.ID)
-		addStringExactFilter(q, "filter[type]", p.Filter.Type)
+		addStringExactFilter(q, "filter[event_type]", p.Filter.EventType)
 		addDateTimeFilter(q, "filter[created_at]", p.Filter.CreatedAt)
-		addStringExactFilter(q, "filter[rule_id]", p.Filter.RuleID)
 		addStringExactFilter(q, "filter[channel_id]", p.Filter.ChannelID)
-		addStringExactFilter(q, "filter[delivery_status]", p.Filter.DeliveryStatus)
-		addStringExactFilter(q, "filter[subject_key]", p.Filter.SubjectKey)
-		addStringExactFilter(q, "filter[subject_id]", p.Filter.SubjectID)
-		addStringExactFilter(q, "filter[feature_key]", p.Filter.FeatureKey)
+		addStringExactFilter(q, "filter[delivery_state]", p.Filter.DeliveryState)
+		addStringExactFilter(q, "filter[customer_id]", p.Filter.CustomerID)
 		addStringExactFilter(q, "filter[feature_id]", p.Filter.FeatureID)
 	}
 
@@ -389,33 +381,9 @@ func (s *NotificationsService) DeleteBillingRule(ctx context.Context, notificati
 	return err
 }
 
-// Test a notification rule by generating an event with sample data and delivering
-// it to the rule's channels. The test event is persisted and listed like any other
-// event.
-func (s *NotificationsService) TestBillingRule(ctx context.Context, notificationRuleID string) (*NotificationEvent, error) {
-	if notificationRuleID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "notificationRuleID", ErrEmptyID)
-	}
-
-	path := "/openmeter/notification/rules/{notificationRuleId}/test"
-
-	path = replacePathParam(path, "notificationRuleId", notificationRuleID)
-
-	req, err := s.client.newRequestWithContentType(ctx, http.MethodPost, path, nil, nil, "", "application/json")
-	if err != nil {
-		return nil, err
-	}
-
-	var out NotificationEvent
-	if err := s.client.doJSON(req, &out); err != nil {
-		return nil, err
-	}
-
-	return &out, nil
-}
-
-// List all notification events.
-func (s *NotificationsService) ListBillingEvents(ctx context.Context, params NotificationEventListParams) (*NotificationEventPagePaginatedResponse, error) {
+// List notification events, by creation time then id. Newest first unless `sort`
+// says otherwise.
+func (s *NotificationsService) ListBillingEvents(ctx context.Context, params NotificationEventSummaryListParams) (*NotificationEventSummaryPaginatedResponse, error) {
 	path := "/openmeter/notification/events"
 
 	req, err := s.client.newRequestWithContentType(ctx, http.MethodGet, path, params.values(), nil, "", "application/json")
@@ -423,7 +391,7 @@ func (s *NotificationsService) ListBillingEvents(ctx context.Context, params Not
 		return nil, err
 	}
 
-	var out NotificationEventPagePaginatedResponse
+	var out NotificationEventSummaryPaginatedResponse
 	if err := s.client.doJSON(req, &out); err != nil {
 		return nil, err
 	}
@@ -431,22 +399,22 @@ func (s *NotificationsService) ListBillingEvents(ctx context.Context, params Not
 	return &out, nil
 }
 
-// ListBillingEventsAll returns an iterator over all NotificationEvent results, fetching pages of ListBillingEvents transparently. Iteration stops at the first error, which is yielded as the second value.
-func (s *NotificationsService) ListBillingEventsAll(ctx context.Context, params NotificationEventListParams) iter.Seq2[NotificationEvent, error] {
-	return paginate(params.Page, func(page, size int) ([]NotificationEvent, int, error) {
+// ListBillingEventsAll returns an iterator over all NotificationEventSummary results, fetching pages of ListBillingEvents transparently. Iteration stops at the first error, which is yielded as the second value.
+func (s *NotificationsService) ListBillingEventsAll(ctx context.Context, params NotificationEventSummaryListParams) iter.Seq2[NotificationEventSummary, error] {
+	return paginateCursor(params.Page, func(after, before *string, size int) ([]NotificationEventSummary, *string, *string, error) {
 		pageParams := params
-		pageParams.Page = &PageParams{Size: Int(size), Number: Int(page)}
+		pageParams.Page = &CursorPageParams{Size: Int(size), After: after, Before: before}
 
 		resp, err := s.ListBillingEvents(ctx, pageParams)
 		if err != nil {
-			return nil, 0, err
+			return nil, nil, nil, err
 		}
 
-		return resp.Data, resp.Meta.Page.Total, nil
+		return resp.Data, String(resp.Meta.Page.Next.GetOrEmpty()), String(resp.Meta.Page.Previous.GetOrEmpty()), nil
 	})
 }
 
-// Get a notification event by id.
+// Get a notification event by id, with the delivery status of every channel.
 func (s *NotificationsService) GetBillingEvent(ctx context.Context, notificationEventID string) (*NotificationEvent, error) {
 	if notificationEventID == "" {
 		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "notificationEventID", ErrEmptyID)
@@ -469,12 +437,12 @@ func (s *NotificationsService) GetBillingEvent(ctx context.Context, notification
 	return &out, nil
 }
 
-// Resend a notification event to the channels of the rule that generated it.
+// Resend a notification event to its channels.
 //
-// Delivery is asynchronous: the request marks the selected channels for redelivery
-// and returns immediately. Channels whose delivery is still pending or already
-// being resent are left untouched.
-func (s *NotificationsService) ResendBillingEvent(ctx context.Context, notificationEventID string, request ResendBillingNotificationEventRequest) error {
+// Delivery is asynchronous: the request resets the selected deliveries and returns
+// immediately. The selection is all-or-nothing: a channel without a delivery for
+// the event is not found, and a delivery that has not finished is a conflict.
+func (s *NotificationsService) ResendBillingEvent(ctx context.Context, notificationEventID string, request *ResendBillingNotificationEventRequest) error {
 	if notificationEventID == "" {
 		return fmt.Errorf("openmeter: %s must not be empty: %w", "notificationEventID", ErrEmptyID)
 	}
@@ -483,7 +451,7 @@ func (s *NotificationsService) ResendBillingEvent(ctx context.Context, notificat
 
 	path = replacePathParam(path, "notificationEventId", notificationEventID)
 
-	req, err := s.client.newRequestWithContentType(ctx, http.MethodPost, path, nil, request, "application/json", "")
+	req, err := s.client.newRequestWithContentType(ctx, http.MethodPost, path, nil, optionalBody(request), "application/json", "")
 	if err != nil {
 		return err
 	}
@@ -542,6 +510,31 @@ func (s *NotificationsService) GetBillingEventType(ctx context.Context, notifica
 	}
 
 	var out NotificationEventTypeDefinition
+	if err := s.client.doJSON(req, &out); err != nil {
+		return nil, err
+	}
+
+	return &out, nil
+}
+
+// Send a test notification event of the given type. The event carries a generated
+// payload, is persisted and routed to the channels like any other event, and is
+// listed with the other events.
+func (s *NotificationsService) TestBillingEventType(ctx context.Context, notificationEventType string) (*NotificationEvent, error) {
+	if notificationEventType == "" {
+		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "notificationEventType", ErrEmptyID)
+	}
+
+	path := "/openmeter/notification/event-types/{notificationEventType}/test"
+
+	path = replacePathParam(path, "notificationEventType", notificationEventType)
+
+	req, err := s.client.newRequestWithContentType(ctx, http.MethodPost, path, nil, nil, "", "application/json")
+	if err != nil {
+		return nil, err
+	}
+
+	var out NotificationEvent
 	if err := s.client.doJSON(req, &out); err != nil {
 		return nil, err
 	}

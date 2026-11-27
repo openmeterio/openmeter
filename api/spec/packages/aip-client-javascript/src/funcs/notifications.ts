@@ -33,8 +33,6 @@ import type {
   UpdateBillingNotificationRuleResponse,
   DeleteBillingNotificationRuleRequest,
   DeleteBillingNotificationRuleResponse,
-  TestBillingNotificationRuleRequest,
-  TestBillingNotificationRuleResponse,
   ListBillingNotificationEventsRequest,
   ListBillingNotificationEventsResponse,
   GetBillingNotificationEventRequest,
@@ -45,6 +43,8 @@ import type {
   ListBillingNotificationEventTypesResponse,
   GetBillingNotificationEventTypeRequest,
   GetBillingNotificationEventTypeResponse,
+  TestBillingNotificationEventTypeRequest,
+  TestBillingNotificationEventTypeResponse,
 } from '../models/operations/notifications.js'
 
 /**
@@ -463,54 +463,10 @@ export function deleteBillingNotificationRule(
 }
 
 /**
- * Test notification rule
- *
- * Test a notification rule by generating an event with sample data and delivering
- * it to the rule's channels. The test event is persisted and listed like any other
- * event.
- *
- * POST /openmeter/notification/rules/{notificationRuleId}/test
- */
-export function testBillingNotificationRule(
-  client: Client,
-  req: TestBillingNotificationRuleRequest,
-  options?: RequestOptions,
-): Promise<Result<TestBillingNotificationRuleResponse>> {
-  return request(() => {
-    const pathParamsInput = {
-      notificationRuleId: req.notificationRuleId,
-    }
-    const pathParams = client._options.validate
-      ? toPathWire(
-          pathParamsInput,
-          schemas.testBillingNotificationRulePathParams,
-        )
-      : pathParamsInput
-    if (client._options.validate) {
-      assertValid(schemas.testBillingNotificationRulePathParamsWire, pathParams)
-    }
-    const path = `openmeter/notification/rules/${(() => {
-      if (pathParams.notificationRuleId === undefined) {
-        throw new Error('missing path parameter: notificationRuleId')
-      }
-      return encodeURIComponent(String(pathParams.notificationRuleId))
-    })()}/test`
-    return http(client)
-      .post(path, options)
-      .json()
-      .then((data) => {
-        if (client._options.validate) {
-          assertValid(schemas.testBillingNotificationRuleResponseWire, data)
-        }
-        return fromWire(data, schemas.testBillingNotificationRuleResponse)
-      })
-  })
-}
-
-/**
  * List notification events
  *
- * List all notification events.
+ * List notification events, by creation time then id. Newest first unless `sort`
+ * says otherwise.
  *
  * GET /openmeter/notification/events
  */
@@ -553,7 +509,7 @@ export function listBillingNotificationEvents(
 /**
  * Get notification event
  *
- * Get a notification event by id.
+ * Get a notification event by id, with the delivery status of every channel.
  *
  * GET /openmeter/notification/events/{notificationEventId}
  */
@@ -596,11 +552,11 @@ export function getBillingNotificationEvent(
 /**
  * Resend notification event
  *
- * Resend a notification event to the channels of the rule that generated it.
+ * Resend a notification event to its channels.
  *
- * Delivery is asynchronous: the request marks the selected channels for redelivery
- * and returns immediately. Channels whose delivery is still pending or already
- * being resent are left untouched.
+ * Delivery is asynchronous: the request resets the selected deliveries and returns
+ * immediately. The selection is all-or-nothing: a channel without a delivery for
+ * the event is not found, and a delivery that has not finished is a conflict.
  *
  * POST /openmeter/notification/events/{notificationEventId}/resend
  */
@@ -632,7 +588,7 @@ export function resendBillingNotificationEvent(
       return encodeURIComponent(String(pathParams.notificationEventId))
     })()}/resend`
     const body = toWire(req.body, schemas.resendBillingNotificationEventBody)
-    if (client._options.validate) {
+    if (client._options.validate && body !== undefined) {
       assertValid(schemas.resendBillingNotificationEventBodyWire, body)
     }
     await http(client).post(path, { ...options, json: body })
@@ -725,6 +681,57 @@ export function getBillingNotificationEventType(
           assertValid(schemas.getBillingNotificationEventTypeResponseWire, data)
         }
         return fromWire(data, schemas.getBillingNotificationEventTypeResponse)
+      })
+  })
+}
+
+/**
+ * Test notification event type
+ *
+ * Send a test notification event of the given type. The event carries a generated
+ * payload, is persisted and routed to the channels like any other event, and is
+ * listed with the other events.
+ *
+ * POST /openmeter/notification/event-types/{notificationEventType}/test
+ */
+export function testBillingNotificationEventType(
+  client: Client,
+  req: TestBillingNotificationEventTypeRequest,
+  options?: RequestOptions,
+): Promise<Result<TestBillingNotificationEventTypeResponse>> {
+  return request(() => {
+    const pathParamsInput = {
+      notificationEventType: req.notificationEventType,
+    }
+    const pathParams = client._options.validate
+      ? toPathWire(
+          pathParamsInput,
+          schemas.testBillingNotificationEventTypePathParams,
+        )
+      : pathParamsInput
+    if (client._options.validate) {
+      assertValid(
+        schemas.testBillingNotificationEventTypePathParamsWire,
+        pathParams,
+      )
+    }
+    const path = `openmeter/notification/event-types/${(() => {
+      if (pathParams.notificationEventType === undefined) {
+        throw new Error('missing path parameter: notificationEventType')
+      }
+      return encodeURIComponent(String(pathParams.notificationEventType))
+    })()}/test`
+    return http(client)
+      .post(path, options)
+      .json()
+      .then((data) => {
+        if (client._options.validate) {
+          assertValid(
+            schemas.testBillingNotificationEventTypeResponseWire,
+            data,
+          )
+        }
+        return fromWire(data, schemas.testBillingNotificationEventTypeResponse)
       })
   })
 }

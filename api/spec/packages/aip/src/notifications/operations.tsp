@@ -258,24 +258,6 @@ interface NotificationRuleOperations {
     | Shared.DeleteResponse
     | Common.NotFound
     | Common.ErrorResponses;
-
-  /**
-   * Test a notification rule by generating an event with sample data and delivering
-   * it to the rule's channels. The test event is persisted and listed like any other
-   * event.
-   */
-  @post
-  @route("/{notificationRuleId}/test")
-  @operationId("test-billing-notification-rule")
-  @summary("Test notification rule")
-  @extension(Shared.UnstableExtension, true)
-  @extension(Shared.InternalExtension, true)
-  @extension(Shared.PrivateExtension, true)
-  @extension(Shared.RPCEndpointExtension, true)
-  test(@path notificationRuleId: Shared.ULID):
-    | Shared.CreateResponse<NotificationEvent>
-    | Common.NotFound
-    | Common.ErrorResponses;
 }
 
 /**
@@ -283,55 +265,46 @@ interface NotificationRuleOperations {
  */
 @friendlyName("ListNotificationEventsParamsFilter")
 model ListNotificationEventsParamsFilter {
-  #suppress "@openmeter/api-spec-aip/doc-decorator" "filter field"
-  id?: Common.ULIDFieldFilter;
-  #suppress "@openmeter/api-spec-aip/doc-decorator" "filter field"
-  type?: Common.StringFieldFilterExact;
+  /**
+   * Filter by the canonical event type, for example `v1.billing.invoice.created`.
+   * Only `eq` and `oeq` are supported.
+   */
+  event_type?: Common.StringFieldFilterExact;
+
   #suppress "@openmeter/api-spec-aip/doc-decorator" "filter field"
   created_at?: Common.DateTimeFieldFilter;
-  #suppress "@openmeter/api-spec-aip/doc-decorator" "filter field"
-  rule_id?: Common.ULIDFieldFilter;
 
   /**
-   * Filter by a channel of the generating rule. Matches events whose rule targets at
-   * least one of the given channels. Only `eq` and `oeq` are supported.
+   * Filter by channel: events with a delivery to any of the given channels. Only
+   * `eq` and `oeq` are supported.
    */
   channel_id?: Common.ULIDFieldFilter;
 
   /**
-   * Filter by delivery state. Matches events where delivery to at least one channel
-   * is in one of the given states. Only `eq` and `oeq` are supported.
+   * Filter by delivery state: events with a delivery in any of the given states, for
+   * example `failed`. Together with `channel_id`, the same delivery must match both:
+   * a delivery to one of the channels in one of the states. Only `eq` and `oeq` are
+   * supported.
    */
-  delivery_status?: Common.StringFieldFilterExact;
+  delivery_state?: Common.StringFieldFilterExact;
 
   /**
-   * Filter by the key of the subject the event refers to. Events without a subject
-   * never match, not even with `neq`.
+   * Filter by the customer the event is about. Events that carry no customer, such
+   * as invoice events, never match. Only `eq` and `oeq` are supported.
    */
-  subject_key?: Common.StringFieldFilterExact;
+  customer_id?: Common.ULIDFieldFilter;
 
   /**
-   * Filter by the id of the subject the event refers to. Events without a subject
-   * never match, not even with `neq`.
-   */
-  subject_id?: Common.ULIDFieldFilter;
-
-  /**
-   * Filter by the key of the feature the event refers to. Events without a feature
-   * never match, not even with `neq`.
-   */
-  feature_key?: Common.StringFieldFilterExact;
-
-  /**
-   * Filter by the id of the feature the event refers to. Events without a feature
-   * never match, not even with `neq`.
+   * Filter by the feature the event is about. Events that carry no feature never
+   * match. Only `eq` and `oeq` are supported.
    */
   feature_id?: Common.ULIDFieldFilter;
 }
 
 interface NotificationEventOperations {
   /**
-   * List all notification events.
+   * List notification events, by creation time then id. Newest first unless `sort`
+   * says otherwise.
    */
   @get
   @operationId("list-billing-notification-events")
@@ -340,19 +313,19 @@ interface NotificationEventOperations {
   @extension(Shared.InternalExtension, true)
   @extension(Shared.PrivateExtension, true)
   list(
-    ...Common.PagePaginationQuery,
+    ...Common.CursorPaginationQuery,
 
     /**
-     * Sort notification events returned in the response. Supported sort attributes
-     * are:
+     * Sort notification events returned in the response. The only supported sort
+     * attribute is `created_at`; any other attribute is rejected with `400`.
      *
-     * - `created_at` (default)
-     * - `id`
-     * - `type`
+     * Results are ordered by `created_at`, then by `id` in the same direction, so the
+     * order is stable across pages. Without `sort`, notification events are returned
+     * newest first (`created_at desc`). With `sort=created_at`, the order is ascending
+     * unless the `desc` suffix is given, for example `sort=created_at desc`.
      *
-     * The `asc` suffix is optional as the default sort order is ascending. The `desc`
-     * suffix is used to specify a descending order. Without a `sort` parameter, events
-     * are returned newest first.
+     * Cursors are relative to the requested order: send them back with the same
+     * `sort`.
      */
     @query(#{ name: "sort" })
     sort?: Common.SortQuery,
@@ -362,16 +335,20 @@ interface NotificationEventOperations {
      *
      * Examples:
      *
-     * - `filter[type]=invoice.created`
-     * - `filter[delivery_status]=failed`
-     * - `filter[subject_key]=customer-1`
+     * - `filter[event_type]=v1.billing.invoice.created`
+     * - `filter[event_type][oeq]=v1.billing.invoice.created,v1.billing.invoice.updated`
+     * - `filter[created_at][gte]=2026-01-01T00:00:00Z`
+     * - `filter[channel_id]=01J0000000000000000000CHN1&filter[delivery_state]=failed`
+     * - `filter[customer_id][oeq]=01J0000000000000000000CST1,01J0000000000000000000CST2`
      */
     @query(#{ style: "deepObject", explode: true })
     filter?: ListNotificationEventsParamsFilter,
-  ): Shared.PagePaginatedResponse<NotificationEvent> | Common.ErrorResponses;
+  ):
+    | Shared.CursorPaginatedResponse<NotificationEventSummary>
+    | Common.ErrorResponses;
 
   /**
-   * Get a notification event by id.
+   * Get a notification event by id, with the delivery status of every channel.
    */
   @get
   @route("/{notificationEventId}")
@@ -386,11 +363,11 @@ interface NotificationEventOperations {
     | Common.ErrorResponses;
 
   /**
-   * Resend a notification event to the channels of the rule that generated it.
+   * Resend a notification event to its channels.
    *
-   * Delivery is asynchronous: the request marks the selected channels for redelivery
-   * and returns immediately. Channels whose delivery is still pending or already
-   * being resent are left untouched.
+   * Delivery is asynchronous: the request resets the selected deliveries and returns
+   * immediately. The selection is all-or-nothing: a channel without a delivery for
+   * the event is not found, and a delivery that has not finished is a conflict.
    */
   @post
   @route("/{notificationEventId}/resend")
@@ -404,7 +381,7 @@ interface NotificationEventOperations {
     @path notificationEventId: Shared.ULID,
 
     @body
-    request: NotificationEventResendRequest,
+    request?: NotificationEventResendRequest,
   ): Shared.AcceptedResponse | Common.NotFound | Common.ErrorResponses;
 }
 
@@ -464,6 +441,29 @@ interface NotificationEventTypeOperations {
     @path notificationEventType: string,
   ):
     | Shared.GetResponse<NotificationEventTypeDefinition>
+    | Common.NotFound
+    | Common.ErrorResponses;
+
+  /**
+   * Send a test notification event of the given type. The event carries a generated
+   * payload, is persisted and routed to the channels like any other event, and is
+   * listed with the other events.
+   */
+  @post
+  @route("/{notificationEventType}/test")
+  @operationId("test-billing-notification-event-type")
+  @summary("Test notification event type")
+  @extension(Shared.UnstableExtension, true)
+  @extension(Shared.InternalExtension, true)
+  @extension(Shared.PrivateExtension, true)
+  @extension(Shared.RPCEndpointExtension, true)
+  test(
+    /**
+     * The canonical event type, for example `v1.billing.invoice.created`.
+     */
+    @path notificationEventType: string,
+  ):
+    | Shared.CreateResponse<NotificationEvent>
     | Common.NotFound
     | Common.ErrorResponses;
 }

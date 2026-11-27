@@ -1407,650 +1407,80 @@ export const notificationBalanceThresholdType = z
   .enum(['balance_value', 'usage_percentage', 'usage_value'])
   .describe('What a balance threshold is measured against.')
 
-export const notificationEventType = z
-  .enum([
-    'entitlements.balance.threshold',
-    'entitlements.reset',
-    'invoice.created',
-    'invoice.updated',
-  ])
+export const notificationEventRuleSnapshot = z
+  .object({
+    name: z.string().describe('The user-provided name of the rule.'),
+    eventType: z
+      .string()
+
+      .describe(
+        'The canonical type of the events the rule generates, for example `v1.billing.invoice.created`.',
+      ),
+    revision: z.coerce
+      .bigint()
+      .gte(-9223372036854775808n)
+      .lte(9223372036854775807n)
+      .describe('The revision of the rule the event was created from.'),
+    configuration: z
+      .record(z.string(), z.unknown())
+
+      .describe(
+        'The rule configuration. Its shape is defined by the JSON Schema of the event type.',
+      ),
+  })
 
   .describe(
-    'The type of a notification event. It determines which payload variant the event carries.',
+    'The Notification rule as it was when the event was created. Later changes to or deletion of the rule do not alter it.',
   )
+
+export const notificationEventDeliverySummary = z
+  .object({
+    pending: z
+      .number()
+      .int()
+      .gte(-2147483648)
+      .lte(2147483647)
+      .describe('Channels the event has not been sent to yet.'),
+    sending: z
+      .number()
+      .int()
+      .gte(-2147483648)
+      .lte(2147483647)
+      .describe('Channels the event is being sent to.'),
+    resending: z
+      .number()
+      .int()
+      .gte(-2147483648)
+      .lte(2147483647)
+
+      .describe(
+        'Channels the event is being sent to again after a resend request.',
+      ),
+    success: z
+      .number()
+      .int()
+      .gte(-2147483648)
+      .lte(2147483647)
+      .describe('Channels the event was delivered to.'),
+    failed: z
+      .number()
+      .int()
+      .gte(-2147483648)
+      .lte(2147483647)
+      .describe('Channels delivery failed for.'),
+  })
+  .describe('The number of channels an event is in each delivery state for.')
 
 export const notificationEventDeliveryState = z
   .enum(['success', 'failed', 'sending', 'pending', 'resending'])
   .describe('The delivery state of a notification event for a single channel.')
 
-export const notificationEventDeliveryAttemptResponse = z
+export const notificationEventDeliveryError = z
   .object({
-    statusCode: z
-      .number()
-      .int()
-      .gte(-2147483648)
-      .lte(2147483647)
-      .optional()
-
-      .describe(
-        'The HTTP status code returned by the recipient. Absent when no response was received.',
-      ),
-    body: z
-      .string()
-
-      .describe(
-        'The response body returned by the recipient. Empty when no body was received.',
-      ),
-    durationMs: z.coerce
-      .bigint()
-      .gte(-9223372036854775808n)
-      .lte(9223372036854775807n)
-      .describe('How long the delivery attempt took, in milliseconds.'),
-    url: z
-      .string()
-      .optional()
-
-      .describe(
-        'The URL the event was delivered to. Only set for webhook channels.',
-      ),
+    code: z.string().describe('A machine-readable error code.'),
+    message: z.string().describe('A human-readable description of the error.'),
   })
-
-  .describe(
-    'The response the recipient returned for a delivery attempt. For webhook channels this is the HTTP response.',
-  )
-
-export const notificationEventV1Metadata = z
-  .record(z.string(), z.string())
-
-  .describe(
-    'Set of key-value pairs. Metadata can be used to store additional information about a resource.',
-  )
-
-export const notificationEventV1Annotations = z
-  .record(z.string(), z.unknown())
-
-  .describe(
-    'Set of key-value pairs managed by the system. Cannot be modified by user.',
-  )
-
-export const notificationEventV1Period = z
-  .object({
-    from: z.date().describe('Period start time.'),
-    to: z.date().describe('Period end time.'),
-  })
-  .describe('A period with a start and end time.')
-
-export const notificationEventV1RecurringPeriodIntervalEnum = z
-  .enum(['DAY', 'WEEK', 'MONTH', 'YEAR'])
-
-  .describe(
-    'The unit of time for the interval. One of: `day`, `week`, `month`, or `year`.',
-  )
-
-export const notificationEventV1FilterString = z
-  .object({
-    $eq: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('The field must be equal to the provided value.'),
-    $ne: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('The field must not be equal to the provided value.'),
-    $in: z
-      .array(z.string())
-      .nullable()
-      .optional()
-      .describe('The field must be in the provided list of values.'),
-    $nin: z
-      .array(z.string())
-      .nullable()
-      .optional()
-      .describe('The field must not be in the provided list of values.'),
-    $like: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('The field must match the provided value.'),
-    $nlike: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('The field must not match the provided value.'),
-    $ilike: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('The field must match the provided value, ignoring case.'),
-    $nilike: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('The field must not match the provided value, ignoring case.'),
-    $gt: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('The field must be greater than the provided value.'),
-    $gte: z
-      .string()
-      .nullable()
-      .optional()
-
-      .describe(
-        'The field must be greater than or equal to the provided value.',
-      ),
-    $lt: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('The field must be less than the provided value.'),
-    $lte: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('The field must be less than or equal to the provided value.'),
-    get $and() {
-      return z
-        .array(notificationEventV1FilterString)
-        .nullable()
-        .optional()
-
-        .describe(
-          'Provide a list of filters to be combined with a logical AND.',
-        )
-    },
-    get $or() {
-      return z
-        .array(notificationEventV1FilterString)
-        .nullable()
-        .optional()
-
-        .describe('Provide a list of filters to be combined with a logical OR.')
-    },
-  })
-  .describe('A filter for a string field.')
-
-export const notificationEventV1Numeric = z
-  .string()
-  .regex(new RegExp('^\\-?[0-9]+(\\.[0-9]+)?$'))
-  .describe('Numeric represents an arbitrary precision number.')
-
-export const notificationEventV1Subject = z
-  .object({
-    createdAt: z.date().describe('Timestamp of when the resource was created.'),
-    updatedAt: z
-      .date()
-      .describe('Timestamp of when the resource was last updated.'),
-    deletedAt: z
-      .date()
-      .optional()
-      .describe('Timestamp of when the resource was permanently deleted.'),
-    id: z.string().describe('A unique identifier for the subject.'),
-    key: z
-      .string()
-
-      .describe(
-        'A unique, human-readable identifier for the subject. This is typically a database ID or a customer key.',
-      ),
-    displayName: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('A human-readable display name for the subject.'),
-    metadata: z
-      .record(z.string(), z.unknown())
-      .nullable()
-      .optional()
-      .describe('Metadata for the subject.'),
-    currentPeriodStart: z
-      .date()
-      .optional()
-      .describe('The start of the current period for the subject.'),
-    currentPeriodEnd: z
-      .date()
-      .optional()
-      .describe('The end of the current period for the subject.'),
-    stripeCustomerId: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('The Stripe customer ID for the subject.'),
-  })
-
-  .describe(
-    'A subject is a unique identifier for a usage attribution by its key. Subjects only exist in the concept of metering. Subjects are optional to create and work as an enrichment for the subject key like displayName, metadata, etc. Subjects are useful when you are reporting usage events with your own database ID but want to enrich the subject with a human-readable name or metadata. For most use cases, a subject is equivalent to a customer. ⚠️ **Deprecated**: Subjects as managable entities are being depracated, use customers with subject key usage attribution instead.',
-  )
-
-export const notificationEventV1EntitlementValue = z
-  .object({
-    hasAccess: z
-      .boolean()
-
-      .describe(
-        'Whether the subject has access to the feature. Shared accross all entitlement types.',
-      ),
-    balance: z
-      .number()
-      .optional()
-
-      .describe(
-        "Only available for metered entitlements. Metered entitlements are built around a balance calculation where feature usage is deducted from the issued grants. Balance represents the remaining balance of the entitlement, it's value never turns negative.",
-      ),
-    usage: z
-      .number()
-      .optional()
-
-      .describe(
-        'Only available for metered entitlements. Returns the total feature usage in the current period.',
-      ),
-    overage: z
-      .number()
-      .optional()
-
-      .describe(
-        "Only available for metered entitlements. Overage represents the usage that wasn't covered by grants, e.g. if the subject had a total feature usage of 100 in the period but they were only granted 80, there would be 20 overage.",
-      ),
-    totalAvailableGrantAmount: z
-      .number()
-      .optional()
-
-      .describe(
-        'Only available for metered entitlements. The summed amount of all grant active at query time PLUS the used amount of since inactive grants.',
-      ),
-    config: z
-      .string()
-      .optional()
-
-      .describe(
-        'Only available for static entitlements. The JSON parsable config of the entitlement.',
-      ),
-  })
-
-  .describe(
-    'Entitlements are the core of OpenMeter access management. They define access to features for subjects. Entitlements can be metered, boolean, or static.',
-  )
-
-export const notificationEventV1CustomerUsageAttribution = z
-  .object({
-    subjectKeys: z
-      .array(z.string())
-      .nullable()
-
-      .describe(
-        'The subjects that are attributed to the customer. Can be empty when no subjects are associated with the customer.',
-      ),
-  })
-
-  .describe(
-    'Mapping to attribute metered usage to the customer. One customer can have zero or more subjects, but one subject can only belong to one customer.',
-  )
-
-export const notificationEventV1CurrencyCode = z
-  .string()
-  .min(3)
-  .max(3)
-  .regex(new RegExp('^[A-Z]{3}$'))
-
-  .describe(
-    'Three-letter [ISO4217](https://www.iso.org/iso-4217-currency-codes.html) currency code. Custom three-letter currency codes are also supported for convenience.',
-  )
-
-export const notificationEventV1CountryCode = z
-  .string()
-  .min(2)
-  .max(2)
-  .regex(new RegExp('^[A-Z]{2}$'))
-
-  .describe(
-    '[ISO 3166-1](https://www.iso.org/iso-3166-country-codes.html) alpha-2 country code. Custom two-letter country codes are also supported for convenience.',
-  )
-
-export const notificationEventV1Alignment = z
-  .object({
-    billablesMustAlign: z
-      .boolean()
-      .optional()
-
-      .describe(
-        "Whether all Billable items and RateCards must align. Alignment means the Price's BillingCadence must align for both duration and anchor time.",
-      ),
-  })
-  .describe('Alignment configuration for a plan or subscription.')
-
-export const notificationEventV1SubscriptionStatus = z
-  .enum(['active', 'inactive', 'canceled', 'scheduled'])
-  .describe('Subscription status.')
-
-export const notificationEventV1PlanReference = z
-  .object({
-    id: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .describe('The plan ID.'),
-    key: z
-      .string()
-      .min(1)
-      .max(64)
-      .regex(new RegExp('^[a-z0-9]+(?:_[a-z0-9]+)*$'))
-      .describe('The plan key.'),
-    version: z.number().int().describe('The plan version.'),
-  })
-  .describe('References an exact plan.')
-
-export const notificationEventV1SubscriptionCostBasisMode = z
-  .enum(['dynamic', 'pinned'])
-
-  .describe(
-    'Controls how custom-currency cost bases are selected for the subscription.',
-  )
-
-export const notificationEventV1ProRatingMode = z
-  .enum(['prorate_prices'])
-  .describe('Pro-rating mode options for handling billing period changes.')
-
-export const notificationEventV1BillingSettlementMode = z
-  .enum(['credit_then_invoice', 'credit_only'])
-
-  .describe(
-    'The settlement mode of a plan. It determines how the billing system generates invoices and credits for the subscriptions using this plan. - credit_then_invoice: credits from the previous billing period are applied first, then the remaining balance is invoiced. This is the default and most common settlement mode. - credit_only: only credits from the previous billing period are generated and applied. No invoices are generated for the subscription.',
-  )
-
-export const notificationEventV1RuleBalanceThresholdValueType = z
-  .enum([
-    'PERCENT',
-    'NUMBER',
-    'balance_value',
-    'usage_percentage',
-    'usage_value',
-  ])
-
-  .describe(
-    'Type of the rule in the balance threshold specification: - `balance_value`: threshold defined by the remaining balance value based on usage and the total of grants in the current usage period - `usage_percentage`: threshold defined by the usage percentage compared to the total of grants in the current usage period - `usage_value`: threshold defined by the usage value in the current usage period - `NUMBER` (**deprecated**): see `usage_value` - `PERCENT` (**deprecated**): see `usage_percentage`',
-  )
-
-export const notificationEventV1InvoiceType = z
-  .enum(['standard', 'credit_note'])
-
-  .describe(
-    'InvoiceType represents the type of invoice. The type of invoice determines the purpose of the invoice and how it should be handled.',
-  )
-
-export const notificationEventV1BillingTaxIdentificationCode = z
-  .string()
-  .min(1)
-  .max(32)
-
-  .describe(
-    'TaxIdentificationCode is a normalized tax code shown on the original identity document.',
-  )
-
-export const notificationEventV1InvoiceNumber = z
-  .string()
-  .min(1)
-  .max(256)
-
-  .describe(
-    'InvoiceNumber is a unique identifier for the invoice, generated by the invoicing app. The uniqueness depends on a lot of factors: - app setting (unique per app or unique per customer) - multiple app scenarios (multiple apps generating invoices with the same prefix)',
-  )
-
-export const notificationEventV1InvoiceDocumentRefType = z
-  .enum(['credit_note_original_invoice'])
-
-  .describe(
-    'InvoiceDocumentRefType defines the type of document that is being referenced.',
-  )
-
-export const notificationEventV1InvoiceStatus = z
-  .enum([
-    'gathering',
-    'draft',
-    'issuing',
-    'issued',
-    'payment_processing',
-    'overdue',
-    'paid',
-    'uncollectible',
-    'voided',
-  ])
-  .describe('InvoiceStatus describes the status of an invoice.')
-
-export const notificationEventV1InvoiceAvailableActionDetails = z
-  .object({
-    resultingState: z
-      .string()
-
-      .describe(
-        'The state the invoice will reach if the action is activated and all intermediate steps are successful. For example advancing a draft_created invoice will result in a draft_manual_approval_needed invoice.',
-      ),
-  })
-
-  .describe(
-    'InvoiceAvailableActionInvoiceDetails represents the details of the invoice action for non-gathering invoices.',
-  )
-
-export const notificationEventV1InvoiceAvailableActionInvoiceDetails = z
-  .object({})
-
-  .describe(
-    'InvoiceAvailableActionInvoiceDetails represents the details of the invoice action for gathering invoices.',
-  )
-
-export const notificationEventV1AppType = z
-  .enum(['stripe', 'sandbox', 'custom_invoicing'])
-  .describe('Type of the app.')
-
-export const notificationEventV1AppCapabilityType = z
-  .enum([
-    'reportUsage',
-    'reportEvents',
-    'calculateTax',
-    'invoiceCustomers',
-    'collectPayments',
-  ])
-  .describe('App capability type.')
-
-export const notificationEventV1InstallMethod = z
-  .enum(['with_oauth2', 'with_api_key', 'no_credentials_required'])
-  .describe('Install method of the application.')
-
-export const notificationEventV1AppStatus = z
-  .enum(['ready', 'unauthorized'])
-  .describe('App installed status.')
-
-export const notificationEventV1BillingWorkflowCollectionAlignmentSubscription =
-  z
-    .object({
-      type: z.literal('subscription').describe('The type of alignment.'),
-    })
-
-    .describe(
-      'BillingWorkflowCollectionAlignmentSubscription specifies the alignment for collecting the pending line items into an invoice.',
-    )
-
-export const notificationEventV1BillingWorkflowInvoicingSubscriptionEndProrationMode =
-  z
-    .enum(['bill_full_period', 'bill_actual_period'])
-    .describe('Billing workflow subscription end proration mode.')
-
-export const notificationEventV1TaxBehavior = z
-  .enum(['inclusive', 'exclusive'])
-
-  .describe(
-    'Tax behavior. This enum is used to specify whether tax is included in the price or excluded from the price.',
-  )
-
-export const notificationEventV1StripeTaxConfig = z
-  .object({
-    code: z
-      .string()
-      .regex(new RegExp('^txcd_\\d{8}$'))
-      .describe('Product tax code. See: https://docs.stripe.com/tax/tax-codes'),
-  })
-  .describe('The tax config for Stripe.')
-
-export const notificationEventV1CustomInvoicingTaxConfig = z
-  .object({
-    code: z
-      .string()
-
-      .describe(
-        'Tax code. The tax code should be interpreted by the custom invoicing provider.',
-      ),
-  })
-  .describe('Custom invoicing tax config.')
-
-export const notificationEventV1CollectionMethod = z
-  .enum(['charge_automatically', 'send_invoice'])
-
-  .describe(
-    'CollectionMethod specifies how the invoice should be collected (automatic vs manual)',
-  )
-
-export const notificationEventV1BillingWorkflowTaxSettings = z
-  .object({
-    enabled: z
-      .boolean()
-      .optional()
-
-      .describe(
-        'Enable automatic tax calculation when tax is supported by the app. For example, with Stripe Invoicing when enabled, tax is calculated via Stripe Tax.',
-      ),
-    enforced: z
-      .boolean()
-      .optional()
-
-      .describe(
-        'Enforce tax calculation when tax is supported by the app. When enabled, OpenMeter will not allow to create an invoice without tax calculation. Enforcement is different per apps, for example, Stripe app requires customer to have a tax location when starting a paid subscription.',
-      ),
-  })
-
-  .describe(
-    'BillingWorkflowTaxSettings represents the tax settings for a billing workflow',
-  )
-
-export const notificationEventV1InvoiceLineManagedBy = z
-  .enum(['subscription', 'system', 'manual'])
-  .describe('InvoiceLineManagedBy specifies who manages the line.')
-
-export const notificationEventV1InvoiceLineStatus = z
-  .enum(['valid', 'detailed', 'split'])
-  .describe('Line status specifies the status of the line.')
-
-export const notificationEventV1DiscountReasonMaximumSpend = z
-  .object({
-    type: z.literal('maximum_spend').describe('type.'),
-  })
-  .describe('The reason for the discount is a maximum spend.')
-
-export const notificationEventV1Percentage = z
-  .number()
-  .describe('Numeric representation of a percentage 50% is represented as 50')
-
-export const notificationEventV1InvoiceLineAppExternalIds = z
-  .object({
-    invoicing: z
-      .string()
-      .optional()
-
-      .describe(
-        'The external ID of the invoice in the invoicing app if available.',
-      ),
-    tax: z
-      .string()
-      .optional()
-      .describe('The external ID of the invoice in the tax app if available.'),
-  })
-
-  .describe(
-    'InvoiceLineAppExternalIds contains the external IDs of the invoice in other apps such as Stripe.',
-  )
-
-export const notificationEventV1InvoiceLineTaxBehavior = z
-  .enum(['inclusive', 'exclusive'])
-
-  .describe(
-    'InvoiceLineTaxBehavior details how the tax item is applied to the base amount. Inclusive means the tax is included in the base amount. Exclusive means the tax is added to the base amount.',
-  )
-
-export const notificationEventV1IdResource = z
-  .object({
-    id: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .describe('A unique identifier for the resource.'),
-  })
-  .describe('IDResource is a resouce with an ID.')
-
-export const notificationEventV1PricePaymentTerm = z
-  .enum(['in_advance', 'in_arrears'])
-
-  .describe(
-    'The payment term of a flat price. One of: in_advance or in_arrears.',
-  )
-
-export const notificationEventV1TieredPriceMode = z
-  .enum(['volume', 'graduated'])
-  .describe('The mode of the tiered price.')
-
-export const notificationEventV1InvoiceDetailedLineCostCategory = z
-  .enum(['regular', 'commitment'])
-
-  .describe(
-    'InvoiceDetailedLineCostCategory determines if the flat fee is a regular fee due to use due to a commitment.',
-  )
-
-export const notificationEventV1PaymentTermInstant = z
-  .object({
-    type: z.literal('instant').describe('Type of terms to be applied.'),
-    detail: z
-      .string()
-      .optional()
-      .describe('Text detail of the chosen payment terms.'),
-    notes: z
-      .string()
-      .optional()
-      .describe('Description of the conditions for payment.'),
-  })
-
-  .describe(
-    'PaymentTermInstant defines the terms for payment on receipt of invoice.',
-  )
-
-export const notificationEventV1ValidationIssueSeverity = z
-  .enum(['critical', 'warning'])
-
-  .describe(
-    'ValidationIssueSeverity describes the severity of a validation issue. Issues with severity "critical" will prevent the invoice from being issued.',
-  )
-
-export const notificationEventV1InvoiceAppExternalIds = z
-  .object({
-    invoicing: z
-      .string()
-      .optional()
-
-      .describe(
-        'The external ID of the invoice in the invoicing app if available.',
-      ),
-    tax: z
-      .string()
-      .optional()
-      .describe('The external ID of the invoice in the tax app if available.'),
-    payment: z
-      .string()
-      .optional()
-
-      .describe(
-        'The external ID of the invoice in the payment app if available.',
-      ),
-  })
-
-  .describe(
-    'InvoiceAppExternalIds contains the external IDs of the invoice in other apps such as Stripe.',
-  )
+  .describe('An error reported for a delivery.')
 
 export const notificationEventTypeSummary = z
   .object({
@@ -2362,6 +1792,348 @@ export const subscriptionEditOperationType = z
     'The type of a subscription edit operation. - `add_item`: Add a rate card to a phase. - `remove_item`: Remove a rate card from a phase. - `add_phase`: Add a new phase to the subscription. - `remove_phase`: Remove a phase from the subscription. - `stretch_phase`: Extend the duration of a phase. - `unschedule_edit`: Discard scheduled edits on the current phase.',
   )
 
+export const notificationEventV1Metadata = z
+  .record(z.string(), z.string())
+
+  .describe(
+    'Set of key-value pairs. Metadata can be used to store additional information about a resource.',
+  )
+
+export const notificationEventV1InvoiceType = z
+  .enum(['standard', 'credit_note'])
+
+  .describe(
+    'InvoiceType represents the type of invoice. The type of invoice determines the purpose of the invoice and how it should be handled.',
+  )
+
+export const notificationEventV1BillingTaxIdentificationCode = z
+  .string()
+  .min(1)
+  .max(32)
+
+  .describe(
+    'TaxIdentificationCode is a normalized tax code shown on the original identity document.',
+  )
+
+export const notificationEventV1CountryCode = z
+  .string()
+  .min(2)
+  .max(2)
+  .regex(new RegExp('^[A-Z]{2}$'))
+
+  .describe(
+    '[ISO 3166-1](https://www.iso.org/iso-3166-country-codes.html) alpha-2 country code. Custom two-letter country codes are also supported for convenience.',
+  )
+
+export const notificationEventV1CustomerUsageAttribution = z
+  .object({
+    subjectKeys: z
+      .array(z.string())
+      .nullable()
+
+      .describe(
+        'The subjects that are attributed to the customer. Can be empty when no subjects are associated with the customer.',
+      ),
+  })
+
+  .describe(
+    'Mapping to attribute metered usage to the customer. One customer can have zero or more subjects, but one subject can only belong to one customer.',
+  )
+
+export const notificationEventV1InvoiceNumber = z
+  .string()
+  .min(1)
+  .max(256)
+
+  .describe(
+    'InvoiceNumber is a unique identifier for the invoice, generated by the invoicing app. The uniqueness depends on a lot of factors: - app setting (unique per app or unique per customer) - multiple app scenarios (multiple apps generating invoices with the same prefix)',
+  )
+
+export const notificationEventV1CurrencyCode = z
+  .string()
+  .min(3)
+  .max(3)
+  .regex(new RegExp('^[A-Z]{3}$'))
+
+  .describe(
+    'Three-letter [ISO4217](https://www.iso.org/iso-4217-currency-codes.html) currency code. Custom three-letter currency codes are also supported for convenience.',
+  )
+
+export const notificationEventV1InvoiceDocumentRefType = z
+  .enum(['credit_note_original_invoice'])
+
+  .describe(
+    'InvoiceDocumentRefType defines the type of document that is being referenced.',
+  )
+
+export const notificationEventV1Numeric = z
+  .string()
+  .regex(new RegExp('^\\-?[0-9]+(\\.[0-9]+)?$'))
+  .describe('Numeric represents an arbitrary precision number.')
+
+export const notificationEventV1InvoiceStatus = z
+  .enum([
+    'gathering',
+    'draft',
+    'issuing',
+    'issued',
+    'payment_processing',
+    'overdue',
+    'paid',
+    'uncollectible',
+    'voided',
+  ])
+  .describe('InvoiceStatus describes the status of an invoice.')
+
+export const notificationEventV1InvoiceAvailableActionDetails = z
+  .object({
+    resultingState: z
+      .string()
+
+      .describe(
+        'The state the invoice will reach if the action is activated and all intermediate steps are successful. For example advancing a draft_created invoice will result in a draft_manual_approval_needed invoice.',
+      ),
+  })
+
+  .describe(
+    'InvoiceAvailableActionInvoiceDetails represents the details of the invoice action for non-gathering invoices.',
+  )
+
+export const notificationEventV1InvoiceAvailableActionInvoiceDetails = z
+  .object({})
+
+  .describe(
+    'InvoiceAvailableActionInvoiceDetails represents the details of the invoice action for gathering invoices.',
+  )
+
+export const notificationEventV1Period = z
+  .object({
+    from: z.date().describe('Period start time.'),
+    to: z.date().describe('Period end time.'),
+  })
+  .describe('A period with a start and end time.')
+
+export const notificationEventV1AppType = z
+  .enum(['stripe', 'sandbox', 'custom_invoicing'])
+  .describe('Type of the app.')
+
+export const notificationEventV1AppCapabilityType = z
+  .enum([
+    'reportUsage',
+    'reportEvents',
+    'calculateTax',
+    'invoiceCustomers',
+    'collectPayments',
+  ])
+  .describe('App capability type.')
+
+export const notificationEventV1InstallMethod = z
+  .enum(['with_oauth2', 'with_api_key', 'no_credentials_required'])
+  .describe('Install method of the application.')
+
+export const notificationEventV1AppStatus = z
+  .enum(['ready', 'unauthorized'])
+  .describe('App installed status.')
+
+export const notificationEventV1BillingWorkflowCollectionAlignmentSubscription =
+  z
+    .object({
+      type: z.literal('subscription').describe('The type of alignment.'),
+    })
+
+    .describe(
+      'BillingWorkflowCollectionAlignmentSubscription specifies the alignment for collecting the pending line items into an invoice.',
+    )
+
+export const notificationEventV1RecurringPeriodIntervalEnum = z
+  .enum(['DAY', 'WEEK', 'MONTH', 'YEAR'])
+
+  .describe(
+    'The unit of time for the interval. One of: `day`, `week`, `month`, or `year`.',
+  )
+
+export const notificationEventV1BillingWorkflowInvoicingSubscriptionEndProrationMode =
+  z
+    .enum(['bill_full_period', 'bill_actual_period'])
+    .describe('Billing workflow subscription end proration mode.')
+
+export const notificationEventV1TaxBehavior = z
+  .enum(['inclusive', 'exclusive'])
+
+  .describe(
+    'Tax behavior. This enum is used to specify whether tax is included in the price or excluded from the price.',
+  )
+
+export const notificationEventV1StripeTaxConfig = z
+  .object({
+    code: z
+      .string()
+      .regex(new RegExp('^txcd_\\d{8}$'))
+      .describe('Product tax code. See: https://docs.stripe.com/tax/tax-codes'),
+  })
+  .describe('The tax config for Stripe.')
+
+export const notificationEventV1CustomInvoicingTaxConfig = z
+  .object({
+    code: z
+      .string()
+
+      .describe(
+        'Tax code. The tax code should be interpreted by the custom invoicing provider.',
+      ),
+  })
+  .describe('Custom invoicing tax config.')
+
+export const notificationEventV1CollectionMethod = z
+  .enum(['charge_automatically', 'send_invoice'])
+
+  .describe(
+    'CollectionMethod specifies how the invoice should be collected (automatic vs manual)',
+  )
+
+export const notificationEventV1BillingWorkflowTaxSettings = z
+  .object({
+    enabled: z
+      .boolean()
+      .optional()
+
+      .describe(
+        'Enable automatic tax calculation when tax is supported by the app. For example, with Stripe Invoicing when enabled, tax is calculated via Stripe Tax.',
+      ),
+    enforced: z
+      .boolean()
+      .optional()
+
+      .describe(
+        'Enforce tax calculation when tax is supported by the app. When enabled, OpenMeter will not allow to create an invoice without tax calculation. Enforcement is different per apps, for example, Stripe app requires customer to have a tax location when starting a paid subscription.',
+      ),
+  })
+
+  .describe(
+    'BillingWorkflowTaxSettings represents the tax settings for a billing workflow',
+  )
+
+export const notificationEventV1InvoiceLineManagedBy = z
+  .enum(['subscription', 'system', 'manual'])
+  .describe('InvoiceLineManagedBy specifies who manages the line.')
+
+export const notificationEventV1InvoiceLineStatus = z
+  .enum(['valid', 'detailed', 'split'])
+  .describe('Line status specifies the status of the line.')
+
+export const notificationEventV1DiscountReasonMaximumSpend = z
+  .object({
+    type: z.literal('maximum_spend').describe('type.'),
+  })
+  .describe('The reason for the discount is a maximum spend.')
+
+export const notificationEventV1Percentage = z
+  .number()
+  .describe('Numeric representation of a percentage 50% is represented as 50')
+
+export const notificationEventV1InvoiceLineAppExternalIds = z
+  .object({
+    invoicing: z
+      .string()
+      .optional()
+
+      .describe(
+        'The external ID of the invoice in the invoicing app if available.',
+      ),
+    tax: z
+      .string()
+      .optional()
+      .describe('The external ID of the invoice in the tax app if available.'),
+  })
+
+  .describe(
+    'InvoiceLineAppExternalIds contains the external IDs of the invoice in other apps such as Stripe.',
+  )
+
+export const notificationEventV1InvoiceLineTaxBehavior = z
+  .enum(['inclusive', 'exclusive'])
+
+  .describe(
+    'InvoiceLineTaxBehavior details how the tax item is applied to the base amount. Inclusive means the tax is included in the base amount. Exclusive means the tax is added to the base amount.',
+  )
+
+export const notificationEventV1IdResource = z
+  .object({
+    id: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .describe('A unique identifier for the resource.'),
+  })
+  .describe('IDResource is a resouce with an ID.')
+
+export const notificationEventV1PricePaymentTerm = z
+  .enum(['in_advance', 'in_arrears'])
+
+  .describe(
+    'The payment term of a flat price. One of: in_advance or in_arrears.',
+  )
+
+export const notificationEventV1TieredPriceMode = z
+  .enum(['volume', 'graduated'])
+  .describe('The mode of the tiered price.')
+
+export const notificationEventV1InvoiceDetailedLineCostCategory = z
+  .enum(['regular', 'commitment'])
+
+  .describe(
+    'InvoiceDetailedLineCostCategory determines if the flat fee is a regular fee due to use due to a commitment.',
+  )
+
+export const notificationEventV1PaymentTermInstant = z
+  .object({
+    type: z.literal('instant').describe('Type of terms to be applied.'),
+    detail: z
+      .string()
+      .optional()
+      .describe('Text detail of the chosen payment terms.'),
+    notes: z
+      .string()
+      .optional()
+      .describe('Description of the conditions for payment.'),
+  })
+
+  .describe(
+    'PaymentTermInstant defines the terms for payment on receipt of invoice.',
+  )
+
+export const notificationEventV1ValidationIssueSeverity = z
+  .enum(['critical', 'warning'])
+
+  .describe(
+    'ValidationIssueSeverity describes the severity of a validation issue. Issues with severity "critical" will prevent the invoice from being issued.',
+  )
+
+export const notificationEventV1InvoiceAppExternalIds = z
+  .object({
+    invoicing: z
+      .string()
+      .optional()
+
+      .describe(
+        'The external ID of the invoice in the invoicing app if available.',
+      ),
+    tax: z
+      .string()
+      .optional()
+      .describe('The external ID of the invoice in the tax app if available.'),
+    payment: z
+      .string()
+      .optional()
+
+      .describe(
+        'The external ID of the invoice in the payment app if available.',
+      ),
+  })
+
+  .describe(
+    'InvoiceAppExternalIds contains the external IDs of the invoice in other apps such as Stripe.',
+  )
+
 export const invoiceCreatedV1RuleConfig = z
   .object({})
 
@@ -2374,6 +2146,269 @@ export const invoiceUpdatedV1RuleConfig = z
 
   .describe(
     'Rule configuration of `v1.billing.invoice.updated`. Invoice Rules have no type-specific settings.',
+  )
+
+export const notificationEventV1Annotations = z
+  .record(z.string(), z.unknown())
+
+  .describe(
+    'Set of key-value pairs managed by the system. Cannot be modified by user.',
+  )
+
+export const notificationEventV1FilterString = z
+  .object({
+    $eq: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('The field must be equal to the provided value.'),
+    $ne: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('The field must not be equal to the provided value.'),
+    $in: z
+      .array(z.string())
+      .nullable()
+      .optional()
+      .describe('The field must be in the provided list of values.'),
+    $nin: z
+      .array(z.string())
+      .nullable()
+      .optional()
+      .describe('The field must not be in the provided list of values.'),
+    $like: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('The field must match the provided value.'),
+    $nlike: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('The field must not match the provided value.'),
+    $ilike: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('The field must match the provided value, ignoring case.'),
+    $nilike: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('The field must not match the provided value, ignoring case.'),
+    $gt: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('The field must be greater than the provided value.'),
+    $gte: z
+      .string()
+      .nullable()
+      .optional()
+
+      .describe(
+        'The field must be greater than or equal to the provided value.',
+      ),
+    $lt: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('The field must be less than the provided value.'),
+    $lte: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('The field must be less than or equal to the provided value.'),
+    get $and() {
+      return z
+        .array(notificationEventV1FilterString)
+        .nullable()
+        .optional()
+
+        .describe(
+          'Provide a list of filters to be combined with a logical AND.',
+        )
+    },
+    get $or() {
+      return z
+        .array(notificationEventV1FilterString)
+        .nullable()
+        .optional()
+
+        .describe('Provide a list of filters to be combined with a logical OR.')
+    },
+  })
+  .describe('A filter for a string field.')
+
+export const notificationEventV1Subject = z
+  .object({
+    createdAt: z.date().describe('Timestamp of when the resource was created.'),
+    updatedAt: z
+      .date()
+      .describe('Timestamp of when the resource was last updated.'),
+    deletedAt: z
+      .date()
+      .optional()
+      .describe('Timestamp of when the resource was permanently deleted.'),
+    id: z.string().describe('A unique identifier for the subject.'),
+    key: z
+      .string()
+
+      .describe(
+        'A unique, human-readable identifier for the subject. This is typically a database ID or a customer key.',
+      ),
+    displayName: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('A human-readable display name for the subject.'),
+    metadata: z
+      .record(z.string(), z.unknown())
+      .nullable()
+      .optional()
+      .describe('Metadata for the subject.'),
+    currentPeriodStart: z
+      .date()
+      .optional()
+      .describe('The start of the current period for the subject.'),
+    currentPeriodEnd: z
+      .date()
+      .optional()
+      .describe('The end of the current period for the subject.'),
+    stripeCustomerId: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('The Stripe customer ID for the subject.'),
+  })
+
+  .describe(
+    'A subject is a unique identifier for a usage attribution by its key. Subjects only exist in the concept of metering. Subjects are optional to create and work as an enrichment for the subject key like displayName, metadata, etc. Subjects are useful when you are reporting usage events with your own database ID but want to enrich the subject with a human-readable name or metadata. For most use cases, a subject is equivalent to a customer. ⚠️ **Deprecated**: Subjects as managable entities are being depracated, use customers with subject key usage attribution instead.',
+  )
+
+export const notificationEventV1EntitlementValue = z
+  .object({
+    hasAccess: z
+      .boolean()
+
+      .describe(
+        'Whether the subject has access to the feature. Shared accross all entitlement types.',
+      ),
+    balance: z
+      .number()
+      .optional()
+
+      .describe(
+        "Only available for metered entitlements. Metered entitlements are built around a balance calculation where feature usage is deducted from the issued grants. Balance represents the remaining balance of the entitlement, it's value never turns negative.",
+      ),
+    usage: z
+      .number()
+      .optional()
+
+      .describe(
+        'Only available for metered entitlements. Returns the total feature usage in the current period.',
+      ),
+    overage: z
+      .number()
+      .optional()
+
+      .describe(
+        "Only available for metered entitlements. Overage represents the usage that wasn't covered by grants, e.g. if the subject had a total feature usage of 100 in the period but they were only granted 80, there would be 20 overage.",
+      ),
+    totalAvailableGrantAmount: z
+      .number()
+      .optional()
+
+      .describe(
+        'Only available for metered entitlements. The summed amount of all grant active at query time PLUS the used amount of since inactive grants.',
+      ),
+    config: z
+      .string()
+      .optional()
+
+      .describe(
+        'Only available for static entitlements. The JSON parsable config of the entitlement.',
+      ),
+  })
+
+  .describe(
+    'Entitlements are the core of OpenMeter access management. They define access to features for subjects. Entitlements can be metered, boolean, or static.',
+  )
+
+export const notificationEventV1Alignment = z
+  .object({
+    billablesMustAlign: z
+      .boolean()
+      .optional()
+
+      .describe(
+        "Whether all Billable items and RateCards must align. Alignment means the Price's BillingCadence must align for both duration and anchor time.",
+      ),
+  })
+  .describe('Alignment configuration for a plan or subscription.')
+
+export const notificationEventV1SubscriptionStatus = z
+  .enum(['active', 'inactive', 'canceled', 'scheduled'])
+  .describe('Subscription status.')
+
+export const notificationEventV1PlanReference = z
+  .object({
+    id: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .describe('The plan ID.'),
+    key: z
+      .string()
+      .min(1)
+      .max(64)
+      .regex(new RegExp('^[a-z0-9]+(?:_[a-z0-9]+)*$'))
+      .describe('The plan key.'),
+    version: z.number().int().describe('The plan version.'),
+  })
+  .describe('References an exact plan.')
+
+export const notificationEventV1SubscriptionCostBasisMode = z
+  .enum(['dynamic', 'pinned'])
+
+  .describe(
+    'Controls how custom-currency cost bases are selected for the subscription.',
+  )
+
+export const notificationEventV1ProRatingMode = z
+  .enum(['prorate_prices'])
+  .describe('Pro-rating mode options for handling billing period changes.')
+
+export const notificationEventV1BillingSettlementMode = z
+  .enum(['credit_then_invoice', 'credit_only'])
+
+  .describe(
+    'The settlement mode of a plan. It determines how the billing system generates invoices and credits for the subscriptions using this plan. - credit_then_invoice: credits from the previous billing period are applied first, then the remaining balance is invoiced. This is the default and most common settlement mode. - credit_only: only credits from the previous billing period are generated and applied. No invoices are generated for the subscription.',
+  )
+
+export const notificationEventV1RuleBalanceThresholdValueType = z
+  .enum([
+    'PERCENT',
+    'NUMBER',
+    'balance_value',
+    'usage_percentage',
+    'usage_value',
+  ])
+
+  .describe(
+    'Type of the rule in the balance threshold specification: - `balance_value`: threshold defined by the remaining balance value based on usage and the total of grants in the current usage period - `usage_percentage`: threshold defined by the usage percentage compared to the total of grants in the current usage period - `usage_value`: threshold defined by the usage value in the current usage period - `NUMBER` (**deprecated**): see `usage_value` - `PERCENT` (**deprecated**): see `usage_percentage`',
+  )
+
+export const notificationEventType = z
+  .enum([
+    'entitlements.balance.threshold',
+    'entitlements.reset',
+    'invoice.created',
+    'invoice.updated',
+  ])
+
+  .describe(
+    'The type of a notification event. It determines which payload variant the event carries.',
   )
 
 export const systemAccountAccessToken = z
@@ -3086,6 +3121,18 @@ export const notificationChannelReference = z
     id: ulid,
   })
   .describe('NotificationChannel reference.')
+
+export const resendBillingNotificationEventRequest = z
+  .object({
+    channelIds: z
+      .array(ulid)
+      .optional()
+
+      .describe(
+        'The identifiers of the channels to resend the event to. When omitted, the event is resent to every channel whose delivery is finished. Must not be empty when provided.',
+      ),
+  })
+  .describe('Request body for resending a notification event.')
 
 export const billingCustomerReference = z
   .object({
@@ -4673,42 +4720,137 @@ export const notificationBalanceThreshold = z
     'A balance threshold of a notification rule. Crossing it generates an `entitlements.balance.threshold` event.',
   )
 
-export const notificationRuleReference = z
+export const notificationEventSummary = z
   .object({
     id: ulid,
-    type: notificationEventType,
-    name: z.string().describe('The user-provided name of the rule.'),
-  })
-  .describe('A reference to the notification rule that generated an event.')
+    eventType: z
+      .string()
 
-export const notificationEventDeliveryAttempt = z
+      .describe(
+        'The canonical type of the event, for example `v1.billing.invoice.created`.',
+      ),
+    createdAt: dateTime,
+    payload: z
+      .record(z.string(), z.unknown())
+
+      .describe(
+        'The event payload, delivered to the channels as stored. Its shape is defined by the JSON Schema of the event type.',
+      ),
+    labels: labels.optional(),
+    ruleSnapshot: notificationEventRuleSnapshot
+      .nullable()
+
+      .describe(
+        'The rule that generated the event. Null for system and test events.',
+      ),
+    deliverySummary: notificationEventDeliverySummary,
+  })
+
+  .describe(
+    'A notification event in a list: the event with a count of its deliveries per state. Events are created by the system and cannot be modified.',
+  )
+
+export const notificationEventChannelDeliveryAttempt = z
   .object({
     state: notificationEventDeliveryState,
-    response: notificationEventDeliveryAttemptResponse,
     timestamp: dateTime,
+    response: z
+      .record(z.string(), z.unknown())
+      .optional()
+
+      .describe(
+        'What the provider reported for the attempt. Its shape depends on the channel type. Absent when the provider reported nothing.',
+      ),
   })
-  .describe('A single delivery attempt to a channel.')
+  .describe('A delivery attempt of an event to a channel.')
 
-export const notificationEventV1RecurringPeriodInterval = z
-  .union([z.string(), notificationEventV1RecurringPeriodIntervalEnum])
-  .describe('Period duration for the recurrence')
-
-export const notificationEventV1FeatureManualUnitCost = z
+export const notificationEventV1BillingPartyTaxIdentity = z
   .object({
-    type: z.literal('manual').describe('type.'),
-    amount: notificationEventV1Numeric,
+    code: notificationEventV1BillingTaxIdentificationCode.optional(),
   })
-  .describe('A fixed per-unit cost amount.')
 
-export const notificationEventV1FeatureLlmUnitCostPricing = z
+  .describe(
+    'Identity stores the details required to identify an entity for tax purposes in a specific country.',
+  )
+
+export const notificationEventV1Address = z
   .object({
-    inputPerToken: notificationEventV1Numeric,
-    outputPerToken: notificationEventV1Numeric,
-    cacheReadPerToken: notificationEventV1Numeric.optional(),
-    reasoningPerToken: notificationEventV1Numeric.optional(),
-    cacheWritePerToken: notificationEventV1Numeric.optional(),
+    country: notificationEventV1CountryCode.optional(),
+    postalCode: z.string().optional().describe('Postal code.'),
+    state: z.string().optional().describe('State or province.'),
+    city: z.string().optional().describe('City.'),
+    line1: z.string().optional().describe('First line of the address.'),
+    line2: z.string().optional().describe('Second line of the address.'),
+    phoneNumber: z.string().optional().describe('Phone number.'),
   })
-  .describe('Resolved per-token pricing from the LLM cost database.')
+  .describe('Address')
+
+export const notificationEventV1InvoiceReference = z
+  .object({
+    id: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .describe('The ID of the invoice.'),
+    number: notificationEventV1InvoiceNumber.optional(),
+  })
+  .describe('Reference to an invoice.')
+
+export const notificationEventV1SubscriptionCostBasisPin = z
+  .object({
+    customCurrencyId: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .describe('The managed custom currency ID.'),
+    invoiceCurrency: notificationEventV1CurrencyCode,
+    costBasisId: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .describe('The pinned cost basis resource ID.'),
+  })
+
+  .describe(
+    'A cost basis pinned to a custom-currency pair for the subscription.',
+  )
+
+export const notificationEventV1InvoiceDocumentRef = z
+  .object({
+    type: notificationEventV1InvoiceDocumentRefType,
+    reason: z
+      .string()
+      .optional()
+
+      .describe(
+        'Human readable description on why this reference is here or needs to be used.',
+      ),
+    description: z
+      .string()
+      .optional()
+      .describe('Additional details about the document.'),
+  })
+
+  .describe(
+    'InvoiceDocumentRef is used to describe a reference to an existing document (invoice). The v1 schema describes credit note references with issued_at, number and url, but the v1 API only ever sends the generic fields below.',
+  )
+
+export const notificationEventV1InvoiceGenericDocumentRef = z
+  .object({
+    type: notificationEventV1InvoiceDocumentRefType,
+    reason: z
+      .string()
+      .optional()
+
+      .describe(
+        'Human readable description on why this reference is here or needs to be used.',
+      ),
+    description: z
+      .string()
+      .optional()
+      .describe('Additional details about the document.'),
+  })
+
+  .describe(
+    'Omitted fields: period: Tax period in which the referred document had an effect required by some tax regimes and formats. stamps: Seals of approval from other organisations that may need to be listed. ext: Extensions for additional codes that may be required.',
+  )
 
 export const notificationEventV1InvoiceTotals = z
   .object({
@@ -4810,109 +4952,22 @@ export const notificationEventV1BillingDiscountUsage = z
   })
   .describe('A usage discount.')
 
-export const notificationEventV1SubscriptionCostBasisPin = z
+export const notificationEventV1FeatureManualUnitCost = z
   .object({
-    customCurrencyId: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .describe('The managed custom currency ID.'),
-    invoiceCurrency: notificationEventV1CurrencyCode,
-    costBasisId: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .describe('The pinned cost basis resource ID.'),
+    type: z.literal('manual').describe('type.'),
+    amount: notificationEventV1Numeric,
   })
+  .describe('A fixed per-unit cost amount.')
 
-  .describe(
-    'A cost basis pinned to a custom-currency pair for the subscription.',
-  )
-
-export const notificationEventV1Address = z
+export const notificationEventV1FeatureLlmUnitCostPricing = z
   .object({
-    country: notificationEventV1CountryCode.optional(),
-    postalCode: z.string().optional().describe('Postal code.'),
-    state: z.string().optional().describe('State or province.'),
-    city: z.string().optional().describe('City.'),
-    line1: z.string().optional().describe('First line of the address.'),
-    line2: z.string().optional().describe('Second line of the address.'),
-    phoneNumber: z.string().optional().describe('Phone number.'),
+    inputPerToken: notificationEventV1Numeric,
+    outputPerToken: notificationEventV1Numeric,
+    cacheReadPerToken: notificationEventV1Numeric.optional(),
+    reasoningPerToken: notificationEventV1Numeric.optional(),
+    cacheWritePerToken: notificationEventV1Numeric.optional(),
   })
-  .describe('Address')
-
-export const notificationEventV1ProRatingConfig = z
-  .object({
-    enabled: z
-      .boolean()
-      .describe('Whether pro-rating is enabled for this plan.'),
-    mode: notificationEventV1ProRatingMode,
-  })
-  .describe('Configuration for pro-rating behavior.')
-
-export const notificationEventV1RuleBalanceThresholdValue = z
-  .object({
-    value: z.number().describe('Value of the threshold.'),
-    type: notificationEventV1RuleBalanceThresholdValueType,
-  })
-  .describe('Threshold value with multiple supported types.')
-
-export const notificationEventV1BillingPartyTaxIdentity = z
-  .object({
-    code: notificationEventV1BillingTaxIdentificationCode.optional(),
-  })
-
-  .describe(
-    'Identity stores the details required to identify an entity for tax purposes in a specific country.',
-  )
-
-export const notificationEventV1InvoiceReference = z
-  .object({
-    id: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .describe('The ID of the invoice.'),
-    number: notificationEventV1InvoiceNumber.optional(),
-  })
-  .describe('Reference to an invoice.')
-
-export const notificationEventV1InvoiceDocumentRef = z
-  .object({
-    type: notificationEventV1InvoiceDocumentRefType,
-    reason: z
-      .string()
-      .optional()
-
-      .describe(
-        'Human readable description on why this reference is here or needs to be used.',
-      ),
-    description: z
-      .string()
-      .optional()
-      .describe('Additional details about the document.'),
-  })
-
-  .describe(
-    'InvoiceDocumentRef is used to describe a reference to an existing document (invoice). The v1 schema describes credit note references with issued_at, number and url, but the v1 API only ever sends the generic fields below.',
-  )
-
-export const notificationEventV1InvoiceGenericDocumentRef = z
-  .object({
-    type: notificationEventV1InvoiceDocumentRefType,
-    reason: z
-      .string()
-      .optional()
-
-      .describe(
-        'Human readable description on why this reference is here or needs to be used.',
-      ),
-    description: z
-      .string()
-      .optional()
-      .describe('Additional details about the document.'),
-  })
-
-  .describe(
-    'Omitted fields: period: Tax period in which the referred document had an effect required by some tax regimes and formats. stamps: Seals of approval from other organisations that may need to be listed. ext: Extensions for additional codes that may be required.',
-  )
+  .describe('Resolved per-token pricing from the LLM cost database.')
 
 export const notificationEventV1InvoiceAvailableActions = z
   .object({
@@ -4946,6 +5001,10 @@ export const notificationEventV1AppCapability = z
   .describe(
     "App capability. Capabilities only exist in config so they don't extend the Resource model.",
   )
+
+export const notificationEventV1RecurringPeriodInterval = z
+  .union([z.string(), notificationEventV1RecurringPeriodIntervalEnum])
+  .describe('Period duration for the recurrence')
 
 export const notificationEventV1TaxConfig = z
   .object({
@@ -5071,6 +5130,22 @@ export const notificationEventV1ValidationIssue = z
   .describe(
     'ValidationIssue captures any validation issues related to the invoice. Issues with severity "critical" will prevent the invoice from being issued.',
   )
+
+export const notificationEventV1ProRatingConfig = z
+  .object({
+    enabled: z
+      .boolean()
+      .describe('Whether pro-rating is enabled for this plan.'),
+    mode: notificationEventV1ProRatingMode,
+  })
+  .describe('Configuration for pro-rating behavior.')
+
+export const notificationEventV1RuleBalanceThresholdValue = z
+  .object({
+    value: z.number().describe('Value of the threshold.'),
+    type: notificationEventV1RuleBalanceThresholdValueType,
+  })
+  .describe('Threshold value with multiple supported types.')
 
 export const appCustomerData = z
   .object({
@@ -5917,18 +5992,6 @@ export const notificationRuleInvoiceUpdatedRequest = z
   })
   .describe('Request body for an invoice updated rule.')
 
-export const resendBillingNotificationEventRequest = z
-  .object({
-    channels: z
-      .array(notificationChannelReference)
-      .optional()
-
-      .describe(
-        'The channels to resend the event to. When omitted or empty, the event is resent to every enabled channel of the rule. Channels not targeted by the rule or disabled are rejected.',
-      ),
-  })
-  .describe('Request body for resending a notification event.')
-
 export const listEventsParamsFilter = z
   .object({
     id: stringFieldFilter.optional(),
@@ -5999,15 +6062,11 @@ export const listNotificationRulesParamsFilter = z
 
 export const listNotificationEventsParamsFilter = z
   .object({
-    id: ulidFieldFilter.optional(),
-    type: stringFieldFilterExact.optional(),
+    eventType: stringFieldFilterExact.optional(),
     createdAt: dateTimeFieldFilter.optional(),
-    ruleId: ulidFieldFilter.optional(),
     channelId: ulidFieldFilter.optional(),
-    deliveryStatus: stringFieldFilterExact.optional(),
-    subjectKey: stringFieldFilterExact.optional(),
-    subjectId: ulidFieldFilter.optional(),
-    featureKey: stringFieldFilterExact.optional(),
+    deliveryState: stringFieldFilterExact.optional(),
+    customerId: ulidFieldFilter.optional(),
     featureId: ulidFieldFilter.optional(),
   })
   .describe('Filter options for listing notification events.')
@@ -7038,182 +7097,43 @@ export const entitlementBalanceThresholdTriggeredV1RuleConfig = z
     'Rule configuration of `v1.entitlement.balance_threshold.triggered`.',
   )
 
-export const notificationEventDeliveryStatus = z
+export const notificationEventSummaryPaginatedResponse = z
+  .object({
+    data: z.array(notificationEventSummary),
+    meta: cursorMeta,
+  })
+  .describe('Cursor paginated response.')
+
+export const notificationEventChannelDeliveryStatus = z
   .object({
     channelId: ulid,
     state: notificationEventDeliveryState,
-    reason: z
-      .string()
+    dispatchGeneration: z.coerce
+      .bigint()
+      .gte(-9223372036854775808n)
+      .lte(9223372036854775807n)
 
       .describe(
-        'The reason for the last state change. Empty for successful deliveries.',
+        'The dispatch attempt number of the delivery. The initial dispatch is 1 and each resend request increments it.',
+      ),
+    error: notificationEventDeliveryError
+      .nullable()
+
+      .describe(
+        'The error of the last failed attempt. Null when there is none.',
+      ),
+    nextReconcileAt: dateTime
+      .nullable()
+
+      .describe(
+        'When the delivery is checked next. Null when no check is scheduled.',
       ),
     updatedAt: dateTime,
-    nextAttempt: dateTime.optional(),
     attempts: z
-      .array(notificationEventDeliveryAttempt)
-      .describe('The delivery attempts made so far, most recent first.'),
+      .array(notificationEventChannelDeliveryAttempt)
+      .describe('The delivery attempts made so far.'),
   })
-
-  .describe(
-    'The delivery status of a notification event for one channel of the generating rule.',
-  )
-
-export const notificationEventV1RecurringPeriod = z
-  .object({
-    interval: notificationEventV1RecurringPeriodInterval,
-    anchor: z
-      .date()
-      .describe('A date-time anchor to base the recurring period on.'),
-    intervalIso: z
-      .string()
-      .duration()
-      .describe('The unit of time for the interval in ISO8601 format.'),
-  })
-  .describe('Recurring period with an interval and an anchor.')
-
-export const notificationEventV1RecurringPeriodV2 = z
-  .object({
-    interval: notificationEventV1RecurringPeriodInterval,
-    anchor: z
-      .date()
-      .describe('A date-time anchor to base the recurring period on.'),
-  })
-  .describe('Recurring period with an interval and an anchor.')
-
-export const notificationEventV1FeatureLlmUnitCost = z
-  .object({
-    type: z.literal('llm').describe('type.'),
-    providerProperty: z
-      .string()
-      .optional()
-
-      .describe(
-        'Meter group-by property that holds the LLM provider. Use this when the meter has a group-by dimension for provider. Mutually exclusive with `provider`.',
-      ),
-    provider: z
-      .string()
-      .optional()
-
-      .describe(
-        'Static LLM provider value (e.g., "openai", "anthropic"). Use this when the feature tracks a single provider. Mutually exclusive with `providerProperty`.',
-      ),
-    modelProperty: z
-      .string()
-      .optional()
-
-      .describe(
-        'Meter group-by property that holds the model ID. Use this when the meter has a group-by dimension for model. Mutually exclusive with `model`.',
-      ),
-    model: z
-      .string()
-      .optional()
-
-      .describe(
-        'Static model ID value (e.g., "gpt-4", "claude-3-5-sonnet"). Use this when the feature tracks a single model. Mutually exclusive with `modelProperty`.',
-      ),
-    tokenTypeProperty: z
-      .string()
-      .optional()
-
-      .describe(
-        'Meter group-by property that holds the token type. Use this when the meter has a group-by dimension for token type. Mutually exclusive with `tokenType`.',
-      ),
-    tokenType: z
-      .string()
-      .optional()
-
-      .describe(
-        'Static token type value. Use this when the feature tracks a single token type (e.g., only input tokens). Expected values: input, output, cache_read, reasoning, cache_write, request, response. `request` is an alias for `input`, `response` is an alias for `output`. Mutually exclusive with `tokenTypeProperty`.',
-      ),
-    pricing: notificationEventV1FeatureLlmUnitCostPricing.optional(),
-  })
-
-  .describe(
-    'LLM cost lookup configuration. Maps meter group-by dimensions to LLM cost database fields.',
-  )
-
-export const notificationEventV1PriceTier = z
-  .object({
-    upToAmount: notificationEventV1Numeric.optional(),
-    flatPrice: notificationEventV1FlatPrice
-      .nullable()
-      .describe('The flat price component of the tier.'),
-    unitPrice: notificationEventV1UnitPrice
-      .nullable()
-      .describe('The unit price component of the tier.'),
-  })
-
-  .describe(
-    'A price tier. At least one price component is required in each tier.',
-  )
-
-export const notificationEventV1Subscription = z
-  .object({
-    id: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .describe('A unique identifier for the resource.'),
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-
-      .describe(
-        'Human-readable name for the resource. Between 1 and 256 characters.',
-      ),
-    description: z
-      .string()
-      .max(1024)
-      .optional()
-
-      .describe(
-        'Optional description of the resource. Maximum 1024 characters.',
-      ),
-    metadata: notificationEventV1Metadata
-      .nullable()
-      .optional()
-      .describe('Additional metadata for the resource.'),
-    createdAt: z.date().describe('Timestamp of when the resource was created.'),
-    updatedAt: z
-      .date()
-      .describe('Timestamp of when the resource was last updated.'),
-    deletedAt: z
-      .date()
-      .optional()
-      .describe('Timestamp of when the resource was permanently deleted.'),
-    activeFrom: z.date().describe('The cadence start of the resource.'),
-    activeTo: z.date().optional().describe('The cadence end of the resource.'),
-    annotations: notificationEventV1Annotations.optional(),
-    alignment: notificationEventV1Alignment.optional(),
-    status: notificationEventV1SubscriptionStatus,
-    customerId: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .describe('The customer ID of the subscription.'),
-    plan: notificationEventV1PlanReference.optional(),
-    currency: notificationEventV1CurrencyCode,
-    costBasisMode: notificationEventV1SubscriptionCostBasisMode,
-    costBasisPins: z
-      .array(notificationEventV1SubscriptionCostBasisPin)
-
-      .describe(
-        'Cost bases pinned to custom-currency pairs for this subscription.',
-      ),
-    billingCadence: z
-      .string()
-      .duration()
-
-      .describe(
-        'The billing cadence for the subscriptions. Defines how often customers are billed using ISO8601 duration format. Examples: "P1M" (monthly), "P3M" (quarterly), "P1Y" (annually).',
-      ),
-    proRatingConfig: notificationEventV1ProRatingConfig.optional(),
-    billingAnchor: z
-      .date()
-      .describe('The normalizedbilling anchor of the subscription.'),
-    settlementMode: notificationEventV1BillingSettlementMode,
-  })
-  .describe('Subscription is an exact subscription instance.')
+  .describe('The delivery of an event to one channel.')
 
 export const notificationEventV1BillingParty = z
   .object({
@@ -7275,6 +7195,73 @@ export const notificationEventV1BillingInvoiceCustomerExtendedDetails = z
     'BillingInvoiceCustomerExtendedDetails is a collection of fields that are used to extend the billing party details for invoices. These fields contain the OpenMeter specific details for the customer, that are not strictly required for the invoice itself.',
   )
 
+export const notificationEventV1PriceTier = z
+  .object({
+    upToAmount: notificationEventV1Numeric.optional(),
+    flatPrice: notificationEventV1FlatPrice
+      .nullable()
+      .describe('The flat price component of the tier.'),
+    unitPrice: notificationEventV1UnitPrice
+      .nullable()
+      .describe('The unit price component of the tier.'),
+  })
+
+  .describe(
+    'A price tier. At least one price component is required in each tier.',
+  )
+
+export const notificationEventV1FeatureLlmUnitCost = z
+  .object({
+    type: z.literal('llm').describe('type.'),
+    providerProperty: z
+      .string()
+      .optional()
+
+      .describe(
+        'Meter group-by property that holds the LLM provider. Use this when the meter has a group-by dimension for provider. Mutually exclusive with `provider`.',
+      ),
+    provider: z
+      .string()
+      .optional()
+
+      .describe(
+        'Static LLM provider value (e.g., "openai", "anthropic"). Use this when the feature tracks a single provider. Mutually exclusive with `providerProperty`.',
+      ),
+    modelProperty: z
+      .string()
+      .optional()
+
+      .describe(
+        'Meter group-by property that holds the model ID. Use this when the meter has a group-by dimension for model. Mutually exclusive with `model`.',
+      ),
+    model: z
+      .string()
+      .optional()
+
+      .describe(
+        'Static model ID value (e.g., "gpt-4", "claude-3-5-sonnet"). Use this when the feature tracks a single model. Mutually exclusive with `modelProperty`.',
+      ),
+    tokenTypeProperty: z
+      .string()
+      .optional()
+
+      .describe(
+        'Meter group-by property that holds the token type. Use this when the meter has a group-by dimension for token type. Mutually exclusive with `tokenType`.',
+      ),
+    tokenType: z
+      .string()
+      .optional()
+
+      .describe(
+        'Static token type value. Use this when the feature tracks a single token type (e.g., only input tokens). Expected values: input, output, cache_read, reasoning, cache_write, request, response. `request` is an alias for `input`, `response` is an alias for `output`. Mutually exclusive with `tokenTypeProperty`.',
+      ),
+    pricing: notificationEventV1FeatureLlmUnitCostPricing.optional(),
+  })
+
+  .describe(
+    'LLM cost lookup configuration. Maps meter group-by dimensions to LLM cost database fields.',
+  )
+
 export const notificationEventV1InvoiceStatusDetails = z
   .object({
     immutable: z.boolean().describe('Is the invoice editable?'),
@@ -7305,6 +7292,28 @@ export const notificationEventV1MarketplaceListing = z
   .describe(
     "A marketplace listing. Represent an available app in the app marketplace that can be installed to the organization. Marketplace apps only exist in config so they don't extend the Resource model.",
   )
+
+export const notificationEventV1RecurringPeriodV2 = z
+  .object({
+    interval: notificationEventV1RecurringPeriodInterval,
+    anchor: z
+      .date()
+      .describe('A date-time anchor to base the recurring period on.'),
+  })
+  .describe('Recurring period with an interval and an anchor.')
+
+export const notificationEventV1RecurringPeriod = z
+  .object({
+    interval: notificationEventV1RecurringPeriodInterval,
+    anchor: z
+      .date()
+      .describe('A date-time anchor to base the recurring period on.'),
+    intervalIso: z
+      .string()
+      .duration()
+      .describe('The unit of time for the interval in ISO8601 format.'),
+  })
+  .describe('Recurring period with an interval and an anchor.')
 
 export const notificationEventV1BillingWorkflowInvoicingSettings = z
   .object({
@@ -7389,6 +7398,73 @@ export const notificationEventV1PaymentTermDueDate = z
   .describe(
     'PaymentTermDueDate defines the terms for payment on a specific date.',
   )
+
+export const notificationEventV1Subscription = z
+  .object({
+    id: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .describe('A unique identifier for the resource.'),
+    name: z
+      .string()
+      .min(1)
+      .max(256)
+
+      .describe(
+        'Human-readable name for the resource. Between 1 and 256 characters.',
+      ),
+    description: z
+      .string()
+      .max(1024)
+      .optional()
+
+      .describe(
+        'Optional description of the resource. Maximum 1024 characters.',
+      ),
+    metadata: notificationEventV1Metadata
+      .nullable()
+      .optional()
+      .describe('Additional metadata for the resource.'),
+    createdAt: z.date().describe('Timestamp of when the resource was created.'),
+    updatedAt: z
+      .date()
+      .describe('Timestamp of when the resource was last updated.'),
+    deletedAt: z
+      .date()
+      .optional()
+      .describe('Timestamp of when the resource was permanently deleted.'),
+    activeFrom: z.date().describe('The cadence start of the resource.'),
+    activeTo: z.date().optional().describe('The cadence end of the resource.'),
+    annotations: notificationEventV1Annotations.optional(),
+    alignment: notificationEventV1Alignment.optional(),
+    status: notificationEventV1SubscriptionStatus,
+    customerId: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .describe('The customer ID of the subscription.'),
+    plan: notificationEventV1PlanReference.optional(),
+    currency: notificationEventV1CurrencyCode,
+    costBasisMode: notificationEventV1SubscriptionCostBasisMode,
+    costBasisPins: z
+      .array(notificationEventV1SubscriptionCostBasisPin)
+
+      .describe(
+        'Cost bases pinned to custom-currency pairs for this subscription.',
+      ),
+    billingCadence: z
+      .string()
+      .duration()
+
+      .describe(
+        'The billing cadence for the subscriptions. Defines how often customers are billed using ISO8601 duration format. Examples: "P1M" (monthly), "P3M" (quarterly), "P1Y" (annually).',
+      ),
+    proRatingConfig: notificationEventV1ProRatingConfig.optional(),
+    billingAnchor: z
+      .date()
+      .describe('The normalizedbilling anchor of the subscription.'),
+    settlementMode: notificationEventV1BillingSettlementMode,
+  })
+  .describe('Subscription is an exact subscription instance.')
 
 export const customerData = z
   .object({
@@ -8288,110 +8364,37 @@ export const notificationRuleRequest = z
     "Request body for creating or updating a notification rule. Updates replace the rule's mutable state: omitting `disabled`, `labels`, or `features` resets them to their defaults. The `type` must match the existing rule on update.",
   )
 
-export const notificationEventV1EntitlementMetered = z
+export const notificationEvent = z
   .object({
-    type: z.literal('metered').describe('type.'),
-    isSoftLimit: z
-      .boolean()
-      .optional()
-
-      .describe(
-        'If softLimit=true the subject can use the feature even if the entitlement is exhausted, hasAccess will always be true.',
-      ),
-    isUnlimited: z
-      .boolean()
-      .optional()
-
-      .describe(
-        'Deprecated, ignored by the backend. Please use isSoftLimit instead; this field will be removed in the future.',
-      ),
-    issueAfterReset: z
-      .number()
-      .nonnegative()
-      .optional()
-
-      .describe(
-        'You can grant usage automatically alongside the entitlement, the example scenario would be creating a starting balance. If an amount is specified here, a grant will be created alongside the entitlement with the specified amount. That grant will have it\'s rollover settings configured in a way that after each reset operation, the balance will return the original amount specified here. Manually creating such a grant would mean having the "amount", "minRolloverAmount", and "maxRolloverAmount" fields all be the same.',
-      ),
-    issueAfterResetPriority: z
-      .number()
-      .int()
-      .gte(1)
-      .lte(255)
-      .optional()
-      .describe('Defines the grant priority for the default grant.'),
-    preserveOverageAtReset: z
-      .boolean()
-      .optional()
-
-      .describe(
-        'If true, the overage is preserved at reset. If false, the usage is reset to 0.',
-      ),
-    createdAt: z.date().describe('Timestamp of when the resource was created.'),
-    updatedAt: z
-      .date()
-      .describe('Timestamp of when the resource was last updated.'),
-    deletedAt: z
-      .date()
-      .optional()
-      .describe('Timestamp of when the resource was permanently deleted.'),
-    metadata: notificationEventV1Metadata.optional(),
-    activeFrom: z.date().describe('The cadence start of the resource.'),
-    activeTo: z.date().optional().describe('The cadence end of the resource.'),
-    annotations: notificationEventV1Annotations.optional(),
-    id: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .describe('Readonly unique ULID identifier.'),
-    subjectKey: z
+    id: ulid,
+    eventType: z
       .string()
 
       .describe(
-        'The identifier key unique to the subject. NOTE: Subjects are being deprecated, please use the new customer APIs.',
+        'The canonical type of the event, for example `v1.billing.invoice.created`.',
       ),
-    featureKey: z
-      .string()
-      .min(1)
-      .max(64)
-      .regex(new RegExp('^[a-z0-9]+(?:_[a-z0-9]+)*$'))
-      .describe('The feature the subject is entitled to use.'),
-    featureId: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .describe('The feature the subject is entitled to use.'),
-    lastReset: z.date().describe('The time the last reset happened.'),
-    currentUsagePeriod: notificationEventV1Period,
-    measureUsageFrom: z
-      .date()
+    createdAt: dateTime,
+    payload: z
+      .record(z.string(), z.unknown())
 
       .describe(
-        'The time from which usage is measured. If not specified on creation, defaults to entitlement creation time.',
+        'The event payload, delivered to the channels as stored. Its shape is defined by the JSON Schema of the event type.',
       ),
-    usagePeriod: notificationEventV1RecurringPeriod,
+    labels: labels.optional(),
+    ruleSnapshot: notificationEventRuleSnapshot
+      .nullable()
+
+      .describe(
+        'The rule that generated the event. Null for system and test events.',
+      ),
+    deliverySummary: notificationEventDeliverySummary,
+    deliveryStatuses: z
+      .array(notificationEventChannelDeliveryStatus)
+      .describe('The delivery of the event to each channel.'),
   })
 
   .describe(
-    'Metered entitlements are useful for many different use cases, from setting up usage based access to implementing complex credit systems. Access is determined based on feature usage using a balance calculation (the "usage allowance" provided by the issued grants is "burnt down" by the usage).',
-  )
-
-export const notificationEventV1BillingWorkflowCollectionAlignmentAnchored = z
-  .object({
-    type: z.literal('anchored').describe('The type of alignment.'),
-    recurringPeriod: notificationEventV1RecurringPeriodV2,
-  })
-
-  .describe(
-    'BillingWorkflowCollectionAlignmentAnchored specifies the alignment for collecting the pending line items into an invoice.',
-  )
-
-export const notificationEventV1FeatureUnitCost = z
-  .discriminatedUnion('type', [
-    notificationEventV1FeatureManualUnitCost,
-    notificationEventV1FeatureLlmUnitCost,
-  ])
-
-  .describe(
-    'Per-unit cost configuration for a feature. Either a fixed manual amount or a dynamic LLM cost lookup.',
+    'A notification event with the delivery status of every channel it is delivered to.',
   )
 
 export const notificationEventV1TieredPriceWithCommitments = z
@@ -8412,67 +8415,15 @@ export const notificationEventV1TieredPriceWithCommitments = z
   })
   .describe('Tiered price with spend commitments.')
 
-export const notificationEventV1Customer = z
-  .object({
-    id: z.string().describe('A unique identifier for the resource.'),
-    name: z
-      .string()
-      .max(256)
+export const notificationEventV1FeatureUnitCost = z
+  .discriminatedUnion('type', [
+    notificationEventV1FeatureManualUnitCost,
+    notificationEventV1FeatureLlmUnitCost,
+  ])
 
-      .describe(
-        'Human-readable name for the resource. Between 1 and 256 characters.',
-      ),
-    description: z
-      .string()
-      .max(1024)
-      .optional()
-
-      .describe(
-        'Optional description of the resource. Maximum 1024 characters.',
-      ),
-    metadata: notificationEventV1Metadata
-      .nullable()
-      .optional()
-      .describe('Additional metadata for the resource.'),
-    createdAt: z.date().describe('Timestamp of when the resource was created.'),
-    updatedAt: z
-      .date()
-      .describe('Timestamp of when the resource was last updated.'),
-    deletedAt: z
-      .date()
-      .optional()
-      .describe('Timestamp of when the resource was permanently deleted.'),
-    key: z
-      .string()
-      .min(1)
-      .max(256)
-      .optional()
-
-      .describe(
-        'An optional unique key of the customer. Either key or usageAttribution.subjectKeys must be provided. Useful to reference the customer in external systems. For example, your database ID.',
-      ),
-    usageAttribution: notificationEventV1CustomerUsageAttribution.optional(),
-    primaryEmail: z
-      .string()
-      .optional()
-      .describe('The primary email address of the customer.'),
-    currency: notificationEventV1CurrencyCode.optional(),
-    billingAddress: notificationEventV1Address.optional(),
-    currentSubscriptionId: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .optional()
-      .describe('The ID of the Subscription if the customer has one.'),
-    subscriptions: z
-      .array(notificationEventV1Subscription)
-      .optional()
-
-      .describe(
-        'The subscriptions of the customer. Only with the `subscriptions` expand option.',
-      ),
-    annotations: notificationEventV1Annotations.optional(),
-  })
-  .describe('A customer object.')
+  .describe(
+    'Per-unit cost configuration for a feature. Either a fixed manual amount or a dynamic LLM cost lookup.',
+  )
 
 export const notificationEventV1StripeApp = z
   .object({
@@ -8624,6 +8575,102 @@ export const notificationEventV1CustomInvoicingApp = z
     'Custom Invoicing app can be used for interface with any invoicing or payment system. This app provides ways to manipulate invoices and payments, however the integration must rely on Notifications API to get notified about invoice changes.',
   )
 
+export const notificationEventV1BillingWorkflowCollectionAlignmentAnchored = z
+  .object({
+    type: z.literal('anchored').describe('The type of alignment.'),
+    recurringPeriod: notificationEventV1RecurringPeriodV2,
+  })
+
+  .describe(
+    'BillingWorkflowCollectionAlignmentAnchored specifies the alignment for collecting the pending line items into an invoice.',
+  )
+
+export const notificationEventV1EntitlementMetered = z
+  .object({
+    type: z.literal('metered').describe('type.'),
+    isSoftLimit: z
+      .boolean()
+      .optional()
+
+      .describe(
+        'If softLimit=true the subject can use the feature even if the entitlement is exhausted, hasAccess will always be true.',
+      ),
+    isUnlimited: z
+      .boolean()
+      .optional()
+
+      .describe(
+        'Deprecated, ignored by the backend. Please use isSoftLimit instead; this field will be removed in the future.',
+      ),
+    issueAfterReset: z
+      .number()
+      .nonnegative()
+      .optional()
+
+      .describe(
+        'You can grant usage automatically alongside the entitlement, the example scenario would be creating a starting balance. If an amount is specified here, a grant will be created alongside the entitlement with the specified amount. That grant will have it\'s rollover settings configured in a way that after each reset operation, the balance will return the original amount specified here. Manually creating such a grant would mean having the "amount", "minRolloverAmount", and "maxRolloverAmount" fields all be the same.',
+      ),
+    issueAfterResetPriority: z
+      .number()
+      .int()
+      .gte(1)
+      .lte(255)
+      .optional()
+      .describe('Defines the grant priority for the default grant.'),
+    preserveOverageAtReset: z
+      .boolean()
+      .optional()
+
+      .describe(
+        'If true, the overage is preserved at reset. If false, the usage is reset to 0.',
+      ),
+    createdAt: z.date().describe('Timestamp of when the resource was created.'),
+    updatedAt: z
+      .date()
+      .describe('Timestamp of when the resource was last updated.'),
+    deletedAt: z
+      .date()
+      .optional()
+      .describe('Timestamp of when the resource was permanently deleted.'),
+    metadata: notificationEventV1Metadata.optional(),
+    activeFrom: z.date().describe('The cadence start of the resource.'),
+    activeTo: z.date().optional().describe('The cadence end of the resource.'),
+    annotations: notificationEventV1Annotations.optional(),
+    id: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .describe('Readonly unique ULID identifier.'),
+    subjectKey: z
+      .string()
+
+      .describe(
+        'The identifier key unique to the subject. NOTE: Subjects are being deprecated, please use the new customer APIs.',
+      ),
+    featureKey: z
+      .string()
+      .min(1)
+      .max(64)
+      .regex(new RegExp('^[a-z0-9]+(?:_[a-z0-9]+)*$'))
+      .describe('The feature the subject is entitled to use.'),
+    featureId: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .describe('The feature the subject is entitled to use.'),
+    lastReset: z.date().describe('The time the last reset happened.'),
+    currentUsagePeriod: notificationEventV1Period,
+    measureUsageFrom: z
+      .date()
+
+      .describe(
+        'The time from which usage is measured. If not specified on creation, defaults to entitlement creation time.',
+      ),
+    usagePeriod: notificationEventV1RecurringPeriod,
+  })
+
+  .describe(
+    'Metered entitlements are useful for many different use cases, from setting up usage based access to implementing complex credit systems. Access is determined based on feature usage using a balance calculation (the "usage allowance" provided by the issued grants is "burnt down" by the usage).',
+  )
+
 export const notificationEventV1InvoiceLineAmountDiscount = z
   .object({
     createdAt: z.date().describe('Timestamp of when the resource was created.'),
@@ -8702,6 +8749,68 @@ export const notificationEventV1PaymentTerms = z
     notificationEventV1PaymentTermDueDate,
   ])
   .describe('PaymentTerms defines the terms for payment.')
+
+export const notificationEventV1Customer = z
+  .object({
+    id: z.string().describe('A unique identifier for the resource.'),
+    name: z
+      .string()
+      .max(256)
+
+      .describe(
+        'Human-readable name for the resource. Between 1 and 256 characters.',
+      ),
+    description: z
+      .string()
+      .max(1024)
+      .optional()
+
+      .describe(
+        'Optional description of the resource. Maximum 1024 characters.',
+      ),
+    metadata: notificationEventV1Metadata
+      .nullable()
+      .optional()
+      .describe('Additional metadata for the resource.'),
+    createdAt: z.date().describe('Timestamp of when the resource was created.'),
+    updatedAt: z
+      .date()
+      .describe('Timestamp of when the resource was last updated.'),
+    deletedAt: z
+      .date()
+      .optional()
+      .describe('Timestamp of when the resource was permanently deleted.'),
+    key: z
+      .string()
+      .min(1)
+      .max(256)
+      .optional()
+
+      .describe(
+        'An optional unique key of the customer. Either key or usageAttribution.subjectKeys must be provided. Useful to reference the customer in external systems. For example, your database ID.',
+      ),
+    usageAttribution: notificationEventV1CustomerUsageAttribution.optional(),
+    primaryEmail: z
+      .string()
+      .optional()
+      .describe('The primary email address of the customer.'),
+    currency: notificationEventV1CurrencyCode.optional(),
+    billingAddress: notificationEventV1Address.optional(),
+    currentSubscriptionId: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .optional()
+      .describe('The ID of the Subscription if the customer has one.'),
+    subscriptions: z
+      .array(notificationEventV1Subscription)
+      .optional()
+
+      .describe(
+        'The subscriptions of the customer. Only with the `subscriptions` expand option.',
+      ),
+    annotations: notificationEventV1Annotations.optional(),
+  })
+  .describe('A customer object.')
 
 export const price = z
   .discriminatedUnion('type', [
@@ -9060,15 +9169,15 @@ export const notificationRulePagePaginatedResponse = z
   })
   .describe('Page paginated response.')
 
-export const notificationEventV1BillingWorkflowCollectionAlignment = z
+export const notificationEventV1RateCardUsageBasedPrice = z
   .discriminatedUnion('type', [
-    notificationEventV1BillingWorkflowCollectionAlignmentSubscription,
-    notificationEventV1BillingWorkflowCollectionAlignmentAnchored,
+    notificationEventV1FlatPriceWithPaymentTerm,
+    notificationEventV1UnitPriceWithCommitments,
+    notificationEventV1TieredPriceWithCommitments,
+    notificationEventV1DynamicPriceWithCommitments,
+    notificationEventV1PackagePriceWithCommitments,
   ])
-
-  .describe(
-    'The alignment for collecting the pending line items into an invoice. Defaults to subscription, which means that we are to create a new invoice every time the a subscription period starts (for in advance items) or ends (for in arrears items).',
-  )
+  .describe('The price of the usage based rate card.')
 
 export const notificationEventV1Feature = z
   .object({
@@ -9128,16 +9237,6 @@ export const notificationEventV1Feature = z
     'Represents a feature that can be enabled or disabled for a plan. Used both for product catalog and entitlements.',
   )
 
-export const notificationEventV1RateCardUsageBasedPrice = z
-  .discriminatedUnion('type', [
-    notificationEventV1FlatPriceWithPaymentTerm,
-    notificationEventV1UnitPriceWithCommitments,
-    notificationEventV1TieredPriceWithCommitments,
-    notificationEventV1DynamicPriceWithCommitments,
-    notificationEventV1PackagePriceWithCommitments,
-  ])
-  .describe('The price of the usage based rate card.')
-
 export const notificationEventV1App = z
   .discriminatedUnion('type', [
     notificationEventV1StripeApp,
@@ -9145,6 +9244,16 @@ export const notificationEventV1App = z
     notificationEventV1CustomInvoicingApp,
   ])
   .describe('App. One of: stripe')
+
+export const notificationEventV1BillingWorkflowCollectionAlignment = z
+  .discriminatedUnion('type', [
+    notificationEventV1BillingWorkflowCollectionAlignmentSubscription,
+    notificationEventV1BillingWorkflowCollectionAlignmentAnchored,
+  ])
+
+  .describe(
+    'The alignment for collecting the pending line items into an invoice. Defaults to subscription, which means that we are to create a new invoice every time the a subscription period starts (for in advance items) or ends (for in arrears items).',
+  )
 
 export const notificationEventV1InvoiceLineDiscounts = z
   .object({
@@ -9340,73 +9449,6 @@ export const profileApps = z
   })
   .describe('Applications used by a billing profile.')
 
-export const notificationEventV1BillingWorkflowCollectionSettings = z
-  .object({
-    alignment: notificationEventV1BillingWorkflowCollectionAlignment.optional(),
-    interval: z
-      .string()
-      .optional()
-
-      .describe(
-        'This grace period can be used to delay the collection of the pending line items specified in alignment. This is useful, in case of multiple subscriptions having slightly different billing periods.',
-      ),
-  })
-
-  .describe(
-    'Workflow collection specifies how to collect the pending line items for an invoice',
-  )
-
-export const entitlementBalanceThresholdTriggeredV1Payload = z
-  .object({
-    entitlement: notificationEventV1EntitlementMetered,
-    feature: notificationEventV1Feature,
-    subject: notificationEventV1Subject,
-    value: notificationEventV1EntitlementValue,
-    customer: notificationEventV1Customer.optional(),
-    threshold: notificationEventV1RuleBalanceThresholdValue,
-  })
-
-  .describe(
-    "A metered entitlement's balance crossed one of the thresholds configured on the Rule. The payload carries the entitlement, its feature, subject, customer and value, and the threshold that was crossed. Legacy name: `entitlements.balance.threshold`.",
-  )
-
-export const entitlementUsagePeriodResetV1Payload = z
-  .object({
-    entitlement: notificationEventV1EntitlementMetered,
-    feature: notificationEventV1Feature,
-    subject: notificationEventV1Subject,
-    value: notificationEventV1EntitlementValue,
-    customer: notificationEventV1Customer.optional(),
-  })
-
-  .describe(
-    "A metered entitlement's usage period was reset. The payload carries the entitlement, its feature, subject, customer and value. Legacy name: `entitlements.reset`.",
-  )
-
-export const notificationEventV1BalanceThresholdPayloadData = z
-  .object({
-    entitlement: notificationEventV1EntitlementMetered,
-    feature: notificationEventV1Feature,
-    subject: notificationEventV1Subject,
-    value: notificationEventV1EntitlementValue,
-    customer: notificationEventV1Customer.optional(),
-    threshold: notificationEventV1RuleBalanceThresholdValue,
-  })
-
-  .describe(
-    'Data of the payload for notification event with `entitlements.balance.threshold` type.',
-  )
-
-export const notificationEventV1EntitlementValuePayloadBase = z
-  .object({
-    entitlement: notificationEventV1EntitlementMetered,
-    feature: notificationEventV1Feature,
-    subject: notificationEventV1Subject,
-    value: notificationEventV1EntitlementValue,
-    customer: notificationEventV1Customer.optional(),
-  })
-  .describe('Base data for any payload with entitlement entitlement value.')
-
 export const notificationEventV1InvoiceUsageBasedRateCard = z
   .object({
     featureKey: z
@@ -9430,6 +9472,57 @@ export const notificationEventV1InvoiceUsageBasedRateCard = z
     'InvoiceUsageBasedRateCard represents the rate card (intent) for an usage-based line.',
   )
 
+export const notificationEventV1BalanceThresholdPayloadData = z
+  .object({
+    entitlement: notificationEventV1EntitlementMetered,
+    feature: notificationEventV1Feature,
+    subject: notificationEventV1Subject,
+    value: notificationEventV1EntitlementValue,
+    customer: notificationEventV1Customer.optional(),
+    threshold: notificationEventV1RuleBalanceThresholdValue,
+  })
+
+  .describe(
+    'Data of the payload for notification event with `entitlements.balance.threshold` type.',
+  )
+
+export const entitlementBalanceThresholdTriggeredV1Payload = z
+  .object({
+    entitlement: notificationEventV1EntitlementMetered,
+    feature: notificationEventV1Feature,
+    subject: notificationEventV1Subject,
+    value: notificationEventV1EntitlementValue,
+    customer: notificationEventV1Customer.optional(),
+    threshold: notificationEventV1RuleBalanceThresholdValue,
+  })
+
+  .describe(
+    "A metered entitlement's balance crossed one of the thresholds configured on the Rule. The payload carries the entitlement, its feature, subject, customer and value, and the threshold that was crossed. Legacy name: `entitlements.balance.threshold`.",
+  )
+
+export const notificationEventV1EntitlementValuePayloadBase = z
+  .object({
+    entitlement: notificationEventV1EntitlementMetered,
+    feature: notificationEventV1Feature,
+    subject: notificationEventV1Subject,
+    value: notificationEventV1EntitlementValue,
+    customer: notificationEventV1Customer.optional(),
+  })
+  .describe('Base data for any payload with entitlement entitlement value.')
+
+export const entitlementUsagePeriodResetV1Payload = z
+  .object({
+    entitlement: notificationEventV1EntitlementMetered,
+    feature: notificationEventV1Feature,
+    subject: notificationEventV1Subject,
+    value: notificationEventV1EntitlementValue,
+    customer: notificationEventV1Customer.optional(),
+  })
+
+  .describe(
+    "A metered entitlement's usage period was reset. The payload carries the entitlement, its feature, subject, customer and value. Legacy name: `entitlements.reset`.",
+  )
+
 export const notificationEventV1BillingProfileApps = z
   .object({
     tax: notificationEventV1App
@@ -9445,6 +9538,22 @@ export const notificationEventV1BillingProfileApps = z
 
   .describe(
     'BillingProfileApps represents the applications used by a billing profile',
+  )
+
+export const notificationEventV1BillingWorkflowCollectionSettings = z
+  .object({
+    alignment: notificationEventV1BillingWorkflowCollectionAlignment.optional(),
+    interval: z
+      .string()
+      .optional()
+
+      .describe(
+        'This grace period can be used to delay the collection of the pending line items specified in alignment. This is useful, in case of multiple subscriptions having slightly different billing periods.',
+      ),
+  })
+
+  .describe(
+    'Workflow collection specifies how to collect the pending line items for an invoice',
   )
 
 export const notificationEventV1InvoiceDetailedLine = z
@@ -9869,26 +9978,6 @@ export const notificationEventV1BillingWorkflow = z
     tax: notificationEventV1BillingWorkflowTaxSettings.optional(),
   })
   .describe('BillingWorkflow represents the settings for a billing workflow.')
-
-export const notificationEventBalanceThresholdPayload = z
-  .object({
-    id: ulid,
-    type: z
-      .literal('entitlements.balance.threshold')
-      .describe('The type of the event.'),
-    timestamp: dateTime,
-    data: entitlementBalanceThresholdTriggeredV1Payload,
-  })
-  .describe('A balance threshold notification event payload.')
-
-export const notificationEventResetPayload = z
-  .object({
-    id: ulid,
-    type: z.literal('entitlements.reset').describe('The type of the event.'),
-    timestamp: dateTime,
-    data: entitlementUsagePeriodResetV1Payload,
-  })
-  .describe('An entitlement reset notification event payload.')
 
 export const notificationEventV1InvoiceLine = z
   .object({
@@ -10518,6 +10607,105 @@ export const updateInvoiceStandardRequest = z
   })
   .describe('InvoiceStandard update request.')
 
+export const notificationEventV1Invoice = z
+  .object({
+    id: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .describe('A unique identifier for the resource.'),
+    description: z
+      .string()
+      .max(1024)
+      .optional()
+
+      .describe(
+        'Optional description of the resource. Maximum 1024 characters.',
+      ),
+    metadata: notificationEventV1Metadata
+      .nullable()
+      .optional()
+      .describe('Additional metadata for the resource.'),
+    createdAt: z.date().describe('Timestamp of when the resource was created.'),
+    updatedAt: z
+      .date()
+      .describe('Timestamp of when the resource was last updated.'),
+    deletedAt: z
+      .date()
+      .optional()
+      .describe('Timestamp of when the resource was permanently deleted.'),
+    type: notificationEventV1InvoiceType,
+    supplier: notificationEventV1BillingParty,
+    customer: notificationEventV1BillingInvoiceCustomerExtendedDetails,
+    number: notificationEventV1InvoiceNumber,
+    currency: notificationEventV1CurrencyCode,
+    preceding: z
+      .array(notificationEventV1InvoiceDocumentRef)
+      .optional()
+
+      .describe(
+        'Key information regarding previous invoices and potentially details as to why they were corrected.',
+      ),
+    totals: notificationEventV1InvoiceTotals,
+    status: notificationEventV1InvoiceStatus,
+    statusDetails: notificationEventV1InvoiceStatusDetails,
+    issuedAt: z
+      .date()
+      .optional()
+
+      .describe(
+        'The time the invoice was issued. Depending on the status of the invoice this can mean multiple things: - draft, gathering: The time the invoice will be issued based on the workflow settings. - issued: The time the invoice was issued.',
+      ),
+    draftUntil: z
+      .date()
+      .optional()
+
+      .describe(
+        'The time until the invoice is in draft status. On draft invoice creation it is calculated from the workflow settings. If manual approval is required, the draftUntil time is set.',
+      ),
+    quantitySnapshotedAt: z
+      .date()
+      .optional()
+
+      .describe(
+        'The time when the quantity snapshots on the invoice lines were taken.',
+      ),
+    collectionAt: z
+      .date()
+      .optional()
+      .describe('The time when the invoice will be/has been collected.'),
+    dueAt: z
+      .date()
+      .optional()
+      .describe('Due time of the fulfillment of the invoice (if available).'),
+    period: notificationEventV1Period.optional(),
+    voidedAt: z
+      .date()
+      .optional()
+
+      .describe(
+        'The time the invoice was voided. If the invoice was voided, this field will be set to the time the invoice was voided.',
+      ),
+    sentToCustomerAt: z
+      .date()
+      .optional()
+      .describe('The time the invoice was sent to customer.'),
+    workflow: notificationEventV1InvoiceWorkflowSettings,
+    lines: z
+      .array(notificationEventV1InvoiceLine)
+      .optional()
+
+      .describe(
+        'List of invoice lines representing each of the items sold to the customer.',
+      ),
+    payment: notificationEventV1InvoicePaymentTerms.optional(),
+    validationIssues: z
+      .array(notificationEventV1ValidationIssue)
+      .optional()
+      .describe('Validation issues reported by the invoice workflow.'),
+    externalIds: notificationEventV1InvoiceAppExternalIds.optional(),
+  })
+  .describe('Invoice represents an invoice in the system.')
+
 export const invoiceCreatedV1Payload = z
   .object({
     id: z
@@ -10722,105 +10910,6 @@ export const invoiceUpdatedV1Payload = z
     'An invoice was updated. The payload is the invoice after the update. Legacy name: `invoice.updated`.',
   )
 
-export const notificationEventV1Invoice = z
-  .object({
-    id: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .describe('A unique identifier for the resource.'),
-    description: z
-      .string()
-      .max(1024)
-      .optional()
-
-      .describe(
-        'Optional description of the resource. Maximum 1024 characters.',
-      ),
-    metadata: notificationEventV1Metadata
-      .nullable()
-      .optional()
-      .describe('Additional metadata for the resource.'),
-    createdAt: z.date().describe('Timestamp of when the resource was created.'),
-    updatedAt: z
-      .date()
-      .describe('Timestamp of when the resource was last updated.'),
-    deletedAt: z
-      .date()
-      .optional()
-      .describe('Timestamp of when the resource was permanently deleted.'),
-    type: notificationEventV1InvoiceType,
-    supplier: notificationEventV1BillingParty,
-    customer: notificationEventV1BillingInvoiceCustomerExtendedDetails,
-    number: notificationEventV1InvoiceNumber,
-    currency: notificationEventV1CurrencyCode,
-    preceding: z
-      .array(notificationEventV1InvoiceDocumentRef)
-      .optional()
-
-      .describe(
-        'Key information regarding previous invoices and potentially details as to why they were corrected.',
-      ),
-    totals: notificationEventV1InvoiceTotals,
-    status: notificationEventV1InvoiceStatus,
-    statusDetails: notificationEventV1InvoiceStatusDetails,
-    issuedAt: z
-      .date()
-      .optional()
-
-      .describe(
-        'The time the invoice was issued. Depending on the status of the invoice this can mean multiple things: - draft, gathering: The time the invoice will be issued based on the workflow settings. - issued: The time the invoice was issued.',
-      ),
-    draftUntil: z
-      .date()
-      .optional()
-
-      .describe(
-        'The time until the invoice is in draft status. On draft invoice creation it is calculated from the workflow settings. If manual approval is required, the draftUntil time is set.',
-      ),
-    quantitySnapshotedAt: z
-      .date()
-      .optional()
-
-      .describe(
-        'The time when the quantity snapshots on the invoice lines were taken.',
-      ),
-    collectionAt: z
-      .date()
-      .optional()
-      .describe('The time when the invoice will be/has been collected.'),
-    dueAt: z
-      .date()
-      .optional()
-      .describe('Due time of the fulfillment of the invoice (if available).'),
-    period: notificationEventV1Period.optional(),
-    voidedAt: z
-      .date()
-      .optional()
-
-      .describe(
-        'The time the invoice was voided. If the invoice was voided, this field will be set to the time the invoice was voided.',
-      ),
-    sentToCustomerAt: z
-      .date()
-      .optional()
-      .describe('The time the invoice was sent to customer.'),
-    workflow: notificationEventV1InvoiceWorkflowSettings,
-    lines: z
-      .array(notificationEventV1InvoiceLine)
-      .optional()
-
-      .describe(
-        'List of invoice lines representing each of the items sold to the customer.',
-      ),
-    payment: notificationEventV1InvoicePaymentTerms.optional(),
-    validationIssues: z
-      .array(notificationEventV1ValidationIssue)
-      .optional()
-      .describe('Validation issues reported by the invoice workflow.'),
-    externalIds: notificationEventV1InvoiceAppExternalIds.optional(),
-  })
-  .describe('Invoice represents an invoice in the system.')
-
 export const subscriptionOrReference = z
   .union([subscription, subscriptionReference])
   .describe('Subscription or reference.')
@@ -10856,24 +10945,6 @@ export const invoice = z
 export const updateInvoiceRequest = z
   .discriminatedUnion('type', [updateInvoiceStandardRequest])
   .describe('UpdateInvoiceRequest update request.')
-
-export const notificationEventInvoiceCreatedPayload = z
-  .object({
-    id: ulid,
-    type: z.literal('invoice.created').describe('The type of the event.'),
-    timestamp: dateTime,
-    data: invoiceCreatedV1Payload,
-  })
-  .describe('An invoice created notification event payload.')
-
-export const notificationEventInvoiceUpdatedPayload = z
-  .object({
-    id: ulid,
-    type: z.literal('invoice.updated').describe('The type of the event.'),
-    timestamp: dateTime,
-    data: invoiceUpdatedV1Payload,
-  })
-  .describe('An invoice updated notification event payload.')
 
 export const chargeFlatFee = z
   .object({
@@ -11010,51 +11081,13 @@ export const invoicePagePaginatedResponse = z
   })
   .describe('Page paginated response.')
 
-export const notificationEventPayload = z
-  .discriminatedUnion('type', [
-    notificationEventBalanceThresholdPayload,
-    notificationEventResetPayload,
-    notificationEventInvoiceCreatedPayload,
-    notificationEventInvoiceUpdatedPayload,
-  ])
-
-  .describe(
-    'The payload delivered to the channels, discriminated by the event type.',
-  )
-
 export const charge = z
   .discriminatedUnion('type', [chargeFlatFee, chargeUsageBased])
   .describe('Customer charge.')
 
-export const notificationEvent = z
-  .object({
-    id: ulid,
-    type: notificationEventType,
-    createdAt: dateTime,
-    rule: notificationRuleReference,
-    deliveryStatus: z
-      .array(notificationEventDeliveryStatus)
-
-      .describe(
-        'The delivery status of the event, one entry per channel of the rule.',
-      ),
-    payload: notificationEventPayload,
-  })
-
-  .describe(
-    'A notification event records that a notification rule fired and tracks the delivery of its payload to each channel of the rule. Events are created by the system and cannot be modified.',
-  )
-
 export const chargePagePaginatedResponse = z
   .object({
     data: z.array(charge),
-    meta: paginatedMeta,
-  })
-  .describe('Page paginated response.')
-
-export const notificationEventPagePaginatedResponse = z
-  .object({
-    data: z.array(notificationEvent),
     meta: paginatedMeta,
   })
   .describe('Page paginated response.')
@@ -12619,38 +12652,15 @@ export const deleteBillingNotificationRulePathParams = z.object({
   notificationRuleId: ulid,
 })
 
-export const testBillingNotificationRulePathParams = z.object({
-  notificationRuleId: ulid,
-})
-
-export const testBillingNotificationRuleResponse = notificationEvent
-
 export const listBillingNotificationEventsQueryParams = z.object({
-  page: z
-    .object({
-      size: z.coerce
-        .number()
-        .int()
-        .gte(1)
-        .lte(1000)
-        .optional()
-        .describe('The number of items to include per page.'),
-      number: z.coerce
-        .number()
-        .int()
-        .gte(1)
-        .optional()
-        .describe('The page number.'),
-    })
-    .optional()
-    .describe('Determines which page of the collection to retrieve.'),
+  page: cursorPaginationQueryPage.optional(),
   sort: sortQuery.optional(),
   filter: listNotificationEventsParamsFilter.optional(),
 })
 
 export const listBillingNotificationEventsResponse = z.object({
-  data: z.array(notificationEvent),
-  meta: paginatedMeta,
+  data: z.array(notificationEventSummary),
+  meta: cursorMeta,
 })
 
 export const getBillingNotificationEventPathParams = z.object({
@@ -12687,6 +12697,17 @@ export const getBillingNotificationEventTypePathParams = z.object({
 
 export const getBillingNotificationEventTypeResponse =
   notificationEventTypeDefinition
+
+export const testBillingNotificationEventTypePathParams = z.object({
+  notificationEventType: z.coerce
+    .string()
+
+    .describe(
+      'The canonical event type, for example `v1.billing.invoice.created`.',
+    ),
+})
+
+export const testBillingNotificationEventTypeResponse = notificationEvent
 
 export const labelsWire = z
   .record(z.string(), z.string())
@@ -14087,657 +14108,80 @@ export const notificationBalanceThresholdTypeWire = z
   .enum(['balance_value', 'usage_percentage', 'usage_value'])
   .describe('What a balance threshold is measured against.')
 
-export const notificationEventTypeWire = z
-  .enum([
-    'entitlements.balance.threshold',
-    'entitlements.reset',
-    'invoice.created',
-    'invoice.updated',
-  ])
+export const notificationEventRuleSnapshotWire = z
+  .strictObject({
+    name: z.string().describe('The user-provided name of the rule.'),
+    event_type: z
+      .string()
+
+      .describe(
+        'The canonical type of the events the rule generates, for example `v1.billing.invoice.created`.',
+      ),
+    revision: z.coerce
+      .bigint()
+      .gte(-9223372036854775808n)
+      .lte(9223372036854775807n)
+      .describe('The revision of the rule the event was created from.'),
+    configuration: z
+      .record(z.string(), z.unknown())
+
+      .describe(
+        'The rule configuration. Its shape is defined by the JSON Schema of the event type.',
+      ),
+  })
 
   .describe(
-    'The type of a notification event. It determines which payload variant the event carries.',
+    'The Notification rule as it was when the event was created. Later changes to or deletion of the rule do not alter it.',
   )
+
+export const notificationEventDeliverySummaryWire = z
+  .strictObject({
+    pending: z
+      .number()
+      .int()
+      .gte(-2147483648)
+      .lte(2147483647)
+      .describe('Channels the event has not been sent to yet.'),
+    sending: z
+      .number()
+      .int()
+      .gte(-2147483648)
+      .lte(2147483647)
+      .describe('Channels the event is being sent to.'),
+    resending: z
+      .number()
+      .int()
+      .gte(-2147483648)
+      .lte(2147483647)
+
+      .describe(
+        'Channels the event is being sent to again after a resend request.',
+      ),
+    success: z
+      .number()
+      .int()
+      .gte(-2147483648)
+      .lte(2147483647)
+      .describe('Channels the event was delivered to.'),
+    failed: z
+      .number()
+      .int()
+      .gte(-2147483648)
+      .lte(2147483647)
+      .describe('Channels delivery failed for.'),
+  })
+  .describe('The number of channels an event is in each delivery state for.')
 
 export const notificationEventDeliveryStateWire = z
   .enum(['success', 'failed', 'sending', 'pending', 'resending'])
   .describe('The delivery state of a notification event for a single channel.')
 
-export const notificationEventDeliveryAttemptResponseWire = z
+export const notificationEventDeliveryErrorWire = z
   .strictObject({
-    status_code: z
-      .number()
-      .int()
-      .gte(-2147483648)
-      .lte(2147483647)
-      .optional()
-
-      .describe(
-        'The HTTP status code returned by the recipient. Absent when no response was received.',
-      ),
-    body: z
-      .string()
-
-      .describe(
-        'The response body returned by the recipient. Empty when no body was received.',
-      ),
-    duration_ms: z.coerce
-      .bigint()
-      .gte(-9223372036854775808n)
-      .lte(9223372036854775807n)
-      .describe('How long the delivery attempt took, in milliseconds.'),
-    url: z
-      .string()
-      .optional()
-
-      .describe(
-        'The URL the event was delivered to. Only set for webhook channels.',
-      ),
+    code: z.string().describe('A machine-readable error code.'),
+    message: z.string().describe('A human-readable description of the error.'),
   })
-
-  .describe(
-    'The response the recipient returned for a delivery attempt. For webhook channels this is the HTTP response.',
-  )
-
-export const notificationEventV1MetadataWire = z
-  .record(z.string(), z.string())
-
-  .describe(
-    'Set of key-value pairs. Metadata can be used to store additional information about a resource.',
-  )
-
-export const notificationEventV1AnnotationsWire = z
-  .record(z.string(), z.unknown())
-
-  .describe(
-    'Set of key-value pairs managed by the system. Cannot be modified by user.',
-  )
-
-export const notificationEventV1PeriodWire = z
-  .strictObject({
-    from: z.string().datetime({ offset: true }).describe('Period start time.'),
-    to: z.string().datetime({ offset: true }).describe('Period end time.'),
-  })
-  .describe('A period with a start and end time.')
-
-export const notificationEventV1RecurringPeriodIntervalEnumWire = z
-  .enum(['DAY', 'WEEK', 'MONTH', 'YEAR'])
-
-  .describe(
-    'The unit of time for the interval. One of: `day`, `week`, `month`, or `year`.',
-  )
-
-export const notificationEventV1FilterStringWire = z
-  .strictObject({
-    $eq: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('The field must be equal to the provided value.'),
-    $ne: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('The field must not be equal to the provided value.'),
-    $in: z
-      .array(z.string())
-      .nullable()
-      .optional()
-      .describe('The field must be in the provided list of values.'),
-    $nin: z
-      .array(z.string())
-      .nullable()
-      .optional()
-      .describe('The field must not be in the provided list of values.'),
-    $like: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('The field must match the provided value.'),
-    $nlike: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('The field must not match the provided value.'),
-    $ilike: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('The field must match the provided value, ignoring case.'),
-    $nilike: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('The field must not match the provided value, ignoring case.'),
-    $gt: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('The field must be greater than the provided value.'),
-    $gte: z
-      .string()
-      .nullable()
-      .optional()
-
-      .describe(
-        'The field must be greater than or equal to the provided value.',
-      ),
-    $lt: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('The field must be less than the provided value.'),
-    $lte: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('The field must be less than or equal to the provided value.'),
-    get $and() {
-      return z
-        .array(notificationEventV1FilterStringWire)
-        .nullable()
-        .optional()
-
-        .describe(
-          'Provide a list of filters to be combined with a logical AND.',
-        )
-    },
-    get $or() {
-      return z
-        .array(notificationEventV1FilterStringWire)
-        .nullable()
-        .optional()
-
-        .describe('Provide a list of filters to be combined with a logical OR.')
-    },
-  })
-  .describe('A filter for a string field.')
-
-export const notificationEventV1NumericWire = z
-  .string()
-  .regex(new RegExp('^\\-?[0-9]+(\\.[0-9]+)?$'))
-  .describe('Numeric represents an arbitrary precision number.')
-
-export const notificationEventV1SubjectWire = z
-  .strictObject({
-    created_at: z
-      .string()
-      .datetime({ offset: true })
-      .describe('Timestamp of when the resource was created.'),
-    updated_at: z
-      .string()
-      .datetime({ offset: true })
-      .describe('Timestamp of when the resource was last updated.'),
-    deleted_at: z
-      .string()
-      .datetime({ offset: true })
-      .optional()
-      .describe('Timestamp of when the resource was permanently deleted.'),
-    id: z.string().describe('A unique identifier for the subject.'),
-    key: z
-      .string()
-
-      .describe(
-        'A unique, human-readable identifier for the subject. This is typically a database ID or a customer key.',
-      ),
-    display_name: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('A human-readable display name for the subject.'),
-    metadata: z
-      .record(z.string(), z.unknown())
-      .nullable()
-      .optional()
-      .describe('Metadata for the subject.'),
-    current_period_start: z
-      .string()
-      .datetime({ offset: true })
-      .optional()
-      .describe('The start of the current period for the subject.'),
-    current_period_end: z
-      .string()
-      .datetime({ offset: true })
-      .optional()
-      .describe('The end of the current period for the subject.'),
-    stripe_customer_id: z
-      .string()
-      .nullable()
-      .optional()
-      .describe('The Stripe customer ID for the subject.'),
-  })
-
-  .describe(
-    'A subject is a unique identifier for a usage attribution by its key. Subjects only exist in the concept of metering. Subjects are optional to create and work as an enrichment for the subject key like displayName, metadata, etc. Subjects are useful when you are reporting usage events with your own database ID but want to enrich the subject with a human-readable name or metadata. For most use cases, a subject is equivalent to a customer. ⚠️ **Deprecated**: Subjects as managable entities are being depracated, use customers with subject key usage attribution instead.',
-  )
-
-export const notificationEventV1EntitlementValueWire = z
-  .strictObject({
-    has_access: z
-      .boolean()
-
-      .describe(
-        'Whether the subject has access to the feature. Shared accross all entitlement types.',
-      ),
-    balance: z
-      .number()
-      .optional()
-
-      .describe(
-        "Only available for metered entitlements. Metered entitlements are built around a balance calculation where feature usage is deducted from the issued grants. Balance represents the remaining balance of the entitlement, it's value never turns negative.",
-      ),
-    usage: z
-      .number()
-      .optional()
-
-      .describe(
-        'Only available for metered entitlements. Returns the total feature usage in the current period.',
-      ),
-    overage: z
-      .number()
-      .optional()
-
-      .describe(
-        "Only available for metered entitlements. Overage represents the usage that wasn't covered by grants, e.g. if the subject had a total feature usage of 100 in the period but they were only granted 80, there would be 20 overage.",
-      ),
-    total_available_grant_amount: z
-      .number()
-      .optional()
-
-      .describe(
-        'Only available for metered entitlements. The summed amount of all grant active at query time PLUS the used amount of since inactive grants.',
-      ),
-    config: z
-      .string()
-      .optional()
-
-      .describe(
-        'Only available for static entitlements. The JSON parsable config of the entitlement.',
-      ),
-  })
-
-  .describe(
-    'Entitlements are the core of OpenMeter access management. They define access to features for subjects. Entitlements can be metered, boolean, or static.',
-  )
-
-export const notificationEventV1CustomerUsageAttributionWire = z
-  .strictObject({
-    subject_keys: z
-      .array(z.string())
-      .nullable()
-
-      .describe(
-        'The subjects that are attributed to the customer. Can be empty when no subjects are associated with the customer.',
-      ),
-  })
-
-  .describe(
-    'Mapping to attribute metered usage to the customer. One customer can have zero or more subjects, but one subject can only belong to one customer.',
-  )
-
-export const notificationEventV1CurrencyCodeWire = z
-  .string()
-  .min(3)
-  .max(3)
-  .regex(new RegExp('^[A-Z]{3}$'))
-
-  .describe(
-    'Three-letter [ISO4217](https://www.iso.org/iso-4217-currency-codes.html) currency code. Custom three-letter currency codes are also supported for convenience.',
-  )
-
-export const notificationEventV1CountryCodeWire = z
-  .string()
-  .min(2)
-  .max(2)
-  .regex(new RegExp('^[A-Z]{2}$'))
-
-  .describe(
-    '[ISO 3166-1](https://www.iso.org/iso-3166-country-codes.html) alpha-2 country code. Custom two-letter country codes are also supported for convenience.',
-  )
-
-export const notificationEventV1AlignmentWire = z
-  .strictObject({
-    billables_must_align: z
-      .boolean()
-      .optional()
-
-      .describe(
-        "Whether all Billable items and RateCards must align. Alignment means the Price's BillingCadence must align for both duration and anchor time.",
-      ),
-  })
-  .describe('Alignment configuration for a plan or subscription.')
-
-export const notificationEventV1SubscriptionStatusWire = z
-  .enum(['active', 'inactive', 'canceled', 'scheduled'])
-  .describe('Subscription status.')
-
-export const notificationEventV1PlanReferenceWire = z
-  .strictObject({
-    id: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .describe('The plan ID.'),
-    key: z
-      .string()
-      .min(1)
-      .max(64)
-      .regex(new RegExp('^[a-z0-9]+(?:_[a-z0-9]+)*$'))
-      .describe('The plan key.'),
-    version: z.number().int().describe('The plan version.'),
-  })
-  .describe('References an exact plan.')
-
-export const notificationEventV1SubscriptionCostBasisModeWire = z
-  .enum(['dynamic', 'pinned'])
-
-  .describe(
-    'Controls how custom-currency cost bases are selected for the subscription.',
-  )
-
-export const notificationEventV1ProRatingModeWire = z
-  .enum(['prorate_prices'])
-  .describe('Pro-rating mode options for handling billing period changes.')
-
-export const notificationEventV1BillingSettlementModeWire = z
-  .enum(['credit_then_invoice', 'credit_only'])
-
-  .describe(
-    'The settlement mode of a plan. It determines how the billing system generates invoices and credits for the subscriptions using this plan. - credit_then_invoice: credits from the previous billing period are applied first, then the remaining balance is invoiced. This is the default and most common settlement mode. - credit_only: only credits from the previous billing period are generated and applied. No invoices are generated for the subscription.',
-  )
-
-export const notificationEventV1RuleBalanceThresholdValueTypeWire = z
-  .enum([
-    'PERCENT',
-    'NUMBER',
-    'balance_value',
-    'usage_percentage',
-    'usage_value',
-  ])
-
-  .describe(
-    'Type of the rule in the balance threshold specification: - `balance_value`: threshold defined by the remaining balance value based on usage and the total of grants in the current usage period - `usage_percentage`: threshold defined by the usage percentage compared to the total of grants in the current usage period - `usage_value`: threshold defined by the usage value in the current usage period - `NUMBER` (**deprecated**): see `usage_value` - `PERCENT` (**deprecated**): see `usage_percentage`',
-  )
-
-export const notificationEventV1InvoiceTypeWire = z
-  .enum(['standard', 'credit_note'])
-
-  .describe(
-    'InvoiceType represents the type of invoice. The type of invoice determines the purpose of the invoice and how it should be handled.',
-  )
-
-export const notificationEventV1BillingTaxIdentificationCodeWire = z
-  .string()
-  .min(1)
-  .max(32)
-
-  .describe(
-    'TaxIdentificationCode is a normalized tax code shown on the original identity document.',
-  )
-
-export const notificationEventV1InvoiceNumberWire = z
-  .string()
-  .min(1)
-  .max(256)
-
-  .describe(
-    'InvoiceNumber is a unique identifier for the invoice, generated by the invoicing app. The uniqueness depends on a lot of factors: - app setting (unique per app or unique per customer) - multiple app scenarios (multiple apps generating invoices with the same prefix)',
-  )
-
-export const notificationEventV1InvoiceDocumentRefTypeWire = z
-  .enum(['credit_note_original_invoice'])
-
-  .describe(
-    'InvoiceDocumentRefType defines the type of document that is being referenced.',
-  )
-
-export const notificationEventV1InvoiceStatusWire = z
-  .enum([
-    'gathering',
-    'draft',
-    'issuing',
-    'issued',
-    'payment_processing',
-    'overdue',
-    'paid',
-    'uncollectible',
-    'voided',
-  ])
-  .describe('InvoiceStatus describes the status of an invoice.')
-
-export const notificationEventV1InvoiceAvailableActionDetailsWire = z
-  .strictObject({
-    resulting_state: z
-      .string()
-
-      .describe(
-        'The state the invoice will reach if the action is activated and all intermediate steps are successful. For example advancing a draft_created invoice will result in a draft_manual_approval_needed invoice.',
-      ),
-  })
-
-  .describe(
-    'InvoiceAvailableActionInvoiceDetails represents the details of the invoice action for non-gathering invoices.',
-  )
-
-export const notificationEventV1InvoiceAvailableActionInvoiceDetailsWire = z
-  .strictObject({})
-
-  .describe(
-    'InvoiceAvailableActionInvoiceDetails represents the details of the invoice action for gathering invoices.',
-  )
-
-export const notificationEventV1AppTypeWire = z
-  .enum(['stripe', 'sandbox', 'custom_invoicing'])
-  .describe('Type of the app.')
-
-export const notificationEventV1AppCapabilityTypeWire = z
-  .enum([
-    'reportUsage',
-    'reportEvents',
-    'calculateTax',
-    'invoiceCustomers',
-    'collectPayments',
-  ])
-  .describe('App capability type.')
-
-export const notificationEventV1InstallMethodWire = z
-  .enum(['with_oauth2', 'with_api_key', 'no_credentials_required'])
-  .describe('Install method of the application.')
-
-export const notificationEventV1AppStatusWire = z
-  .enum(['ready', 'unauthorized'])
-  .describe('App installed status.')
-
-export const notificationEventV1BillingWorkflowCollectionAlignmentSubscriptionWire =
-  z
-    .strictObject({
-      type: z.literal('subscription').describe('The type of alignment.'),
-    })
-
-    .describe(
-      'BillingWorkflowCollectionAlignmentSubscription specifies the alignment for collecting the pending line items into an invoice.',
-    )
-
-export const notificationEventV1BillingWorkflowInvoicingSubscriptionEndProrationModeWire =
-  z
-    .enum(['bill_full_period', 'bill_actual_period'])
-    .describe('Billing workflow subscription end proration mode.')
-
-export const notificationEventV1TaxBehaviorWire = z
-  .enum(['inclusive', 'exclusive'])
-
-  .describe(
-    'Tax behavior. This enum is used to specify whether tax is included in the price or excluded from the price.',
-  )
-
-export const notificationEventV1StripeTaxConfigWire = z
-  .strictObject({
-    code: z
-      .string()
-      .regex(new RegExp('^txcd_\\d{8}$'))
-      .describe('Product tax code. See: https://docs.stripe.com/tax/tax-codes'),
-  })
-  .describe('The tax config for Stripe.')
-
-export const notificationEventV1CustomInvoicingTaxConfigWire = z
-  .strictObject({
-    code: z
-      .string()
-
-      .describe(
-        'Tax code. The tax code should be interpreted by the custom invoicing provider.',
-      ),
-  })
-  .describe('Custom invoicing tax config.')
-
-export const notificationEventV1CollectionMethodWire = z
-  .enum(['charge_automatically', 'send_invoice'])
-
-  .describe(
-    'CollectionMethod specifies how the invoice should be collected (automatic vs manual)',
-  )
-
-export const notificationEventV1BillingWorkflowTaxSettingsWire = z
-  .strictObject({
-    enabled: z
-      .boolean()
-      .optional()
-
-      .describe(
-        'Enable automatic tax calculation when tax is supported by the app. For example, with Stripe Invoicing when enabled, tax is calculated via Stripe Tax.',
-      ),
-    enforced: z
-      .boolean()
-      .optional()
-
-      .describe(
-        'Enforce tax calculation when tax is supported by the app. When enabled, OpenMeter will not allow to create an invoice without tax calculation. Enforcement is different per apps, for example, Stripe app requires customer to have a tax location when starting a paid subscription.',
-      ),
-  })
-
-  .describe(
-    'BillingWorkflowTaxSettings represents the tax settings for a billing workflow',
-  )
-
-export const notificationEventV1InvoiceLineManagedByWire = z
-  .enum(['subscription', 'system', 'manual'])
-  .describe('InvoiceLineManagedBy specifies who manages the line.')
-
-export const notificationEventV1InvoiceLineStatusWire = z
-  .enum(['valid', 'detailed', 'split'])
-  .describe('Line status specifies the status of the line.')
-
-export const notificationEventV1DiscountReasonMaximumSpendWire = z
-  .strictObject({
-    type: z.literal('maximum_spend').describe('type.'),
-  })
-  .describe('The reason for the discount is a maximum spend.')
-
-export const notificationEventV1PercentageWire = z
-  .number()
-  .describe('Numeric representation of a percentage 50% is represented as 50')
-
-export const notificationEventV1InvoiceLineAppExternalIdsWire = z
-  .strictObject({
-    invoicing: z
-      .string()
-      .optional()
-
-      .describe(
-        'The external ID of the invoice in the invoicing app if available.',
-      ),
-    tax: z
-      .string()
-      .optional()
-      .describe('The external ID of the invoice in the tax app if available.'),
-  })
-
-  .describe(
-    'InvoiceLineAppExternalIds contains the external IDs of the invoice in other apps such as Stripe.',
-  )
-
-export const notificationEventV1InvoiceLineTaxBehaviorWire = z
-  .enum(['inclusive', 'exclusive'])
-
-  .describe(
-    'InvoiceLineTaxBehavior details how the tax item is applied to the base amount. Inclusive means the tax is included in the base amount. Exclusive means the tax is added to the base amount.',
-  )
-
-export const notificationEventV1IdResourceWire = z
-  .strictObject({
-    id: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .describe('A unique identifier for the resource.'),
-  })
-  .describe('IDResource is a resouce with an ID.')
-
-export const notificationEventV1PricePaymentTermWire = z
-  .enum(['in_advance', 'in_arrears'])
-
-  .describe(
-    'The payment term of a flat price. One of: in_advance or in_arrears.',
-  )
-
-export const notificationEventV1TieredPriceModeWire = z
-  .enum(['volume', 'graduated'])
-  .describe('The mode of the tiered price.')
-
-export const notificationEventV1InvoiceDetailedLineCostCategoryWire = z
-  .enum(['regular', 'commitment'])
-
-  .describe(
-    'InvoiceDetailedLineCostCategory determines if the flat fee is a regular fee due to use due to a commitment.',
-  )
-
-export const notificationEventV1PaymentTermInstantWire = z
-  .strictObject({
-    type: z.literal('instant').describe('Type of terms to be applied.'),
-    detail: z
-      .string()
-      .optional()
-      .describe('Text detail of the chosen payment terms.'),
-    notes: z
-      .string()
-      .optional()
-      .describe('Description of the conditions for payment.'),
-  })
-
-  .describe(
-    'PaymentTermInstant defines the terms for payment on receipt of invoice.',
-  )
-
-export const notificationEventV1ValidationIssueSeverityWire = z
-  .enum(['critical', 'warning'])
-
-  .describe(
-    'ValidationIssueSeverity describes the severity of a validation issue. Issues with severity "critical" will prevent the invoice from being issued.',
-  )
-
-export const notificationEventV1InvoiceAppExternalIdsWire = z
-  .strictObject({
-    invoicing: z
-      .string()
-      .optional()
-
-      .describe(
-        'The external ID of the invoice in the invoicing app if available.',
-      ),
-    tax: z
-      .string()
-      .optional()
-      .describe('The external ID of the invoice in the tax app if available.'),
-    payment: z
-      .string()
-      .optional()
-
-      .describe(
-        'The external ID of the invoice in the payment app if available.',
-      ),
-  })
-
-  .describe(
-    'InvoiceAppExternalIds contains the external IDs of the invoice in other apps such as Stripe.',
-  )
+  .describe('An error reported for a delivery.')
 
 export const notificationEventTypeSummaryWire = z
   .strictObject({
@@ -15049,6 +14493,348 @@ export const subscriptionEditOperationTypeWire = z
     'The type of a subscription edit operation. - `add_item`: Add a rate card to a phase. - `remove_item`: Remove a rate card from a phase. - `add_phase`: Add a new phase to the subscription. - `remove_phase`: Remove a phase from the subscription. - `stretch_phase`: Extend the duration of a phase. - `unschedule_edit`: Discard scheduled edits on the current phase.',
   )
 
+export const notificationEventV1MetadataWire = z
+  .record(z.string(), z.string())
+
+  .describe(
+    'Set of key-value pairs. Metadata can be used to store additional information about a resource.',
+  )
+
+export const notificationEventV1InvoiceTypeWire = z
+  .enum(['standard', 'credit_note'])
+
+  .describe(
+    'InvoiceType represents the type of invoice. The type of invoice determines the purpose of the invoice and how it should be handled.',
+  )
+
+export const notificationEventV1BillingTaxIdentificationCodeWire = z
+  .string()
+  .min(1)
+  .max(32)
+
+  .describe(
+    'TaxIdentificationCode is a normalized tax code shown on the original identity document.',
+  )
+
+export const notificationEventV1CountryCodeWire = z
+  .string()
+  .min(2)
+  .max(2)
+  .regex(new RegExp('^[A-Z]{2}$'))
+
+  .describe(
+    '[ISO 3166-1](https://www.iso.org/iso-3166-country-codes.html) alpha-2 country code. Custom two-letter country codes are also supported for convenience.',
+  )
+
+export const notificationEventV1CustomerUsageAttributionWire = z
+  .strictObject({
+    subject_keys: z
+      .array(z.string())
+      .nullable()
+
+      .describe(
+        'The subjects that are attributed to the customer. Can be empty when no subjects are associated with the customer.',
+      ),
+  })
+
+  .describe(
+    'Mapping to attribute metered usage to the customer. One customer can have zero or more subjects, but one subject can only belong to one customer.',
+  )
+
+export const notificationEventV1InvoiceNumberWire = z
+  .string()
+  .min(1)
+  .max(256)
+
+  .describe(
+    'InvoiceNumber is a unique identifier for the invoice, generated by the invoicing app. The uniqueness depends on a lot of factors: - app setting (unique per app or unique per customer) - multiple app scenarios (multiple apps generating invoices with the same prefix)',
+  )
+
+export const notificationEventV1CurrencyCodeWire = z
+  .string()
+  .min(3)
+  .max(3)
+  .regex(new RegExp('^[A-Z]{3}$'))
+
+  .describe(
+    'Three-letter [ISO4217](https://www.iso.org/iso-4217-currency-codes.html) currency code. Custom three-letter currency codes are also supported for convenience.',
+  )
+
+export const notificationEventV1InvoiceDocumentRefTypeWire = z
+  .enum(['credit_note_original_invoice'])
+
+  .describe(
+    'InvoiceDocumentRefType defines the type of document that is being referenced.',
+  )
+
+export const notificationEventV1NumericWire = z
+  .string()
+  .regex(new RegExp('^\\-?[0-9]+(\\.[0-9]+)?$'))
+  .describe('Numeric represents an arbitrary precision number.')
+
+export const notificationEventV1InvoiceStatusWire = z
+  .enum([
+    'gathering',
+    'draft',
+    'issuing',
+    'issued',
+    'payment_processing',
+    'overdue',
+    'paid',
+    'uncollectible',
+    'voided',
+  ])
+  .describe('InvoiceStatus describes the status of an invoice.')
+
+export const notificationEventV1InvoiceAvailableActionDetailsWire = z
+  .strictObject({
+    resulting_state: z
+      .string()
+
+      .describe(
+        'The state the invoice will reach if the action is activated and all intermediate steps are successful. For example advancing a draft_created invoice will result in a draft_manual_approval_needed invoice.',
+      ),
+  })
+
+  .describe(
+    'InvoiceAvailableActionInvoiceDetails represents the details of the invoice action for non-gathering invoices.',
+  )
+
+export const notificationEventV1InvoiceAvailableActionInvoiceDetailsWire = z
+  .strictObject({})
+
+  .describe(
+    'InvoiceAvailableActionInvoiceDetails represents the details of the invoice action for gathering invoices.',
+  )
+
+export const notificationEventV1PeriodWire = z
+  .strictObject({
+    from: z.string().datetime({ offset: true }).describe('Period start time.'),
+    to: z.string().datetime({ offset: true }).describe('Period end time.'),
+  })
+  .describe('A period with a start and end time.')
+
+export const notificationEventV1AppTypeWire = z
+  .enum(['stripe', 'sandbox', 'custom_invoicing'])
+  .describe('Type of the app.')
+
+export const notificationEventV1AppCapabilityTypeWire = z
+  .enum([
+    'reportUsage',
+    'reportEvents',
+    'calculateTax',
+    'invoiceCustomers',
+    'collectPayments',
+  ])
+  .describe('App capability type.')
+
+export const notificationEventV1InstallMethodWire = z
+  .enum(['with_oauth2', 'with_api_key', 'no_credentials_required'])
+  .describe('Install method of the application.')
+
+export const notificationEventV1AppStatusWire = z
+  .enum(['ready', 'unauthorized'])
+  .describe('App installed status.')
+
+export const notificationEventV1BillingWorkflowCollectionAlignmentSubscriptionWire =
+  z
+    .strictObject({
+      type: z.literal('subscription').describe('The type of alignment.'),
+    })
+
+    .describe(
+      'BillingWorkflowCollectionAlignmentSubscription specifies the alignment for collecting the pending line items into an invoice.',
+    )
+
+export const notificationEventV1RecurringPeriodIntervalEnumWire = z
+  .enum(['DAY', 'WEEK', 'MONTH', 'YEAR'])
+
+  .describe(
+    'The unit of time for the interval. One of: `day`, `week`, `month`, or `year`.',
+  )
+
+export const notificationEventV1BillingWorkflowInvoicingSubscriptionEndProrationModeWire =
+  z
+    .enum(['bill_full_period', 'bill_actual_period'])
+    .describe('Billing workflow subscription end proration mode.')
+
+export const notificationEventV1TaxBehaviorWire = z
+  .enum(['inclusive', 'exclusive'])
+
+  .describe(
+    'Tax behavior. This enum is used to specify whether tax is included in the price or excluded from the price.',
+  )
+
+export const notificationEventV1StripeTaxConfigWire = z
+  .strictObject({
+    code: z
+      .string()
+      .regex(new RegExp('^txcd_\\d{8}$'))
+      .describe('Product tax code. See: https://docs.stripe.com/tax/tax-codes'),
+  })
+  .describe('The tax config for Stripe.')
+
+export const notificationEventV1CustomInvoicingTaxConfigWire = z
+  .strictObject({
+    code: z
+      .string()
+
+      .describe(
+        'Tax code. The tax code should be interpreted by the custom invoicing provider.',
+      ),
+  })
+  .describe('Custom invoicing tax config.')
+
+export const notificationEventV1CollectionMethodWire = z
+  .enum(['charge_automatically', 'send_invoice'])
+
+  .describe(
+    'CollectionMethod specifies how the invoice should be collected (automatic vs manual)',
+  )
+
+export const notificationEventV1BillingWorkflowTaxSettingsWire = z
+  .strictObject({
+    enabled: z
+      .boolean()
+      .optional()
+
+      .describe(
+        'Enable automatic tax calculation when tax is supported by the app. For example, with Stripe Invoicing when enabled, tax is calculated via Stripe Tax.',
+      ),
+    enforced: z
+      .boolean()
+      .optional()
+
+      .describe(
+        'Enforce tax calculation when tax is supported by the app. When enabled, OpenMeter will not allow to create an invoice without tax calculation. Enforcement is different per apps, for example, Stripe app requires customer to have a tax location when starting a paid subscription.',
+      ),
+  })
+
+  .describe(
+    'BillingWorkflowTaxSettings represents the tax settings for a billing workflow',
+  )
+
+export const notificationEventV1InvoiceLineManagedByWire = z
+  .enum(['subscription', 'system', 'manual'])
+  .describe('InvoiceLineManagedBy specifies who manages the line.')
+
+export const notificationEventV1InvoiceLineStatusWire = z
+  .enum(['valid', 'detailed', 'split'])
+  .describe('Line status specifies the status of the line.')
+
+export const notificationEventV1DiscountReasonMaximumSpendWire = z
+  .strictObject({
+    type: z.literal('maximum_spend').describe('type.'),
+  })
+  .describe('The reason for the discount is a maximum spend.')
+
+export const notificationEventV1PercentageWire = z
+  .number()
+  .describe('Numeric representation of a percentage 50% is represented as 50')
+
+export const notificationEventV1InvoiceLineAppExternalIdsWire = z
+  .strictObject({
+    invoicing: z
+      .string()
+      .optional()
+
+      .describe(
+        'The external ID of the invoice in the invoicing app if available.',
+      ),
+    tax: z
+      .string()
+      .optional()
+      .describe('The external ID of the invoice in the tax app if available.'),
+  })
+
+  .describe(
+    'InvoiceLineAppExternalIds contains the external IDs of the invoice in other apps such as Stripe.',
+  )
+
+export const notificationEventV1InvoiceLineTaxBehaviorWire = z
+  .enum(['inclusive', 'exclusive'])
+
+  .describe(
+    'InvoiceLineTaxBehavior details how the tax item is applied to the base amount. Inclusive means the tax is included in the base amount. Exclusive means the tax is added to the base amount.',
+  )
+
+export const notificationEventV1IdResourceWire = z
+  .strictObject({
+    id: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .describe('A unique identifier for the resource.'),
+  })
+  .describe('IDResource is a resouce with an ID.')
+
+export const notificationEventV1PricePaymentTermWire = z
+  .enum(['in_advance', 'in_arrears'])
+
+  .describe(
+    'The payment term of a flat price. One of: in_advance or in_arrears.',
+  )
+
+export const notificationEventV1TieredPriceModeWire = z
+  .enum(['volume', 'graduated'])
+  .describe('The mode of the tiered price.')
+
+export const notificationEventV1InvoiceDetailedLineCostCategoryWire = z
+  .enum(['regular', 'commitment'])
+
+  .describe(
+    'InvoiceDetailedLineCostCategory determines if the flat fee is a regular fee due to use due to a commitment.',
+  )
+
+export const notificationEventV1PaymentTermInstantWire = z
+  .strictObject({
+    type: z.literal('instant').describe('Type of terms to be applied.'),
+    detail: z
+      .string()
+      .optional()
+      .describe('Text detail of the chosen payment terms.'),
+    notes: z
+      .string()
+      .optional()
+      .describe('Description of the conditions for payment.'),
+  })
+
+  .describe(
+    'PaymentTermInstant defines the terms for payment on receipt of invoice.',
+  )
+
+export const notificationEventV1ValidationIssueSeverityWire = z
+  .enum(['critical', 'warning'])
+
+  .describe(
+    'ValidationIssueSeverity describes the severity of a validation issue. Issues with severity "critical" will prevent the invoice from being issued.',
+  )
+
+export const notificationEventV1InvoiceAppExternalIdsWire = z
+  .strictObject({
+    invoicing: z
+      .string()
+      .optional()
+
+      .describe(
+        'The external ID of the invoice in the invoicing app if available.',
+      ),
+    tax: z
+      .string()
+      .optional()
+      .describe('The external ID of the invoice in the tax app if available.'),
+    payment: z
+      .string()
+      .optional()
+
+      .describe(
+        'The external ID of the invoice in the payment app if available.',
+      ),
+  })
+
+  .describe(
+    'InvoiceAppExternalIds contains the external IDs of the invoice in other apps such as Stripe.',
+  )
+
 export const invoiceCreatedV1RuleConfigWire = z
   .strictObject({})
 
@@ -15061,6 +14847,276 @@ export const invoiceUpdatedV1RuleConfigWire = z
 
   .describe(
     'Rule configuration of `v1.billing.invoice.updated`. Invoice Rules have no type-specific settings.',
+  )
+
+export const notificationEventV1AnnotationsWire = z
+  .record(z.string(), z.unknown())
+
+  .describe(
+    'Set of key-value pairs managed by the system. Cannot be modified by user.',
+  )
+
+export const notificationEventV1FilterStringWire = z
+  .strictObject({
+    $eq: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('The field must be equal to the provided value.'),
+    $ne: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('The field must not be equal to the provided value.'),
+    $in: z
+      .array(z.string())
+      .nullable()
+      .optional()
+      .describe('The field must be in the provided list of values.'),
+    $nin: z
+      .array(z.string())
+      .nullable()
+      .optional()
+      .describe('The field must not be in the provided list of values.'),
+    $like: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('The field must match the provided value.'),
+    $nlike: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('The field must not match the provided value.'),
+    $ilike: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('The field must match the provided value, ignoring case.'),
+    $nilike: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('The field must not match the provided value, ignoring case.'),
+    $gt: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('The field must be greater than the provided value.'),
+    $gte: z
+      .string()
+      .nullable()
+      .optional()
+
+      .describe(
+        'The field must be greater than or equal to the provided value.',
+      ),
+    $lt: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('The field must be less than the provided value.'),
+    $lte: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('The field must be less than or equal to the provided value.'),
+    get $and() {
+      return z
+        .array(notificationEventV1FilterStringWire)
+        .nullable()
+        .optional()
+
+        .describe(
+          'Provide a list of filters to be combined with a logical AND.',
+        )
+    },
+    get $or() {
+      return z
+        .array(notificationEventV1FilterStringWire)
+        .nullable()
+        .optional()
+
+        .describe('Provide a list of filters to be combined with a logical OR.')
+    },
+  })
+  .describe('A filter for a string field.')
+
+export const notificationEventV1SubjectWire = z
+  .strictObject({
+    created_at: z
+      .string()
+      .datetime({ offset: true })
+      .describe('Timestamp of when the resource was created.'),
+    updated_at: z
+      .string()
+      .datetime({ offset: true })
+      .describe('Timestamp of when the resource was last updated.'),
+    deleted_at: z
+      .string()
+      .datetime({ offset: true })
+      .optional()
+      .describe('Timestamp of when the resource was permanently deleted.'),
+    id: z.string().describe('A unique identifier for the subject.'),
+    key: z
+      .string()
+
+      .describe(
+        'A unique, human-readable identifier for the subject. This is typically a database ID or a customer key.',
+      ),
+    display_name: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('A human-readable display name for the subject.'),
+    metadata: z
+      .record(z.string(), z.unknown())
+      .nullable()
+      .optional()
+      .describe('Metadata for the subject.'),
+    current_period_start: z
+      .string()
+      .datetime({ offset: true })
+      .optional()
+      .describe('The start of the current period for the subject.'),
+    current_period_end: z
+      .string()
+      .datetime({ offset: true })
+      .optional()
+      .describe('The end of the current period for the subject.'),
+    stripe_customer_id: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('The Stripe customer ID for the subject.'),
+  })
+
+  .describe(
+    'A subject is a unique identifier for a usage attribution by its key. Subjects only exist in the concept of metering. Subjects are optional to create and work as an enrichment for the subject key like displayName, metadata, etc. Subjects are useful when you are reporting usage events with your own database ID but want to enrich the subject with a human-readable name or metadata. For most use cases, a subject is equivalent to a customer. ⚠️ **Deprecated**: Subjects as managable entities are being depracated, use customers with subject key usage attribution instead.',
+  )
+
+export const notificationEventV1EntitlementValueWire = z
+  .strictObject({
+    has_access: z
+      .boolean()
+
+      .describe(
+        'Whether the subject has access to the feature. Shared accross all entitlement types.',
+      ),
+    balance: z
+      .number()
+      .optional()
+
+      .describe(
+        "Only available for metered entitlements. Metered entitlements are built around a balance calculation where feature usage is deducted from the issued grants. Balance represents the remaining balance of the entitlement, it's value never turns negative.",
+      ),
+    usage: z
+      .number()
+      .optional()
+
+      .describe(
+        'Only available for metered entitlements. Returns the total feature usage in the current period.',
+      ),
+    overage: z
+      .number()
+      .optional()
+
+      .describe(
+        "Only available for metered entitlements. Overage represents the usage that wasn't covered by grants, e.g. if the subject had a total feature usage of 100 in the period but they were only granted 80, there would be 20 overage.",
+      ),
+    total_available_grant_amount: z
+      .number()
+      .optional()
+
+      .describe(
+        'Only available for metered entitlements. The summed amount of all grant active at query time PLUS the used amount of since inactive grants.',
+      ),
+    config: z
+      .string()
+      .optional()
+
+      .describe(
+        'Only available for static entitlements. The JSON parsable config of the entitlement.',
+      ),
+  })
+
+  .describe(
+    'Entitlements are the core of OpenMeter access management. They define access to features for subjects. Entitlements can be metered, boolean, or static.',
+  )
+
+export const notificationEventV1AlignmentWire = z
+  .strictObject({
+    billables_must_align: z
+      .boolean()
+      .optional()
+
+      .describe(
+        "Whether all Billable items and RateCards must align. Alignment means the Price's BillingCadence must align for both duration and anchor time.",
+      ),
+  })
+  .describe('Alignment configuration for a plan or subscription.')
+
+export const notificationEventV1SubscriptionStatusWire = z
+  .enum(['active', 'inactive', 'canceled', 'scheduled'])
+  .describe('Subscription status.')
+
+export const notificationEventV1PlanReferenceWire = z
+  .strictObject({
+    id: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .describe('The plan ID.'),
+    key: z
+      .string()
+      .min(1)
+      .max(64)
+      .regex(new RegExp('^[a-z0-9]+(?:_[a-z0-9]+)*$'))
+      .describe('The plan key.'),
+    version: z.number().int().describe('The plan version.'),
+  })
+  .describe('References an exact plan.')
+
+export const notificationEventV1SubscriptionCostBasisModeWire = z
+  .enum(['dynamic', 'pinned'])
+
+  .describe(
+    'Controls how custom-currency cost bases are selected for the subscription.',
+  )
+
+export const notificationEventV1ProRatingModeWire = z
+  .enum(['prorate_prices'])
+  .describe('Pro-rating mode options for handling billing period changes.')
+
+export const notificationEventV1BillingSettlementModeWire = z
+  .enum(['credit_then_invoice', 'credit_only'])
+
+  .describe(
+    'The settlement mode of a plan. It determines how the billing system generates invoices and credits for the subscriptions using this plan. - credit_then_invoice: credits from the previous billing period are applied first, then the remaining balance is invoiced. This is the default and most common settlement mode. - credit_only: only credits from the previous billing period are generated and applied. No invoices are generated for the subscription.',
+  )
+
+export const notificationEventV1RuleBalanceThresholdValueTypeWire = z
+  .enum([
+    'PERCENT',
+    'NUMBER',
+    'balance_value',
+    'usage_percentage',
+    'usage_value',
+  ])
+
+  .describe(
+    'Type of the rule in the balance threshold specification: - `balance_value`: threshold defined by the remaining balance value based on usage and the total of grants in the current usage period - `usage_percentage`: threshold defined by the usage percentage compared to the total of grants in the current usage period - `usage_value`: threshold defined by the usage value in the current usage period - `NUMBER` (**deprecated**): see `usage_value` - `PERCENT` (**deprecated**): see `usage_percentage`',
+  )
+
+export const notificationEventTypeWire = z
+  .enum([
+    'entitlements.balance.threshold',
+    'entitlements.reset',
+    'invoice.created',
+    'invoice.updated',
+  ])
+
+  .describe(
+    'The type of a notification event. It determines which payload variant the event carries.',
   )
 
 export const systemAccountAccessTokenWire = z
@@ -15772,6 +15828,18 @@ export const notificationChannelReferenceWire = z
     id: ulidWire,
   })
   .describe('NotificationChannel reference.')
+
+export const resendBillingNotificationEventRequestWire = z
+  .strictObject({
+    channel_ids: z
+      .array(ulidWire)
+      .optional()
+
+      .describe(
+        'The identifiers of the channels to resend the event to. When omitted, the event is resent to every channel whose delivery is finished. Must not be empty when provided.',
+      ),
+  })
+  .describe('Request body for resending a notification event.')
 
 export const billingCustomerReferenceWire = z
   .strictObject({
@@ -17341,42 +17409,137 @@ export const notificationBalanceThresholdWire = z
     'A balance threshold of a notification rule. Crossing it generates an `entitlements.balance.threshold` event.',
   )
 
-export const notificationRuleReferenceWire = z
+export const notificationEventSummaryWire = z
   .strictObject({
     id: ulidWire,
-    type: notificationEventTypeWire,
-    name: z.string().describe('The user-provided name of the rule.'),
-  })
-  .describe('A reference to the notification rule that generated an event.')
+    event_type: z
+      .string()
 
-export const notificationEventDeliveryAttemptWire = z
+      .describe(
+        'The canonical type of the event, for example `v1.billing.invoice.created`.',
+      ),
+    created_at: dateTimeWire,
+    payload: z
+      .record(z.string(), z.unknown())
+
+      .describe(
+        'The event payload, delivered to the channels as stored. Its shape is defined by the JSON Schema of the event type.',
+      ),
+    labels: labelsWire.optional(),
+    rule_snapshot: notificationEventRuleSnapshotWire
+      .nullable()
+
+      .describe(
+        'The rule that generated the event. Null for system and test events.',
+      ),
+    delivery_summary: notificationEventDeliverySummaryWire,
+  })
+
+  .describe(
+    'A notification event in a list: the event with a count of its deliveries per state. Events are created by the system and cannot be modified.',
+  )
+
+export const notificationEventChannelDeliveryAttemptWire = z
   .strictObject({
     state: notificationEventDeliveryStateWire,
-    response: notificationEventDeliveryAttemptResponseWire,
     timestamp: dateTimeWire,
+    response: z
+      .record(z.string(), z.unknown())
+      .optional()
+
+      .describe(
+        'What the provider reported for the attempt. Its shape depends on the channel type. Absent when the provider reported nothing.',
+      ),
   })
-  .describe('A single delivery attempt to a channel.')
+  .describe('A delivery attempt of an event to a channel.')
 
-export const notificationEventV1RecurringPeriodIntervalWire = z
-  .union([z.string(), notificationEventV1RecurringPeriodIntervalEnumWire])
-  .describe('Period duration for the recurrence')
-
-export const notificationEventV1FeatureManualUnitCostWire = z
+export const notificationEventV1BillingPartyTaxIdentityWire = z
   .strictObject({
-    type: z.literal('manual').describe('type.'),
-    amount: notificationEventV1NumericWire,
+    code: notificationEventV1BillingTaxIdentificationCodeWire.optional(),
   })
-  .describe('A fixed per-unit cost amount.')
 
-export const notificationEventV1FeatureLlmUnitCostPricingWire = z
+  .describe(
+    'Identity stores the details required to identify an entity for tax purposes in a specific country.',
+  )
+
+export const notificationEventV1AddressWire = z
   .strictObject({
-    input_per_token: notificationEventV1NumericWire,
-    output_per_token: notificationEventV1NumericWire,
-    cache_read_per_token: notificationEventV1NumericWire.optional(),
-    reasoning_per_token: notificationEventV1NumericWire.optional(),
-    cache_write_per_token: notificationEventV1NumericWire.optional(),
+    country: notificationEventV1CountryCodeWire.optional(),
+    postal_code: z.string().optional().describe('Postal code.'),
+    state: z.string().optional().describe('State or province.'),
+    city: z.string().optional().describe('City.'),
+    line1: z.string().optional().describe('First line of the address.'),
+    line2: z.string().optional().describe('Second line of the address.'),
+    phone_number: z.string().optional().describe('Phone number.'),
   })
-  .describe('Resolved per-token pricing from the LLM cost database.')
+  .describe('Address')
+
+export const notificationEventV1InvoiceReferenceWire = z
+  .strictObject({
+    id: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .describe('The ID of the invoice.'),
+    number: notificationEventV1InvoiceNumberWire.optional(),
+  })
+  .describe('Reference to an invoice.')
+
+export const notificationEventV1SubscriptionCostBasisPinWire = z
+  .strictObject({
+    custom_currency_id: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .describe('The managed custom currency ID.'),
+    invoice_currency: notificationEventV1CurrencyCodeWire,
+    cost_basis_id: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .describe('The pinned cost basis resource ID.'),
+  })
+
+  .describe(
+    'A cost basis pinned to a custom-currency pair for the subscription.',
+  )
+
+export const notificationEventV1InvoiceDocumentRefWire = z
+  .strictObject({
+    type: notificationEventV1InvoiceDocumentRefTypeWire,
+    reason: z
+      .string()
+      .optional()
+
+      .describe(
+        'Human readable description on why this reference is here or needs to be used.',
+      ),
+    description: z
+      .string()
+      .optional()
+      .describe('Additional details about the document.'),
+  })
+
+  .describe(
+    'InvoiceDocumentRef is used to describe a reference to an existing document (invoice). The v1 schema describes credit note references with issued_at, number and url, but the v1 API only ever sends the generic fields below.',
+  )
+
+export const notificationEventV1InvoiceGenericDocumentRefWire = z
+  .strictObject({
+    type: notificationEventV1InvoiceDocumentRefTypeWire,
+    reason: z
+      .string()
+      .optional()
+
+      .describe(
+        'Human readable description on why this reference is here or needs to be used.',
+      ),
+    description: z
+      .string()
+      .optional()
+      .describe('Additional details about the document.'),
+  })
+
+  .describe(
+    'Omitted fields: period: Tax period in which the referred document had an effect required by some tax regimes and formats. stamps: Seals of approval from other organisations that may need to be listed. ext: Extensions for additional codes that may be required.',
+  )
 
 export const notificationEventV1InvoiceTotalsWire = z
   .strictObject({
@@ -17478,109 +17641,22 @@ export const notificationEventV1BillingDiscountUsageWire = z
   })
   .describe('A usage discount.')
 
-export const notificationEventV1SubscriptionCostBasisPinWire = z
+export const notificationEventV1FeatureManualUnitCostWire = z
   .strictObject({
-    custom_currency_id: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .describe('The managed custom currency ID.'),
-    invoice_currency: notificationEventV1CurrencyCodeWire,
-    cost_basis_id: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .describe('The pinned cost basis resource ID.'),
+    type: z.literal('manual').describe('type.'),
+    amount: notificationEventV1NumericWire,
   })
+  .describe('A fixed per-unit cost amount.')
 
-  .describe(
-    'A cost basis pinned to a custom-currency pair for the subscription.',
-  )
-
-export const notificationEventV1AddressWire = z
+export const notificationEventV1FeatureLlmUnitCostPricingWire = z
   .strictObject({
-    country: notificationEventV1CountryCodeWire.optional(),
-    postal_code: z.string().optional().describe('Postal code.'),
-    state: z.string().optional().describe('State or province.'),
-    city: z.string().optional().describe('City.'),
-    line1: z.string().optional().describe('First line of the address.'),
-    line2: z.string().optional().describe('Second line of the address.'),
-    phone_number: z.string().optional().describe('Phone number.'),
+    input_per_token: notificationEventV1NumericWire,
+    output_per_token: notificationEventV1NumericWire,
+    cache_read_per_token: notificationEventV1NumericWire.optional(),
+    reasoning_per_token: notificationEventV1NumericWire.optional(),
+    cache_write_per_token: notificationEventV1NumericWire.optional(),
   })
-  .describe('Address')
-
-export const notificationEventV1ProRatingConfigWire = z
-  .strictObject({
-    enabled: z
-      .boolean()
-      .describe('Whether pro-rating is enabled for this plan.'),
-    mode: notificationEventV1ProRatingModeWire,
-  })
-  .describe('Configuration for pro-rating behavior.')
-
-export const notificationEventV1RuleBalanceThresholdValueWire = z
-  .strictObject({
-    value: z.number().describe('Value of the threshold.'),
-    type: notificationEventV1RuleBalanceThresholdValueTypeWire,
-  })
-  .describe('Threshold value with multiple supported types.')
-
-export const notificationEventV1BillingPartyTaxIdentityWire = z
-  .strictObject({
-    code: notificationEventV1BillingTaxIdentificationCodeWire.optional(),
-  })
-
-  .describe(
-    'Identity stores the details required to identify an entity for tax purposes in a specific country.',
-  )
-
-export const notificationEventV1InvoiceReferenceWire = z
-  .strictObject({
-    id: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .describe('The ID of the invoice.'),
-    number: notificationEventV1InvoiceNumberWire.optional(),
-  })
-  .describe('Reference to an invoice.')
-
-export const notificationEventV1InvoiceDocumentRefWire = z
-  .strictObject({
-    type: notificationEventV1InvoiceDocumentRefTypeWire,
-    reason: z
-      .string()
-      .optional()
-
-      .describe(
-        'Human readable description on why this reference is here or needs to be used.',
-      ),
-    description: z
-      .string()
-      .optional()
-      .describe('Additional details about the document.'),
-  })
-
-  .describe(
-    'InvoiceDocumentRef is used to describe a reference to an existing document (invoice). The v1 schema describes credit note references with issued_at, number and url, but the v1 API only ever sends the generic fields below.',
-  )
-
-export const notificationEventV1InvoiceGenericDocumentRefWire = z
-  .strictObject({
-    type: notificationEventV1InvoiceDocumentRefTypeWire,
-    reason: z
-      .string()
-      .optional()
-
-      .describe(
-        'Human readable description on why this reference is here or needs to be used.',
-      ),
-    description: z
-      .string()
-      .optional()
-      .describe('Additional details about the document.'),
-  })
-
-  .describe(
-    'Omitted fields: period: Tax period in which the referred document had an effect required by some tax regimes and formats. stamps: Seals of approval from other organisations that may need to be listed. ext: Extensions for additional codes that may be required.',
-  )
+  .describe('Resolved per-token pricing from the LLM cost database.')
 
 export const notificationEventV1InvoiceAvailableActionsWire = z
   .strictObject({
@@ -17615,6 +17691,10 @@ export const notificationEventV1AppCapabilityWire = z
   .describe(
     "App capability. Capabilities only exist in config so they don't extend the Resource model.",
   )
+
+export const notificationEventV1RecurringPeriodIntervalWire = z
+  .union([z.string(), notificationEventV1RecurringPeriodIntervalEnumWire])
+  .describe('Period duration for the recurrence')
 
 export const notificationEventV1TaxConfigWire = z
   .strictObject({
@@ -17749,6 +17829,22 @@ export const notificationEventV1ValidationIssueWire = z
   .describe(
     'ValidationIssue captures any validation issues related to the invoice. Issues with severity "critical" will prevent the invoice from being issued.',
   )
+
+export const notificationEventV1ProRatingConfigWire = z
+  .strictObject({
+    enabled: z
+      .boolean()
+      .describe('Whether pro-rating is enabled for this plan.'),
+    mode: notificationEventV1ProRatingModeWire,
+  })
+  .describe('Configuration for pro-rating behavior.')
+
+export const notificationEventV1RuleBalanceThresholdValueWire = z
+  .strictObject({
+    value: z.number().describe('Value of the threshold.'),
+    type: notificationEventV1RuleBalanceThresholdValueTypeWire,
+  })
+  .describe('Threshold value with multiple supported types.')
 
 export const appCustomerDataWire = z
   .strictObject({
@@ -18589,18 +18685,6 @@ export const notificationRuleInvoiceUpdatedRequestWire = z
   })
   .describe('Request body for an invoice updated rule.')
 
-export const resendBillingNotificationEventRequestWire = z
-  .strictObject({
-    channels: z
-      .array(notificationChannelReferenceWire)
-      .optional()
-
-      .describe(
-        'The channels to resend the event to. When omitted or empty, the event is resent to every enabled channel of the rule. Channels not targeted by the rule or disabled are rejected.',
-      ),
-  })
-  .describe('Request body for resending a notification event.')
-
 export const listEventsParamsFilterWire = z
   .strictObject({
     id: stringFieldFilterWire.optional(),
@@ -18671,15 +18755,11 @@ export const listNotificationRulesParamsFilterWire = z
 
 export const listNotificationEventsParamsFilterWire = z
   .strictObject({
-    id: ulidFieldFilterWire.optional(),
-    type: stringFieldFilterExactWire.optional(),
+    event_type: stringFieldFilterExactWire.optional(),
     created_at: dateTimeFieldFilterWire.optional(),
-    rule_id: ulidFieldFilterWire.optional(),
     channel_id: ulidFieldFilterWire.optional(),
-    delivery_status: stringFieldFilterExactWire.optional(),
-    subject_key: stringFieldFilterExactWire.optional(),
-    subject_id: ulidFieldFilterWire.optional(),
-    feature_key: stringFieldFilterExactWire.optional(),
+    delivery_state: stringFieldFilterExactWire.optional(),
+    customer_id: ulidFieldFilterWire.optional(),
     feature_id: ulidFieldFilterWire.optional(),
   })
   .describe('Filter options for listing notification events.')
@@ -19707,197 +19787,43 @@ export const entitlementBalanceThresholdTriggeredV1RuleConfigWire = z
     'Rule configuration of `v1.entitlement.balance_threshold.triggered`.',
   )
 
-export const notificationEventDeliveryStatusWire = z
+export const notificationEventSummaryPaginatedResponseWire = z
+  .strictObject({
+    data: z.array(notificationEventSummaryWire),
+    meta: cursorMetaWire,
+  })
+  .describe('Cursor paginated response.')
+
+export const notificationEventChannelDeliveryStatusWire = z
   .strictObject({
     channel_id: ulidWire,
     state: notificationEventDeliveryStateWire,
-    reason: z
-      .string()
+    dispatch_generation: z.coerce
+      .bigint()
+      .gte(-9223372036854775808n)
+      .lte(9223372036854775807n)
 
       .describe(
-        'The reason for the last state change. Empty for successful deliveries.',
+        'The dispatch attempt number of the delivery. The initial dispatch is 1 and each resend request increments it.',
+      ),
+    error: notificationEventDeliveryErrorWire
+      .nullable()
+
+      .describe(
+        'The error of the last failed attempt. Null when there is none.',
+      ),
+    next_reconcile_at: dateTimeWire
+      .nullable()
+
+      .describe(
+        'When the delivery is checked next. Null when no check is scheduled.',
       ),
     updated_at: dateTimeWire,
-    next_attempt: dateTimeWire.optional(),
     attempts: z
-      .array(notificationEventDeliveryAttemptWire)
-      .describe('The delivery attempts made so far, most recent first.'),
+      .array(notificationEventChannelDeliveryAttemptWire)
+      .describe('The delivery attempts made so far.'),
   })
-
-  .describe(
-    'The delivery status of a notification event for one channel of the generating rule.',
-  )
-
-export const notificationEventV1RecurringPeriodWire = z
-  .strictObject({
-    interval: notificationEventV1RecurringPeriodIntervalWire,
-    anchor: z
-      .string()
-      .datetime({ offset: true })
-      .describe('A date-time anchor to base the recurring period on.'),
-    interval_iso: z
-      .string()
-      .duration()
-      .describe('The unit of time for the interval in ISO8601 format.'),
-  })
-  .describe('Recurring period with an interval and an anchor.')
-
-export const notificationEventV1RecurringPeriodV2Wire = z
-  .strictObject({
-    interval: notificationEventV1RecurringPeriodIntervalWire,
-    anchor: z
-      .string()
-      .datetime({ offset: true })
-      .describe('A date-time anchor to base the recurring period on.'),
-  })
-  .describe('Recurring period with an interval and an anchor.')
-
-export const notificationEventV1FeatureLlmUnitCostWire = z
-  .strictObject({
-    type: z.literal('llm').describe('type.'),
-    provider_property: z
-      .string()
-      .optional()
-
-      .describe(
-        'Meter group-by property that holds the LLM provider. Use this when the meter has a group-by dimension for provider. Mutually exclusive with `provider`.',
-      ),
-    provider: z
-      .string()
-      .optional()
-
-      .describe(
-        'Static LLM provider value (e.g., "openai", "anthropic"). Use this when the feature tracks a single provider. Mutually exclusive with `providerProperty`.',
-      ),
-    model_property: z
-      .string()
-      .optional()
-
-      .describe(
-        'Meter group-by property that holds the model ID. Use this when the meter has a group-by dimension for model. Mutually exclusive with `model`.',
-      ),
-    model: z
-      .string()
-      .optional()
-
-      .describe(
-        'Static model ID value (e.g., "gpt-4", "claude-3-5-sonnet"). Use this when the feature tracks a single model. Mutually exclusive with `modelProperty`.',
-      ),
-    token_type_property: z
-      .string()
-      .optional()
-
-      .describe(
-        'Meter group-by property that holds the token type. Use this when the meter has a group-by dimension for token type. Mutually exclusive with `tokenType`.',
-      ),
-    token_type: z
-      .string()
-      .optional()
-
-      .describe(
-        'Static token type value. Use this when the feature tracks a single token type (e.g., only input tokens). Expected values: input, output, cache_read, reasoning, cache_write, request, response. `request` is an alias for `input`, `response` is an alias for `output`. Mutually exclusive with `tokenTypeProperty`.',
-      ),
-    pricing: notificationEventV1FeatureLlmUnitCostPricingWire.optional(),
-  })
-
-  .describe(
-    'LLM cost lookup configuration. Maps meter group-by dimensions to LLM cost database fields.',
-  )
-
-export const notificationEventV1PriceTierWire = z
-  .strictObject({
-    up_to_amount: notificationEventV1NumericWire.optional(),
-    flat_price: notificationEventV1FlatPriceWire
-      .nullable()
-      .describe('The flat price component of the tier.'),
-    unit_price: notificationEventV1UnitPriceWire
-      .nullable()
-      .describe('The unit price component of the tier.'),
-  })
-
-  .describe(
-    'A price tier. At least one price component is required in each tier.',
-  )
-
-export const notificationEventV1SubscriptionWire = z
-  .strictObject({
-    id: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .describe('A unique identifier for the resource.'),
-    name: z
-      .string()
-      .min(1)
-      .max(256)
-
-      .describe(
-        'Human-readable name for the resource. Between 1 and 256 characters.',
-      ),
-    description: z
-      .string()
-      .max(1024)
-      .optional()
-
-      .describe(
-        'Optional description of the resource. Maximum 1024 characters.',
-      ),
-    metadata: notificationEventV1MetadataWire
-      .nullable()
-      .optional()
-      .describe('Additional metadata for the resource.'),
-    created_at: z
-      .string()
-      .datetime({ offset: true })
-      .describe('Timestamp of when the resource was created.'),
-    updated_at: z
-      .string()
-      .datetime({ offset: true })
-      .describe('Timestamp of when the resource was last updated.'),
-    deleted_at: z
-      .string()
-      .datetime({ offset: true })
-      .optional()
-      .describe('Timestamp of when the resource was permanently deleted.'),
-    active_from: z
-      .string()
-      .datetime({ offset: true })
-      .describe('The cadence start of the resource.'),
-    active_to: z
-      .string()
-      .datetime({ offset: true })
-      .optional()
-      .describe('The cadence end of the resource.'),
-    annotations: notificationEventV1AnnotationsWire.optional(),
-    alignment: notificationEventV1AlignmentWire.optional(),
-    status: notificationEventV1SubscriptionStatusWire,
-    customer_id: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .describe('The customer ID of the subscription.'),
-    plan: notificationEventV1PlanReferenceWire.optional(),
-    currency: notificationEventV1CurrencyCodeWire,
-    cost_basis_mode: notificationEventV1SubscriptionCostBasisModeWire,
-    cost_basis_pins: z
-      .array(notificationEventV1SubscriptionCostBasisPinWire)
-
-      .describe(
-        'Cost bases pinned to custom-currency pairs for this subscription.',
-      ),
-    billing_cadence: z
-      .string()
-      .duration()
-
-      .describe(
-        'The billing cadence for the subscriptions. Defines how often customers are billed using ISO8601 duration format. Examples: "P1M" (monthly), "P3M" (quarterly), "P1Y" (annually).',
-      ),
-    pro_rating_config: notificationEventV1ProRatingConfigWire.optional(),
-    billing_anchor: z
-      .string()
-      .datetime({ offset: true })
-      .describe('The normalizedbilling anchor of the subscription.'),
-    settlement_mode: notificationEventV1BillingSettlementModeWire,
-  })
-  .describe('Subscription is an exact subscription instance.')
+  .describe('The delivery of an event to one channel.')
 
 export const notificationEventV1BillingPartyWire = z
   .strictObject({
@@ -19959,6 +19885,73 @@ export const notificationEventV1BillingInvoiceCustomerExtendedDetailsWire = z
     'BillingInvoiceCustomerExtendedDetails is a collection of fields that are used to extend the billing party details for invoices. These fields contain the OpenMeter specific details for the customer, that are not strictly required for the invoice itself.',
   )
 
+export const notificationEventV1PriceTierWire = z
+  .strictObject({
+    up_to_amount: notificationEventV1NumericWire.optional(),
+    flat_price: notificationEventV1FlatPriceWire
+      .nullable()
+      .describe('The flat price component of the tier.'),
+    unit_price: notificationEventV1UnitPriceWire
+      .nullable()
+      .describe('The unit price component of the tier.'),
+  })
+
+  .describe(
+    'A price tier. At least one price component is required in each tier.',
+  )
+
+export const notificationEventV1FeatureLlmUnitCostWire = z
+  .strictObject({
+    type: z.literal('llm').describe('type.'),
+    provider_property: z
+      .string()
+      .optional()
+
+      .describe(
+        'Meter group-by property that holds the LLM provider. Use this when the meter has a group-by dimension for provider. Mutually exclusive with `provider`.',
+      ),
+    provider: z
+      .string()
+      .optional()
+
+      .describe(
+        'Static LLM provider value (e.g., "openai", "anthropic"). Use this when the feature tracks a single provider. Mutually exclusive with `providerProperty`.',
+      ),
+    model_property: z
+      .string()
+      .optional()
+
+      .describe(
+        'Meter group-by property that holds the model ID. Use this when the meter has a group-by dimension for model. Mutually exclusive with `model`.',
+      ),
+    model: z
+      .string()
+      .optional()
+
+      .describe(
+        'Static model ID value (e.g., "gpt-4", "claude-3-5-sonnet"). Use this when the feature tracks a single model. Mutually exclusive with `modelProperty`.',
+      ),
+    token_type_property: z
+      .string()
+      .optional()
+
+      .describe(
+        'Meter group-by property that holds the token type. Use this when the meter has a group-by dimension for token type. Mutually exclusive with `tokenType`.',
+      ),
+    token_type: z
+      .string()
+      .optional()
+
+      .describe(
+        'Static token type value. Use this when the feature tracks a single token type (e.g., only input tokens). Expected values: input, output, cache_read, reasoning, cache_write, request, response. `request` is an alias for `input`, `response` is an alias for `output`. Mutually exclusive with `tokenTypeProperty`.',
+      ),
+    pricing: notificationEventV1FeatureLlmUnitCostPricingWire.optional(),
+  })
+
+  .describe(
+    'LLM cost lookup configuration. Maps meter group-by dimensions to LLM cost database fields.',
+  )
+
 export const notificationEventV1InvoiceStatusDetailsWire = z
   .strictObject({
     immutable: z.boolean().describe('Is the invoice editable?'),
@@ -19989,6 +19982,30 @@ export const notificationEventV1MarketplaceListingWire = z
   .describe(
     "A marketplace listing. Represent an available app in the app marketplace that can be installed to the organization. Marketplace apps only exist in config so they don't extend the Resource model.",
   )
+
+export const notificationEventV1RecurringPeriodV2Wire = z
+  .strictObject({
+    interval: notificationEventV1RecurringPeriodIntervalWire,
+    anchor: z
+      .string()
+      .datetime({ offset: true })
+      .describe('A date-time anchor to base the recurring period on.'),
+  })
+  .describe('Recurring period with an interval and an anchor.')
+
+export const notificationEventV1RecurringPeriodWire = z
+  .strictObject({
+    interval: notificationEventV1RecurringPeriodIntervalWire,
+    anchor: z
+      .string()
+      .datetime({ offset: true })
+      .describe('A date-time anchor to base the recurring period on.'),
+    interval_iso: z
+      .string()
+      .duration()
+      .describe('The unit of time for the interval in ISO8601 format.'),
+  })
+  .describe('Recurring period with an interval and an anchor.')
 
 export const notificationEventV1BillingWorkflowInvoicingSettingsWire = z
   .strictObject({
@@ -20073,6 +20090,86 @@ export const notificationEventV1PaymentTermDueDateWire = z
   .describe(
     'PaymentTermDueDate defines the terms for payment on a specific date.',
   )
+
+export const notificationEventV1SubscriptionWire = z
+  .strictObject({
+    id: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .describe('A unique identifier for the resource.'),
+    name: z
+      .string()
+      .min(1)
+      .max(256)
+
+      .describe(
+        'Human-readable name for the resource. Between 1 and 256 characters.',
+      ),
+    description: z
+      .string()
+      .max(1024)
+      .optional()
+
+      .describe(
+        'Optional description of the resource. Maximum 1024 characters.',
+      ),
+    metadata: notificationEventV1MetadataWire
+      .nullable()
+      .optional()
+      .describe('Additional metadata for the resource.'),
+    created_at: z
+      .string()
+      .datetime({ offset: true })
+      .describe('Timestamp of when the resource was created.'),
+    updated_at: z
+      .string()
+      .datetime({ offset: true })
+      .describe('Timestamp of when the resource was last updated.'),
+    deleted_at: z
+      .string()
+      .datetime({ offset: true })
+      .optional()
+      .describe('Timestamp of when the resource was permanently deleted.'),
+    active_from: z
+      .string()
+      .datetime({ offset: true })
+      .describe('The cadence start of the resource.'),
+    active_to: z
+      .string()
+      .datetime({ offset: true })
+      .optional()
+      .describe('The cadence end of the resource.'),
+    annotations: notificationEventV1AnnotationsWire.optional(),
+    alignment: notificationEventV1AlignmentWire.optional(),
+    status: notificationEventV1SubscriptionStatusWire,
+    customer_id: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .describe('The customer ID of the subscription.'),
+    plan: notificationEventV1PlanReferenceWire.optional(),
+    currency: notificationEventV1CurrencyCodeWire,
+    cost_basis_mode: notificationEventV1SubscriptionCostBasisModeWire,
+    cost_basis_pins: z
+      .array(notificationEventV1SubscriptionCostBasisPinWire)
+
+      .describe(
+        'Cost bases pinned to custom-currency pairs for this subscription.',
+      ),
+    billing_cadence: z
+      .string()
+      .duration()
+
+      .describe(
+        'The billing cadence for the subscriptions. Defines how often customers are billed using ISO8601 duration format. Examples: "P1M" (monthly), "P3M" (quarterly), "P1Y" (annually).',
+      ),
+    pro_rating_config: notificationEventV1ProRatingConfigWire.optional(),
+    billing_anchor: z
+      .string()
+      .datetime({ offset: true })
+      .describe('The normalizedbilling anchor of the subscription.'),
+    settlement_mode: notificationEventV1BillingSettlementModeWire,
+  })
+  .describe('Subscription is an exact subscription instance.')
 
 export const customerDataWire = z
   .strictObject({
@@ -20967,127 +21064,37 @@ export const notificationRuleRequestWire = z
     "Request body for creating or updating a notification rule. Updates replace the rule's mutable state: omitting `disabled`, `labels`, or `features` resets them to their defaults. The `type` must match the existing rule on update.",
   )
 
-export const notificationEventV1EntitlementMeteredWire = z
+export const notificationEventWire = z
   .strictObject({
-    type: z.literal('metered').describe('type.'),
-    is_soft_limit: z
-      .boolean()
-      .optional()
-
-      .describe(
-        'If softLimit=true the subject can use the feature even if the entitlement is exhausted, hasAccess will always be true.',
-      ),
-    is_unlimited: z
-      .boolean()
-      .optional()
-
-      .describe(
-        'Deprecated, ignored by the backend. Please use isSoftLimit instead; this field will be removed in the future.',
-      ),
-    issue_after_reset: z
-      .number()
-      .nonnegative()
-      .optional()
-
-      .describe(
-        'You can grant usage automatically alongside the entitlement, the example scenario would be creating a starting balance. If an amount is specified here, a grant will be created alongside the entitlement with the specified amount. That grant will have it\'s rollover settings configured in a way that after each reset operation, the balance will return the original amount specified here. Manually creating such a grant would mean having the "amount", "minRolloverAmount", and "maxRolloverAmount" fields all be the same.',
-      ),
-    issue_after_reset_priority: z
-      .number()
-      .int()
-      .gte(1)
-      .lte(255)
-      .optional()
-      .describe('Defines the grant priority for the default grant.'),
-    preserve_overage_at_reset: z
-      .boolean()
-      .optional()
-
-      .describe(
-        'If true, the overage is preserved at reset. If false, the usage is reset to 0.',
-      ),
-    created_at: z
-      .string()
-      .datetime({ offset: true })
-      .describe('Timestamp of when the resource was created.'),
-    updated_at: z
-      .string()
-      .datetime({ offset: true })
-      .describe('Timestamp of when the resource was last updated.'),
-    deleted_at: z
-      .string()
-      .datetime({ offset: true })
-      .optional()
-      .describe('Timestamp of when the resource was permanently deleted.'),
-    metadata: notificationEventV1MetadataWire.optional(),
-    active_from: z
-      .string()
-      .datetime({ offset: true })
-      .describe('The cadence start of the resource.'),
-    active_to: z
-      .string()
-      .datetime({ offset: true })
-      .optional()
-      .describe('The cadence end of the resource.'),
-    annotations: notificationEventV1AnnotationsWire.optional(),
-    id: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .describe('Readonly unique ULID identifier.'),
-    subject_key: z
+    id: ulidWire,
+    event_type: z
       .string()
 
       .describe(
-        'The identifier key unique to the subject. NOTE: Subjects are being deprecated, please use the new customer APIs.',
+        'The canonical type of the event, for example `v1.billing.invoice.created`.',
       ),
-    feature_key: z
-      .string()
-      .min(1)
-      .max(64)
-      .regex(new RegExp('^[a-z0-9]+(?:_[a-z0-9]+)*$'))
-      .describe('The feature the subject is entitled to use.'),
-    feature_id: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .describe('The feature the subject is entitled to use.'),
-    last_reset: z
-      .string()
-      .datetime({ offset: true })
-      .describe('The time the last reset happened.'),
-    current_usage_period: notificationEventV1PeriodWire,
-    measure_usage_from: z
-      .string()
-      .datetime({ offset: true })
+    created_at: dateTimeWire,
+    payload: z
+      .record(z.string(), z.unknown())
 
       .describe(
-        'The time from which usage is measured. If not specified on creation, defaults to entitlement creation time.',
+        'The event payload, delivered to the channels as stored. Its shape is defined by the JSON Schema of the event type.',
       ),
-    usage_period: notificationEventV1RecurringPeriodWire,
+    labels: labelsWire.optional(),
+    rule_snapshot: notificationEventRuleSnapshotWire
+      .nullable()
+
+      .describe(
+        'The rule that generated the event. Null for system and test events.',
+      ),
+    delivery_summary: notificationEventDeliverySummaryWire,
+    delivery_statuses: z
+      .array(notificationEventChannelDeliveryStatusWire)
+      .describe('The delivery of the event to each channel.'),
   })
 
   .describe(
-    'Metered entitlements are useful for many different use cases, from setting up usage based access to implementing complex credit systems. Access is determined based on feature usage using a balance calculation (the "usage allowance" provided by the issued grants is "burnt down" by the usage).',
-  )
-
-export const notificationEventV1BillingWorkflowCollectionAlignmentAnchoredWire =
-  z
-    .strictObject({
-      type: z.literal('anchored').describe('The type of alignment.'),
-      recurring_period: notificationEventV1RecurringPeriodV2Wire,
-    })
-
-    .describe(
-      'BillingWorkflowCollectionAlignmentAnchored specifies the alignment for collecting the pending line items into an invoice.',
-    )
-
-export const notificationEventV1FeatureUnitCostWire = z
-  .discriminatedUnion('type', [
-    notificationEventV1FeatureManualUnitCostWire,
-    notificationEventV1FeatureLlmUnitCostWire,
-  ])
-
-  .describe(
-    'Per-unit cost configuration for a feature. Either a fixed manual amount or a dynamic LLM cost lookup.',
+    'A notification event with the delivery status of every channel it is delivered to.',
   )
 
 export const notificationEventV1TieredPriceWithCommitmentsWire = z
@@ -21108,73 +21115,15 @@ export const notificationEventV1TieredPriceWithCommitmentsWire = z
   })
   .describe('Tiered price with spend commitments.')
 
-export const notificationEventV1CustomerWire = z
-  .strictObject({
-    id: z.string().describe('A unique identifier for the resource.'),
-    name: z
-      .string()
-      .max(256)
+export const notificationEventV1FeatureUnitCostWire = z
+  .discriminatedUnion('type', [
+    notificationEventV1FeatureManualUnitCostWire,
+    notificationEventV1FeatureLlmUnitCostWire,
+  ])
 
-      .describe(
-        'Human-readable name for the resource. Between 1 and 256 characters.',
-      ),
-    description: z
-      .string()
-      .max(1024)
-      .optional()
-
-      .describe(
-        'Optional description of the resource. Maximum 1024 characters.',
-      ),
-    metadata: notificationEventV1MetadataWire
-      .nullable()
-      .optional()
-      .describe('Additional metadata for the resource.'),
-    created_at: z
-      .string()
-      .datetime({ offset: true })
-      .describe('Timestamp of when the resource was created.'),
-    updated_at: z
-      .string()
-      .datetime({ offset: true })
-      .describe('Timestamp of when the resource was last updated.'),
-    deleted_at: z
-      .string()
-      .datetime({ offset: true })
-      .optional()
-      .describe('Timestamp of when the resource was permanently deleted.'),
-    key: z
-      .string()
-      .min(1)
-      .max(256)
-      .optional()
-
-      .describe(
-        'An optional unique key of the customer. Either key or usageAttribution.subjectKeys must be provided. Useful to reference the customer in external systems. For example, your database ID.',
-      ),
-    usage_attribution:
-      notificationEventV1CustomerUsageAttributionWire.optional(),
-    primary_email: z
-      .string()
-      .optional()
-      .describe('The primary email address of the customer.'),
-    currency: notificationEventV1CurrencyCodeWire.optional(),
-    billing_address: notificationEventV1AddressWire.optional(),
-    current_subscription_id: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .optional()
-      .describe('The ID of the Subscription if the customer has one.'),
-    subscriptions: z
-      .array(notificationEventV1SubscriptionWire)
-      .optional()
-
-      .describe(
-        'The subscriptions of the customer. Only with the `subscriptions` expand option.',
-      ),
-    annotations: notificationEventV1AnnotationsWire.optional(),
-  })
-  .describe('A customer object.')
+  .describe(
+    'Per-unit cost configuration for a feature. Either a fixed manual amount or a dynamic LLM cost lookup.',
+  )
 
 export const notificationEventV1StripeAppWire = z
   .strictObject({
@@ -21341,6 +21290,119 @@ export const notificationEventV1CustomInvoicingAppWire = z
     'Custom Invoicing app can be used for interface with any invoicing or payment system. This app provides ways to manipulate invoices and payments, however the integration must rely on Notifications API to get notified about invoice changes.',
   )
 
+export const notificationEventV1BillingWorkflowCollectionAlignmentAnchoredWire =
+  z
+    .strictObject({
+      type: z.literal('anchored').describe('The type of alignment.'),
+      recurring_period: notificationEventV1RecurringPeriodV2Wire,
+    })
+
+    .describe(
+      'BillingWorkflowCollectionAlignmentAnchored specifies the alignment for collecting the pending line items into an invoice.',
+    )
+
+export const notificationEventV1EntitlementMeteredWire = z
+  .strictObject({
+    type: z.literal('metered').describe('type.'),
+    is_soft_limit: z
+      .boolean()
+      .optional()
+
+      .describe(
+        'If softLimit=true the subject can use the feature even if the entitlement is exhausted, hasAccess will always be true.',
+      ),
+    is_unlimited: z
+      .boolean()
+      .optional()
+
+      .describe(
+        'Deprecated, ignored by the backend. Please use isSoftLimit instead; this field will be removed in the future.',
+      ),
+    issue_after_reset: z
+      .number()
+      .nonnegative()
+      .optional()
+
+      .describe(
+        'You can grant usage automatically alongside the entitlement, the example scenario would be creating a starting balance. If an amount is specified here, a grant will be created alongside the entitlement with the specified amount. That grant will have it\'s rollover settings configured in a way that after each reset operation, the balance will return the original amount specified here. Manually creating such a grant would mean having the "amount", "minRolloverAmount", and "maxRolloverAmount" fields all be the same.',
+      ),
+    issue_after_reset_priority: z
+      .number()
+      .int()
+      .gte(1)
+      .lte(255)
+      .optional()
+      .describe('Defines the grant priority for the default grant.'),
+    preserve_overage_at_reset: z
+      .boolean()
+      .optional()
+
+      .describe(
+        'If true, the overage is preserved at reset. If false, the usage is reset to 0.',
+      ),
+    created_at: z
+      .string()
+      .datetime({ offset: true })
+      .describe('Timestamp of when the resource was created.'),
+    updated_at: z
+      .string()
+      .datetime({ offset: true })
+      .describe('Timestamp of when the resource was last updated.'),
+    deleted_at: z
+      .string()
+      .datetime({ offset: true })
+      .optional()
+      .describe('Timestamp of when the resource was permanently deleted.'),
+    metadata: notificationEventV1MetadataWire.optional(),
+    active_from: z
+      .string()
+      .datetime({ offset: true })
+      .describe('The cadence start of the resource.'),
+    active_to: z
+      .string()
+      .datetime({ offset: true })
+      .optional()
+      .describe('The cadence end of the resource.'),
+    annotations: notificationEventV1AnnotationsWire.optional(),
+    id: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .describe('Readonly unique ULID identifier.'),
+    subject_key: z
+      .string()
+
+      .describe(
+        'The identifier key unique to the subject. NOTE: Subjects are being deprecated, please use the new customer APIs.',
+      ),
+    feature_key: z
+      .string()
+      .min(1)
+      .max(64)
+      .regex(new RegExp('^[a-z0-9]+(?:_[a-z0-9]+)*$'))
+      .describe('The feature the subject is entitled to use.'),
+    feature_id: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .describe('The feature the subject is entitled to use.'),
+    last_reset: z
+      .string()
+      .datetime({ offset: true })
+      .describe('The time the last reset happened.'),
+    current_usage_period: notificationEventV1PeriodWire,
+    measure_usage_from: z
+      .string()
+      .datetime({ offset: true })
+
+      .describe(
+        'The time from which usage is measured. If not specified on creation, defaults to entitlement creation time.',
+      ),
+    usage_period: notificationEventV1RecurringPeriodWire,
+  })
+
+  .describe(
+    'Metered entitlements are useful for many different use cases, from setting up usage based access to implementing complex credit systems. Access is determined based on feature usage using a balance calculation (the "usage allowance" provided by the issued grants is "burnt down" by the usage).',
+  )
+
 export const notificationEventV1InvoiceLineAmountDiscountWire = z
   .strictObject({
     created_at: z
@@ -21429,6 +21491,74 @@ export const notificationEventV1PaymentTermsWire = z
     notificationEventV1PaymentTermDueDateWire,
   ])
   .describe('PaymentTerms defines the terms for payment.')
+
+export const notificationEventV1CustomerWire = z
+  .strictObject({
+    id: z.string().describe('A unique identifier for the resource.'),
+    name: z
+      .string()
+      .max(256)
+
+      .describe(
+        'Human-readable name for the resource. Between 1 and 256 characters.',
+      ),
+    description: z
+      .string()
+      .max(1024)
+      .optional()
+
+      .describe(
+        'Optional description of the resource. Maximum 1024 characters.',
+      ),
+    metadata: notificationEventV1MetadataWire
+      .nullable()
+      .optional()
+      .describe('Additional metadata for the resource.'),
+    created_at: z
+      .string()
+      .datetime({ offset: true })
+      .describe('Timestamp of when the resource was created.'),
+    updated_at: z
+      .string()
+      .datetime({ offset: true })
+      .describe('Timestamp of when the resource was last updated.'),
+    deleted_at: z
+      .string()
+      .datetime({ offset: true })
+      .optional()
+      .describe('Timestamp of when the resource was permanently deleted.'),
+    key: z
+      .string()
+      .min(1)
+      .max(256)
+      .optional()
+
+      .describe(
+        'An optional unique key of the customer. Either key or usageAttribution.subjectKeys must be provided. Useful to reference the customer in external systems. For example, your database ID.',
+      ),
+    usage_attribution:
+      notificationEventV1CustomerUsageAttributionWire.optional(),
+    primary_email: z
+      .string()
+      .optional()
+      .describe('The primary email address of the customer.'),
+    currency: notificationEventV1CurrencyCodeWire.optional(),
+    billing_address: notificationEventV1AddressWire.optional(),
+    current_subscription_id: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .optional()
+      .describe('The ID of the Subscription if the customer has one.'),
+    subscriptions: z
+      .array(notificationEventV1SubscriptionWire)
+      .optional()
+
+      .describe(
+        'The subscriptions of the customer. Only with the `subscriptions` expand option.',
+      ),
+    annotations: notificationEventV1AnnotationsWire.optional(),
+  })
+  .describe('A customer object.')
 
 export const priceWire = z
   .discriminatedUnion('type', [
@@ -21790,15 +21920,15 @@ export const notificationRulePagePaginatedResponseWire = z
   })
   .describe('Page paginated response.')
 
-export const notificationEventV1BillingWorkflowCollectionAlignmentWire = z
+export const notificationEventV1RateCardUsageBasedPriceWire = z
   .discriminatedUnion('type', [
-    notificationEventV1BillingWorkflowCollectionAlignmentSubscriptionWire,
-    notificationEventV1BillingWorkflowCollectionAlignmentAnchoredWire,
+    notificationEventV1FlatPriceWithPaymentTermWire,
+    notificationEventV1UnitPriceWithCommitmentsWire,
+    notificationEventV1TieredPriceWithCommitmentsWire,
+    notificationEventV1DynamicPriceWithCommitmentsWire,
+    notificationEventV1PackagePriceWithCommitmentsWire,
   ])
-
-  .describe(
-    'The alignment for collecting the pending line items into an invoice. Defaults to subscription, which means that we are to create a new invoice every time the a subscription period starts (for in advance items) or ends (for in arrears items).',
-  )
+  .describe('The price of the usage based rate card.')
 
 export const notificationEventV1FeatureWire = z
   .strictObject({
@@ -21864,16 +21994,6 @@ export const notificationEventV1FeatureWire = z
     'Represents a feature that can be enabled or disabled for a plan. Used both for product catalog and entitlements.',
   )
 
-export const notificationEventV1RateCardUsageBasedPriceWire = z
-  .discriminatedUnion('type', [
-    notificationEventV1FlatPriceWithPaymentTermWire,
-    notificationEventV1UnitPriceWithCommitmentsWire,
-    notificationEventV1TieredPriceWithCommitmentsWire,
-    notificationEventV1DynamicPriceWithCommitmentsWire,
-    notificationEventV1PackagePriceWithCommitmentsWire,
-  ])
-  .describe('The price of the usage based rate card.')
-
 export const notificationEventV1AppWire = z
   .discriminatedUnion('type', [
     notificationEventV1StripeAppWire,
@@ -21881,6 +22001,16 @@ export const notificationEventV1AppWire = z
     notificationEventV1CustomInvoicingAppWire,
   ])
   .describe('App. One of: stripe')
+
+export const notificationEventV1BillingWorkflowCollectionAlignmentWire = z
+  .discriminatedUnion('type', [
+    notificationEventV1BillingWorkflowCollectionAlignmentSubscriptionWire,
+    notificationEventV1BillingWorkflowCollectionAlignmentAnchoredWire,
+  ])
+
+  .describe(
+    'The alignment for collecting the pending line items into an invoice. Defaults to subscription, which means that we are to create a new invoice every time the a subscription period starts (for in advance items) or ends (for in arrears items).',
+  )
 
 export const notificationEventV1InvoiceLineDiscountsWire = z
   .strictObject({
@@ -22076,74 +22206,6 @@ export const profileAppsWire = z
   })
   .describe('Applications used by a billing profile.')
 
-export const notificationEventV1BillingWorkflowCollectionSettingsWire = z
-  .strictObject({
-    alignment:
-      notificationEventV1BillingWorkflowCollectionAlignmentWire.optional(),
-    interval: z
-      .string()
-      .optional()
-
-      .describe(
-        'This grace period can be used to delay the collection of the pending line items specified in alignment. This is useful, in case of multiple subscriptions having slightly different billing periods.',
-      ),
-  })
-
-  .describe(
-    'Workflow collection specifies how to collect the pending line items for an invoice',
-  )
-
-export const entitlementBalanceThresholdTriggeredV1PayloadWire = z
-  .strictObject({
-    entitlement: notificationEventV1EntitlementMeteredWire,
-    feature: notificationEventV1FeatureWire,
-    subject: notificationEventV1SubjectWire,
-    value: notificationEventV1EntitlementValueWire,
-    customer: notificationEventV1CustomerWire.optional(),
-    threshold: notificationEventV1RuleBalanceThresholdValueWire,
-  })
-
-  .describe(
-    "A metered entitlement's balance crossed one of the thresholds configured on the Rule. The payload carries the entitlement, its feature, subject, customer and value, and the threshold that was crossed. Legacy name: `entitlements.balance.threshold`.",
-  )
-
-export const entitlementUsagePeriodResetV1PayloadWire = z
-  .strictObject({
-    entitlement: notificationEventV1EntitlementMeteredWire,
-    feature: notificationEventV1FeatureWire,
-    subject: notificationEventV1SubjectWire,
-    value: notificationEventV1EntitlementValueWire,
-    customer: notificationEventV1CustomerWire.optional(),
-  })
-
-  .describe(
-    "A metered entitlement's usage period was reset. The payload carries the entitlement, its feature, subject, customer and value. Legacy name: `entitlements.reset`.",
-  )
-
-export const notificationEventV1BalanceThresholdPayloadDataWire = z
-  .strictObject({
-    entitlement: notificationEventV1EntitlementMeteredWire,
-    feature: notificationEventV1FeatureWire,
-    subject: notificationEventV1SubjectWire,
-    value: notificationEventV1EntitlementValueWire,
-    customer: notificationEventV1CustomerWire.optional(),
-    threshold: notificationEventV1RuleBalanceThresholdValueWire,
-  })
-
-  .describe(
-    'Data of the payload for notification event with `entitlements.balance.threshold` type.',
-  )
-
-export const notificationEventV1EntitlementValuePayloadBaseWire = z
-  .strictObject({
-    entitlement: notificationEventV1EntitlementMeteredWire,
-    feature: notificationEventV1FeatureWire,
-    subject: notificationEventV1SubjectWire,
-    value: notificationEventV1EntitlementValueWire,
-    customer: notificationEventV1CustomerWire.optional(),
-  })
-  .describe('Base data for any payload with entitlement entitlement value.')
-
 export const notificationEventV1InvoiceUsageBasedRateCardWire = z
   .strictObject({
     feature_key: z
@@ -22167,6 +22229,57 @@ export const notificationEventV1InvoiceUsageBasedRateCardWire = z
     'InvoiceUsageBasedRateCard represents the rate card (intent) for an usage-based line.',
   )
 
+export const notificationEventV1BalanceThresholdPayloadDataWire = z
+  .strictObject({
+    entitlement: notificationEventV1EntitlementMeteredWire,
+    feature: notificationEventV1FeatureWire,
+    subject: notificationEventV1SubjectWire,
+    value: notificationEventV1EntitlementValueWire,
+    customer: notificationEventV1CustomerWire.optional(),
+    threshold: notificationEventV1RuleBalanceThresholdValueWire,
+  })
+
+  .describe(
+    'Data of the payload for notification event with `entitlements.balance.threshold` type.',
+  )
+
+export const entitlementBalanceThresholdTriggeredV1PayloadWire = z
+  .strictObject({
+    entitlement: notificationEventV1EntitlementMeteredWire,
+    feature: notificationEventV1FeatureWire,
+    subject: notificationEventV1SubjectWire,
+    value: notificationEventV1EntitlementValueWire,
+    customer: notificationEventV1CustomerWire.optional(),
+    threshold: notificationEventV1RuleBalanceThresholdValueWire,
+  })
+
+  .describe(
+    "A metered entitlement's balance crossed one of the thresholds configured on the Rule. The payload carries the entitlement, its feature, subject, customer and value, and the threshold that was crossed. Legacy name: `entitlements.balance.threshold`.",
+  )
+
+export const notificationEventV1EntitlementValuePayloadBaseWire = z
+  .strictObject({
+    entitlement: notificationEventV1EntitlementMeteredWire,
+    feature: notificationEventV1FeatureWire,
+    subject: notificationEventV1SubjectWire,
+    value: notificationEventV1EntitlementValueWire,
+    customer: notificationEventV1CustomerWire.optional(),
+  })
+  .describe('Base data for any payload with entitlement entitlement value.')
+
+export const entitlementUsagePeriodResetV1PayloadWire = z
+  .strictObject({
+    entitlement: notificationEventV1EntitlementMeteredWire,
+    feature: notificationEventV1FeatureWire,
+    subject: notificationEventV1SubjectWire,
+    value: notificationEventV1EntitlementValueWire,
+    customer: notificationEventV1CustomerWire.optional(),
+  })
+
+  .describe(
+    "A metered entitlement's usage period was reset. The payload carries the entitlement, its feature, subject, customer and value. Legacy name: `entitlements.reset`.",
+  )
+
 export const notificationEventV1BillingProfileAppsWire = z
   .strictObject({
     tax: notificationEventV1AppWire
@@ -22182,6 +22295,23 @@ export const notificationEventV1BillingProfileAppsWire = z
 
   .describe(
     'BillingProfileApps represents the applications used by a billing profile',
+  )
+
+export const notificationEventV1BillingWorkflowCollectionSettingsWire = z
+  .strictObject({
+    alignment:
+      notificationEventV1BillingWorkflowCollectionAlignmentWire.optional(),
+    interval: z
+      .string()
+      .optional()
+
+      .describe(
+        'This grace period can be used to delay the collection of the pending line items specified in alignment. This is useful, in case of multiple subscriptions having slightly different billing periods.',
+      ),
+  })
+
+  .describe(
+    'Workflow collection specifies how to collect the pending line items for an invoice',
   )
 
 export const notificationEventV1InvoiceDetailedLineWire = z
@@ -22615,26 +22745,6 @@ export const notificationEventV1BillingWorkflowWire = z
     tax: notificationEventV1BillingWorkflowTaxSettingsWire.optional(),
   })
   .describe('BillingWorkflow represents the settings for a billing workflow.')
-
-export const notificationEventBalanceThresholdPayloadWire = z
-  .strictObject({
-    id: ulidWire,
-    type: z
-      .literal('entitlements.balance.threshold')
-      .describe('The type of the event.'),
-    timestamp: dateTimeWire,
-    data: entitlementBalanceThresholdTriggeredV1PayloadWire,
-  })
-  .describe('A balance threshold notification event payload.')
-
-export const notificationEventResetPayloadWire = z
-  .strictObject({
-    id: ulidWire,
-    type: z.literal('entitlements.reset').describe('The type of the event.'),
-    timestamp: dateTimeWire,
-    data: entitlementUsagePeriodResetV1PayloadWire,
-  })
-  .describe('An entitlement reset notification event payload.')
 
 export const notificationEventV1InvoiceLineWire = z
   .strictObject({
@@ -23267,6 +23377,117 @@ export const updateInvoiceStandardRequestWire = z
   })
   .describe('InvoiceStandard update request.')
 
+export const notificationEventV1InvoiceWire = z
+  .strictObject({
+    id: z
+      .string()
+      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
+      .describe('A unique identifier for the resource.'),
+    description: z
+      .string()
+      .max(1024)
+      .optional()
+
+      .describe(
+        'Optional description of the resource. Maximum 1024 characters.',
+      ),
+    metadata: notificationEventV1MetadataWire
+      .nullable()
+      .optional()
+      .describe('Additional metadata for the resource.'),
+    created_at: z
+      .string()
+      .datetime({ offset: true })
+      .describe('Timestamp of when the resource was created.'),
+    updated_at: z
+      .string()
+      .datetime({ offset: true })
+      .describe('Timestamp of when the resource was last updated.'),
+    deleted_at: z
+      .string()
+      .datetime({ offset: true })
+      .optional()
+      .describe('Timestamp of when the resource was permanently deleted.'),
+    type: notificationEventV1InvoiceTypeWire,
+    supplier: notificationEventV1BillingPartyWire,
+    customer: notificationEventV1BillingInvoiceCustomerExtendedDetailsWire,
+    number: notificationEventV1InvoiceNumberWire,
+    currency: notificationEventV1CurrencyCodeWire,
+    preceding: z
+      .array(notificationEventV1InvoiceDocumentRefWire)
+      .optional()
+
+      .describe(
+        'Key information regarding previous invoices and potentially details as to why they were corrected.',
+      ),
+    totals: notificationEventV1InvoiceTotalsWire,
+    status: notificationEventV1InvoiceStatusWire,
+    status_details: notificationEventV1InvoiceStatusDetailsWire,
+    issued_at: z
+      .string()
+      .datetime({ offset: true })
+      .optional()
+
+      .describe(
+        'The time the invoice was issued. Depending on the status of the invoice this can mean multiple things: - draft, gathering: The time the invoice will be issued based on the workflow settings. - issued: The time the invoice was issued.',
+      ),
+    draft_until: z
+      .string()
+      .datetime({ offset: true })
+      .optional()
+
+      .describe(
+        'The time until the invoice is in draft status. On draft invoice creation it is calculated from the workflow settings. If manual approval is required, the draftUntil time is set.',
+      ),
+    quantity_snapshoted_at: z
+      .string()
+      .datetime({ offset: true })
+      .optional()
+
+      .describe(
+        'The time when the quantity snapshots on the invoice lines were taken.',
+      ),
+    collection_at: z
+      .string()
+      .datetime({ offset: true })
+      .optional()
+      .describe('The time when the invoice will be/has been collected.'),
+    due_at: z
+      .string()
+      .datetime({ offset: true })
+      .optional()
+      .describe('Due time of the fulfillment of the invoice (if available).'),
+    period: notificationEventV1PeriodWire.optional(),
+    voided_at: z
+      .string()
+      .datetime({ offset: true })
+      .optional()
+
+      .describe(
+        'The time the invoice was voided. If the invoice was voided, this field will be set to the time the invoice was voided.',
+      ),
+    sent_to_customer_at: z
+      .string()
+      .datetime({ offset: true })
+      .optional()
+      .describe('The time the invoice was sent to customer.'),
+    workflow: notificationEventV1InvoiceWorkflowSettingsWire,
+    lines: z
+      .array(notificationEventV1InvoiceLineWire)
+      .optional()
+
+      .describe(
+        'List of invoice lines representing each of the items sold to the customer.',
+      ),
+    payment: notificationEventV1InvoicePaymentTermsWire.optional(),
+    validation_issues: z
+      .array(notificationEventV1ValidationIssueWire)
+      .optional()
+      .describe('Validation issues reported by the invoice workflow.'),
+    external_ids: notificationEventV1InvoiceAppExternalIdsWire.optional(),
+  })
+  .describe('Invoice represents an invoice in the system.')
+
 export const invoiceCreatedV1PayloadWire = z
   .strictObject({
     id: z
@@ -23495,117 +23716,6 @@ export const invoiceUpdatedV1PayloadWire = z
     'An invoice was updated. The payload is the invoice after the update. Legacy name: `invoice.updated`.',
   )
 
-export const notificationEventV1InvoiceWire = z
-  .strictObject({
-    id: z
-      .string()
-      .regex(new RegExp('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$'))
-      .describe('A unique identifier for the resource.'),
-    description: z
-      .string()
-      .max(1024)
-      .optional()
-
-      .describe(
-        'Optional description of the resource. Maximum 1024 characters.',
-      ),
-    metadata: notificationEventV1MetadataWire
-      .nullable()
-      .optional()
-      .describe('Additional metadata for the resource.'),
-    created_at: z
-      .string()
-      .datetime({ offset: true })
-      .describe('Timestamp of when the resource was created.'),
-    updated_at: z
-      .string()
-      .datetime({ offset: true })
-      .describe('Timestamp of when the resource was last updated.'),
-    deleted_at: z
-      .string()
-      .datetime({ offset: true })
-      .optional()
-      .describe('Timestamp of when the resource was permanently deleted.'),
-    type: notificationEventV1InvoiceTypeWire,
-    supplier: notificationEventV1BillingPartyWire,
-    customer: notificationEventV1BillingInvoiceCustomerExtendedDetailsWire,
-    number: notificationEventV1InvoiceNumberWire,
-    currency: notificationEventV1CurrencyCodeWire,
-    preceding: z
-      .array(notificationEventV1InvoiceDocumentRefWire)
-      .optional()
-
-      .describe(
-        'Key information regarding previous invoices and potentially details as to why they were corrected.',
-      ),
-    totals: notificationEventV1InvoiceTotalsWire,
-    status: notificationEventV1InvoiceStatusWire,
-    status_details: notificationEventV1InvoiceStatusDetailsWire,
-    issued_at: z
-      .string()
-      .datetime({ offset: true })
-      .optional()
-
-      .describe(
-        'The time the invoice was issued. Depending on the status of the invoice this can mean multiple things: - draft, gathering: The time the invoice will be issued based on the workflow settings. - issued: The time the invoice was issued.',
-      ),
-    draft_until: z
-      .string()
-      .datetime({ offset: true })
-      .optional()
-
-      .describe(
-        'The time until the invoice is in draft status. On draft invoice creation it is calculated from the workflow settings. If manual approval is required, the draftUntil time is set.',
-      ),
-    quantity_snapshoted_at: z
-      .string()
-      .datetime({ offset: true })
-      .optional()
-
-      .describe(
-        'The time when the quantity snapshots on the invoice lines were taken.',
-      ),
-    collection_at: z
-      .string()
-      .datetime({ offset: true })
-      .optional()
-      .describe('The time when the invoice will be/has been collected.'),
-    due_at: z
-      .string()
-      .datetime({ offset: true })
-      .optional()
-      .describe('Due time of the fulfillment of the invoice (if available).'),
-    period: notificationEventV1PeriodWire.optional(),
-    voided_at: z
-      .string()
-      .datetime({ offset: true })
-      .optional()
-
-      .describe(
-        'The time the invoice was voided. If the invoice was voided, this field will be set to the time the invoice was voided.',
-      ),
-    sent_to_customer_at: z
-      .string()
-      .datetime({ offset: true })
-      .optional()
-      .describe('The time the invoice was sent to customer.'),
-    workflow: notificationEventV1InvoiceWorkflowSettingsWire,
-    lines: z
-      .array(notificationEventV1InvoiceLineWire)
-      .optional()
-
-      .describe(
-        'List of invoice lines representing each of the items sold to the customer.',
-      ),
-    payment: notificationEventV1InvoicePaymentTermsWire.optional(),
-    validation_issues: z
-      .array(notificationEventV1ValidationIssueWire)
-      .optional()
-      .describe('Validation issues reported by the invoice workflow.'),
-    external_ids: notificationEventV1InvoiceAppExternalIdsWire.optional(),
-  })
-  .describe('Invoice represents an invoice in the system.')
-
 export const subscriptionOrReferenceWire = z
   .union([subscriptionWire, subscriptionReferenceWire])
   .describe('Subscription or reference.')
@@ -23641,24 +23751,6 @@ export const invoiceWire = z
 export const updateInvoiceRequestWire = z
   .discriminatedUnion('type', [updateInvoiceStandardRequestWire])
   .describe('UpdateInvoiceRequest update request.')
-
-export const notificationEventInvoiceCreatedPayloadWire = z
-  .strictObject({
-    id: ulidWire,
-    type: z.literal('invoice.created').describe('The type of the event.'),
-    timestamp: dateTimeWire,
-    data: invoiceCreatedV1PayloadWire,
-  })
-  .describe('An invoice created notification event payload.')
-
-export const notificationEventInvoiceUpdatedPayloadWire = z
-  .strictObject({
-    id: ulidWire,
-    type: z.literal('invoice.updated').describe('The type of the event.'),
-    timestamp: dateTimeWire,
-    data: invoiceUpdatedV1PayloadWire,
-  })
-  .describe('An invoice updated notification event payload.')
 
 export const chargeFlatFeeWire = z
   .strictObject({
@@ -23795,51 +23887,13 @@ export const invoicePagePaginatedResponseWire = z
   })
   .describe('Page paginated response.')
 
-export const notificationEventPayloadWire = z
-  .discriminatedUnion('type', [
-    notificationEventBalanceThresholdPayloadWire,
-    notificationEventResetPayloadWire,
-    notificationEventInvoiceCreatedPayloadWire,
-    notificationEventInvoiceUpdatedPayloadWire,
-  ])
-
-  .describe(
-    'The payload delivered to the channels, discriminated by the event type.',
-  )
-
 export const chargeWire = z
   .discriminatedUnion('type', [chargeFlatFeeWire, chargeUsageBasedWire])
   .describe('Customer charge.')
 
-export const notificationEventWire = z
-  .strictObject({
-    id: ulidWire,
-    type: notificationEventTypeWire,
-    created_at: dateTimeWire,
-    rule: notificationRuleReferenceWire,
-    delivery_status: z
-      .array(notificationEventDeliveryStatusWire)
-
-      .describe(
-        'The delivery status of the event, one entry per channel of the rule.',
-      ),
-    payload: notificationEventPayloadWire,
-  })
-
-  .describe(
-    'A notification event records that a notification rule fired and tracks the delivery of its payload to each channel of the rule. Events are created by the system and cannot be modified.',
-  )
-
 export const chargePagePaginatedResponseWire = z
   .strictObject({
     data: z.array(chargeWire),
-    meta: paginatedMetaWire,
-  })
-  .describe('Page paginated response.')
-
-export const notificationEventPagePaginatedResponseWire = z
-  .strictObject({
-    data: z.array(notificationEventWire),
     meta: paginatedMetaWire,
   })
   .describe('Page paginated response.')
@@ -25554,44 +25608,21 @@ export const deleteBillingNotificationRulePathParamsWire = z.object({
   notificationRuleId: ulidWire,
 })
 
-export const testBillingNotificationRulePathParamsWire = z.object({
-  notificationRuleId: ulidWire,
-})
-
-export const testBillingNotificationRuleResponseWire = notificationEventWire
-
 export const listBillingNotificationEventsQueryParamsWire = z.object({
-  page: z
-    .strictObject({
-      size: z.coerce
-        .number()
-        .int()
-        .gte(1)
-        .lte(1000)
-        .optional()
-        .describe('The number of items to include per page.'),
-      number: z.coerce
-        .number()
-        .int()
-        .gte(1)
-        .optional()
-        .describe('The page number.'),
-    })
-    .optional()
-    .describe('Determines which page of the collection to retrieve.'),
+  page: cursorPaginationQueryPageWire.optional(),
   sort: z
     .string()
     .optional()
 
     .describe(
-      'Sort notification events returned in the response. Supported sort attributes are: - `created_at` (default) - `id` - `type` The `asc` suffix is optional as the default sort order is ascending. The `desc` suffix is used to specify a descending order. Without a `sort` parameter, events are returned newest first.',
+      'Sort notification events returned in the response. The only supported sort attribute is `created_at`; any other attribute is rejected with `400`. Results are ordered by `created_at`, then by `id` in the same direction, so the order is stable across pages. Without `sort`, notification events are returned newest first (`created_at desc`). With `sort=created_at`, the order is ascending unless the `desc` suffix is given, for example `sort=created_at desc`. Cursors are relative to the requested order: send them back with the same `sort`.',
     ),
   filter: listNotificationEventsParamsFilterWire.optional(),
 })
 
 export const listBillingNotificationEventsResponseWire = z.strictObject({
-  data: z.array(notificationEventWire),
-  meta: paginatedMetaWire,
+  data: z.array(notificationEventSummaryWire),
+  meta: cursorMetaWire,
 })
 
 export const getBillingNotificationEventPathParamsWire = z.object({
@@ -25628,3 +25659,15 @@ export const getBillingNotificationEventTypePathParamsWire = z.object({
 
 export const getBillingNotificationEventTypeResponseWire =
   notificationEventTypeDefinitionWire
+
+export const testBillingNotificationEventTypePathParamsWire = z.object({
+  notificationEventType: z.coerce
+    .string()
+
+    .describe(
+      'The canonical event type, for example `v1.billing.invoice.created`.',
+    ),
+})
+
+export const testBillingNotificationEventTypeResponseWire =
+  notificationEventWire

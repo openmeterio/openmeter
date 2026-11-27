@@ -80,7 +80,7 @@ func TestWebhookErrorResponses(t *testing.T) {
 			name:   "v3 delete rule",
 			method: http.MethodDelete,
 			handler: func(service notification.Service) http.Handler {
-				return rules.New(resolveNamespace, service, nil, nil).DeleteNotificationRule().With(resourceID)
+				return rules.New(resolveNamespace, service).DeleteNotificationRule().With(resourceID)
 			},
 		},
 	}

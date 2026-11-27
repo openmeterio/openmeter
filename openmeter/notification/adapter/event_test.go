@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -16,7 +17,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	apievents "github.com/openmeterio/openmeter/api/v3/handlers/notification/events"
 	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
 	"github.com/openmeterio/openmeter/openmeter/notification"
 	notificationadapter "github.com/openmeterio/openmeter/openmeter/notification/adapter"
@@ -1894,7 +1894,7 @@ func TestListEvents_MixedTypeSpellingsAcrossPages(t *testing.T) {
 
 func TestEventPayloadDualReader(t *testing.T) {
 	env := newEventTestEnv(t)
-	fixturesJSON, err := os.ReadFile("../../../api/v3/handlers/notification/events/testdata/legacy_payloads.json")
+	fixturesJSON, err := os.ReadFile("testdata/legacy_payloads.json")
 	require.NoError(t, err)
 
 	var fixtures map[string]json.RawMessage
@@ -1967,16 +1967,7 @@ func TestEventPayloadDualReader(t *testing.T) {
 					wantV1, err := httpdriver.FromEvent(*expected)
 					require.NoError(t, err)
 
-					wantV3, err := apievents.ToAPIBillingNotificationEvent(*expected)
-					require.NoError(t, err)
-
-					wireJSON, err := json.Marshal(wantV3.Payload)
-					require.NoError(t, err)
-
-					var wire struct {
-						Data json.RawMessage `json:"data"`
-					}
-					require.NoError(t, json.Unmarshal(wireJSON, &wire))
+					canonical := toCanonicalPayload(t, wantV1)
 
 					for _, storage := range []struct {
 						name    string
@@ -1988,7 +1979,7 @@ func TestEventPayloadDualReader(t *testing.T) {
 						},
 						{
 							name:    "canonical bare payload",
-							payload: wire.Data,
+							payload: canonical,
 						},
 					} {
 						t.Run(storage.name, func(t *testing.T) {
@@ -2002,24 +1993,14 @@ func TestEventPayloadDualReader(t *testing.T) {
 							gotV1, err := httpdriver.FromEvent(*got)
 							require.NoError(t, err)
 
-							gotV3, err := apievents.ToAPIBillingNotificationEvent(*got)
-							require.NoError(t, err)
-
-							// Then both APIs and the webhook mapper retain the same content and Event metadata.
+							// Then the V1 API and the webhook mapper retain the same content and Event metadata.
 							wantV1JSON, err := json.Marshal(wantV1)
 							require.NoError(t, err)
 
 							gotV1JSON, err := json.Marshal(gotV1)
 							require.NoError(t, err)
 
-							wantV3JSON, err := json.Marshal(wantV3)
-							require.NoError(t, err)
-
-							gotV3JSON, err := json.Marshal(gotV3)
-							require.NoError(t, err)
-
 							assert.JSONEq(t, string(wantV1JSON), string(gotV1JSON))
-							assert.JSONEq(t, string(wantV3JSON), string(gotV3JSON))
 
 							row, err := env.db.NotificationEvent.Get(t.Context(), created.ID)
 							require.NoError(t, err)
@@ -2031,4 +2012,84 @@ func TestEventPayloadDualReader(t *testing.T) {
 			}
 		})
 	}
+}
+
+// toCanonicalPayload builds the snake_case bare payload that canonical storage holds,
+// from the V1 wire Event. Keys of metadata, annotations and group-by filters are user
+// data, so they keep their case; advanced group-by filter values are still models.
+func toCanonicalPayload(t *testing.T, event any) json.RawMessage {
+	t.Helper()
+
+	body, err := json.Marshal(event)
+	require.NoError(t, err)
+
+	decoder := json.NewDecoder(strings.NewReader(string(body)))
+	// Keep numbers as written, float64 would round large or precise values.
+	decoder.UseNumber()
+
+	var wire struct {
+		Payload struct {
+			Data any `json:"data"`
+		} `json:"payload"`
+	}
+	require.NoError(t, decoder.Decode(&wire))
+
+	canonical, err := json.Marshal(toSnakeCaseKeys(wire.Payload.Data))
+	require.NoError(t, err)
+
+	return canonical
+}
+
+func toSnakeCaseKeys(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for key, value := range v {
+			switch key {
+			case "metadata", "annotations", "meterGroupByFilters":
+				out[toSnakeCase(key)] = value
+			case "advancedMeterGroupByFilters":
+				filters, ok := value.(map[string]any)
+				if !ok {
+					out[toSnakeCase(key)] = value
+
+					continue
+				}
+
+				mapped := make(map[string]any, len(filters))
+				for filterKey, filter := range filters {
+					mapped[filterKey] = toSnakeCaseKeys(filter)
+				}
+
+				out[toSnakeCase(key)] = mapped
+			default:
+				out[toSnakeCase(key)] = toSnakeCaseKeys(value)
+			}
+		}
+
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = toSnakeCaseKeys(item)
+		}
+
+		return out
+	default:
+		return v
+	}
+}
+
+var (
+	snakeCaseAcronymBoundary = regexp.MustCompile(`([A-Z]+)([A-Z][a-z])`)
+	snakeCaseWordBoundary    = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+)
+
+// toSnakeCase matches the renaming used for the v3 models, for example maskedAPIKey
+// becomes masked_api_key.
+func toSnakeCase(name string) string {
+	name = snakeCaseAcronymBoundary.ReplaceAllString(name, "${1}_${2}")
+	name = snakeCaseWordBoundary.ReplaceAllString(name, "${1}_${2}")
+
+	return strings.ToLower(name)
 }

@@ -1,68 +1,174 @@
 package events
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
 	"fmt"
-	"regexp"
-	"strings"
 
-	"github.com/samber/lo"
+	"github.com/oapi-codegen/nullable"
 
 	apiv1models "github.com/openmeterio/openmeter/api/models"
-	"github.com/openmeterio/openmeter/api/v3/apierrors"
+	"github.com/openmeterio/openmeter/api/v3/labels"
 	apiv3models "github.com/openmeterio/openmeter/api/v3/models"
-	"github.com/openmeterio/openmeter/openmeter/notification"
-	"github.com/openmeterio/openmeter/openmeter/notification/httpdriver"
-	"github.com/openmeterio/openmeter/pkg/models"
+	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
+	"github.com/openmeterio/openmeter/pkg/jsonx"
 )
 
-// The allow-list matches the orderings the adapter can apply; anything else would
-// silently fall through to order-by-id.
-func FromAPIEventSortField(ctx context.Context, field string) (notification.OrderBy, error) {
-	switch field {
-	case "id":
-		return notification.OrderByID, nil
-	case "type":
-		return notification.OrderByType, nil
-	case "created_at":
-		return notification.OrderByCreatedAt, nil
-	default:
-		return "", apierrors.NewUnsupportedSortFieldError(ctx, field, "id", "type", "created_at")
+func ToAPIBillingNotificationEventSummary(e v4.EventWithDeliverySummary) (apiv3models.BillingNotificationEventSummary, error) {
+	payload, err := jsonx.Object(e.Payload)
+	if err != nil {
+		return apiv3models.BillingNotificationEventSummary{}, fmt.Errorf("payload of notification event %s: %w", e.ID, err)
 	}
+
+	if payload == nil {
+		payload = map[string]any{}
+	}
+
+	ruleSnapshot := nullable.NewNullNullable[apiv3models.BillingNotificationEventRuleSnapshot]()
+
+	if e.RuleSnapshot != nil {
+		snapshot, err := toAPIBillingNotificationEventRuleSnapshot(*e.RuleSnapshot)
+		if err != nil {
+			return apiv3models.BillingNotificationEventSummary{}, fmt.Errorf("rule snapshot of notification event %s: %w", e.ID, err)
+		}
+
+		ruleSnapshot = nullable.NewNullableWithValue(snapshot)
+	}
+
+	return apiv3models.BillingNotificationEventSummary{
+		Id:           e.ID,
+		EventType:    e.EventType.String(),
+		CreatedAt:    e.CreatedAt,
+		Payload:      payload,
+		Labels:       labels.FromMetadataAnnotations(nil, e.Annotations),
+		RuleSnapshot: ruleSnapshot,
+		DeliverySummary: apiv3models.BillingNotificationEventDeliverySummary{
+			Pending:   int32(e.DeliverySummary.Pending),
+			Sending:   int32(e.DeliverySummary.Sending),
+			Resending: int32(e.DeliverySummary.Resending),
+			Success:   int32(e.DeliverySummary.Success),
+			Failed:    int32(e.DeliverySummary.Failed),
+		},
+	}, nil
 }
 
-// The v3 wire value is lowercase ("failed") while the column keeps the uppercase value
-// written by v1 ("FAILED").
-func FromAPIBillingNotificationEventDeliveryState(v apiv3models.BillingNotificationEventDeliveryState) (notification.EventDeliveryStatusState, error) {
-	switch v {
-	case apiv3models.BillingNotificationEventDeliveryStateSuccess:
-		return notification.EventDeliveryStatusStateSuccess, nil
-	case apiv3models.BillingNotificationEventDeliveryStateFailed:
-		return notification.EventDeliveryStatusStateFailed, nil
-	case apiv3models.BillingNotificationEventDeliveryStateSending:
-		return notification.EventDeliveryStatusStateSending, nil
-	case apiv3models.BillingNotificationEventDeliveryStatePending:
-		return notification.EventDeliveryStatusStatePending, nil
-	case apiv3models.BillingNotificationEventDeliveryStateResending:
-		return notification.EventDeliveryStatusStateResending, nil
-	default:
-		return "", models.NewGenericValidationError(fmt.Errorf("invalid notification event delivery state: %s", v))
+// The summary of a single Event counts its statuses, so the Get response and the
+// list items always agree.
+func ToAPIBillingNotificationEvent(e v4.EventWithDeliveryStatuses) (apiv3models.BillingNotificationEvent, error) {
+	summary, err := ToAPIBillingNotificationEventSummary(v4.EventWithDeliverySummary{
+		Event:           e.Event,
+		DeliverySummary: v4.NewEventDeliverySummary(e.DeliveryStatuses),
+	})
+	if err != nil {
+		return apiv3models.BillingNotificationEvent{}, err
 	}
+
+	statuses := make([]apiv3models.BillingNotificationEventChannelDeliveryStatus, 0, len(e.DeliveryStatuses))
+
+	for _, status := range e.DeliveryStatuses {
+		apiStatus, err := toAPIBillingNotificationEventChannelDeliveryStatus(status)
+		if err != nil {
+			return apiv3models.BillingNotificationEvent{}, fmt.Errorf("delivery status of notification event %s: %w", e.ID, err)
+		}
+
+		statuses = append(statuses, apiStatus)
+	}
+
+	return apiv3models.BillingNotificationEvent{
+		Id:               summary.Id,
+		EventType:        summary.EventType,
+		CreatedAt:        summary.CreatedAt,
+		Payload:          summary.Payload,
+		Labels:           summary.Labels,
+		RuleSnapshot:     summary.RuleSnapshot,
+		DeliverySummary:  summary.DeliverySummary,
+		DeliveryStatuses: statuses,
+	}, nil
 }
 
-func ToAPIBillingNotificationEventDeliveryState(v notification.EventDeliveryStatusState) (apiv3models.BillingNotificationEventDeliveryState, error) {
+func toAPIBillingNotificationEventRuleSnapshot(s v4.RuleSnapshot) (apiv3models.BillingNotificationEventRuleSnapshot, error) {
+	configuration, err := jsonx.Object(s.Configuration)
+	if err != nil {
+		return apiv3models.BillingNotificationEventRuleSnapshot{}, fmt.Errorf("configuration: %w", err)
+	}
+
+	if configuration == nil {
+		configuration = map[string]any{}
+	}
+
+	return apiv3models.BillingNotificationEventRuleSnapshot{
+		Name:          s.Name,
+		EventType:     s.EventType.String(),
+		Revision:      int64(s.Revision),
+		Configuration: configuration,
+	}, nil
+}
+
+// Provider data is not mapped: it is internal to the Provider.
+func toAPIBillingNotificationEventChannelDeliveryStatus(s v4.EventDeliveryStatus) (apiv3models.BillingNotificationEventChannelDeliveryStatus, error) {
+	state, err := toAPIBillingNotificationEventDeliveryState(s.State)
+	if err != nil {
+		return apiv3models.BillingNotificationEventChannelDeliveryStatus{}, err
+	}
+
+	attempts := make([]apiv3models.BillingNotificationEventChannelDeliveryAttempt, 0, len(s.Attempts))
+
+	for _, attempt := range s.Attempts {
+		attemptState, err := toAPIBillingNotificationEventDeliveryState(attempt.State)
+		if err != nil {
+			return apiv3models.BillingNotificationEventChannelDeliveryStatus{}, fmt.Errorf("attempt: %w", err)
+		}
+
+		out := apiv3models.BillingNotificationEventChannelDeliveryAttempt{
+			State:     attemptState,
+			Timestamp: attempt.Timestamp,
+		}
+
+		response, err := jsonx.Object(attempt.Response)
+		if err != nil {
+			return apiv3models.BillingNotificationEventChannelDeliveryStatus{}, fmt.Errorf("attempt response: %w", err)
+		}
+
+		if response != nil {
+			out.Response = &response
+		}
+
+		attempts = append(attempts, out)
+	}
+
+	out := apiv3models.BillingNotificationEventChannelDeliveryStatus{
+		ChannelId:          s.ChannelID,
+		State:              state,
+		DispatchGeneration: int64(s.DispatchGeneration),
+		Error:              nullable.NewNullNullable[apiv3models.BillingNotificationEventDeliveryError](),
+		NextReconcileAt:    nullable.NewNullNullable[apiv3models.DateTime](),
+		UpdatedAt:          s.UpdatedAt,
+		Attempts:           attempts,
+	}
+
+	if s.Error != nil {
+		out.Error = nullable.NewNullableWithValue(apiv3models.BillingNotificationEventDeliveryError{
+			Code:    s.Error.Code,
+			Message: s.Error.Message,
+		})
+	}
+
+	if s.NextReconcileAt != nil {
+		out.NextReconcileAt = nullable.NewNullableWithValue(*s.NextReconcileAt)
+	}
+
+	return out, nil
+}
+
+func toAPIBillingNotificationEventDeliveryState(v v4.EventDeliveryStatusState) (apiv3models.BillingNotificationEventDeliveryState, error) {
 	switch v {
-	case notification.EventDeliveryStatusStateSuccess:
-		return apiv3models.BillingNotificationEventDeliveryStateSuccess, nil
-	case notification.EventDeliveryStatusStateFailed:
-		return apiv3models.BillingNotificationEventDeliveryStateFailed, nil
-	case notification.EventDeliveryStatusStateSending:
-		return apiv3models.BillingNotificationEventDeliveryStateSending, nil
-	case notification.EventDeliveryStatusStatePending:
+	case v4.EventDeliveryStatusStatePending:
 		return apiv3models.BillingNotificationEventDeliveryStatePending, nil
-	case notification.EventDeliveryStatusStateResending:
+	case v4.EventDeliveryStatusStateSending:
+		return apiv3models.BillingNotificationEventDeliveryStateSending, nil
+	case v4.EventDeliveryStatusStateSuccess:
+		return apiv3models.BillingNotificationEventDeliveryStateSuccess, nil
+	case v4.EventDeliveryStatusStateFailed:
+		return apiv3models.BillingNotificationEventDeliveryStateFailed, nil
+	case v4.EventDeliveryStatusStateResending:
 		return apiv3models.BillingNotificationEventDeliveryStateResending, nil
 	default:
 		return "", fmt.Errorf("invalid notification event delivery state: %s", v)
@@ -71,8 +177,7 @@ func ToAPIBillingNotificationEventDeliveryState(v notification.EventDeliveryStat
 
 // The stored value is the v1 API model, where `NUMBER` and `PERCENT` are deprecated
 // aliases of `usage_value` and `usage_percentage`. Rules written before the rename
-// must not show the legacy spelling on the v3 rules API. Legacy Event payloads keep
-// it, because they return the same content as v1.
+// must not show the legacy spelling on the v3 rules API.
 func ToAPIBillingNotificationBalanceThresholdType(v apiv1models.NotificationRuleBalanceThresholdValueType) (apiv3models.BillingNotificationBalanceThresholdType, error) {
 	switch v {
 	case apiv1models.NotificationRuleBalanceThresholdValueTypeBalanceValue:
@@ -88,201 +193,19 @@ func ToAPIBillingNotificationBalanceThresholdType(v apiv1models.NotificationRule
 	}
 }
 
-func ToAPIBillingNotificationEvent(e notification.Event) (apiv3models.BillingNotificationEvent, error) {
-	deliveryStatus, err := ToAPIBillingNotificationEventDeliveryStatuses(e.DeliveryStatus)
-	if err != nil {
-		return apiv3models.BillingNotificationEvent{}, err
-	}
-
-	event := apiv3models.BillingNotificationEvent{
-		Id:        e.ID,
-		Type:      apiv3models.BillingNotificationEventType(e.Type),
-		CreatedAt: e.CreatedAt,
-		Rule: apiv3models.BillingNotificationRuleReference{
-			Id:   e.Rule.ID,
-			Type: apiv3models.BillingNotificationEventType(e.Rule.Type),
-			Name: e.Rule.Name,
-		},
-		DeliveryStatus: deliveryStatus,
-	}
-
-	if err := setAPIEventPayload(&event, e); err != nil {
-		return apiv3models.BillingNotificationEvent{}, err
-	}
-
-	return event, nil
-}
-
-// Unlike v1, the channel is reported by id only, so a channel that has since been
-// disabled or deleted is still reported.
-func ToAPIBillingNotificationEventDeliveryStatuses(statuses []notification.EventDeliveryStatus) ([]apiv3models.BillingNotificationEventDeliveryStatus, error) {
-	result := make([]apiv3models.BillingNotificationEventDeliveryStatus, 0, len(statuses))
-
-	for _, status := range statuses {
-		state, err := ToAPIBillingNotificationEventDeliveryState(status.State)
-		if err != nil {
-			return nil, err
-		}
-
-		attempts, err := ToAPIBillingNotificationEventDeliveryAttempts(status.Attempts)
-		if err != nil {
-			return nil, err
-		}
-
-		result = append(result, apiv3models.BillingNotificationEventDeliveryStatus{
-			ChannelId:   status.ChannelID,
-			State:       state,
-			Reason:      status.Reason,
-			UpdatedAt:   status.UpdatedAt,
-			NextAttempt: status.NextAttempt,
-			Attempts:    attempts,
-		})
-	}
-
-	return result, nil
-}
-
-func ToAPIBillingNotificationEventDeliveryAttempts(attempts []notification.EventDeliveryAttempt) ([]apiv3models.BillingNotificationEventDeliveryAttempt, error) {
-	notification.SortEventDeliveryAttemptsInDescOrder(attempts)
-
-	result := make([]apiv3models.BillingNotificationEventDeliveryAttempt, 0, len(attempts))
-
-	for _, attempt := range attempts {
-		state, err := ToAPIBillingNotificationEventDeliveryState(attempt.State)
-		if err != nil {
-			return nil, err
-		}
-
-		var statusCode *int32
-		if attempt.Response.StatusCode != nil {
-			statusCode = lo.ToPtr(int32(*attempt.Response.StatusCode))
-		}
-
-		result = append(result, apiv3models.BillingNotificationEventDeliveryAttempt{
-			State:     state,
-			Timestamp: attempt.Timestamp,
-			Response: apiv3models.BillingNotificationEventDeliveryAttemptResponse{
-				StatusCode: statusCode,
-				Body:       attempt.Response.Body,
-				DurationMs: attempt.Response.Duration.Milliseconds(),
-				Url:        attempt.Response.URL,
-			},
-		})
-	}
-
-	return result, nil
-}
-
-// The v3 API returns the legacy payloads with the v1 content: build the v1 payload with
-// the v1 mapping and rename its fields to snake_case, so the two APIs cannot drift.
-func setAPIEventPayload(event *apiv3models.BillingNotificationEvent, e notification.Event) error {
-	var (
-		payload any
-		err     error
-	)
-
-	switch e.Type {
-	case notification.EventTypeBalanceThreshold:
-		payload, err = httpdriver.FromEventAsBalanceThresholdPayload(e)
-	case notification.EventTypeEntitlementReset:
-		payload, err = httpdriver.FromEventAsEntitlementResetPayload(e)
-	case notification.EventTypeInvoiceCreated:
-		payload, err = httpdriver.FromEventAsInvoiceCreatedPayload(e)
-	case notification.EventTypeInvoiceUpdated:
-		payload, err = httpdriver.FromEventAsInvoiceUpdatedPayload(e)
+func fromAPIDeliveryState(v apiv3models.BillingNotificationEventDeliveryState) (v4.EventDeliveryStatusState, error) {
+	switch v {
+	case apiv3models.BillingNotificationEventDeliveryStatePending:
+		return v4.EventDeliveryStatusStatePending, nil
+	case apiv3models.BillingNotificationEventDeliveryStateSending:
+		return v4.EventDeliveryStatusStateSending, nil
+	case apiv3models.BillingNotificationEventDeliveryStateSuccess:
+		return v4.EventDeliveryStatusStateSuccess, nil
+	case apiv3models.BillingNotificationEventDeliveryStateFailed:
+		return v4.EventDeliveryStatusStateFailed, nil
+	case apiv3models.BillingNotificationEventDeliveryStateResending:
+		return v4.EventDeliveryStatusStateResending, nil
 	default:
-		return models.NewGenericValidationError(fmt.Errorf("invalid notification event type: %s", e.Type))
+		return "", fmt.Errorf("unknown delivery state %q", v)
 	}
-
-	if err != nil {
-		return fmt.Errorf("failed to map payload of notification event %s: %w", e.ID, err)
-	}
-
-	v1Body, err := json.Marshal(payload)
-	if err != nil {
-		return fmt.Errorf("failed to marshal payload of notification event %s: %w", e.ID, err)
-	}
-
-	decoder := json.NewDecoder(bytes.NewReader(v1Body))
-	// Keep numbers as written, float64 would round large or precise values.
-	decoder.UseNumber()
-
-	var v1Value any
-	if err := decoder.Decode(&v1Value); err != nil {
-		return fmt.Errorf("failed to decode payload of notification event %s: %w", e.ID, err)
-	}
-
-	body, err := json.Marshal(toSnakeCaseKeys(v1Value))
-	if err != nil {
-		return fmt.Errorf("failed to marshal payload of notification event %s: %w", e.ID, err)
-	}
-
-	return event.Payload.UnmarshalJSON(body)
-}
-
-// The keys of these v1 fields are user data, not field names, so they keep their case.
-// The values of advancedMeterGroupByFilters are filter objects with v1 field names.
-var (
-	userKeyedFields = map[string]bool{
-		"metadata":            true,
-		"annotations":         true,
-		"meterGroupByFilters": true,
-	}
-	userKeyedFieldsWithV1Values = map[string]bool{
-		"advancedMeterGroupByFilters": true,
-	}
-)
-
-func toSnakeCaseKeys(v any) any {
-	switch v := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(v))
-		for key, value := range v {
-			switch {
-			case userKeyedFields[key]:
-				out[toSnakeCase(key)] = value
-			case userKeyedFieldsWithV1Values[key]:
-				filters, ok := value.(map[string]any)
-				if !ok {
-					out[toSnakeCase(key)] = value
-
-					continue
-				}
-
-				mapped := make(map[string]any, len(filters))
-				for filterKey, filter := range filters {
-					mapped[filterKey] = toSnakeCaseKeys(filter)
-				}
-
-				out[toSnakeCase(key)] = mapped
-			default:
-				out[toSnakeCase(key)] = toSnakeCaseKeys(value)
-			}
-		}
-
-		return out
-	case []any:
-		out := make([]any, len(v))
-		for i, item := range v {
-			out[i] = toSnakeCaseKeys(item)
-		}
-
-		return out
-	default:
-		return v
-	}
-}
-
-var (
-	snakeCaseAcronymBoundary = regexp.MustCompile(`([A-Z]+)([A-Z][a-z])`)
-	snakeCaseWordBoundary    = regexp.MustCompile(`([a-z0-9])([A-Z])`)
-)
-
-// toSnakeCase must match the renaming used to create the v3 copies of the v1 models,
-// for example maskedAPIKey becomes masked_api_key.
-func toSnakeCase(name string) string {
-	name = snakeCaseAcronymBoundary.ReplaceAllString(name, "${1}_${2}")
-	name = snakeCaseWordBoundary.ReplaceAllString(name, "${1}_${2}")
-
-	return strings.ToLower(name)
 }

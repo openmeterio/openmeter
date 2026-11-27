@@ -11,8 +11,8 @@ using NotificationCodegen;
 /**
  * The legacy Event types as v1 Notification Event contracts. Each payload is the
  * `data` of the legacy payload as the v3 API returns it, and each Rule
- * configuration is the type-specific part of the v3 Rule. A payload's doc
- * comment is also its Event type's description in the API.
+ * configuration is the type-specific part of the v3 Rule. A payload's doc comment
+ * is also its Event type's description in the API.
  */
 namespace Notifications.LegacyV1;
 

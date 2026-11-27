@@ -1,6 +1,7 @@
 package eventtypes
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"log/slog"
@@ -28,7 +29,7 @@ func newTestHandler(t *testing.T) Handler {
 	})
 	require.NoError(t, err)
 
-	return New(registry)
+	return New(func(context.Context) (string, error) { return "ns", nil }, registry, v4.UnimplementedService{})
 }
 
 func TestListNotificationEventTypes(t *testing.T) {
@@ -265,4 +266,28 @@ func TestToAPIBillingNotificationEventTypeSummaryDeprecated(t *testing.T) {
 		Description:  "An invoice was created.",
 		DeprecatedBy: lo.ToPtr("v2.billing.invoice.created"),
 	}, got)
+}
+
+func TestToAPIBillingNotificationEventTypeDefinitionSchemas(t *testing.T) {
+	eventType := v4.EventType{Name: "billing.invoice.created", Version: 1}
+
+	t.Run("an absent payload schema is an empty object and an absent rule schema is omitted", func(t *testing.T) {
+		got, err := ToAPIBillingNotificationEventTypeDefinition(v4.EventTypeDefinition{
+			EventType:         eventType,
+			PayloadJSONSchema: json.RawMessage(`null`),
+			Rule:              &v4.RuleConfigDefinition{},
+		})
+		require.NoError(t, err)
+
+		require.Equal(t, map[string]any{}, got.PayloadJsonSchema)
+		require.Nil(t, got.RuleConfigJsonSchema)
+	})
+
+	t.Run("a schema that is not an object is an error", func(t *testing.T) {
+		_, err := ToAPIBillingNotificationEventTypeDefinition(v4.EventTypeDefinition{
+			EventType:         eventType,
+			PayloadJSONSchema: json.RawMessage(`true`),
+		})
+		require.Error(t, err)
+	})
 }
