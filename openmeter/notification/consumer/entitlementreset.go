@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/samber/lo"
+	"github.com/zeebo/xxh3"
 
 	apiv1models "github.com/openmeterio/openmeter/api/models"
 	customerconvert "github.com/openmeterio/openmeter/openmeter/customer/apiconvert"
@@ -19,7 +22,6 @@ import (
 	"github.com/openmeterio/openmeter/pkg/filter"
 	"github.com/openmeterio/openmeter/pkg/models"
 	"github.com/openmeterio/openmeter/pkg/pagination"
-	"github.com/openmeterio/openmeter/pkg/sortx"
 )
 
 func (b *EntitlementSnapshotHandler) isEntitlementResetEvent(event snapshot.SnapshotEvent) bool {
@@ -62,39 +64,39 @@ func (b *EntitlementSnapshotHandler) handleAsEntitlementResetEvent(ctx context.C
 }
 
 func (b *EntitlementSnapshotHandler) handleResetRule(ctx context.Context, event snapshot.SnapshotEvent, rule notification.Rule) error {
+	dedupeHash := newEntitlementResetDedupeHash(event, rule.ID)
+
+	// Redelivered snapshots must not create a second Event, so look for the one this rule
+	// already created for this entitlement and usage period.
 	lastEvents, err := b.Notification.ListEvents(ctx, notification.ListEventsInput{
 		Page: pagination.Page{
 			PageSize:   1,
 			PageNumber: 1,
 		},
-		Namespaces: []string{event.Namespace.ID},
-
-		CreatedAt: filter.NewFilterTime(
-			&event.Entitlement.CurrentUsagePeriod.From,
-			&event.Entitlement.CurrentUsagePeriod.To,
-		),
-
-		OrderBy: notification.OrderByCreatedAt,
-		Order:   sortx.OrderDesc,
+		Namespaces:          []string{event.Namespace.ID},
+		Type:                &filter.FilterString{Eq: lo.ToPtr(string(notification.EventTypeEntitlementReset))},
+		RuleID:              &filter.FilterULID{FilterString: filter.FilterString{Eq: lo.ToPtr(rule.ID)}},
+		DeduplicationHashes: []string{dedupeHash},
 	})
 	if err != nil {
-		return fmt.Errorf("failed to list events: %w", err)
+		return fmt.Errorf("failed to list events [dedupe.hash=%s]: %w", dedupeHash, err)
 	}
 
 	if len(lastEvents.Items) > 0 {
-		// We have already created an event for this period, so we don't need to create a new one
 		return nil
 	}
 
 	return b.createResetEvent(ctx, createEntitlementResetEventInput{
-		Snapshot: event,
-		RuleID:   rule.ID,
+		Snapshot:   event,
+		RuleID:     rule.ID,
+		DedupeHash: dedupeHash,
 	})
 }
 
 type createEntitlementResetEventInput struct {
-	Snapshot snapshot.SnapshotEvent
-	RuleID   string
+	Snapshot   snapshot.SnapshotEvent
+	RuleID     string
+	DedupeHash string
 }
 
 func (b *EntitlementSnapshotHandler) createResetEvent(ctx context.Context, in createEntitlementResetEventInput) error {
@@ -107,6 +109,9 @@ func (b *EntitlementSnapshotHandler) createResetEvent(ctx context.Context, in cr
 		notification.AnnotationEventSubjectKey: in.Snapshot.Subject.Key,
 		notification.AnnotationEventCustomerID: in.Snapshot.Customer.ID,
 		notification.AnnotationEventFeatureKey: in.Snapshot.Feature.Key,
+		// The key is shared with balance threshold Events because ListEvents only filters
+		// deduplication hashes on it. The ereset_ prefix keeps the hashes apart.
+		notification.AnnotationBalanceEventDedupeHash: in.DedupeHash,
 	}
 
 	if in.Snapshot.Subject.Id != "" {
@@ -150,8 +155,29 @@ func (b *EntitlementSnapshotHandler) createResetEvent(ctx context.Context, in cr
 			},
 			EntitlementReset: &resetPayload,
 		},
-		RuleID: in.RuleID,
+		RuleID:                   in.RuleID,
+		HandlerDeduplicationHash: in.DedupeHash,
 	})
 
 	return err
+}
+
+// newEntitlementResetDedupeHash identifies the reset Event of one rule for one entitlement usage period.
+// Every usage reset, manual or scheduled, starts a new current usage period at the reset time, so the
+// period identifies the reset.
+func newEntitlementResetDedupeHash(event snapshot.SnapshotEvent, ruleID string) string {
+	currentUsagePeriod := lo.FromPtr(event.Entitlement.CurrentUsagePeriod)
+
+	source := strings.Join([]string{
+		ruleID,
+		event.Namespace.ID,
+		currentUsagePeriod.From.UTC().Format(time.RFC3339),
+		currentUsagePeriod.To.UTC().Format(time.RFC3339),
+		event.Subject.Key,
+		event.Entitlement.ID,
+		event.Feature.ID,
+		lo.FromPtr(event.Entitlement.MeasureUsageFrom).UTC().Format(time.RFC3339),
+	}, "/")
+
+	return fmt.Sprintf("ereset_v1_%x", xxh3.HashString128(source).Bytes())
 }

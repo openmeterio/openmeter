@@ -192,5 +192,13 @@ func TestNotification(t *testing.T) {
 		t.Run("TestFeatureFiltering", func(t *testing.T) {
 			testSuite.TestFeatureFiltering(ctx, t)
 		})
+
+		resetSuite := EntitlementResetHandlerTestSuite{
+			BalanceNotificaiontHandlerTestSuite: BalanceNotificaiontHandlerTestSuite{Env: env},
+		}
+
+		t.Run("TestEntitlementResetDeduplication", func(t *testing.T) {
+			resetSuite.TestDeduplication(ctx, t)
+		})
 	})
 }
