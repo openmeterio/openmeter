@@ -2,6 +2,8 @@
 -- and drain older writers before upgrading to the release with this backfill.
 -- Run after Rule config normalization. The drop_* actions are informational.
 -- Other findings block the migration. An empty feature list matches every feature.
+-- Live Rule keys resolve to active features; deleted Rules use their lifetime.
+-- ID matches remain pinned regardless of the feature's current lifecycle state.
 WITH rules AS (
     SELECT namespace, id AS rule_id, created_at, updated_at, deleted_at, config->'features' AS refs,
            CASE
@@ -37,12 +39,13 @@ WITH rules AS (
         WHERE f.namespace = r.namespace
           AND (f.id::text = COALESCE(item.ref->>'id', item.ref #>> '{}') OR (
               jsonb_typeof(item.ref) = 'string' AND f.key = item.ref #>> '{}'
-              AND CASE WHEN r.deleted_at IS NULL THEN f.created_at <= r.updated_at
-                       ELSE f.created_at < r.deleted_at END
-              AND (f.archived_at IS NULL OR f.archived_at >
-                   CASE WHEN r.deleted_at IS NULL THEN r.updated_at ELSE r.created_at END)
-              AND (f.deleted_at IS NULL OR f.deleted_at >
-                   CASE WHEN r.deleted_at IS NULL THEN r.updated_at ELSE r.created_at END)
+              AND CASE WHEN r.deleted_at IS NULL THEN
+                  f.archived_at IS NULL AND f.deleted_at IS NULL
+              ELSE
+                  f.created_at < r.deleted_at
+                  AND (f.archived_at IS NULL OR f.archived_at > r.created_at)
+                  AND (f.deleted_at IS NULL OR f.deleted_at > r.created_at)
+              END
           ))
     ) matches
 ), actions AS (

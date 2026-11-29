@@ -35,9 +35,11 @@ Rollback after the writer release must stop at the dual-reader release. Its old-
 writes would require another backfill before V4 takes over.
 
 After Rule config normalization, run the [read-only preflight](notification_rule_feature_ids_preflight.sql).
-For a live Rule, a key must identify the feature active at its last update.
-Soft deletion also advances that timestamp, so for deleted Rules the preflight
-considers every feature with that key active between Rule creation and deletion.
+For a live Rule, a key resolves to the currently active Feature in its namespace,
+including a replacement created after the Rule's last update. Keys without an
+active Feature are dropped. Explicit IDs stay pinned, including archived Features.
+For deleted Rules, the preflight considers every Feature with that key active
+between Rule creation and deletion; current replacements must not retarget history.
 Multiple candidates block the backfill. Use the candidate IDs and historical
 evidence to repair the reference, then rerun the preflight.
 

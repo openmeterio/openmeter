@@ -1,6 +1,6 @@
 -- Deploy the ID-resolving Rule writer everywhere and drain older writers before
--- applying this migration. Include archived features and soft-deleted Rules:
--- historical references must not silently move to a replacement feature.
+-- applying this migration. Live Rule keys follow the currently active feature;
+-- deleted Rules and explicit IDs retain their historical identity.
 DO $$
 DECLARE
     rule RECORD;
@@ -48,8 +48,9 @@ BEGIN
                 RAISE EXCEPTION 'invalid rule feature reference [namespace=% rule.id=%]: expected a nonempty string or an ID reference', rule.namespace, rule.id;
             END IF;
 
-            -- Soft deletion advances updated_at without changing the config. For
-            -- deleted Rules, any feature active during the Rule's life is a candidate.
+            -- Live keys follow replacements, as the consumer's key matching does.
+            -- Soft deletion advances updated_at without changing the config, so
+            -- deleted Rules consider features active during the Rule's life.
             SELECT count(*), min(f.id::text) INTO match_count, feature_id
             FROM features AS f
             WHERE f.namespace = rule.namespace
@@ -57,12 +58,13 @@ BEGIN
                   f.id::text = COALESCE(reference->>'id', reference #>> '{}')
                   OR (
                       jsonb_typeof(reference) = 'string' AND f.key = reference #>> '{}'
-                      AND CASE WHEN rule.deleted_at IS NULL THEN f.created_at <= rule.updated_at
-                               ELSE f.created_at < rule.deleted_at END
-                      AND (f.archived_at IS NULL OR f.archived_at >
-                           CASE WHEN rule.deleted_at IS NULL THEN rule.updated_at ELSE rule.created_at END)
-                      AND (f.deleted_at IS NULL OR f.deleted_at >
-                           CASE WHEN rule.deleted_at IS NULL THEN rule.updated_at ELSE rule.created_at END)
+                      AND CASE WHEN rule.deleted_at IS NULL THEN
+                          f.archived_at IS NULL AND f.deleted_at IS NULL
+                      ELSE
+                          f.created_at < rule.deleted_at
+                          AND (f.archived_at IS NULL OR f.archived_at > rule.created_at)
+                          AND (f.deleted_at IS NULL OR f.deleted_at > rule.created_at)
+                      END
                   )
               );
 
