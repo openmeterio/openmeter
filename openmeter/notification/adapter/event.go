@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
@@ -89,10 +90,17 @@ func (a *adapter) ListEvents(ctx context.Context, params notification.ListEvents
 		if len(params.DeduplicationHashes) > 0 {
 			query = query.Where(func(s *sql.Selector) {
 				// Match whole JSON objects so PostgreSQL can use the annotations GIN index.
+				// Balance threshold hashes (bsnap_) live only under the legacy key. Checking
+				// one key per hash keeps the balance lookup on the same query plan as before.
 				matches := make([]*sql.Predicate, 0, len(params.DeduplicationHashes))
 				for _, hash := range params.DeduplicationHashes {
+					key := notification.AnnotationEventDedupeHash
+					if strings.HasPrefix(hash, "bsnap_") {
+						key = notification.AnnotationBalanceEventDedupeHash
+					}
+
 					matches = append(matches, sqljson.ValueContains(s.C(eventdb.FieldAnnotations), map[string]string{
-						notification.AnnotationBalanceEventDedupeHash: hash,
+						key: hash,
 					}))
 				}
 

@@ -413,6 +413,50 @@ func TestListEvents_BalanceEventDeduplicationHashes(t *testing.T) {
 	}
 }
 
+func TestListEvents_DeduplicationHashKeys(t *testing.T) {
+	env := newEventTestEnv(t)
+	ns := ulid.Make().String()
+	rule := seedRule(t, env, ns, notification.EventTypeEntitlementReset, seedChannel(t, env, ns).ID)
+
+	// Given one Event per dedupe annotation key, and Events with the hashes under keys
+	// their prefix does not belong to.
+	now := clock.Now().UTC().Truncate(time.Second)
+	generic := seedEvent(t, env, ns, rule, now, models.Annotations{notification.AnnotationEventDedupeHash: "ereset_v1_hash"})
+	legacy := seedEvent(t, env, ns, rule, now, models.Annotations{notification.AnnotationBalanceEventDedupeHash: "bsnap_v2_hash"})
+	seedEvent(t, env, ns, rule, now, models.Annotations{"other.key": "ereset_v1_hash"})
+	seedEvent(t, env, ns, rule, now, models.Annotations{notification.AnnotationBalanceEventDedupeHash: "ereset_v1_hash"})
+	seedEvent(t, env, ns, rule, now, models.Annotations{notification.AnnotationEventDedupeHash: "bsnap_v2_hash"})
+
+	tests := []struct {
+		name    string
+		hashes  []string
+		wantIDs []string
+	}{
+		{name: "generic key", hashes: []string{"ereset_v1_hash"}, wantIDs: []string{generic.ID}},
+		{name: "legacy balance key", hashes: []string{"bsnap_v2_hash"}, wantIDs: []string{legacy.ID}},
+		{name: "both keys", hashes: []string{"ereset_v1_hash", "bsnap_v2_hash"}, wantIDs: []string{generic.ID, legacy.ID}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// When the handler looks up Events by hash
+			result, err := env.adapter.ListEvents(t.Context(), notification.ListEventsInput{
+				Namespaces:          []string{ns},
+				DeduplicationHashes: tt.hashes,
+			})
+			require.NoError(t, err)
+
+			// Then only Events with the hash under the key its prefix belongs to match
+			gotIDs := make([]string, 0, len(result.Items))
+			for _, item := range result.Items {
+				gotIDs = append(gotIDs, item.ID)
+			}
+
+			assert.ElementsMatch(t, tt.wantIDs, gotIDs)
+		})
+	}
+}
+
 func TestEventReads_ExpandDeliveryStatus(t *testing.T) {
 	env := newEventTestEnv(t)
 	ns := ulid.Make().String()

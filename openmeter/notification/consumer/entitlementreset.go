@@ -109,9 +109,7 @@ func (b *EntitlementSnapshotHandler) createResetEvent(ctx context.Context, in cr
 		notification.AnnotationEventSubjectKey: in.Snapshot.Subject.Key,
 		notification.AnnotationEventCustomerID: in.Snapshot.Customer.ID,
 		notification.AnnotationEventFeatureKey: in.Snapshot.Feature.Key,
-		// The key is shared with balance threshold Events because ListEvents only filters
-		// deduplication hashes on it. The ereset_ prefix keeps the hashes apart.
-		notification.AnnotationBalanceEventDedupeHash: in.DedupeHash,
+		notification.AnnotationEventDedupeHash: in.DedupeHash,
 	}
 
 	if in.Snapshot.Subject.Id != "" {

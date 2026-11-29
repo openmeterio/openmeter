@@ -12,8 +12,12 @@ const (
 	AnnotationEventCustomerID  = "event.customer.id"
 	AnnotationEventCustomerKey = "event.customer.key"
 
-	// TODO[later]: deprecate this annotation and use a generic one
+	// TODO[later]: move balance threshold Events to AnnotationEventDedupeHash
 	AnnotationBalanceEventDedupeHash = "event.balance.dedupe.hash"
+
+	// AnnotationEventDedupeHash holds the hash a handler uses to find an Event it already created.
+	// Hashes carry a per-handler prefix (for example ereset_), so handlers can share the key.
+	AnnotationEventDedupeHash = "event.dedupe.hash"
 
 	AnnotationEventInvoiceID     = "event.invoice.id"
 	AnnotationEventInvoiceNumber = "event.invoice.number"
