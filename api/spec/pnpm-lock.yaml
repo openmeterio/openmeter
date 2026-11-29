@@ -24,7 +24,7 @@ patchedDependencies:
   '@typespec/http-client-python': c9d83ee26f420c6783dbf4d196533650ade297eda92e2bb249df2e822a8d994a
   '@typespec/http@1.16.0': f8df299e1f9d75283e428307cc8d98f49dd0ea09500892e7755401a87aa94716
   '@typespec/json-schema@1.16.0': b73922c1ffd581e2da9e6f08b9daa4eb412fec0eeabd213bcabae2a80041fdc3
-  '@typespec/openapi3@1.16.0': 15528c01821ed876a1b6eb5764d5494c03421f061903db56329bdb53486f7765
+  '@typespec/openapi3@1.16.0': 9a29e95ce1ee7e8d6255cfc873ffe949e0fda878c655e5363fc7ffcfe90de60b
   '@typespec/openapi@1.16.0': a44757d47142b3577fdd6486abc90f2310750c341a71fd86e81ab7774c025a57
 
 importers:
@@ -81,7 +81,7 @@ importers:
         version: 1.16.0(patch_hash=a44757d47142b3577fdd6486abc90f2310750c341a71fd86e81ab7774c025a57)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/http@1.16.0(patch_hash=f8df299e1f9d75283e428307cc8d98f49dd0ea09500892e7755401a87aa94716)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))))
       '@typespec/openapi3':
         specifier: 1.16.0
-        version: 1.16.0(patch_hash=15528c01821ed876a1b6eb5764d5494c03421f061903db56329bdb53486f7765)(c078621ac493868447e473b8846d1a1a)
+        version: 1.16.0(patch_hash=9a29e95ce1ee7e8d6255cfc873ffe949e0fda878c655e5363fc7ffcfe90de60b)(c078621ac493868447e473b8846d1a1a)
       '@typespec/prettier-plugin-typespec':
         specifier: 1.16.0
         version: 1.16.0
@@ -136,7 +136,7 @@ importers:
         version: 1.16.0(patch_hash=a44757d47142b3577fdd6486abc90f2310750c341a71fd86e81ab7774c025a57)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/http@1.16.0(patch_hash=f8df299e1f9d75283e428307cc8d98f49dd0ea09500892e7755401a87aa94716)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))))
       '@typespec/openapi3':
         specifier: 1.16.0
-        version: 1.16.0(patch_hash=15528c01821ed876a1b6eb5764d5494c03421f061903db56329bdb53486f7765)(c078621ac493868447e473b8846d1a1a)
+        version: 1.16.0(patch_hash=9a29e95ce1ee7e8d6255cfc873ffe949e0fda878c655e5363fc7ffcfe90de60b)(c078621ac493868447e473b8846d1a1a)
       '@typespec/prettier-plugin-typespec':
         specifier: 1.16.0
         version: 1.16.0
@@ -2825,7 +2825,7 @@ snapshots:
       '@typespec/compiler': 1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1)
       yaml: 2.9.0
 
-  '@typespec/openapi3@1.16.0(patch_hash=15528c01821ed876a1b6eb5764d5494c03421f061903db56329bdb53486f7765)(c078621ac493868447e473b8846d1a1a)':
+  '@typespec/openapi3@1.16.0(patch_hash=9a29e95ce1ee7e8d6255cfc873ffe949e0fda878c655e5363fc7ffcfe90de60b)(c078621ac493868447e473b8846d1a1a)':
     dependencies:
       '@scalar/json-magic': 0.13.5
       '@scalar/openapi-parser': 0.28.16

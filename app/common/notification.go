@@ -11,6 +11,7 @@ import (
 
 	"github.com/openmeterio/openmeter/app/config"
 	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
+	entitlementnotification "github.com/openmeterio/openmeter/openmeter/entitlement/notification"
 	"github.com/openmeterio/openmeter/openmeter/notification"
 	notificationadapter "github.com/openmeterio/openmeter/openmeter/notification/adapter"
 	"github.com/openmeterio/openmeter/openmeter/notification/eventhandler"
@@ -20,6 +21,7 @@ import (
 	notificationwebhook "github.com/openmeterio/openmeter/openmeter/notification/webhook"
 	webhooknoop "github.com/openmeterio/openmeter/openmeter/notification/webhook/noop"
 	webhooksvix "github.com/openmeterio/openmeter/openmeter/notification/webhook/svix"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/feature"
 	"github.com/openmeterio/openmeter/pkg/framework/pgdriver"
 	"github.com/openmeterio/openmeter/pkg/pglockx"
@@ -35,6 +37,7 @@ var Notification = wire.NewSet(
 // NotificationEventRegistry is a wire set for the registry of every generated
 // Notification Event type.
 var NotificationEventRegistry = wire.NewSet(
+	NewNotificationRuleConfigValidators,
 	NewNotificationEventRegistry,
 )
 
@@ -159,14 +162,30 @@ func NewNotificationWebhookHandler(
 
 // NewNotificationEventRegistry registers every generated Event type definition.
 // Building it compiles their schemas, so an invalid contract fails startup.
-func NewNotificationEventRegistry(logger *slog.Logger) (*notificationv4.EventRegistry, error) {
+func NewNotificationEventRegistry(logger *slog.Logger, validators []notificationv4.RuleConfigValidatorBinding) (*notificationv4.EventRegistry, error) {
 	registry, err := notificationv4.NewEventRegistry(notificationv4.EventRegistryConfig{
-		Logger:      logger,
-		Definitions: definitions.All(),
+		Logger:               logger,
+		Definitions:          definitions.All(),
+		RuleConfigValidators: validators,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize notification event registry: %w", err)
 	}
 
 	return registry, nil
+}
+
+// NewNotificationRuleConfigValidators binds live domain checks independently
+// from the generated schemas, which do not depend on application services.
+func NewNotificationRuleConfigValidators(resolver productcatalog.FeatureResolver) []notificationv4.RuleConfigValidatorBinding {
+	return []notificationv4.RuleConfigValidatorBinding{
+		{
+			EventType: definitions.EntitlementBalanceThresholdTriggeredV1EventType,
+			Validate:  entitlementnotification.BalanceThresholdRuleConfigValidator(resolver),
+		},
+		{
+			EventType: definitions.EntitlementUsagePeriodResetV1EventType,
+			Validate:  entitlementnotification.UsagePeriodResetRuleConfigValidator(resolver),
+		},
+	}
 }

@@ -3,10 +3,12 @@ import {
   emitFile,
   getDoc,
   getFriendlyName,
+  getTypeName,
   paramMessage,
   resolvePath,
 } from '@typespec/compiler'
 import { getId, isJsonSchemaDeclaration } from '@typespec/json-schema'
+import { setExtension } from '@typespec/openapi'
 
 export const $lib = createTypeSpecLibrary({
   name: '@openmeter/typespec-notification-events',
@@ -62,6 +64,13 @@ export const $decorators = {
           }),
         )
         return
+      }
+      // OpenAPI reachability does not follow decorator arguments. Keep the
+      // Rule model when the payload is exposed, so Go generation sees both.
+      if (ruleConfig) {
+        setExtension(context.program, target, 'x-codegen-references', [
+          getTypeName(ruleConfig),
+        ])
       }
       context.program.stateMap(eventTypeKey).set(target, {
         eventType,
@@ -161,7 +170,8 @@ export function $onValidate(program) {
 //     scripts/generate-notification-events.mjs.
 //
 // The payload and Rule configuration Go types are not generated here: the v3
-// API references them, so they are generated into api/v3/models.
+// API exposes payloads, and @eventType retains their Rule models for OpenAPI
+// generation. Both are generated into api/v3/models.
 //
 // Paths in options and in the manifest are relative to the repository root.
 export async function $onEmit(context) {
