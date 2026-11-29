@@ -310,7 +310,7 @@ func TestAddItem(t *testing.T) {
 					},
 				},
 				GetSpec: func(t *testing.T) *subscription.SubscriptionSpec {
-					s := getSpec(t)
+					s, _ := getDefaultSpec(t, now)
 
 					// Set the existing item to have ended at P1D in the past
 					s.Phases["test_phase_2"].ItemsByKey["rate-card-2"][0].ActiveToOverrideRelativeToPhaseStart = lo.ToPtr(datetime.MustParseDuration(t, "P1D"))
@@ -322,7 +322,7 @@ func TestAddItem(t *testing.T) {
 					CurrentTime: now.AddDate(0, 1, 3),
 				},
 				GetExpectedSpec: func(t *testing.T) subscription.SubscriptionSpec {
-					s := getSpec(t)
+					s, _ := getDefaultSpec(t, now)
 
 					endedRc := s.Phases["test_phase_2"].ItemsByKey["rate-card-2"][0]
 					// Past item must NOT have its ActiveToOverrideRelativeToPhaseStart extended to P5D
