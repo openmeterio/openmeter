@@ -195,7 +195,7 @@ func TestNotificationChannelEventTypeFiltersMigration(t *testing.T) {
 		})
 	}
 
-	t.Run("sees assignments committed while waiting for the writer", func(t *testing.T) {
+	t.Run("sees committed assignments and excludes channels created while waiting", func(t *testing.T) {
 		testDB := testutils.InitPostgresDB(t, testutils.PostgresDBStateEntMigrated)
 		t.Cleanup(func() { testDB.Close(t) })
 		db := testDB.PGDriver.DB()
@@ -237,7 +237,14 @@ func TestNotificationChannelEventTypeFiltersMigration(t *testing.T) {
 			require.True(c, waiting)
 		}, 5*time.Second, 20*time.Millisecond)
 
+		// This Channel was not selected for locking. Leave its filter unset so an
+		// accidental backfill would be visible even without any Rule assignments.
+		newChannelID := ulid.Make().String()
+		_, err = tx.ExecContext(ctx, insertChannel, newChannelID, ns, false, nil, nil)
+		require.NoError(t, err)
+
 		require.NoError(t, tx.Commit())
+
 		workers.Wait()
 		require.NoError(t, backfillErr)
 
@@ -246,5 +253,11 @@ func TestNotificationChannelEventTypeFiltersMigration(t *testing.T) {
 		err = db.QueryRowContext(ctx, "SELECT event_type_filter FROM notification_channels WHERE id = $1", id).Scan(&result)
 		require.NoError(t, err)
 		require.JSONEq(t, `["v1.billing.invoice.created"]`, result)
+
+		// Then the newly committed Channel is excluded from this backfill.
+		var newChannelFilter sql.NullString
+		err = db.QueryRowContext(ctx, "SELECT event_type_filter FROM notification_channels WHERE id = $1", newChannelID).Scan(&newChannelFilter)
+		require.NoError(t, err)
+		require.False(t, newChannelFilter.Valid)
 	})
 }
