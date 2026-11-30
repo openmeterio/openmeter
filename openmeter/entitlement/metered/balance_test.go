@@ -1596,10 +1596,13 @@ func TestGetEntitlementHistory(t *testing.T) {
 				})
 				require.NoError(t, err)
 
+				// given a 200-unit grant exhausted in the first hour (leaving 10 overage) and 35 more usage in the second hour
 				deps.streamingConnector.AddSimpleEvent(meterSlug, 210, startTime.Add(10*time.Minute))
 				deps.streamingConnector.AddSimpleEvent(meterSlug, 35, startTime.Add(70*time.Minute))
 
 				queryTime := startTime.Add(2 * time.Hour)
+
+				// when querying hourly balance history across both hours
 				windowedHistory, _, err := connector.GetEntitlementBalanceHistory(ctx, models.NamespacedID{Namespace: namespace, ID: ent.ID}, meteredentitlement.BalanceHistoryParams{
 					From:           &startTime,
 					To:             &queryTime,
@@ -1607,6 +1610,8 @@ func TestGetEntitlementHistory(t *testing.T) {
 					WindowSize:     meteredentitlement.WindowSizeHour,
 				})
 				require.NoError(t, err)
+
+				// then each window reports the overage at segment start (0 in hour 1, 10 in hour 2) rather than segment end
 				require.Len(t, windowedHistory, 2)
 
 				assert.Equal(t, 0.0, windowedHistory[0].OverageAtStart)
