@@ -24,4 +24,9 @@ and `Pending`. The calculation time belongs to the enclosing RTE state. See
 [customer credit balance semantics](../../ledger/customerbalance/README.md) for allocation,
 advance debt and the difference between amounts.
 
-RTE requests a current calculation so live usage is included. Each run reads fresh usage.
+## Incremental credit calculations
+
+On a demand refresh, the worker gives the customer balance service the saved journal
+openings for this key. The service verifies an opening against the ledger, reads current
+charges and usage, and returns the four balance amounts. It can also return a new opening
+for the worker to save. See [how the ledger verifies and advances an opening](../../ledger/customerbalance/README.md#reusing-a-journal-opening).
