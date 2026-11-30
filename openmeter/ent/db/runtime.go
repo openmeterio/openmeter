@@ -3204,6 +3204,9 @@ func init() {
 	rtecreditbalanceDescFeatureScope := rtecreditbalanceFields[2].Descriptor()
 	// rtecreditbalance.FeatureScopeValidator is a validator for the "feature_scope" field. It is called by the builders before save.
 	rtecreditbalance.FeatureScopeValidator = rtecreditbalanceDescFeatureScope.Validators[0].(func(string) error)
+	// rtecreditbalanceDescCheckpoints is the schema descriptor for checkpoints field.
+	rtecreditbalanceDescCheckpoints := rtecreditbalanceFields[4].Descriptor()
+	rtecreditbalance.ValueScanner.Checkpoints = rtecreditbalanceDescCheckpoints.ValueScanner.(field.TypeValueScanner[jsontext.Value])
 	rtedemandMixin := schema.RTEDemand{}.Mixin()
 	rtedemandMixinFields0 := rtedemandMixin[0].Fields()
 	_ = rtedemandMixinFields0

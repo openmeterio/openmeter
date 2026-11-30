@@ -6182,6 +6182,20 @@ func (u *RTECreditBalanceUpdateOne) SetOrClearDeletedAt(value *time.Time) *RTECr
 	return u.SetDeletedAt(*value)
 }
 
+func (u *RTECreditBalanceUpdate) SetOrClearCheckpoints(value *jsontext.Value) *RTECreditBalanceUpdate {
+	if value == nil {
+		return u.ClearCheckpoints()
+	}
+	return u.SetCheckpoints(*value)
+}
+
+func (u *RTECreditBalanceUpdateOne) SetOrClearCheckpoints(value *jsontext.Value) *RTECreditBalanceUpdateOne {
+	if value == nil {
+		return u.ClearCheckpoints()
+	}
+	return u.SetCheckpoints(*value)
+}
+
 func (u *RTEDemandUpdate) SetOrClearDeletedAt(value *time.Time) *RTEDemandUpdate {
 	if value == nil {
 		return u.ClearDeletedAt()
