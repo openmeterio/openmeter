@@ -1194,7 +1194,7 @@ func TestRun_MultiResetWithFutureActivatedGrant(t *testing.T) {
 		},
 	})
 
-	res, err := eng.Run(context.Background(), engine.RunParams{
+	res, err := eng.Run(t.Context(), engine.RunParams{
 		Meter:  mm,
 		Grants: []grant.Grant{g1, g2},
 		Resets: timeutil.NewSimpleTimeline([]time.Time{tReset}),
