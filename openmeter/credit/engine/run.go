@@ -55,6 +55,15 @@ func (e *engine) Run(ctx context.Context, params RunParams) (RunResult, error) {
 		// We do this filtering so that history isn't polluted with grants that are irrelevant.
 		relevantGrants := e.filterRelevantGrants(params.Grants, snapshot.Balances, period)
 
+		if idx > 0 {
+			snapshot = snapshot.Clone()
+			for _, g := range relevantGrants {
+				if _, ok := snapshot.Balances[g.ID]; !ok {
+					snapshot.Balances.Set(g.ID, 0.0)
+				}
+			}
+		}
+
 		runRes, err := e.runBetweenResets(ctx, inbetweenRunParams{
 			Grants:                              relevantGrants,
 			Until:                               period.To,

@@ -1143,3 +1143,70 @@ func TestEngine(t *testing.T) {
 		})
 	}
 }
+
+func TestRun_MultiResetWithFutureActivatedGrant(t *testing.T) {
+	t0, err := time.Parse(time.RFC3339, "2026-01-01T00:00:00Z")
+	require.NoError(t, err)
+	tReset, err := time.Parse(time.RFC3339, "2026-01-02T00:00:00Z")
+	require.NoError(t, err)
+	tGrant2, err := time.Parse(time.RFC3339, "2026-01-02T12:00:00Z")
+	require.NoError(t, err)
+	tEnd, err := time.Parse(time.RFC3339, "2026-01-03T00:00:00Z")
+	require.NoError(t, err)
+
+	mm := meterpkg.Meter{
+		Key:         "meter-1",
+		Aggregation: meterpkg.MeterAggregationSum,
+	}
+
+	g1 := makeGrant(grant.Grant{
+		ID:          "grant-1",
+		Amount:      100,
+		Priority:    1,
+		EffectiveAt: t0,
+		Expiration: &grant.ExpirationPeriod{
+			Duration: grant.ExpirationPeriodDurationDay,
+			Count:    30,
+		},
+	})
+	g2 := makeGrant(grant.Grant{
+		ID:          "grant-2",
+		Amount:      50,
+		Priority:    2,
+		EffectiveAt: tGrant2,
+		Expiration: &grant.ExpirationPeriod{
+			Duration: grant.ExpirationPeriodDurationDay,
+			Count:    30,
+		},
+	})
+
+	sc := testutils.NewMockStreamingConnector(t)
+	sc.AddSimpleEvent(mm.Key, 40, t0.Add(time.Hour))
+	sc.AddSimpleEvent(mm.Key, 30, tReset.Add(13*time.Hour))
+
+	eng := engine.NewEngine(engine.EngineConfig{
+		QueryUsage: func(ctx context.Context, from, to time.Time) (float64, error) {
+			rows, err := sc.QueryMeter(ctx, "default", mm, streaming.QueryParams{From: &from, To: &to})
+			if err != nil || len(rows) == 0 {
+				return 0, err
+			}
+			return rows[0].Value, nil
+		},
+	})
+
+	res, err := eng.Run(context.Background(), engine.RunParams{
+		Meter:  mm,
+		Grants: []grant.Grant{g1, g2},
+		Resets: timeutil.NewSimpleTimeline([]time.Time{tReset}),
+		StartingSnapshot: balance.Snapshot{
+			UsageSnapshot: zeroUsageSnapshot(),
+			Balances: balance.Map{
+				g1.ID: 100,
+			},
+			At: t0,
+		},
+		Until: tEnd,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 20.0, res.Snapshot.Balances[g2.ID])
+}
