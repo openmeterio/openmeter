@@ -94,6 +94,22 @@ asOf T10 => 0
 
 The `T10` balance is zero because the remaining 6 expired at `T10`.
 
+### Reusing a journal opening
+
+A current calculation can start from a saved journal opening for the same customer accounts,
+currency and credit filter. The opening contains booked credit, advance debt and spendable
+sources in collection order. Current charges, pending grants and usage are read again.
+
+Postings are append-only. If the count through the opening has changed, a backdated entry
+has invalidated it. If the count still matches, the calculator can apply later movements
+through the original calculation start. It recomputes spendability for sources with later
+postings, including future reservations. A customer with an unchanged journal can reuse
+all ledger amounts until the next scheduled booking becomes effective.
+
+If postings arrive while the calculator is reading the ledger, it retries once from the
+full journal at the same cutoff. A second overlapping change returns an error, so the
+caller can retry without publishing amounts read from different journal revisions.
+
 ## Transaction Listing
 
 Customer-visible credit transactions are a read model over ledger and billing activity. They are not a raw dump of ledger transactions.
