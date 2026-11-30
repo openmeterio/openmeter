@@ -35,7 +35,8 @@ func main() {
 	v, flags := viper.NewWithOptions(viper.WithDecodeHook(config.DecodeHook())), pflag.NewFlagSet("OpenMeter", pflag.ExitOnError)
 	ctx := context.Background()
 
-	config.SetViperDefaults(v, flags)
+	config.SetViperDefaultsWithMetadata(v, flags, config.MetadataConfiguration{Revision: revision, Version: version})
+	v.SetDefault("events.outbox.drainAllRoles", true)
 
 	flags.String("config", "", "Configuration file")
 	flags.Bool("version", false, "Show version information")
@@ -186,6 +187,7 @@ func main() {
 			MeterManageService:          app.MeterManageService,
 			MeterEventService:           app.MeterEventService,
 			Notification:                app.Notification,
+			NotificationEventRegistry:   app.NotificationEventRegistry,
 			Plan:                        app.Plan,
 			PlanAddon:                   app.PlanAddon,
 			PlanSubscriptionService:     app.Subscription.PlanSubscriptionService,
@@ -198,6 +200,7 @@ func main() {
 			SubjectService:              app.SubjectService,
 			ChargeService:               app.BillingRegistry.ChargesServiceOrNil(),
 			TaxCodeService:              app.TaxCodeService,
+			TaxCodeResolver:             app.TaxCodeResolver,
 			StreamingConnector:          app.StreamingConnector,
 			FeatureGate:                 app.FeatureGate,
 		},
@@ -213,7 +216,7 @@ func main() {
 
 	s.Get("/version", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]string{
-			"version": version,
+			"version": app.Metadata.Version,
 			"os":      runtime.GOOS,
 			"arch":    runtime.GOARCH,
 		})

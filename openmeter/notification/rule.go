@@ -21,6 +21,8 @@ type Rule struct {
 	models.Annotations
 	models.Metadata
 
+	// Revision counts committed updates, starting at one on creation.
+	Revision int `json:"-"`
 	// Type of the notification Rule (e.g. entitlements.balance.threshold)
 	Type EventType `json:"type"`
 	// Name of is the user provided name of the Rule.
@@ -132,6 +134,25 @@ func (c RuleConfig) Validate() error {
 		return c.Invoice.Validate()
 	default:
 		return models.NewGenericValidationError(fmt.Errorf("unknown rule type: %s", c.Type))
+	}
+}
+
+// ValidateRuleConfigWithEventType checks that the config belongs to the Rule's
+// Event type. Invoice created and updated share the same config contract.
+func ValidateRuleConfigWithEventType(eventType EventType) models.ValidatorFunc[RuleConfig] {
+	return func(config RuleConfig) error {
+		if config.Type == eventType {
+			return nil
+		}
+
+		switch eventType {
+		case EventTypeInvoiceCreated, EventTypeInvoiceUpdated:
+			if config.Type == EventTypeInvoiceCreated || config.Type == EventTypeInvoiceUpdated {
+				return nil
+			}
+		}
+
+		return fmt.Errorf("rule config type %q does not match rule type %q", config.Type, eventType)
 	}
 }
 
@@ -276,6 +297,10 @@ func (i CreateRuleInput) Validate() error {
 		errs = append(errs, err)
 	}
 
+	if err := i.Config.ValidateWith(ValidateRuleConfigWithEventType(i.Type)); err != nil {
+		errs = append(errs, err)
+	}
+
 	if len(i.Channels) == 0 {
 		errs = append(errs, errors.New("at least one channel is required"))
 	}
@@ -335,6 +360,10 @@ func (i UpdateRuleInput) Validate() error {
 	}
 
 	if err := i.Config.Validate(); err != nil {
+		errs = append(errs, err)
+	}
+
+	if err := i.Config.ValidateWith(ValidateRuleConfigWithEventType(i.Type)); err != nil {
 		errs = append(errs, err)
 	}
 

@@ -75,10 +75,7 @@ func (s *service) applyDefaultTaxCodes(ctx context.Context, namespace string, in
 					return charges.CreateChargeIntent{}, fmt.Errorf("getting customer billing profile: %w", err)
 				}
 
-				profileTaxConfig := customerOverride.EffectiveProfile.WorkflowConfig.Invoicing.DefaultTaxConfig
-				if profileTaxConfig != nil && lo.FromPtr(profileTaxConfig.TaxCodeID) != "" {
-					profileTaxCodeID = profileTaxConfig.TaxCodeID
-				}
+				profileTaxCodeID = lo.EmptyableToPtr(customerOverride.EffectiveProfile.WorkflowConfig.Invoicing.DefaultTaxCodeID())
 
 				profileTaxCodeIDs[customerID] = profileTaxCodeID
 			}
@@ -312,6 +309,21 @@ func (s *service) create(ctx context.Context, input charges.CreateInput) (*charg
 			return nil, err
 		}
 
+		if s.rteSourcePublisherWithMetrics != nil {
+			owners := make([]customer.CustomerID, 0, len(result))
+			for _, charge := range result {
+				owner, err := charge.GetCustomerID()
+				if err != nil {
+					s.logger.WarnContext(ctx, "cannot identify customer for charge change notification", "error", err)
+					continue
+				}
+
+				owners = append(owners, owner)
+			}
+
+			s.publishCustomerChargesChanged(ctx, owners)
+		}
+
 		return &chargesWithInvoiceNowActions{
 			charges:                          result,
 			collectionAlignmentBypassedLines: gatheringLineResult.collectionAlignmentBypassedLines,
@@ -330,7 +342,7 @@ func (s *service) create(ctx context.Context, input charges.CreateInput) (*charg
 // a separate transaction is used to make sure that we persist the creation state even if the advancing fails (as
 // a worker will try to advance the charges again).
 func (s *service) autoAdvanceCreatedCharges(ctx context.Context, created charges.Charges) (charges.Charges, error) {
-	// Collect unique customer IDs that have newly created credit-only charges.
+	// Collect unique customer IDs that have newly created charges due for advancement.
 	customerIDs := make([]customer.CustomerID, 0)
 	for _, c := range created {
 		switch c.Type() {
@@ -338,10 +350,6 @@ func (s *service) autoAdvanceCreatedCharges(ctx context.Context, created charges
 			ub, err := c.AsUsageBasedCharge()
 			if err != nil {
 				return nil, err
-			}
-
-			if ub.Intent.GetSettlementMode() != productcatalog.CreditOnlySettlementMode {
-				continue
 			}
 
 			if !isAdvanceDue(ub.State.AdvanceAfter) {

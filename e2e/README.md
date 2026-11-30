@@ -11,8 +11,35 @@ make env-local-down    # tear down
 ```
 
 Server listens on `http://localhost:38888`. `config.yaml` is bind-mounted, so config
-changes need only `make env-local-up` (force-recreate), not a full down/up. Logs land in
-`e2e/logs/`.
+changes need only `make env-local-up` (force-recreate), not a full down/up. View service logs from this directory with
+
+```sh
+docker compose -f docker-compose.infra.yaml -f docker-compose.openmeter.yaml -f docker-compose.openmeter-local.yaml logs -f
+```
+
+The local E2E build stamps the checked-out Git SHA and version `v0.0.0-e2e`.
+When running `TestLedgerWriterBuild` against a separately built server, set
+`OPENMETER_E2E_EXPECTED_COMMIT_SHA` and `OPENMETER_E2E_EXPECTED_VERSION` to
+its build inputs. Set the expected version to an empty string for an unversioned build.
+
+## RTE client
+
+The opt-in RTE scenario runs against separate API and RTE processes. It creates grants
+over the API, publishes calculation requests to Kafka and reads the worker's stored
+results through the RTE client. Run these commands from the `e2e` directory in the
+repository's development shell.
+
+```sh
+export OPENMETER_E2E_EXTRA_COMPOSE_FILES="-f docker-compose.rte.yaml"
+make env-local-up
+make wait-local
+make test-rte
+make env-local-down
+```
+
+The overlay enables RTE and exposes the local Kafka broker at `localhost:39092`.
+The default suite omits the `rte_e2e` build tag. For service-backed tests and the worker
+scenario that also exercises metered entitlements and late usage, see the [RTE test guide](../test/rte/README.md).
 
 ## Benchmarks
 

@@ -9,8 +9,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	billingevents "github.com/openmeterio/openmeter/openmeter/billing/notificationevents"
-	entitlementevents "github.com/openmeterio/openmeter/openmeter/entitlement/notificationevents"
 	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
@@ -70,18 +68,27 @@ func TestEventTypeDefinitionEqual(t *testing.T) {
 		DeprecatedBy:      &replacement,
 	}
 
-	// A copy that shares no memory is equal, and Rule validators are ignored.
+	// A copy that shares no memory is equal.
 	sameReplacement := replacement
 	same := v4.EventTypeDefinition{
 		EventType:         def.EventType,
 		PayloadJSONSchema: json.RawMessage(testSchema),
-		Rule: &v4.RuleConfigDefinition{
-			JSONSchema: json.RawMessage(testSchema),
-			Validator:  func(context.Context, string, json.RawMessage) error { return nil },
-		},
-		DeprecatedBy: &sameReplacement,
+		Rule:              &v4.RuleConfigDefinition{JSONSchema: json.RawMessage(testSchema)},
+		DeprecatedBy:      &sameReplacement,
 	}
 	require.True(t, def.Equal(same))
+
+	// Schemas that differ only in formatting and key order are equal.
+	reformatted := def
+	reformatted.PayloadJSONSchema = json.RawMessage(`{
+		"type": "object",
+		"$schema": "https://json-schema.org/draft/2020-12/schema"
+	}`)
+	reformatted.Rule = &v4.RuleConfigDefinition{JSONSchema: json.RawMessage(`{
+		"type": "object",
+		"$schema": "https://json-schema.org/draft/2020-12/schema"
+	}`)}
+	require.True(t, def.Equal(reformatted))
 
 	tests := []struct {
 		name   string
@@ -253,6 +260,11 @@ func TestNewEventRegistry(t *testing.T) {
 		return def
 	}
 
+	ruleProduced := v1
+	ruleProduced.Rule = &v4.RuleConfigDefinition{JSONSchema: json.RawMessage(testSchema)}
+
+	acceptAll := func(context.Context, string, json.RawMessage) error { return nil }
+
 	invalid := []struct {
 		name   string
 		config v4.EventRegistryConfig
@@ -295,6 +307,41 @@ func TestNewEventRegistry(t *testing.T) {
 				PayloadJSONSchema: json.RawMessage(testSchema),
 				Rule:              &v4.RuleConfigDefinition{JSONSchema: json.RawMessage(`{"minimum": "1"}`)},
 			}}},
+		},
+		{
+			name: "nil rule config validator",
+			config: v4.EventRegistryConfig{
+				Logger:               logger,
+				Definitions:          []v4.EventTypeDefinition{ruleProduced},
+				RuleConfigValidators: []v4.RuleConfigValidatorBinding{{EventType: ruleProduced.EventType}},
+			},
+		},
+		{
+			name: "rule config validator of unregistered event type",
+			config: v4.EventRegistryConfig{
+				Logger:               logger,
+				Definitions:          []v4.EventTypeDefinition{ruleProduced},
+				RuleConfigValidators: []v4.RuleConfigValidatorBinding{{EventType: v2.EventType, Validate: acceptAll}},
+			},
+		},
+		{
+			name: "rule config validator of event type without rule",
+			config: v4.EventRegistryConfig{
+				Logger:               logger,
+				Definitions:          []v4.EventTypeDefinition{v1},
+				RuleConfigValidators: []v4.RuleConfigValidatorBinding{{EventType: v1.EventType, Validate: acceptAll}},
+			},
+		},
+		{
+			name: "duplicate rule config validator",
+			config: v4.EventRegistryConfig{
+				Logger:      logger,
+				Definitions: []v4.EventTypeDefinition{ruleProduced},
+				RuleConfigValidators: []v4.RuleConfigValidatorBinding{
+					{EventType: ruleProduced.EventType, Validate: acceptAll},
+					{EventType: ruleProduced.EventType, Validate: acceptAll},
+				},
+			},
 		},
 		{
 			name: "external schema reference",
@@ -351,65 +398,64 @@ func TestEventRegistryEventTypes(t *testing.T) {
 func TestEventRegistryValidators(t *testing.T) {
 	errDomain := errors.New("domain rejected rule config")
 
+	invoiceCreated := v4.EventType{Name: "billing.invoice.created", Version: 1}
+	thresholdTriggered := v4.EventType{Name: "entitlement.balance_threshold.triggered", Version: 1}
+
 	registry, err := v4.NewEventRegistry(v4.EventRegistryConfig{
 		Logger: slog.New(slog.DiscardHandler),
 		Definitions: []v4.EventTypeDefinition{
 			{
-				EventType:         billingevents.BillingInvoiceCreatedV1EventType,
-				PayloadJSONSchema: billingevents.BillingInvoiceCreatedV1PayloadJSONSchema,
+				EventType: invoiceCreated,
+				PayloadJSONSchema: json.RawMessage(`{
+					"$schema": "https://json-schema.org/draft/2020-12/schema",
+					"type": "object",
+					"properties": {"invoice_id": {"type": "string"}},
+					"required": ["invoice_id"],
+					"additionalProperties": false
+				}`),
 			},
 			{
-				EventType:         entitlementevents.EntitlementBalanceThresholdTriggeredV1EventType,
-				PayloadJSONSchema: entitlementevents.EntitlementBalanceThresholdTriggeredV1PayloadJSONSchema,
-				Rule: &v4.RuleConfigDefinition{
-					JSONSchema: entitlementevents.EntitlementBalanceThresholdTriggeredV1RuleConfigJSONSchema,
-					Validator: func(_ context.Context, namespace string, _ json.RawMessage) error {
-						if namespace != "default" {
-							return errDomain
-						}
-
-						return nil
-					},
-				},
+				EventType:         thresholdTriggered,
+				PayloadJSONSchema: json.RawMessage(testSchema),
+				Rule: &v4.RuleConfigDefinition{JSONSchema: json.RawMessage(`{
+					"$schema": "https://json-schema.org/draft/2020-12/schema",
+					"type": "object",
+					"properties": {"thresholds": {"type": "array", "items": {"type": "number"}, "minItems": 1}},
+					"required": ["thresholds"]
+				}`)},
 			},
 		},
+		RuleConfigValidators: []v4.RuleConfigValidatorBinding{{
+			EventType: thresholdTriggered,
+			Validate: func(_ context.Context, namespace string, _ json.RawMessage) error {
+				if namespace != "default" {
+					return errDomain
+				}
+
+				return nil
+			},
+		}},
 	})
 	require.NoError(t, err)
 
 	t.Run("payload", func(t *testing.T) {
-		validate, err := registry.PayloadValidator(billingevents.BillingInvoiceCreatedV1EventType)
+		validate, err := registry.PayloadValidator(invoiceCreated)
 		require.NoError(t, err)
 
-		// given a payload marshaled from the generated struct
-		payload, err := json.Marshal(billingevents.BillingInvoiceCreatedV1Payload{
-			InvoiceId:  "01J2KNAG7SY9X6V8E5P4D3C2ZF",
-			CustomerId: "01J2KNBH8TZ0Y7W9F6Q5E4D3AG",
-			Status:     "draft",
-			Currency:   "USD",
-			Total:      "12.50",
-		})
-		require.NoError(t, err)
+		require.NoError(t, validate(t.Context(), "default", json.RawMessage(`{"invoice_id": "01J2KNAG7SY9X6V8E5P4D3C2ZF"}`)))
 
-		// then the registered schema accepts it
-		require.NoError(t, validate(t.Context(), "default", payload))
-
-		// and rejects payloads that break the contract
-		for _, invalid := range []string{`{`, `{}`, `[]`} {
+		// Payloads that break the contract are rejected.
+		for _, invalid := range []string{`{`, `{}`, `[]`, `{"invoice_id": "x", "other": 1}`} {
 			err := validate(t.Context(), "default", json.RawMessage(invalid))
 			require.True(t, models.IsGenericValidationError(err), invalid)
 		}
 	})
 
 	t.Run("rule config", func(t *testing.T) {
-		validate, err := registry.RuleConfigValidator(entitlementevents.EntitlementBalanceThresholdTriggeredV1EventType)
+		validate, err := registry.RuleConfigValidator(thresholdTriggered)
 		require.NoError(t, err)
 
-		config, err := json.Marshal(entitlementevents.EntitlementBalanceThresholdTriggeredV1RuleConfig{
-			Thresholds: []entitlementevents.EntitlementBalanceThreshold{
-				{Type: entitlementevents.EntitlementBalanceThresholdTypeUsagePercentageAtOrAbove, Value: 80},
-			},
-		})
-		require.NoError(t, err)
+		config := json.RawMessage(`{"thresholds": [80]}`)
 
 		require.NoError(t, validate(t.Context(), "default", config))
 
@@ -420,10 +466,22 @@ func TestEventRegistryValidators(t *testing.T) {
 
 		// when the schema accepts it the domain validator decides
 		require.ErrorIs(t, validate(t.Context(), "other", config), errDomain)
+
+		// Rule snapshots are checked against the schema only.
+		validateSchema, err := registry.RuleConfigSchemaValidator(thresholdTriggered)
+		require.NoError(t, err)
+
+		require.NoError(t, validateSchema(t.Context(), "other", config))
+
+		err = validateSchema(t.Context(), "other", json.RawMessage(`{"thresholds": []}`))
+		require.True(t, models.IsGenericValidationError(err), err)
 	})
 
 	t.Run("rule config of system event type", func(t *testing.T) {
-		_, err := registry.RuleConfigValidator(billingevents.BillingInvoiceCreatedV1EventType)
+		_, err := registry.RuleConfigValidator(invoiceCreated)
+		require.True(t, models.IsGenericValidationError(err), err)
+
+		_, err = registry.RuleConfigSchemaValidator(invoiceCreated)
 		require.True(t, models.IsGenericValidationError(err), err)
 	})
 
@@ -434,6 +492,9 @@ func TestEventRegistryValidators(t *testing.T) {
 		require.True(t, models.IsGenericNotFoundError(err), err)
 
 		_, err = registry.RuleConfigValidator(eventType)
+		require.True(t, models.IsGenericNotFoundError(err), err)
+
+		_, err = registry.RuleConfigSchemaValidator(eventType)
 		require.True(t, models.IsGenericNotFoundError(err), err)
 	})
 }

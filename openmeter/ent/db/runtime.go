@@ -3,6 +3,7 @@
 package db
 
 import (
+	"encoding/json/jsontext"
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
@@ -17,6 +18,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/ent/db/appcustominvoicingcustomer"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/appstripe"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/appstripecustomer"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/appstripeinvoicegeneration"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/balancesnapshot"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/billingcustomerlock"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/billingcustomeroverride"
@@ -88,14 +90,17 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/ent/db/planaddon"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/planphase"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/planratecard"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/rtecreditbalance"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/rtedemand"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/rtemeteredentitlementbalance"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subject"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subscription"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subscriptionaddon"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subscriptionaddonquantity"
-	"github.com/openmeterio/openmeter/openmeter/ent/db/subscriptionbillingsyncstate"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subscriptioncostbasispin"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subscriptionitem"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subscriptionphase"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/subscriptionsyncstate"
 	dbtaxcode "github.com/openmeterio/openmeter/openmeter/ent/db/taxcode"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/usagereset"
 	"github.com/openmeterio/openmeter/openmeter/ent/schema"
@@ -446,6 +451,43 @@ func init() {
 	appstripecustomerDescStripeCustomerID := appstripecustomerFields[2].Descriptor()
 	// appstripecustomer.StripeCustomerIDValidator is a validator for the "stripe_customer_id" field. It is called by the builders before save.
 	appstripecustomer.StripeCustomerIDValidator = appstripecustomerDescStripeCustomerID.Validators[0].(func(string) error)
+	appstripeinvoicegenerationMixin := schema.AppStripeInvoiceGeneration{}.Mixin()
+	appstripeinvoicegenerationMixinFields0 := appstripeinvoicegenerationMixin[0].Fields()
+	_ = appstripeinvoicegenerationMixinFields0
+	appstripeinvoicegenerationMixinFields1 := appstripeinvoicegenerationMixin[1].Fields()
+	_ = appstripeinvoicegenerationMixinFields1
+	appstripeinvoicegenerationMixinFields2 := appstripeinvoicegenerationMixin[2].Fields()
+	_ = appstripeinvoicegenerationMixinFields2
+	appstripeinvoicegenerationFields := schema.AppStripeInvoiceGeneration{}.Fields()
+	_ = appstripeinvoicegenerationFields
+	// appstripeinvoicegenerationDescNamespace is the schema descriptor for namespace field.
+	appstripeinvoicegenerationDescNamespace := appstripeinvoicegenerationMixinFields1[0].Descriptor()
+	// appstripeinvoicegeneration.NamespaceValidator is a validator for the "namespace" field. It is called by the builders before save.
+	appstripeinvoicegeneration.NamespaceValidator = appstripeinvoicegenerationDescNamespace.Validators[0].(func(string) error)
+	// appstripeinvoicegenerationDescCreatedAt is the schema descriptor for created_at field.
+	appstripeinvoicegenerationDescCreatedAt := appstripeinvoicegenerationMixinFields2[0].Descriptor()
+	// appstripeinvoicegeneration.DefaultCreatedAt holds the default value on creation for the created_at field.
+	appstripeinvoicegeneration.DefaultCreatedAt = appstripeinvoicegenerationDescCreatedAt.Default.(func() time.Time)
+	// appstripeinvoicegenerationDescUpdatedAt is the schema descriptor for updated_at field.
+	appstripeinvoicegenerationDescUpdatedAt := appstripeinvoicegenerationMixinFields2[1].Descriptor()
+	// appstripeinvoicegeneration.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	appstripeinvoicegeneration.DefaultUpdatedAt = appstripeinvoicegenerationDescUpdatedAt.Default.(func() time.Time)
+	// appstripeinvoicegeneration.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	appstripeinvoicegeneration.UpdateDefaultUpdatedAt = appstripeinvoicegenerationDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// appstripeinvoicegenerationDescInvoiceID is the schema descriptor for invoice_id field.
+	appstripeinvoicegenerationDescInvoiceID := appstripeinvoicegenerationFields[0].Descriptor()
+	// appstripeinvoicegeneration.InvoiceIDValidator is a validator for the "invoice_id" field. It is called by the builders before save.
+	appstripeinvoicegeneration.InvoiceIDValidator = appstripeinvoicegenerationDescInvoiceID.Validators[0].(func(string) error)
+	// appstripeinvoicegenerationDescGeneration is the schema descriptor for generation field.
+	appstripeinvoicegenerationDescGeneration := appstripeinvoicegenerationFields[1].Descriptor()
+	// appstripeinvoicegeneration.DefaultGeneration holds the default value on creation for the generation field.
+	appstripeinvoicegeneration.DefaultGeneration = appstripeinvoicegenerationDescGeneration.Default.(int)
+	// appstripeinvoicegeneration.GenerationValidator is a validator for the "generation" field. It is called by the builders before save.
+	appstripeinvoicegeneration.GenerationValidator = appstripeinvoicegenerationDescGeneration.Validators[0].(func(int) error)
+	// appstripeinvoicegenerationDescID is the schema descriptor for id field.
+	appstripeinvoicegenerationDescID := appstripeinvoicegenerationMixinFields0[0].Descriptor()
+	// appstripeinvoicegeneration.DefaultID holds the default value on creation for the id field.
+	appstripeinvoicegeneration.DefaultID = appstripeinvoicegenerationDescID.Default.(func() string)
 	balancesnapshotMixin := schema.BalanceSnapshot{}.Mixin()
 	balancesnapshotMixinFields0 := balancesnapshotMixin[0].Fields()
 	_ = balancesnapshotMixinFields0
@@ -630,11 +672,11 @@ func init() {
 	// billinginvoice.SourceBillingProfileIDValidator is a validator for the "source_billing_profile_id" field. It is called by the builders before save.
 	billinginvoice.SourceBillingProfileIDValidator = billinginvoiceDescSourceBillingProfileID.Validators[0].(func(string) error)
 	// billinginvoiceDescCurrency is the schema descriptor for currency field.
-	billinginvoiceDescCurrency := billinginvoiceFields[16].Descriptor()
+	billinginvoiceDescCurrency := billinginvoiceFields[18].Descriptor()
 	// billinginvoice.CurrencyValidator is a validator for the "currency" field. It is called by the builders before save.
 	billinginvoice.CurrencyValidator = billinginvoiceDescCurrency.Validators[0].(func(string) error)
 	// billinginvoiceDescSchemaLevel is the schema descriptor for schema_level field.
-	billinginvoiceDescSchemaLevel := billinginvoiceFields[28].Descriptor()
+	billinginvoiceDescSchemaLevel := billinginvoiceFields[30].Descriptor()
 	// billinginvoice.DefaultSchemaLevel holds the default value on creation for the schema_level field.
 	billinginvoice.DefaultSchemaLevel = billinginvoiceDescSchemaLevel.Default.(int)
 	// billinginvoiceDescID is the schema descriptor for id field.
@@ -964,11 +1006,11 @@ func init() {
 	// billingworkflowconfig.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
 	billingworkflowconfig.UpdateDefaultUpdatedAt = billingworkflowconfigDescUpdatedAt.UpdateDefault.(func() time.Time)
 	// billingworkflowconfigDescTaxEnabled is the schema descriptor for tax_enabled field.
-	billingworkflowconfigDescTaxEnabled := billingworkflowconfigFields[10].Descriptor()
+	billingworkflowconfigDescTaxEnabled := billingworkflowconfigFields[11].Descriptor()
 	// billingworkflowconfig.DefaultTaxEnabled holds the default value on creation for the tax_enabled field.
 	billingworkflowconfig.DefaultTaxEnabled = billingworkflowconfigDescTaxEnabled.Default.(bool)
 	// billingworkflowconfigDescTaxEnforced is the schema descriptor for tax_enforced field.
-	billingworkflowconfigDescTaxEnforced := billingworkflowconfigFields[11].Descriptor()
+	billingworkflowconfigDescTaxEnforced := billingworkflowconfigFields[12].Descriptor()
 	// billingworkflowconfig.DefaultTaxEnforced holds the default value on creation for the tax_enforced field.
 	billingworkflowconfig.DefaultTaxEnforced = billingworkflowconfigDescTaxEnforced.Default.(bool)
 	// billingworkflowconfigDescID is the schema descriptor for id field.
@@ -2172,30 +2214,34 @@ func init() {
 	entitlement.DefaultID = entitlementDescID.Default.(func() string)
 	eventoutboxFields := schema.EventOutbox{}.Fields()
 	_ = eventoutboxFields
+	// eventoutboxDescAppRole is the schema descriptor for app_role field.
+	eventoutboxDescAppRole := eventoutboxFields[1].Descriptor()
+	// eventoutbox.DefaultAppRole holds the default value on creation for the app_role field.
+	eventoutbox.DefaultAppRole = eventoutboxDescAppRole.Default.(string)
 	// eventoutboxDescCreatedAt is the schema descriptor for created_at field.
-	eventoutboxDescCreatedAt := eventoutboxFields[1].Descriptor()
+	eventoutboxDescCreatedAt := eventoutboxFields[2].Descriptor()
 	// eventoutbox.DefaultCreatedAt holds the default value on creation for the created_at field.
 	eventoutbox.DefaultCreatedAt = eventoutboxDescCreatedAt.Default.(func() time.Time)
 	// eventoutboxDescMessageID is the schema descriptor for message_id field.
-	eventoutboxDescMessageID := eventoutboxFields[2].Descriptor()
+	eventoutboxDescMessageID := eventoutboxFields[3].Descriptor()
 	// eventoutbox.MessageIDValidator is a validator for the "message_id" field. It is called by the builders before save.
 	eventoutbox.MessageIDValidator = eventoutboxDescMessageID.Validators[0].(func(string) error)
 	// eventoutboxDescTransactionID is the schema descriptor for transaction_id field.
-	eventoutboxDescTransactionID := eventoutboxFields[3].Descriptor()
+	eventoutboxDescTransactionID := eventoutboxFields[4].Descriptor()
 	// eventoutbox.TransactionIDValidator is a validator for the "transaction_id" field. It is called by the builders before save.
 	eventoutbox.TransactionIDValidator = eventoutboxDescTransactionID.Validators[0].(func(string) error)
 	// eventoutboxDescAttempts is the schema descriptor for attempts field.
-	eventoutboxDescAttempts := eventoutboxFields[4].Descriptor()
+	eventoutboxDescAttempts := eventoutboxFields[5].Descriptor()
 	// eventoutbox.DefaultAttempts holds the default value on creation for the attempts field.
 	eventoutbox.DefaultAttempts = eventoutboxDescAttempts.Default.(int)
 	// eventoutbox.AttemptsValidator is a validator for the "attempts" field. It is called by the builders before save.
 	eventoutbox.AttemptsValidator = eventoutboxDescAttempts.Validators[0].(func(int) error)
 	// eventoutboxDescTopic is the schema descriptor for topic field.
-	eventoutboxDescTopic := eventoutboxFields[5].Descriptor()
+	eventoutboxDescTopic := eventoutboxFields[6].Descriptor()
 	// eventoutbox.TopicValidator is a validator for the "topic" field. It is called by the builders before save.
 	eventoutbox.TopicValidator = eventoutboxDescTopic.Validators[0].(func(string) error)
 	// eventoutboxDescMetadata is the schema descriptor for metadata field.
-	eventoutboxDescMetadata := eventoutboxFields[7].Descriptor()
+	eventoutboxDescMetadata := eventoutboxFields[8].Descriptor()
 	eventoutbox.ValueScanner.Metadata = eventoutboxDescMetadata.ValueScanner.(field.TypeValueScanner[map[string]string])
 	dbfeatureMixin := schema.Feature{}.Mixin()
 	dbfeatureMixinFields0 := dbfeatureMixin[0].Fields()
@@ -2697,6 +2743,11 @@ func init() {
 	notificationchannel.DefaultUpdatedAt = notificationchannelDescUpdatedAt.Default.(func() time.Time)
 	// notificationchannel.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
 	notificationchannel.UpdateDefaultUpdatedAt = notificationchannelDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// notificationchannelDescType is the schema descriptor for type field.
+	notificationchannelDescType := notificationchannelFields[0].Descriptor()
+	notificationchannel.ValueScanner.Type = notificationchannelDescType.ValueScanner.(field.TypeValueScanner[notification.ChannelType])
+	// notificationchannel.TypeValidator is a validator for the "type" field. It is called by the builders before save.
+	notificationchannel.TypeValidator = notificationchannelDescType.Validators[0].(func(string) error)
 	// notificationchannelDescName is the schema descriptor for name field.
 	notificationchannelDescName := notificationchannelFields[1].Descriptor()
 	// notificationchannel.NameValidator is a validator for the "name" field. It is called by the builders before save.
@@ -2707,7 +2758,39 @@ func init() {
 	notificationchannel.DefaultDisabled = notificationchannelDescDisabled.Default.(bool)
 	// notificationchannelDescConfig is the schema descriptor for config field.
 	notificationchannelDescConfig := notificationchannelFields[3].Descriptor()
-	notificationchannel.ValueScanner.Config = notificationchannelDescConfig.ValueScanner.(field.TypeValueScanner[notification.ChannelConfig])
+	notificationchannel.ValueScanner.Config = notificationchannelDescConfig.ValueScanner.(field.TypeValueScanner[jsontext.Value])
+	// notificationchannelDescEventTypeFilter is the schema descriptor for event_type_filter field.
+	notificationchannelDescEventTypeFilter := notificationchannelFields[4].Descriptor()
+	notificationchannel.ValueScanner.EventTypeFilter = notificationchannelDescEventTypeFilter.ValueScanner.(field.TypeValueScanner[[]string])
+	// notificationchannelDescProviderData is the schema descriptor for provider_data field.
+	notificationchannelDescProviderData := notificationchannelFields[5].Descriptor()
+	notificationchannel.ValueScanner.ProviderData = notificationchannelDescProviderData.ValueScanner.(field.TypeValueScanner[map[string]string])
+	// notificationchannelDescGeneration is the schema descriptor for generation field.
+	notificationchannelDescGeneration := notificationchannelFields[6].Descriptor()
+	// notificationchannel.DefaultGeneration holds the default value on creation for the generation field.
+	notificationchannel.DefaultGeneration = notificationchannelDescGeneration.Default.(int)
+	// notificationchannel.GenerationValidator is a validator for the "generation" field. It is called by the builders before save.
+	notificationchannel.GenerationValidator = func() func(int) error {
+		validators := notificationchannelDescGeneration.Validators
+		fns := [...]func(int) error{
+			validators[0].(func(int) error),
+			validators[1].(func(int) error),
+		}
+		return func(generation int) error {
+			for _, fn := range fns {
+				if err := fn(generation); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// notificationchannelDescReconcileStatus is the schema descriptor for reconcile_status field.
+	notificationchannelDescReconcileStatus := notificationchannelFields[7].Descriptor()
+	// notificationchannel.DefaultReconcileStatus holds the default value on creation for the reconcile_status field.
+	notificationchannel.DefaultReconcileStatus = notification.ChannelReconcileStatus(notificationchannelDescReconcileStatus.Default.(string))
+	// notificationchannel.ReconcileStatusValidator is a validator for the "reconcile_status" field. It is called by the builders before save.
+	notificationchannel.ReconcileStatusValidator = notificationchannelDescReconcileStatus.Validators[0].(func(string) error)
 	// notificationchannelDescID is the schema descriptor for id field.
 	notificationchannelDescID := notificationchannelMixinFields0[0].Descriptor()
 	// notificationchannel.DefaultID holds the default value on creation for the id field.
@@ -2727,6 +2810,15 @@ func init() {
 	notificationeventDescCreatedAt := notificationeventFields[0].Descriptor()
 	// notificationevent.DefaultCreatedAt holds the default value on creation for the created_at field.
 	notificationevent.DefaultCreatedAt = notificationeventDescCreatedAt.Default.(func() time.Time)
+	// notificationeventDescPayload is the schema descriptor for payload field.
+	notificationeventDescPayload := notificationeventFields[3].Descriptor()
+	notificationevent.ValueScanner.Payload = notificationeventDescPayload.ValueScanner.(field.TypeValueScanner[jsontext.Value])
+	// notificationeventDescRuleSnapshot is the schema descriptor for rule_snapshot field.
+	notificationeventDescRuleSnapshot := notificationeventFields[4].Descriptor()
+	notificationevent.ValueScanner.RuleSnapshot = notificationeventDescRuleSnapshot.ValueScanner.(field.TypeValueScanner[jsontext.Value])
+	// notificationeventDescProviderData is the schema descriptor for provider_data field.
+	notificationeventDescProviderData := notificationeventFields[5].Descriptor()
+	notificationevent.ValueScanner.ProviderData = notificationeventDescProviderData.ValueScanner.(field.TypeValueScanner[map[string]string])
 	// notificationeventDescID is the schema descriptor for id field.
 	notificationeventDescID := notificationeventMixinFields0[0].Descriptor()
 	// notificationevent.DefaultID holds the default value on creation for the id field.
@@ -2760,6 +2852,36 @@ func init() {
 	notificationeventdeliverystatusDescChannelID := notificationeventdeliverystatusFields[3].Descriptor()
 	// notificationeventdeliverystatus.ChannelIDValidator is a validator for the "channel_id" field. It is called by the builders before save.
 	notificationeventdeliverystatus.ChannelIDValidator = notificationeventdeliverystatusDescChannelID.Validators[0].(func(string) error)
+	// notificationeventdeliverystatusDescState is the schema descriptor for state field.
+	notificationeventdeliverystatusDescState := notificationeventdeliverystatusFields[4].Descriptor()
+	// notificationeventdeliverystatus.DefaultState holds the default value on creation for the state field.
+	notificationeventdeliverystatus.DefaultState = notificationeventdeliverystatusDescState.Default.(string)
+	// notificationeventdeliverystatusDescDispatchGeneration is the schema descriptor for dispatch_generation field.
+	notificationeventdeliverystatusDescDispatchGeneration := notificationeventdeliverystatusFields[5].Descriptor()
+	// notificationeventdeliverystatus.DefaultDispatchGeneration holds the default value on creation for the dispatch_generation field.
+	notificationeventdeliverystatus.DefaultDispatchGeneration = notificationeventdeliverystatusDescDispatchGeneration.Default.(int)
+	// notificationeventdeliverystatus.DispatchGenerationValidator is a validator for the "dispatch_generation" field. It is called by the builders before save.
+	notificationeventdeliverystatus.DispatchGenerationValidator = func() func(int) error {
+		validators := notificationeventdeliverystatusDescDispatchGeneration.Validators
+		fns := [...]func(int) error{
+			validators[0].(func(int) error),
+			validators[1].(func(int) error),
+		}
+		return func(dispatch_generation int) error {
+			for _, fn := range fns {
+				if err := fn(dispatch_generation); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// notificationeventdeliverystatusDescAttempts is the schema descriptor for attempts field.
+	notificationeventdeliverystatusDescAttempts := notificationeventdeliverystatusFields[9].Descriptor()
+	notificationeventdeliverystatus.ValueScanner.Attempts = notificationeventdeliverystatusDescAttempts.ValueScanner.(field.TypeValueScanner[jsontext.Value])
+	// notificationeventdeliverystatusDescProviderData is the schema descriptor for provider_data field.
+	notificationeventdeliverystatusDescProviderData := notificationeventdeliverystatusFields[10].Descriptor()
+	notificationeventdeliverystatus.ValueScanner.ProviderData = notificationeventdeliverystatusDescProviderData.ValueScanner.(field.TypeValueScanner[map[string]string])
 	// notificationeventdeliverystatusDescID is the schema descriptor for id field.
 	notificationeventdeliverystatusDescID := notificationeventdeliverystatusMixinFields0[0].Descriptor()
 	// notificationeventdeliverystatus.DefaultID holds the default value on creation for the id field.
@@ -2787,17 +2909,37 @@ func init() {
 	notificationrule.DefaultUpdatedAt = notificationruleDescUpdatedAt.Default.(func() time.Time)
 	// notificationrule.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
 	notificationrule.UpdateDefaultUpdatedAt = notificationruleDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// notificationruleDescRevision is the schema descriptor for revision field.
+	notificationruleDescRevision := notificationruleFields[0].Descriptor()
+	// notificationrule.DefaultRevision holds the default value on creation for the revision field.
+	notificationrule.DefaultRevision = notificationruleDescRevision.Default.(int)
+	// notificationrule.RevisionValidator is a validator for the "revision" field. It is called by the builders before save.
+	notificationrule.RevisionValidator = func() func(int) error {
+		validators := notificationruleDescRevision.Validators
+		fns := [...]func(int) error{
+			validators[0].(func(int) error),
+			validators[1].(func(int) error),
+		}
+		return func(revision int) error {
+			for _, fn := range fns {
+				if err := fn(revision); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
 	// notificationruleDescName is the schema descriptor for name field.
-	notificationruleDescName := notificationruleFields[1].Descriptor()
+	notificationruleDescName := notificationruleFields[2].Descriptor()
 	// notificationrule.NameValidator is a validator for the "name" field. It is called by the builders before save.
 	notificationrule.NameValidator = notificationruleDescName.Validators[0].(func(string) error)
 	// notificationruleDescDisabled is the schema descriptor for disabled field.
-	notificationruleDescDisabled := notificationruleFields[2].Descriptor()
+	notificationruleDescDisabled := notificationruleFields[3].Descriptor()
 	// notificationrule.DefaultDisabled holds the default value on creation for the disabled field.
 	notificationrule.DefaultDisabled = notificationruleDescDisabled.Default.(bool)
 	// notificationruleDescConfig is the schema descriptor for config field.
-	notificationruleDescConfig := notificationruleFields[3].Descriptor()
-	notificationrule.ValueScanner.Config = notificationruleDescConfig.ValueScanner.(field.TypeValueScanner[notification.RuleConfig])
+	notificationruleDescConfig := notificationruleFields[4].Descriptor()
+	notificationrule.ValueScanner.Config = notificationruleDescConfig.ValueScanner.(field.TypeValueScanner[jsontext.Value])
 	// notificationruleDescID is the schema descriptor for id field.
 	notificationruleDescID := notificationruleMixinFields0[0].Descriptor()
 	// notificationrule.DefaultID holds the default value on creation for the id field.
@@ -3029,6 +3171,118 @@ func init() {
 	planratecardDescID := planratecardMixinFields0[0].Descriptor()
 	// planratecard.DefaultID holds the default value on creation for the id field.
 	planratecard.DefaultID = planratecardDescID.Default.(func() string)
+	rtecreditbalanceMixin := schema.RTECreditBalance{}.Mixin()
+	rtecreditbalanceMixinFields0 := rtecreditbalanceMixin[0].Fields()
+	_ = rtecreditbalanceMixinFields0
+	rtecreditbalanceMixinFields1 := rtecreditbalanceMixin[1].Fields()
+	_ = rtecreditbalanceMixinFields1
+	rtecreditbalanceFields := schema.RTECreditBalance{}.Fields()
+	_ = rtecreditbalanceFields
+	// rtecreditbalanceDescNamespace is the schema descriptor for namespace field.
+	rtecreditbalanceDescNamespace := rtecreditbalanceMixinFields0[0].Descriptor()
+	// rtecreditbalance.NamespaceValidator is a validator for the "namespace" field. It is called by the builders before save.
+	rtecreditbalance.NamespaceValidator = rtecreditbalanceDescNamespace.Validators[0].(func(string) error)
+	// rtecreditbalanceDescCreatedAt is the schema descriptor for created_at field.
+	rtecreditbalanceDescCreatedAt := rtecreditbalanceMixinFields1[0].Descriptor()
+	// rtecreditbalance.DefaultCreatedAt holds the default value on creation for the created_at field.
+	rtecreditbalance.DefaultCreatedAt = rtecreditbalanceDescCreatedAt.Default.(func() time.Time)
+	// rtecreditbalanceDescUpdatedAt is the schema descriptor for updated_at field.
+	rtecreditbalanceDescUpdatedAt := rtecreditbalanceMixinFields1[1].Descriptor()
+	// rtecreditbalance.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	rtecreditbalance.DefaultUpdatedAt = rtecreditbalanceDescUpdatedAt.Default.(func() time.Time)
+	// rtecreditbalance.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	rtecreditbalance.UpdateDefaultUpdatedAt = rtecreditbalanceDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// rtecreditbalanceDescCustomerID is the schema descriptor for customer_id field.
+	rtecreditbalanceDescCustomerID := rtecreditbalanceFields[0].Descriptor()
+	// rtecreditbalance.CustomerIDValidator is a validator for the "customer_id" field. It is called by the builders before save.
+	rtecreditbalance.CustomerIDValidator = rtecreditbalanceDescCustomerID.Validators[0].(func(string) error)
+	// rtecreditbalanceDescCurrencyKey is the schema descriptor for currency_key field.
+	rtecreditbalanceDescCurrencyKey := rtecreditbalanceFields[1].Descriptor()
+	// rtecreditbalance.CurrencyKeyValidator is a validator for the "currency_key" field. It is called by the builders before save.
+	rtecreditbalance.CurrencyKeyValidator = rtecreditbalanceDescCurrencyKey.Validators[0].(func(string) error)
+	// rtecreditbalanceDescFeatureScope is the schema descriptor for feature_scope field.
+	rtecreditbalanceDescFeatureScope := rtecreditbalanceFields[2].Descriptor()
+	// rtecreditbalance.FeatureScopeValidator is a validator for the "feature_scope" field. It is called by the builders before save.
+	rtecreditbalance.FeatureScopeValidator = rtecreditbalanceDescFeatureScope.Validators[0].(func(string) error)
+	rtedemandMixin := schema.RTEDemand{}.Mixin()
+	rtedemandMixinFields0 := rtedemandMixin[0].Fields()
+	_ = rtedemandMixinFields0
+	rtedemandMixinFields1 := rtedemandMixin[1].Fields()
+	_ = rtedemandMixinFields1
+	rtedemandFields := schema.RTEDemand{}.Fields()
+	_ = rtedemandFields
+	// rtedemandDescNamespace is the schema descriptor for namespace field.
+	rtedemandDescNamespace := rtedemandMixinFields0[0].Descriptor()
+	// rtedemand.NamespaceValidator is a validator for the "namespace" field. It is called by the builders before save.
+	rtedemand.NamespaceValidator = rtedemandDescNamespace.Validators[0].(func(string) error)
+	// rtedemandDescCreatedAt is the schema descriptor for created_at field.
+	rtedemandDescCreatedAt := rtedemandMixinFields1[0].Descriptor()
+	// rtedemand.DefaultCreatedAt holds the default value on creation for the created_at field.
+	rtedemand.DefaultCreatedAt = rtedemandDescCreatedAt.Default.(func() time.Time)
+	// rtedemandDescUpdatedAt is the schema descriptor for updated_at field.
+	rtedemandDescUpdatedAt := rtedemandMixinFields1[1].Descriptor()
+	// rtedemand.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	rtedemand.DefaultUpdatedAt = rtedemandDescUpdatedAt.Default.(func() time.Time)
+	// rtedemand.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	rtedemand.UpdateDefaultUpdatedAt = rtedemandDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// rtedemandDescKind is the schema descriptor for kind field.
+	rtedemandDescKind := rtedemandFields[0].Descriptor()
+	// rtedemand.KindValidator is a validator for the "kind" field. It is called by the builders before save.
+	rtedemand.KindValidator = rtedemandDescKind.Validators[0].(func(string) error)
+	// rtedemandDescOwnerID is the schema descriptor for owner_id field.
+	rtedemandDescOwnerID := rtedemandFields[1].Descriptor()
+	// rtedemand.OwnerIDValidator is a validator for the "owner_id" field. It is called by the builders before save.
+	rtedemand.OwnerIDValidator = rtedemandDescOwnerID.Validators[0].(func(string) error)
+	// rtedemandDescKeyHash is the schema descriptor for key_hash field.
+	rtedemandDescKeyHash := rtedemandFields[2].Descriptor()
+	// rtedemand.KeyHashValidator is a validator for the "key_hash" field. It is called by the builders before save.
+	rtedemand.KeyHashValidator = rtedemandDescKeyHash.Validators[0].(func(string) error)
+	// rtedemandDescPushEnabled is the schema descriptor for push_enabled field.
+	rtedemandDescPushEnabled := rtedemandFields[4].Descriptor()
+	// rtedemand.DefaultPushEnabled holds the default value on creation for the push_enabled field.
+	rtedemand.DefaultPushEnabled = rtedemandDescPushEnabled.Default.(bool)
+	// rtedemandDescDirtyVersion is the schema descriptor for dirty_version field.
+	rtedemandDescDirtyVersion := rtedemandFields[6].Descriptor()
+	// rtedemand.DefaultDirtyVersion holds the default value on creation for the dirty_version field.
+	rtedemand.DefaultDirtyVersion = rtedemandDescDirtyVersion.Default.(int64)
+	// rtedemandDescCompletedVersion is the schema descriptor for completed_version field.
+	rtedemandDescCompletedVersion := rtedemandFields[7].Descriptor()
+	// rtedemand.DefaultCompletedVersion holds the default value on creation for the completed_version field.
+	rtedemand.DefaultCompletedVersion = rtedemandDescCompletedVersion.Default.(int64)
+	// rtedemandDescAttempts is the schema descriptor for attempts field.
+	rtedemandDescAttempts := rtedemandFields[11].Descriptor()
+	// rtedemand.DefaultAttempts holds the default value on creation for the attempts field.
+	rtedemand.DefaultAttempts = rtedemandDescAttempts.Default.(int)
+	// rtedemand.AttemptsValidator is a validator for the "attempts" field. It is called by the builders before save.
+	rtedemand.AttemptsValidator = rtedemandDescAttempts.Validators[0].(func(int) error)
+	rtemeteredentitlementbalanceMixin := schema.RTEMeteredEntitlementBalance{}.Mixin()
+	rtemeteredentitlementbalanceMixinFields0 := rtemeteredentitlementbalanceMixin[0].Fields()
+	_ = rtemeteredentitlementbalanceMixinFields0
+	rtemeteredentitlementbalanceMixinFields1 := rtemeteredentitlementbalanceMixin[1].Fields()
+	_ = rtemeteredentitlementbalanceMixinFields1
+	rtemeteredentitlementbalanceFields := schema.RTEMeteredEntitlementBalance{}.Fields()
+	_ = rtemeteredentitlementbalanceFields
+	// rtemeteredentitlementbalanceDescNamespace is the schema descriptor for namespace field.
+	rtemeteredentitlementbalanceDescNamespace := rtemeteredentitlementbalanceMixinFields0[0].Descriptor()
+	// rtemeteredentitlementbalance.NamespaceValidator is a validator for the "namespace" field. It is called by the builders before save.
+	rtemeteredentitlementbalance.NamespaceValidator = rtemeteredentitlementbalanceDescNamespace.Validators[0].(func(string) error)
+	// rtemeteredentitlementbalanceDescCreatedAt is the schema descriptor for created_at field.
+	rtemeteredentitlementbalanceDescCreatedAt := rtemeteredentitlementbalanceMixinFields1[0].Descriptor()
+	// rtemeteredentitlementbalance.DefaultCreatedAt holds the default value on creation for the created_at field.
+	rtemeteredentitlementbalance.DefaultCreatedAt = rtemeteredentitlementbalanceDescCreatedAt.Default.(func() time.Time)
+	// rtemeteredentitlementbalanceDescUpdatedAt is the schema descriptor for updated_at field.
+	rtemeteredentitlementbalanceDescUpdatedAt := rtemeteredentitlementbalanceMixinFields1[1].Descriptor()
+	// rtemeteredentitlementbalance.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	rtemeteredentitlementbalance.DefaultUpdatedAt = rtemeteredentitlementbalanceDescUpdatedAt.Default.(func() time.Time)
+	// rtemeteredentitlementbalance.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	rtemeteredentitlementbalance.UpdateDefaultUpdatedAt = rtemeteredentitlementbalanceDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// rtemeteredentitlementbalanceDescEntitlementID is the schema descriptor for entitlement_id field.
+	rtemeteredentitlementbalanceDescEntitlementID := rtemeteredentitlementbalanceFields[0].Descriptor()
+	// rtemeteredentitlementbalance.EntitlementIDValidator is a validator for the "entitlement_id" field. It is called by the builders before save.
+	rtemeteredentitlementbalance.EntitlementIDValidator = rtemeteredentitlementbalanceDescEntitlementID.Validators[0].(func(string) error)
+	// rtemeteredentitlementbalanceDescBalance is the schema descriptor for balance field.
+	rtemeteredentitlementbalanceDescBalance := rtemeteredentitlementbalanceFields[2].Descriptor()
+	rtemeteredentitlementbalance.ValueScanner.Balance = rtemeteredentitlementbalanceDescBalance.ValueScanner.(field.TypeValueScanner[jsontext.Value])
 	subjectMixin := schema.Subject{}.Mixin()
 	subjectMixinFields0 := subjectMixin[0].Fields()
 	_ = subjectMixinFields0
@@ -3113,7 +3367,7 @@ func init() {
 		}
 	}()
 	// subscriptionDescProRatingConfig is the schema descriptor for pro_rating_config field.
-	subscriptionDescProRatingConfig := subscriptionFields[8].Descriptor()
+	subscriptionDescProRatingConfig := subscriptionFields[9].Descriptor()
 	// subscription.DefaultProRatingConfig holds the default value on creation for the pro_rating_config field.
 	subscription.DefaultProRatingConfig = subscriptionDescProRatingConfig.Default.(func() productcatalog.ProRatingConfig)
 	subscription.ValueScanner.ProRatingConfig = subscriptionDescProRatingConfig.ValueScanner.(field.TypeValueScanner[productcatalog.ProRatingConfig])
@@ -3197,25 +3451,6 @@ func init() {
 	subscriptionaddonquantityDescID := subscriptionaddonquantityMixinFields0[0].Descriptor()
 	// subscriptionaddonquantity.DefaultID holds the default value on creation for the id field.
 	subscriptionaddonquantity.DefaultID = subscriptionaddonquantityDescID.Default.(func() string)
-	subscriptionbillingsyncstateMixin := schema.SubscriptionBillingSyncState{}.Mixin()
-	subscriptionbillingsyncstateMixinFields0 := subscriptionbillingsyncstateMixin[0].Fields()
-	_ = subscriptionbillingsyncstateMixinFields0
-	subscriptionbillingsyncstateMixinFields1 := subscriptionbillingsyncstateMixin[1].Fields()
-	_ = subscriptionbillingsyncstateMixinFields1
-	subscriptionbillingsyncstateFields := schema.SubscriptionBillingSyncState{}.Fields()
-	_ = subscriptionbillingsyncstateFields
-	// subscriptionbillingsyncstateDescNamespace is the schema descriptor for namespace field.
-	subscriptionbillingsyncstateDescNamespace := subscriptionbillingsyncstateMixinFields1[0].Descriptor()
-	// subscriptionbillingsyncstate.NamespaceValidator is a validator for the "namespace" field. It is called by the builders before save.
-	subscriptionbillingsyncstate.NamespaceValidator = subscriptionbillingsyncstateDescNamespace.Validators[0].(func(string) error)
-	// subscriptionbillingsyncstateDescSubscriptionID is the schema descriptor for subscription_id field.
-	subscriptionbillingsyncstateDescSubscriptionID := subscriptionbillingsyncstateFields[0].Descriptor()
-	// subscriptionbillingsyncstate.SubscriptionIDValidator is a validator for the "subscription_id" field. It is called by the builders before save.
-	subscriptionbillingsyncstate.SubscriptionIDValidator = subscriptionbillingsyncstateDescSubscriptionID.Validators[0].(func(string) error)
-	// subscriptionbillingsyncstateDescID is the schema descriptor for id field.
-	subscriptionbillingsyncstateDescID := subscriptionbillingsyncstateMixinFields0[0].Descriptor()
-	// subscriptionbillingsyncstate.DefaultID holds the default value on creation for the id field.
-	subscriptionbillingsyncstate.DefaultID = subscriptionbillingsyncstateDescID.Default.(func() string)
 	subscriptioncostbasispinMixin := schema.SubscriptionCostBasisPin{}.Mixin()
 	subscriptioncostbasispinMixinFields0 := subscriptioncostbasispinMixin[0].Fields()
 	_ = subscriptioncostbasispinMixinFields0
@@ -3393,6 +3628,43 @@ func init() {
 	subscriptionphaseDescID := subscriptionphaseMixinFields0[0].Descriptor()
 	// subscriptionphase.DefaultID holds the default value on creation for the id field.
 	subscriptionphase.DefaultID = subscriptionphaseDescID.Default.(func() string)
+	subscriptionsyncstateMixin := schema.SubscriptionSyncState{}.Mixin()
+	subscriptionsyncstateMixinFields0 := subscriptionsyncstateMixin[0].Fields()
+	_ = subscriptionsyncstateMixinFields0
+	subscriptionsyncstateMixinFields1 := subscriptionsyncstateMixin[1].Fields()
+	_ = subscriptionsyncstateMixinFields1
+	subscriptionsyncstateFields := schema.SubscriptionSyncState{}.Fields()
+	_ = subscriptionsyncstateFields
+	// subscriptionsyncstateDescNamespace is the schema descriptor for namespace field.
+	subscriptionsyncstateDescNamespace := subscriptionsyncstateMixinFields0[1].Descriptor()
+	// subscriptionsyncstate.NamespaceValidator is a validator for the "namespace" field. It is called by the builders before save.
+	subscriptionsyncstate.NamespaceValidator = subscriptionsyncstateDescNamespace.Validators[0].(func(string) error)
+	// subscriptionsyncstateDescCreatedAt is the schema descriptor for created_at field.
+	subscriptionsyncstateDescCreatedAt := subscriptionsyncstateMixinFields1[0].Descriptor()
+	// subscriptionsyncstate.DefaultCreatedAt holds the default value on creation for the created_at field.
+	subscriptionsyncstate.DefaultCreatedAt = subscriptionsyncstateDescCreatedAt.Default.(func() time.Time)
+	// subscriptionsyncstateDescUpdatedAt is the schema descriptor for updated_at field.
+	subscriptionsyncstateDescUpdatedAt := subscriptionsyncstateMixinFields1[1].Descriptor()
+	// subscriptionsyncstate.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	subscriptionsyncstate.DefaultUpdatedAt = subscriptionsyncstateDescUpdatedAt.Default.(func() time.Time)
+	// subscriptionsyncstate.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	subscriptionsyncstate.UpdateDefaultUpdatedAt = subscriptionsyncstateDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// subscriptionsyncstateDescSubscriptionID is the schema descriptor for subscription_id field.
+	subscriptionsyncstateDescSubscriptionID := subscriptionsyncstateFields[0].Descriptor()
+	// subscriptionsyncstate.SubscriptionIDValidator is a validator for the "subscription_id" field. It is called by the builders before save.
+	subscriptionsyncstate.SubscriptionIDValidator = subscriptionsyncstateDescSubscriptionID.Validators[0].(func(string) error)
+	// subscriptionsyncstateDescLastSyncedSubsRevision is the schema descriptor for last_synced_subs_revision field.
+	subscriptionsyncstateDescLastSyncedSubsRevision := subscriptionsyncstateFields[4].Descriptor()
+	// subscriptionsyncstate.LastSyncedSubsRevisionValidator is a validator for the "last_synced_subs_revision" field. It is called by the builders before save.
+	subscriptionsyncstate.LastSyncedSubsRevisionValidator = subscriptionsyncstateDescLastSyncedSubsRevision.Validators[0].(func(string) error)
+	// subscriptionsyncstateDescCurrentSubsRevision is the schema descriptor for current_subs_revision field.
+	subscriptionsyncstateDescCurrentSubsRevision := subscriptionsyncstateFields[5].Descriptor()
+	// subscriptionsyncstate.CurrentSubsRevisionValidator is a validator for the "current_subs_revision" field. It is called by the builders before save.
+	subscriptionsyncstate.CurrentSubsRevisionValidator = subscriptionsyncstateDescCurrentSubsRevision.Validators[0].(func(string) error)
+	// subscriptionsyncstateDescID is the schema descriptor for id field.
+	subscriptionsyncstateDescID := subscriptionsyncstateMixinFields0[0].Descriptor()
+	// subscriptionsyncstate.DefaultID holds the default value on creation for the id field.
+	subscriptionsyncstate.DefaultID = subscriptionsyncstateDescID.Default.(func() string)
 	dbtaxcodeMixin := schema.TaxCode{}.Mixin()
 	dbtaxcodeMixinFields0 := dbtaxcodeMixin[0].Fields()
 	_ = dbtaxcodeMixinFields0

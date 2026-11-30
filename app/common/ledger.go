@@ -43,7 +43,7 @@ var LedgerStack = wire.NewSet(
 	NewLedgerAccountRepo,
 	NewLedgerHistoricalRepo,
 	NewLedgerResolversRepo,
-	NewLedgerHistoricalLedger,
+	NewLedgerHistoricalLedgerWithSourceEvents,
 	NewLedgerAccountService,
 	NewLedgerAccountCatalog,
 	NewLedgerAccountLocker,
@@ -82,6 +82,8 @@ func NewLedgerAccountService(
 	return accountservice.New(repo, locker)
 }
 
+// NewLedgerHistoricalLedger is retained for callers without service metadata.
+// Use NewLedgerHistoricalLedgerWithMetadata to stamp the writer's build.
 func NewLedgerHistoricalLedger(
 	creditsConfig config.CreditsConfiguration,
 	repo historical.Repo,
@@ -89,11 +91,42 @@ func NewLedgerHistoricalLedger(
 	accountLocker ledger.AccountLocker,
 	routingValidator ledger.RoutingValidator,
 ) ledgerReadWriter {
+	return NewLedgerHistoricalLedgerWithMetadata(Metadata{}, creditsConfig, repo, accountCatalog, accountLocker, routingValidator)
+}
+
+func NewLedgerHistoricalLedgerWithMetadata(
+	metadata Metadata,
+	creditsConfig config.CreditsConfiguration,
+	repo historical.Repo,
+	accountCatalog ledger.AccountCatalog,
+	accountLocker ledger.AccountLocker,
+	routingValidator ledger.RoutingValidator,
+) ledgerReadWriter {
+	return NewLedgerHistoricalLedgerWithSourceEvents(metadata, creditsConfig, repo, accountCatalog, accountLocker, routingValidator, RTESourcePublisherWithMetrics{})
+}
+
+func NewLedgerHistoricalLedgerWithSourceEvents(
+	metadata Metadata,
+	creditsConfig config.CreditsConfiguration,
+	repo historical.Repo,
+	accountCatalog ledger.AccountCatalog,
+	accountLocker ledger.AccountLocker,
+	routingValidator ledger.RoutingValidator,
+	rteSourcePublisherWithMetrics RTESourcePublisherWithMetrics,
+) ledgerReadWriter {
 	if !creditsConfig.Enabled {
 		return ledgernoop.Ledger{}
 	}
 
-	return historical.NewLedger(repo, accountCatalog, accountLocker, routingValidator)
+	var options []historical.Option
+	if rteSourcePublisherWithMetrics.EnqueueAfterCommit != nil {
+		options = append(options, historical.WithRTESourcePublisher(rteSourcePublisherWithMetrics.EnqueueAfterCommit))
+	}
+
+	return historical.NewLedgerWithWriterBuild(repo, accountCatalog, accountLocker, routingValidator, historical.WriterBuild{
+		CommitSHA: metadata.Revision,
+		Version:   metadata.Version,
+	}, options...)
 }
 
 func NewLedgerBalanceQuerier(historicalLedger ledgerReadWriter) ledger.BalanceQuerier {

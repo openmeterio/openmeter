@@ -471,6 +471,39 @@ var (
 			},
 		},
 	}
+	// AppStripeInvoiceGenerationsColumns holds the columns for the "app_stripe_invoice_generations" table.
+	AppStripeInvoiceGenerationsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "char(26)"}},
+		{Name: "namespace", Type: field.TypeString},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "deleted_at", Type: field.TypeTime, Nullable: true},
+		{Name: "invoice_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "char(26)"}},
+		{Name: "generation", Type: field.TypeInt, Default: 0},
+	}
+	// AppStripeInvoiceGenerationsTable holds the schema information for the "app_stripe_invoice_generations" table.
+	AppStripeInvoiceGenerationsTable = &schema.Table{
+		Name:       "app_stripe_invoice_generations",
+		Columns:    AppStripeInvoiceGenerationsColumns,
+		PrimaryKey: []*schema.Column{AppStripeInvoiceGenerationsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "appstripeinvoicegeneration_id",
+				Unique:  true,
+				Columns: []*schema.Column{AppStripeInvoiceGenerationsColumns[0]},
+			},
+			{
+				Name:    "appstripeinvoicegeneration_namespace",
+				Unique:  false,
+				Columns: []*schema.Column{AppStripeInvoiceGenerationsColumns[1]},
+			},
+			{
+				Name:    "appstripeinvoicegeneration_namespace_invoice_id",
+				Unique:  true,
+				Columns: []*schema.Column{AppStripeInvoiceGenerationsColumns[1], AppStripeInvoiceGenerationsColumns[5]},
+			},
+		},
+	}
 	// BalanceSnapshotsColumns holds the columns for the "balance_snapshots" table.
 	BalanceSnapshotsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -811,6 +844,8 @@ var (
 		{Name: "draft_until", Type: field.TypeTime, Nullable: true},
 		{Name: "quantity_snapshoted_at", Type: field.TypeTime, Nullable: true},
 		{Name: "deletion_source", Type: field.TypeEnum, Nullable: true, Enums: []string{"system", "api_request"}},
+		{Name: "invoicing_app_outcome", Type: field.TypeEnum, Nullable: true, Enums: []string{"skipped"}},
+		{Name: "invoicing_app_outcome_reason", Type: field.TypeEnum, Nullable: true, Enums: []string{"empty_invoice"}},
 		{Name: "currency", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(3)"}},
 		{Name: "due_at", Type: field.TypeTime, Nullable: true},
 		{Name: "status", Type: field.TypeEnum, Enums: []string{"gathering", "draft.created", "draft.waiting_for_collection", "draft.collecting", "draft.updating", "draft.manual_approval_needed", "draft.validating", "draft.invalid_created", "draft.invalid", "draft.syncing", "draft.sync_failed", "draft.waiting_auto_approval", "draft.ready_to_issue", "delete.in_progress", "delete.syncing", "delete.failed", "deleted", "issuing.line_finalization", "issuing.line_finalization_failed", "issuing.syncing", "issuing.failed", "issuing.charge_booking", "issuing.charge_booking_failed", "issued", "payment_processing.pending", "payment_processing.booking_authorized", "payment_processing.booking_authorized_failed", "payment_processing.booking_authorized_and_settled", "payment_processing.booking_authorized_and_settled_failed", "payment_processing.authorized", "payment_processing.failed", "payment_processing.action_required", "payment_processing.booking_settled", "payment_processing.booking_settled_failed", "overdue", "paid", "uncollectible", "voided"}},
@@ -835,37 +870,37 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "billing_invoices_apps_billing_invoice_tax_app",
-				Columns:    []*schema.Column{BillingInvoicesColumns[54]},
-				RefColumns: []*schema.Column{AppsColumns[0]},
-				OnDelete:   schema.NoAction,
-			},
-			{
-				Symbol:     "billing_invoices_apps_billing_invoice_invoicing_app",
-				Columns:    []*schema.Column{BillingInvoicesColumns[55]},
-				RefColumns: []*schema.Column{AppsColumns[0]},
-				OnDelete:   schema.NoAction,
-			},
-			{
-				Symbol:     "billing_invoices_apps_billing_invoice_payment_app",
 				Columns:    []*schema.Column{BillingInvoicesColumns[56]},
 				RefColumns: []*schema.Column{AppsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
-				Symbol:     "billing_invoices_billing_profiles_billing_invoices",
+				Symbol:     "billing_invoices_apps_billing_invoice_invoicing_app",
 				Columns:    []*schema.Column{BillingInvoicesColumns[57]},
+				RefColumns: []*schema.Column{AppsColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+			{
+				Symbol:     "billing_invoices_apps_billing_invoice_payment_app",
+				Columns:    []*schema.Column{BillingInvoicesColumns[58]},
+				RefColumns: []*schema.Column{AppsColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+			{
+				Symbol:     "billing_invoices_billing_profiles_billing_invoices",
+				Columns:    []*schema.Column{BillingInvoicesColumns[59]},
 				RefColumns: []*schema.Column{BillingProfilesColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "billing_invoices_billing_workflow_configs_billing_invoices",
-				Columns:    []*schema.Column{BillingInvoicesColumns[58]},
+				Columns:    []*schema.Column{BillingInvoicesColumns[60]},
 				RefColumns: []*schema.Column{BillingWorkflowConfigsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "billing_invoices_customers_billing_invoice",
-				Columns:    []*schema.Column{BillingInvoicesColumns[59]},
+				Columns:    []*schema.Column{BillingInvoicesColumns[61]},
 				RefColumns: []*schema.Column{CustomersColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
@@ -889,17 +924,17 @@ var (
 			{
 				Name:    "billinginvoice_namespace_customer_id",
 				Unique:  false,
-				Columns: []*schema.Column{BillingInvoicesColumns[1], BillingInvoicesColumns[59]},
+				Columns: []*schema.Column{BillingInvoicesColumns[1], BillingInvoicesColumns[61]},
 			},
 			{
 				Name:    "billinginvoice_namespace_status",
 				Unique:  false,
-				Columns: []*schema.Column{BillingInvoicesColumns[1], BillingInvoicesColumns[47]},
+				Columns: []*schema.Column{BillingInvoicesColumns[1], BillingInvoicesColumns[49]},
 			},
 			{
 				Name:    "billinginvoice_namespace_period_start",
 				Unique:  false,
-				Columns: []*schema.Column{BillingInvoicesColumns[1], BillingInvoicesColumns[49]},
+				Columns: []*schema.Column{BillingInvoicesColumns[1], BillingInvoicesColumns[51]},
 			},
 			{
 				Name:    "billinginvoice_namespace_created_at",
@@ -919,7 +954,7 @@ var (
 			{
 				Name:    "billinginvoice_status_details_cache",
 				Unique:  false,
-				Columns: []*schema.Column{BillingInvoicesColumns[48]},
+				Columns: []*schema.Column{BillingInvoicesColumns[50]},
 				Annotation: &entsql.IndexAnnotation{
 					Types: map[string]string{
 						"postgres": "GIN",
@@ -929,7 +964,7 @@ var (
 			{
 				Name:    "billinginvoice_namespace_customer_id_currency",
 				Unique:  true,
-				Columns: []*schema.Column{BillingInvoicesColumns[1], BillingInvoicesColumns[59], BillingInvoicesColumns[45]},
+				Columns: []*schema.Column{BillingInvoicesColumns[1], BillingInvoicesColumns[61], BillingInvoicesColumns[47]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "deleted_at IS NULL and status = 'gathering'",
 				},
@@ -1089,6 +1124,11 @@ var (
 				Name:    "billinginvoiceline_namespace_invoice_id",
 				Unique:  false,
 				Columns: []*schema.Column{BillingInvoiceLinesColumns[2], BillingInvoiceLinesColumns[35]},
+			},
+			{
+				Name:    "billinginvoiceline_namespace_charge_id",
+				Unique:  false,
+				Columns: []*schema.Column{BillingInvoiceLinesColumns[2], BillingInvoiceLinesColumns[39]},
 			},
 			{
 				Name:    "billinginvoiceline_namespace_parent_line_id",
@@ -1633,6 +1673,7 @@ var (
 		{Name: "invoice_collection_method", Type: field.TypeEnum, Enums: []string{"charge_automatically", "send_invoice"}},
 		{Name: "invoice_progressive_billing", Type: field.TypeBool},
 		{Name: "subscription_end_proration_mode", Type: field.TypeEnum, Enums: []string{"bill_full_period", "bill_actual_period"}, Default: "bill_actual_period"},
+		{Name: "empty_invoice_mode", Type: field.TypeEnum, Enums: []string{"create", "omit"}, Default: "create"},
 		{Name: "invoice_default_tax_settings", Type: field.TypeJSON, Nullable: true},
 		{Name: "tax_enabled", Type: field.TypeBool, Default: true},
 		{Name: "tax_enforced", Type: field.TypeBool, Default: false},
@@ -1646,7 +1687,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "billing_workflow_configs_tax_codes_billing_workflow_configs",
-				Columns:    []*schema.Column{BillingWorkflowConfigsColumns[18]},
+				Columns:    []*schema.Column{BillingWorkflowConfigsColumns[19]},
 				RefColumns: []*schema.Column{TaxCodesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -1665,7 +1706,7 @@ var (
 			{
 				Name:    "billingworkflowconfig_tax_code_id",
 				Unique:  false,
-				Columns: []*schema.Column{BillingWorkflowConfigsColumns[18]},
+				Columns: []*schema.Column{BillingWorkflowConfigsColumns[19]},
 			},
 			{
 				Name:    "billingworkflowconfig_namespace_id",
@@ -1829,6 +1870,19 @@ var (
 			},
 		},
 		Indexes: []*schema.Index{
+			{
+				Name:    "chargecreditpurchase_namespace_subscription_id",
+				Unique:  false,
+				Columns: []*schema.Column{ChargeCreditPurchasesColumns[15], ChargeCreditPurchasesColumns[40]},
+			},
+			{
+				Name:    "chargecreditpurchase_namespace_customer_id",
+				Unique:  false,
+				Columns: []*schema.Column{ChargeCreditPurchasesColumns[15], ChargeCreditPurchasesColumns[39]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "deleted_at IS NULL AND status <> 'final'",
+				},
+			},
 			{
 				Name:    "chargecreditpurchase_namespace_customer_id_unique_reference_id",
 				Unique:  true,
@@ -2221,6 +2275,19 @@ var (
 			},
 		},
 		Indexes: []*schema.Index{
+			{
+				Name:    "chargeflatfee_namespace_subscription_id",
+				Unique:  false,
+				Columns: []*schema.Column{ChargeFlatFeesColumns[15], ChargeFlatFeesColumns[38]},
+			},
+			{
+				Name:    "chargeflatfee_namespace_customer_id",
+				Unique:  false,
+				Columns: []*schema.Column{ChargeFlatFeesColumns[15], ChargeFlatFeesColumns[36]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "deleted_at IS NULL AND status <> 'final'",
+				},
+			},
 			{
 				Name:    "chargeflatfee_namespace_customer_id_unique_reference_id",
 				Unique:  true,
@@ -2849,7 +2916,7 @@ var (
 		{Name: "rating_engine", Type: field.TypeEnum, Enums: []string{"delta", "period_preserving"}},
 		{Name: "price", Type: field.TypeString, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "unit_config", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
-		{Name: "status_detailed", Type: field.TypeEnum, Enums: []string{"created", "active", "active.clear_override", "active.realization.started", "active.realization.waiting_for_collection", "active.realization.processing", "active.realization.issuing", "active.realization.zero_fiat_amount_overage_completed", "active.realization.completed", "active.awaiting_payment_settlement", "final", "deleted", "deleted.clear_override"}},
+		{Name: "status_detailed", Type: field.TypeEnum, Enums: []string{"created", "active", "active.clear_override", "active.early_activation", "active.realization.started", "active.realization.waiting_for_collection", "active.realization.processing", "active.realization.issuing", "active.realization.zero_fiat_amount_overage_completed", "active.realization.completed", "active.awaiting_payment_settlement", "final", "deleted", "deleted.clear_override"}},
 		{Name: "current_realization_run_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "char(26)"}},
 		{Name: "cost_basis_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "char(26)"}},
 		{Name: "custom_currency_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "char(26)"}},
@@ -2922,6 +2989,19 @@ var (
 			},
 		},
 		Indexes: []*schema.Index{
+			{
+				Name:    "chargeusagebased_namespace_subscription_id",
+				Unique:  false,
+				Columns: []*schema.Column{ChargeUsageBasedColumns[15], ChargeUsageBasedColumns[37]},
+			},
+			{
+				Name:    "chargeusagebased_namespace_customer_id",
+				Unique:  false,
+				Columns: []*schema.Column{ChargeUsageBasedColumns[15], ChargeUsageBasedColumns[35]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "deleted_at IS NULL AND status <> 'final'",
+				},
+			},
 			{
 				Name:    "chargeusagebased_namespace_customer_id_unique_reference_id",
 				Unique:  true,
@@ -3784,9 +3864,9 @@ var (
 				Columns: []*schema.Column{CustomersColumns[1], CustomersColumns[16], CustomersColumns[5]},
 			},
 			{
-				Name:    "customer_name",
+				Name:    "customer_namespace_name",
 				Unique:  false,
-				Columns: []*schema.Column{CustomersColumns[6]},
+				Columns: []*schema.Column{CustomersColumns[1], CustomersColumns[6]},
 			},
 			{
 				Name:    "customer_primary_email",
@@ -3794,9 +3874,9 @@ var (
 				Columns: []*schema.Column{CustomersColumns[17]},
 			},
 			{
-				Name:    "customer_created_at",
+				Name:    "customer_namespace_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{CustomersColumns[3]},
+				Columns: []*schema.Column{CustomersColumns[1], CustomersColumns[3]},
 			},
 		},
 	}
@@ -3860,6 +3940,15 @@ var (
 				Name:    "customersubjects_deleted_at_customer_id",
 				Unique:  false,
 				Columns: []*schema.Column{CustomerSubjectsColumns[4], CustomerSubjectsColumns[5]},
+			},
+			{
+				Name:    "customersubjects_subject_key_trgm",
+				Unique:  false,
+				Columns: []*schema.Column{CustomerSubjectsColumns[2]},
+				Annotation: &entsql.IndexAnnotation{
+					OpClass: "gin_trgm_ops",
+					Type:    "GIN",
+				},
 			},
 		},
 	}
@@ -3960,6 +4049,7 @@ var (
 	// EventOutboxesColumns holds the columns for the "event_outboxes" table.
 	EventOutboxesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
+		{Name: "app_role", Type: field.TypeString, Default: ""},
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "message_id", Type: field.TypeString},
 		{Name: "transaction_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "char(26)"}},
@@ -3975,14 +4065,14 @@ var (
 		PrimaryKey: []*schema.Column{EventOutboxesColumns[0]},
 		Indexes: []*schema.Index{
 			{
-				Name:    "eventoutbox_topic_id",
+				Name:    "eventoutbox_app_role_topic_id",
 				Unique:  false,
-				Columns: []*schema.Column{EventOutboxesColumns[5], EventOutboxesColumns[0]},
+				Columns: []*schema.Column{EventOutboxesColumns[1], EventOutboxesColumns[6], EventOutboxesColumns[0]},
 			},
 			{
-				Name:    "eventoutbox_topic_transaction_id_id",
+				Name:    "eventoutbox_app_role_topic_transaction_id_id",
 				Unique:  false,
-				Columns: []*schema.Column{EventOutboxesColumns[5], EventOutboxesColumns[3], EventOutboxesColumns[0]},
+				Columns: []*schema.Column{EventOutboxesColumns[1], EventOutboxesColumns[6], EventOutboxesColumns[4], EventOutboxesColumns[0]},
 			},
 		},
 	}
@@ -4876,10 +4966,15 @@ var (
 		{Name: "deleted_at", Type: field.TypeTime, Nullable: true},
 		{Name: "annotations", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "metadata", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
-		{Name: "type", Type: field.TypeEnum, Enums: []string{"WEBHOOK"}},
+		{Name: "type", Type: field.TypeString},
 		{Name: "name", Type: field.TypeString},
 		{Name: "disabled", Type: field.TypeBool, Nullable: true, Default: false},
 		{Name: "config", Type: field.TypeString, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "event_type_filter", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "provider_data", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "generation", Type: field.TypeInt, Default: 1, SchemaType: map[string]string{"postgres": "integer"}},
+		{Name: "reconcile_status", Type: field.TypeString, Default: "unknown", SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "reconcile_next_at", Type: field.TypeTime, Nullable: true},
 	}
 	// NotificationChannelsTable holds the schema information for the "notification_channels" table.
 	NotificationChannelsTable = &schema.Table{
@@ -4925,9 +5020,11 @@ var (
 		{Name: "namespace", Type: field.TypeString},
 		{Name: "annotations", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "created_at", Type: field.TypeTime},
-		{Name: "type", Type: field.TypeEnum, Enums: []string{"entitlements.balance.threshold", "entitlements.reset", "invoice.created", "invoice.updated"}},
+		{Name: "type", Type: field.TypeString},
 		{Name: "payload", Type: field.TypeString, SchemaType: map[string]string{"postgres": "jsonb"}},
-		{Name: "rule_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "char(26)"}},
+		{Name: "rule_snapshot", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "provider_data", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "rule_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "char(26)"}},
 	}
 	// NotificationEventsTable holds the schema information for the "notification_events" table.
 	NotificationEventsTable = &schema.Table{
@@ -4937,7 +5034,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "notification_events_notification_rules_events",
-				Columns:    []*schema.Column{NotificationEventsColumns[6]},
+				Columns:    []*schema.Column{NotificationEventsColumns[8]},
 				RefColumns: []*schema.Column{NotificationRulesColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
@@ -4973,6 +5070,11 @@ var (
 				Unique:  false,
 				Columns: []*schema.Column{NotificationEventsColumns[1], NotificationEventsColumns[4]},
 			},
+			{
+				Name:    "notificationevent_namespace_created_at_id",
+				Unique:  false,
+				Columns: []*schema.Column{NotificationEventsColumns[1], NotificationEventsColumns[3], NotificationEventsColumns[0]},
+			},
 		},
 	}
 	// NotificationEventDeliveryStatusColumns holds the columns for the "notification_event_delivery_status" table.
@@ -4984,10 +5086,13 @@ var (
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "event_id", Type: field.TypeString},
 		{Name: "channel_id", Type: field.TypeString},
-		{Name: "state", Type: field.TypeEnum, Enums: []string{"SUCCESS", "FAILED", "SENDING", "PENDING", "RESENDING"}, Default: "PENDING"},
+		{Name: "state", Type: field.TypeString, Default: "pending"},
+		{Name: "dispatch_generation", Type: field.TypeInt, Default: 1, SchemaType: map[string]string{"postgres": "integer"}},
+		{Name: "dispatch_queued_at", Type: field.TypeTime, Nullable: true},
 		{Name: "reason", Type: field.TypeString, Nullable: true},
 		{Name: "next_attempt_at", Type: field.TypeTime, Nullable: true},
-		{Name: "attempts", Type: field.TypeJSON, Nullable: true},
+		{Name: "attempts", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "provider_data", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 	}
 	// NotificationEventDeliveryStatusTable holds the schema information for the "notification_event_delivery_status" table.
 	NotificationEventDeliveryStatusTable = &schema.Table{
@@ -5033,7 +5138,7 @@ var (
 			{
 				Name:    "notificationeventdeliverystatus_namespace_state_next_attempt_at",
 				Unique:  false,
-				Columns: []*schema.Column{NotificationEventDeliveryStatusColumns[1], NotificationEventDeliveryStatusColumns[7], NotificationEventDeliveryStatusColumns[9]},
+				Columns: []*schema.Column{NotificationEventDeliveryStatusColumns[1], NotificationEventDeliveryStatusColumns[7], NotificationEventDeliveryStatusColumns[11]},
 			},
 		},
 	}
@@ -5046,7 +5151,8 @@ var (
 		{Name: "deleted_at", Type: field.TypeTime, Nullable: true},
 		{Name: "annotations", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "metadata", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
-		{Name: "type", Type: field.TypeEnum, Enums: []string{"entitlements.balance.threshold", "entitlements.reset", "invoice.created", "invoice.updated"}},
+		{Name: "revision", Type: field.TypeInt, Default: 1, SchemaType: map[string]string{"postgres": "integer"}},
+		{Name: "type", Type: field.TypeString},
 		{Name: "name", Type: field.TypeString},
 		{Name: "disabled", Type: field.TypeBool, Nullable: true, Default: false},
 		{Name: "config", Type: field.TypeString, SchemaType: map[string]string{"postgres": "jsonb"}},
@@ -5085,7 +5191,7 @@ var (
 			{
 				Name:    "notificationrule_namespace_type",
 				Unique:  false,
-				Columns: []*schema.Column{NotificationRulesColumns[1], NotificationRulesColumns[7]},
+				Columns: []*schema.Column{NotificationRulesColumns[1], NotificationRulesColumns[8]},
 			},
 		},
 	}
@@ -5446,6 +5552,147 @@ var (
 			},
 		},
 	}
+	// RteCreditBalancesColumns holds the columns for the "rte_credit_balances" table.
+	RteCreditBalancesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "namespace", Type: field.TypeString},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "deleted_at", Type: field.TypeTime, Nullable: true},
+		{Name: "customer_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "char(26)"}},
+		{Name: "currency_key", Type: field.TypeString},
+		{Name: "feature_scope", Type: field.TypeString},
+		{Name: "calculated_at", Type: field.TypeTime},
+		{Name: "booked", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric"}},
+		{Name: "spendable", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric"}},
+		{Name: "live", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric"}},
+		{Name: "pending", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric"}},
+	}
+	// RteCreditBalancesTable holds the schema information for the "rte_credit_balances" table.
+	RteCreditBalancesTable = &schema.Table{
+		Name:       "rte_credit_balances",
+		Columns:    RteCreditBalancesColumns,
+		PrimaryKey: []*schema.Column{RteCreditBalancesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "rtecreditbalance_namespace",
+				Unique:  false,
+				Columns: []*schema.Column{RteCreditBalancesColumns[1]},
+			},
+			{
+				Name:    "rte_credit_balance_scope",
+				Unique:  true,
+				Columns: []*schema.Column{RteCreditBalancesColumns[1], RteCreditBalancesColumns[5], RteCreditBalancesColumns[6], RteCreditBalancesColumns[7]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "deleted_at IS NULL",
+				},
+			},
+		},
+	}
+	// RteDemandsColumns holds the columns for the "rte_demands" table.
+	RteDemandsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "namespace", Type: field.TypeString},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "deleted_at", Type: field.TypeTime, Nullable: true},
+		{Name: "kind", Type: field.TypeString},
+		{Name: "owner_id", Type: field.TypeString},
+		{Name: "key_hash", Type: field.TypeString},
+		{Name: "key", Type: field.TypeJSON},
+		{Name: "push_enabled", Type: field.TypeBool, Default: false},
+		{Name: "pull_until", Type: field.TypeTime, Nullable: true},
+		{Name: "dirty_version", Type: field.TypeInt64, Default: 1},
+		{Name: "completed_version", Type: field.TypeInt64, Default: 0},
+		{Name: "next_refresh_at", Type: field.TypeTime, Nullable: true},
+		{Name: "last_calculated_at", Type: field.TypeTime, Nullable: true},
+		{Name: "next_attempt_at", Type: field.TypeTime},
+		{Name: "attempts", Type: field.TypeInt, Default: 0},
+	}
+	// RteDemandsTable holds the schema information for the "rte_demands" table.
+	RteDemandsTable = &schema.Table{
+		Name:       "rte_demands",
+		Columns:    RteDemandsColumns,
+		PrimaryKey: []*schema.Column{RteDemandsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "rtedemand_namespace",
+				Unique:  false,
+				Columns: []*schema.Column{RteDemandsColumns[1]},
+			},
+			{
+				Name:    "rte_demand_identity",
+				Unique:  true,
+				Columns: []*schema.Column{RteDemandsColumns[1], RteDemandsColumns[5], RteDemandsColumns[7]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "deleted_at IS NULL",
+				},
+			},
+			{
+				Name:    "rte_demand_owner",
+				Unique:  false,
+				Columns: []*schema.Column{RteDemandsColumns[1], RteDemandsColumns[5], RteDemandsColumns[6]},
+			},
+			{
+				Name:    "rte_demand_work",
+				Unique:  false,
+				Columns: []*schema.Column{RteDemandsColumns[15], RteDemandsColumns[0]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "deleted_at IS NULL AND push_enabled AND (dirty_version > completed_version OR next_refresh_at IS NOT NULL)",
+				},
+			},
+		},
+	}
+	// RteDemandLocksColumns holds the columns for the "rte_demand_locks" table.
+	RteDemandLocksColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt},
+	}
+	// RteDemandLocksTable holds the schema information for the "rte_demand_locks" table.
+	RteDemandLocksTable = &schema.Table{
+		Name:       "rte_demand_locks",
+		Columns:    RteDemandLocksColumns,
+		PrimaryKey: []*schema.Column{RteDemandLocksColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "rte_demand_locks_rte_demands_demand",
+				Columns:    []*schema.Column{RteDemandLocksColumns[0]},
+				RefColumns: []*schema.Column{RteDemandsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+	}
+	// RteMeteredEntitlementBalancesColumns holds the columns for the "rte_metered_entitlement_balances" table.
+	RteMeteredEntitlementBalancesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "namespace", Type: field.TypeString},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "deleted_at", Type: field.TypeTime, Nullable: true},
+		{Name: "entitlement_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "char(26)"}},
+		{Name: "calculated_at", Type: field.TypeTime},
+		{Name: "balance", Type: field.TypeString, SchemaType: map[string]string{"postgres": "jsonb"}},
+	}
+	// RteMeteredEntitlementBalancesTable holds the schema information for the "rte_metered_entitlement_balances" table.
+	RteMeteredEntitlementBalancesTable = &schema.Table{
+		Name:       "rte_metered_entitlement_balances",
+		Columns:    RteMeteredEntitlementBalancesColumns,
+		PrimaryKey: []*schema.Column{RteMeteredEntitlementBalancesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "rtemeteredentitlementbalance_namespace",
+				Unique:  false,
+				Columns: []*schema.Column{RteMeteredEntitlementBalancesColumns[1]},
+			},
+			{
+				Name:    "rte_metered_balance_scope",
+				Unique:  true,
+				Columns: []*schema.Column{RteMeteredEntitlementBalancesColumns[1], RteMeteredEntitlementBalancesColumns[5]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "deleted_at IS NULL",
+				},
+			},
+		},
+	}
 	// SubjectsColumns holds the columns for the "subjects" table.
 	SubjectsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "char(26)"}},
@@ -5528,6 +5775,7 @@ var (
 		{Name: "currency", Type: field.TypeString, Size: 3},
 		{Name: "cost_basis_mode", Type: field.TypeEnum, Enums: []string{"dynamic", "pinned"}, Default: "dynamic"},
 		{Name: "billing_anchor", Type: field.TypeTime},
+		{Name: "billing_starts_at", Type: field.TypeTime, Nullable: true},
 		{Name: "billing_cadence", Type: field.TypeString},
 		{Name: "pro_rating_config", Type: field.TypeString, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "settlement_mode", Type: field.TypeEnum, Enums: []string{"credit_then_invoice", "credit_only"}, Default: "credit_then_invoice"},
@@ -5542,13 +5790,13 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "subscriptions_customers_subscription",
-				Columns:    []*schema.Column{SubscriptionsColumns[17]},
+				Columns:    []*schema.Column{SubscriptionsColumns[18]},
 				RefColumns: []*schema.Column{CustomersColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "subscriptions_plans_subscriptions",
-				Columns:    []*schema.Column{SubscriptionsColumns[18]},
+				Columns:    []*schema.Column{SubscriptionsColumns[19]},
 				RefColumns: []*schema.Column{PlansColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -5582,7 +5830,15 @@ var (
 			{
 				Name:    "subscription_namespace_customer_id",
 				Unique:  false,
-				Columns: []*schema.Column{SubscriptionsColumns[1], SubscriptionsColumns[17]},
+				Columns: []*schema.Column{SubscriptionsColumns[1], SubscriptionsColumns[18]},
+			},
+			{
+				Name:    "subscription_deleted_reconciliation_cursor",
+				Unique:  false,
+				Columns: []*schema.Column{SubscriptionsColumns[1], SubscriptionsColumns[3], SubscriptionsColumns[0]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "deleted_at IS NOT NULL",
+				},
 			},
 		},
 	}
@@ -5676,46 +5932,6 @@ var (
 				Name:    "subscriptionaddonquantity_subscription_addon_id",
 				Unique:  false,
 				Columns: []*schema.Column{SubscriptionAddonQuantitiesColumns[7]},
-			},
-		},
-	}
-	// SubscriptionBillingSyncStatesColumns holds the columns for the "subscription_billing_sync_states" table.
-	SubscriptionBillingSyncStatesColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "char(26)"}},
-		{Name: "namespace", Type: field.TypeString},
-		{Name: "has_billables", Type: field.TypeBool},
-		{Name: "synced_at", Type: field.TypeTime},
-		{Name: "next_sync_after", Type: field.TypeTime, Nullable: true},
-		{Name: "subscription_id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "char(26)"}},
-	}
-	// SubscriptionBillingSyncStatesTable holds the schema information for the "subscription_billing_sync_states" table.
-	SubscriptionBillingSyncStatesTable = &schema.Table{
-		Name:       "subscription_billing_sync_states",
-		Columns:    SubscriptionBillingSyncStatesColumns,
-		PrimaryKey: []*schema.Column{SubscriptionBillingSyncStatesColumns[0]},
-		ForeignKeys: []*schema.ForeignKey{
-			{
-				Symbol:     "subscription_billing_sync_states_subscriptions_billing_sync_state",
-				Columns:    []*schema.Column{SubscriptionBillingSyncStatesColumns[5]},
-				RefColumns: []*schema.Column{SubscriptionsColumns[0]},
-				OnDelete:   schema.Cascade,
-			},
-		},
-		Indexes: []*schema.Index{
-			{
-				Name:    "subscriptionbillingsyncstate_id",
-				Unique:  true,
-				Columns: []*schema.Column{SubscriptionBillingSyncStatesColumns[0]},
-			},
-			{
-				Name:    "subscriptionbillingsyncstate_namespace",
-				Unique:  false,
-				Columns: []*schema.Column{SubscriptionBillingSyncStatesColumns[1]},
-			},
-			{
-				Name:    "subscriptionbillingsyncstate_namespace_subscription_id",
-				Unique:  true,
-				Columns: []*schema.Column{SubscriptionBillingSyncStatesColumns[1], SubscriptionBillingSyncStatesColumns[5]},
 			},
 		},
 	}
@@ -5940,6 +6156,56 @@ var (
 			},
 		},
 	}
+	// SubscriptionSyncStatesV2Columns holds the columns for the "subscription_sync_states_v2" table.
+	SubscriptionSyncStatesV2Columns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "char(26)"}},
+		{Name: "namespace", Type: field.TypeString},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "deleted_at", Type: field.TypeTime, Nullable: true},
+		{Name: "last_success_state", Type: field.TypeEnum, Enums: []string{"new", "active", "no_billables", "subscription_deleted", "customer_deleted_before", "ended", "too_old"}},
+		{Name: "last_success_at", Type: field.TypeTime, Nullable: true},
+		{Name: "next_reconciliation_at", Type: field.TypeTime, Nullable: true},
+		{Name: "last_synced_subs_revision", Type: field.TypeString, SchemaType: map[string]string{"postgres": "char(26)"}},
+		{Name: "current_subs_revision", Type: field.TypeString, SchemaType: map[string]string{"postgres": "char(26)"}},
+		{Name: "subscription_id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "char(26)"}},
+	}
+	// SubscriptionSyncStatesV2Table holds the schema information for the "subscription_sync_states_v2" table.
+	SubscriptionSyncStatesV2Table = &schema.Table{
+		Name:       "subscription_sync_states_v2",
+		Columns:    SubscriptionSyncStatesV2Columns,
+		PrimaryKey: []*schema.Column{SubscriptionSyncStatesV2Columns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "subscription_sync_state_v2_subscription_fk",
+				Columns:    []*schema.Column{SubscriptionSyncStatesV2Columns[10]},
+				RefColumns: []*schema.Column{SubscriptionsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "subscriptionsyncstatev2_id",
+				Unique:  true,
+				Columns: []*schema.Column{SubscriptionSyncStatesV2Columns[0]},
+			},
+			{
+				Name:    "subscriptionsyncstatev2_namespace",
+				Unique:  false,
+				Columns: []*schema.Column{SubscriptionSyncStatesV2Columns[1]},
+			},
+			{
+				Name:    "subscriptionsyncstatev2_namespace_subscription_id",
+				Unique:  true,
+				Columns: []*schema.Column{SubscriptionSyncStatesV2Columns[1], SubscriptionSyncStatesV2Columns[10]},
+				Annotation: &entsql.IndexAnnotation{
+					IncludeColumns: []string{
+						SubscriptionSyncStatesV2Columns[5].Name,
+					},
+				},
+			},
+		},
+	}
 	// TaxCodesColumns holds the columns for the "tax_codes" table.
 	TaxCodesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "char(26)"}},
@@ -6119,6 +6385,7 @@ var (
 		AppCustomersTable,
 		AppStripesTable,
 		AppStripeCustomersTable,
+		AppStripeInvoiceGenerationsTable,
 		BalanceSnapshotsTable,
 		BillingCustomerLocksTable,
 		BillingCustomerOverridesTable,
@@ -6189,14 +6456,18 @@ var (
 		PlanAddonsTable,
 		PlanPhasesTable,
 		PlanRateCardsTable,
+		RteCreditBalancesTable,
+		RteDemandsTable,
+		RteDemandLocksTable,
+		RteMeteredEntitlementBalancesTable,
 		SubjectsTable,
 		SubscriptionsTable,
 		SubscriptionAddonsTable,
 		SubscriptionAddonQuantitiesTable,
-		SubscriptionBillingSyncStatesTable,
 		SubscriptionCostBasisPinsTable,
 		SubscriptionItemsTable,
 		SubscriptionPhasesTable,
+		SubscriptionSyncStatesV2Table,
 		TaxCodesTable,
 		UsageResetsTable,
 		NotificationChannelRulesTable,
@@ -6477,12 +6748,12 @@ func init() {
 		"plan_rate_card_tax_behavior_consistency": "tax_behavior IS NOT DISTINCT FROM tax_config ->> 'behavior'",
 		"plan_rate_card_tax_code_consistency":     "(tax_code_id::text IS NOT DISTINCT FROM tax_config ->> 'tax_code_id') AND (NULLIF(btrim(tax_config -> 'stripe' ->> 'code'), '') IS NULL OR tax_code_id IS NOT NULL)",
 	}
+	RteDemandLocksTable.ForeignKeys[0].RefTable = RteDemandsTable
 	SubscriptionsTable.ForeignKeys[0].RefTable = CustomersTable
 	SubscriptionsTable.ForeignKeys[1].RefTable = PlansTable
 	SubscriptionAddonsTable.ForeignKeys[0].RefTable = AddonsTable
 	SubscriptionAddonsTable.ForeignKeys[1].RefTable = SubscriptionsTable
 	SubscriptionAddonQuantitiesTable.ForeignKeys[0].RefTable = SubscriptionAddonsTable
-	SubscriptionBillingSyncStatesTable.ForeignKeys[0].RefTable = SubscriptionsTable
 	SubscriptionCostBasisPinsTable.ForeignKeys[0].RefTable = CurrencyCostBasesTable
 	SubscriptionCostBasisPinsTable.ForeignKeys[1].RefTable = CustomCurrenciesTable
 	SubscriptionCostBasisPinsTable.ForeignKeys[2].RefTable = SubscriptionsTable
@@ -6499,6 +6770,13 @@ func init() {
 		"subscription_item_tax_code_consistency":     "(tax_code_id::text IS NOT DISTINCT FROM tax_config ->> 'tax_code_id') AND (NULLIF(btrim(tax_config -> 'stripe' ->> 'code'), '') IS NULL OR tax_code_id IS NOT NULL)",
 	}
 	SubscriptionPhasesTable.ForeignKeys[0].RefTable = SubscriptionsTable
+	SubscriptionSyncStatesV2Table.ForeignKeys[0].RefTable = SubscriptionsTable
+	SubscriptionSyncStatesV2Table.Annotation = &entsql.Annotation{
+		Table: "subscription_sync_states_v2",
+	}
+	SubscriptionSyncStatesV2Table.Annotation.Checks = map[string]string{
+		"subscription_sync_v2_active_reconciliation_at": "last_success_state <> 'active' OR next_reconciliation_at IS NOT NULL",
+	}
 	UsageResetsTable.ForeignKeys[0].RefTable = EntitlementsTable
 	NotificationChannelRulesTable.ForeignKeys[0].RefTable = NotificationChannelsTable
 	NotificationChannelRulesTable.ForeignKeys[1].RefTable = NotificationRulesTable

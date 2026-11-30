@@ -12,10 +12,11 @@ import (
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 
-	api "github.com/openmeterio/openmeter/api/v3"
+	apiv3models "github.com/openmeterio/openmeter/api/v3/models"
 	"github.com/openmeterio/openmeter/openmeter/entitlement"
 	booleanentitlement "github.com/openmeterio/openmeter/openmeter/entitlement/boolean"
 	meteredentitlement "github.com/openmeterio/openmeter/openmeter/entitlement/metered"
+	entitlementmetrics "github.com/openmeterio/openmeter/openmeter/entitlement/metrics"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
@@ -76,10 +77,12 @@ func TestGetCustomerEntitlementAccessHandler(t *testing.T) {
 	clock.FreezeTime(now)
 	defer clock.UnFreeze()
 
-	capture := func(received *entitlement.GetCustomerEntitlementAccessInput) fakeEntitlementService {
+	capture := func(received *entitlement.GetCustomerEntitlementAccessInput, current bool) fakeEntitlementService {
 		return fakeEntitlementService{
-			get: func(_ context.Context, input entitlement.GetCustomerEntitlementAccessInput) (entitlement.CustomerEntitlementAccess, error) {
+			get: func(ctx context.Context, input entitlement.GetCustomerEntitlementAccessInput) (entitlement.CustomerEntitlementAccess, error) {
+				require.Equal(t, current, entitlementmetrics.GetMetricsContext(ctx).Operation == entitlement.CurrentValueOperationRead)
 				*received = input
+
 				return entitlement.CustomerEntitlementAccess{FeatureKey: testFeatureKey, Type: entitlement.EntitlementTypeBoolean, Value: &booleanentitlement.BooleanEntitlementValue{}}, nil
 			},
 		}
@@ -91,7 +94,7 @@ func TestGetCustomerEntitlementAccessHandler(t *testing.T) {
 		// then the service receives the namespaced customer and current time
 		var received entitlement.GetCustomerEntitlementAccessInput
 
-		response := serveGetCustomerEntitlementAccess(t, capture(&received), GetCustomerEntitlementAccessParams{
+		response := serveGetCustomerEntitlementAccess(t, capture(&received, true), GetCustomerEntitlementAccessParams{
 			CustomerID: testCustomerID,
 			FeatureKey: testFeatureKey,
 		})
@@ -105,10 +108,10 @@ func TestGetCustomerEntitlementAccessHandler(t *testing.T) {
 		require.Equal(t, testNamespace, received.CustomerID.Namespace)
 		require.Equal(t, testCustomerID, received.CustomerID.ID)
 
-		var body api.BillingEntitlementAccessCheckResult
+		var body apiv3models.BillingEntitlementAccessCheckResult
 		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
-		require.Equal(t, api.BillingEntitlementAccessCheckResult{
-			Type:      lo.ToPtr(api.BillingEntitlementTypeBoolean),
+		require.Equal(t, apiv3models.BillingEntitlementAccessCheckResult{
+			Type:      lo.ToPtr(apiv3models.BillingEntitlementTypeBoolean),
 			HasAccess: true,
 		}, body)
 	})
@@ -132,7 +135,7 @@ func TestGetCustomerEntitlementAccessHandler(t *testing.T) {
 		var received entitlement.GetCustomerEntitlementAccessInput
 		at := now.Add(-48 * time.Hour)
 
-		response := serveGetCustomerEntitlementValue(t, capture(&received), GetCustomerEntitlementValueParams{
+		response := serveGetCustomerEntitlementValue(t, capture(&received, false), GetCustomerEntitlementValueParams{
 			CustomerID:    testCustomerID,
 			EntitlementID: testEntitlementID,
 			At:            &at,
@@ -173,18 +176,18 @@ func TestGetCustomerEntitlementAccessHandler(t *testing.T) {
 		response := serveGetCustomerEntitlementValue(t, metered, GetCustomerEntitlementValueParams{
 			CustomerID:    testCustomerID,
 			EntitlementID: testEntitlementID,
-			Expand:        []api.BillingEntitlementAccessExpand{api.BillingEntitlementAccessExpandValue},
+			Expand:        []apiv3models.BillingEntitlementAccessExpand{apiv3models.BillingEntitlementAccessExpandValue},
 		})
 
 		require.Equal(t, http.StatusOK, response.Code)
 
-		var body api.BillingEntitlementValueResult
+		var body apiv3models.BillingEntitlementValueResult
 		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
 		require.NotNil(t, body.Value)
-		require.Equal(t, api.Numeric("25"), body.Value.Balance)
-		require.Equal(t, api.Numeric("75"), body.Value.Usage)
-		require.Equal(t, api.Numeric("100"), body.Value.TotalAvailableGrantAmount)
-		require.Equal(t, map[string]api.Numeric{"grant-1": "25"}, body.Value.GrantBalances)
+		require.Equal(t, apiv3models.Numeric("25"), body.Value.Balance)
+		require.Equal(t, apiv3models.Numeric("75"), body.Value.Usage)
+		require.Equal(t, apiv3models.Numeric("100"), body.Value.TotalAvailableGrantAmount)
+		require.Equal(t, map[string]apiv3models.Numeric{"grant-1": "25"}, body.Value.GrantBalances)
 	})
 
 	failing := func(err error) fakeEntitlementService {
@@ -258,10 +261,10 @@ func TestGetCustomerEntitlementValueByFeatureKeyHandler(t *testing.T) {
 		require.Empty(t, received.EntitlementID)
 		require.Equal(t, now, received.At)
 
-		var body api.BillingEntitlementFeatureValueResult
+		var body apiv3models.BillingEntitlementFeatureValueResult
 		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
 		require.Equal(t, testFeatureKey, body.FeatureKey)
-		require.Equal(t, lo.ToPtr(api.BillingEntitlementTypeMetered), body.Type)
+		require.Equal(t, lo.ToPtr(apiv3models.BillingEntitlementTypeMetered), body.Type)
 		require.True(t, body.HasAccess)
 		require.Nil(t, body.Value)
 	})
@@ -281,18 +284,18 @@ func TestGetCustomerEntitlementValueByFeatureKeyHandler(t *testing.T) {
 			CustomerID: testCustomerID,
 			FeatureKey: testFeatureKey,
 			At:         &at,
-			Expand:     []api.BillingEntitlementAccessExpand{api.BillingEntitlementAccessExpandValue},
+			Expand:     []apiv3models.BillingEntitlementAccessExpand{apiv3models.BillingEntitlementAccessExpandValue},
 		})
 
 		require.Equal(t, http.StatusOK, response.Code)
 		require.Equal(t, at, received.At)
 
-		var body api.BillingEntitlementFeatureValueResult
+		var body apiv3models.BillingEntitlementFeatureValueResult
 		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
 		require.NotNil(t, body.Value)
-		require.Equal(t, api.Numeric("25"), body.Value.Balance)
-		require.Equal(t, api.Numeric("75"), body.Value.Usage)
-		require.Equal(t, map[string]api.Numeric{"grant-1": "25"}, body.Value.GrantBalances)
+		require.Equal(t, apiv3models.Numeric("25"), body.Value.Balance)
+		require.Equal(t, apiv3models.Numeric("75"), body.Value.Usage)
+		require.Equal(t, map[string]apiv3models.Numeric{"grant-1": "25"}, body.Value.GrantBalances)
 	})
 
 	t.Run("missing entitlement omits type and value", func(t *testing.T) {
@@ -304,7 +307,7 @@ func TestGetCustomerEntitlementValueByFeatureKeyHandler(t *testing.T) {
 		}}, GetCustomerEntitlementValueByFeatureKeyParams{
 			CustomerID: testCustomerID,
 			FeatureKey: testFeatureKey,
-			Expand:     []api.BillingEntitlementAccessExpand{api.BillingEntitlementAccessExpandValue},
+			Expand:     []apiv3models.BillingEntitlementAccessExpand{apiv3models.BillingEntitlementAccessExpandValue},
 		})
 
 		require.Equal(t, http.StatusOK, response.Code)

@@ -3,12 +3,13 @@
 package notificationrule
 
 import (
+	"encoding/json/jsontext"
+	"fmt"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/predicate"
-	"github.com/openmeterio/openmeter/openmeter/notification"
 )
 
 // ID filters vertices based on their ID field.
@@ -86,6 +87,16 @@ func DeletedAt(v time.Time) predicate.NotificationRule {
 	return predicate.NotificationRule(sql.FieldEQ(FieldDeletedAt, v))
 }
 
+// Revision applies equality check predicate on the "revision" field. It's identical to RevisionEQ.
+func Revision(v int) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldEQ(FieldRevision, v))
+}
+
+// Type applies equality check predicate on the "type" field. It's identical to TypeEQ.
+func Type(v string) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldEQ(FieldType, v))
+}
+
 // Name applies equality check predicate on the "name" field. It's identical to NameEQ.
 func Name(v string) predicate.NotificationRule {
 	return predicate.NotificationRule(sql.FieldEQ(FieldName, v))
@@ -94,6 +105,12 @@ func Name(v string) predicate.NotificationRule {
 // Disabled applies equality check predicate on the "disabled" field. It's identical to DisabledEQ.
 func Disabled(v bool) predicate.NotificationRule {
 	return predicate.NotificationRule(sql.FieldEQ(FieldDisabled, v))
+}
+
+// Config applies equality check predicate on the "config" field. It's identical to ConfigEQ.
+func Config(v jsontext.Value) predicate.NotificationRule {
+	vc, err := ValueScanner.Config.Value(v)
+	return predicate.NotificationRuleOrErr(sql.FieldEQ(FieldConfig, vc), err)
 }
 
 // NamespaceEQ applies the EQ predicate on the "namespace" field.
@@ -311,34 +328,109 @@ func MetadataNotNil() predicate.NotificationRule {
 	return predicate.NotificationRule(sql.FieldNotNull(FieldMetadata))
 }
 
+// RevisionEQ applies the EQ predicate on the "revision" field.
+func RevisionEQ(v int) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldEQ(FieldRevision, v))
+}
+
+// RevisionNEQ applies the NEQ predicate on the "revision" field.
+func RevisionNEQ(v int) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldNEQ(FieldRevision, v))
+}
+
+// RevisionIn applies the In predicate on the "revision" field.
+func RevisionIn(vs ...int) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldIn(FieldRevision, vs...))
+}
+
+// RevisionNotIn applies the NotIn predicate on the "revision" field.
+func RevisionNotIn(vs ...int) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldNotIn(FieldRevision, vs...))
+}
+
+// RevisionGT applies the GT predicate on the "revision" field.
+func RevisionGT(v int) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldGT(FieldRevision, v))
+}
+
+// RevisionGTE applies the GTE predicate on the "revision" field.
+func RevisionGTE(v int) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldGTE(FieldRevision, v))
+}
+
+// RevisionLT applies the LT predicate on the "revision" field.
+func RevisionLT(v int) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldLT(FieldRevision, v))
+}
+
+// RevisionLTE applies the LTE predicate on the "revision" field.
+func RevisionLTE(v int) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldLTE(FieldRevision, v))
+}
+
 // TypeEQ applies the EQ predicate on the "type" field.
-func TypeEQ(v notification.EventType) predicate.NotificationRule {
-	vc := v
-	return predicate.NotificationRule(sql.FieldEQ(FieldType, vc))
+func TypeEQ(v string) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldEQ(FieldType, v))
 }
 
 // TypeNEQ applies the NEQ predicate on the "type" field.
-func TypeNEQ(v notification.EventType) predicate.NotificationRule {
-	vc := v
-	return predicate.NotificationRule(sql.FieldNEQ(FieldType, vc))
+func TypeNEQ(v string) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldNEQ(FieldType, v))
 }
 
 // TypeIn applies the In predicate on the "type" field.
-func TypeIn(vs ...notification.EventType) predicate.NotificationRule {
-	v := make([]any, len(vs))
-	for i := range v {
-		v[i] = vs[i]
-	}
-	return predicate.NotificationRule(sql.FieldIn(FieldType, v...))
+func TypeIn(vs ...string) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldIn(FieldType, vs...))
 }
 
 // TypeNotIn applies the NotIn predicate on the "type" field.
-func TypeNotIn(vs ...notification.EventType) predicate.NotificationRule {
-	v := make([]any, len(vs))
-	for i := range v {
-		v[i] = vs[i]
-	}
-	return predicate.NotificationRule(sql.FieldNotIn(FieldType, v...))
+func TypeNotIn(vs ...string) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldNotIn(FieldType, vs...))
+}
+
+// TypeGT applies the GT predicate on the "type" field.
+func TypeGT(v string) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldGT(FieldType, v))
+}
+
+// TypeGTE applies the GTE predicate on the "type" field.
+func TypeGTE(v string) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldGTE(FieldType, v))
+}
+
+// TypeLT applies the LT predicate on the "type" field.
+func TypeLT(v string) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldLT(FieldType, v))
+}
+
+// TypeLTE applies the LTE predicate on the "type" field.
+func TypeLTE(v string) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldLTE(FieldType, v))
+}
+
+// TypeContains applies the Contains predicate on the "type" field.
+func TypeContains(v string) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldContains(FieldType, v))
+}
+
+// TypeHasPrefix applies the HasPrefix predicate on the "type" field.
+func TypeHasPrefix(v string) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldHasPrefix(FieldType, v))
+}
+
+// TypeHasSuffix applies the HasSuffix predicate on the "type" field.
+func TypeHasSuffix(v string) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldHasSuffix(FieldType, v))
+}
+
+// TypeEqualFold applies the EqualFold predicate on the "type" field.
+func TypeEqualFold(v string) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldEqualFold(FieldType, v))
+}
+
+// TypeContainsFold applies the ContainsFold predicate on the "type" field.
+func TypeContainsFold(v string) predicate.NotificationRule {
+	return predicate.NotificationRule(sql.FieldContainsFold(FieldType, v))
 }
 
 // NameEQ applies the EQ predicate on the "name" field.
@@ -424,6 +516,120 @@ func DisabledIsNil() predicate.NotificationRule {
 // DisabledNotNil applies the NotNil predicate on the "disabled" field.
 func DisabledNotNil() predicate.NotificationRule {
 	return predicate.NotificationRule(sql.FieldNotNull(FieldDisabled))
+}
+
+// ConfigEQ applies the EQ predicate on the "config" field.
+func ConfigEQ(v jsontext.Value) predicate.NotificationRule {
+	vc, err := ValueScanner.Config.Value(v)
+	return predicate.NotificationRuleOrErr(sql.FieldEQ(FieldConfig, vc), err)
+}
+
+// ConfigNEQ applies the NEQ predicate on the "config" field.
+func ConfigNEQ(v jsontext.Value) predicate.NotificationRule {
+	vc, err := ValueScanner.Config.Value(v)
+	return predicate.NotificationRuleOrErr(sql.FieldNEQ(FieldConfig, vc), err)
+}
+
+// ConfigIn applies the In predicate on the "config" field.
+func ConfigIn(vs ...jsontext.Value) predicate.NotificationRule {
+	var (
+		err error
+		v   = make([]any, len(vs))
+	)
+	for i := range v {
+		if v[i], err = ValueScanner.Config.Value(vs[i]); err != nil {
+			break
+		}
+	}
+	return predicate.NotificationRuleOrErr(sql.FieldIn(FieldConfig, v...), err)
+}
+
+// ConfigNotIn applies the NotIn predicate on the "config" field.
+func ConfigNotIn(vs ...jsontext.Value) predicate.NotificationRule {
+	var (
+		err error
+		v   = make([]any, len(vs))
+	)
+	for i := range v {
+		if v[i], err = ValueScanner.Config.Value(vs[i]); err != nil {
+			break
+		}
+	}
+	return predicate.NotificationRuleOrErr(sql.FieldNotIn(FieldConfig, v...), err)
+}
+
+// ConfigGT applies the GT predicate on the "config" field.
+func ConfigGT(v jsontext.Value) predicate.NotificationRule {
+	vc, err := ValueScanner.Config.Value(v)
+	return predicate.NotificationRuleOrErr(sql.FieldGT(FieldConfig, vc), err)
+}
+
+// ConfigGTE applies the GTE predicate on the "config" field.
+func ConfigGTE(v jsontext.Value) predicate.NotificationRule {
+	vc, err := ValueScanner.Config.Value(v)
+	return predicate.NotificationRuleOrErr(sql.FieldGTE(FieldConfig, vc), err)
+}
+
+// ConfigLT applies the LT predicate on the "config" field.
+func ConfigLT(v jsontext.Value) predicate.NotificationRule {
+	vc, err := ValueScanner.Config.Value(v)
+	return predicate.NotificationRuleOrErr(sql.FieldLT(FieldConfig, vc), err)
+}
+
+// ConfigLTE applies the LTE predicate on the "config" field.
+func ConfigLTE(v jsontext.Value) predicate.NotificationRule {
+	vc, err := ValueScanner.Config.Value(v)
+	return predicate.NotificationRuleOrErr(sql.FieldLTE(FieldConfig, vc), err)
+}
+
+// ConfigContains applies the Contains predicate on the "config" field.
+func ConfigContains(v jsontext.Value) predicate.NotificationRule {
+	vc, err := ValueScanner.Config.Value(v)
+	vcs, ok := vc.(string)
+	if err == nil && !ok {
+		err = fmt.Errorf("config value is not a string: %T", vc)
+	}
+	return predicate.NotificationRuleOrErr(sql.FieldContains(FieldConfig, vcs), err)
+}
+
+// ConfigHasPrefix applies the HasPrefix predicate on the "config" field.
+func ConfigHasPrefix(v jsontext.Value) predicate.NotificationRule {
+	vc, err := ValueScanner.Config.Value(v)
+	vcs, ok := vc.(string)
+	if err == nil && !ok {
+		err = fmt.Errorf("config value is not a string: %T", vc)
+	}
+	return predicate.NotificationRuleOrErr(sql.FieldHasPrefix(FieldConfig, vcs), err)
+}
+
+// ConfigHasSuffix applies the HasSuffix predicate on the "config" field.
+func ConfigHasSuffix(v jsontext.Value) predicate.NotificationRule {
+	vc, err := ValueScanner.Config.Value(v)
+	vcs, ok := vc.(string)
+	if err == nil && !ok {
+		err = fmt.Errorf("config value is not a string: %T", vc)
+	}
+	return predicate.NotificationRuleOrErr(sql.FieldHasSuffix(FieldConfig, vcs), err)
+}
+
+// ConfigEqualFold applies the EqualFold predicate on the "config" field.
+func ConfigEqualFold(v jsontext.Value) predicate.NotificationRule {
+	vc, err := ValueScanner.Config.Value(v)
+	vcs, ok := vc.(string)
+	if err == nil && !ok {
+		err = fmt.Errorf("config value is not a string: %T", vc)
+	}
+	return predicate.NotificationRuleOrErr(sql.FieldEqualFold(FieldConfig, vcs), err)
+}
+
+// ConfigContainsFold applies the ContainsFold predicate on the "config" field.
+func ConfigContainsFold(v jsontext.Value) predicate.NotificationRule {
+	vc, err := ValueScanner.Config.Value(v)
+	vcs, ok := vc.(string)
+	if err == nil && !ok {
+		err = fmt.Errorf("config value is not a string: %T", vc)
+	}
+	return predicate.NotificationRuleOrErr(sql.FieldContainsFold(FieldConfig, vcs), err)
 }
 
 // HasChannels applies the HasEdge predicate on the "channels" edge.

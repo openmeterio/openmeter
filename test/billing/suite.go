@@ -31,6 +31,8 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing"
 	billingadapter "github.com/openmeterio/openmeter/openmeter/billing/adapter"
 	featuremeterservice "github.com/openmeterio/openmeter/openmeter/billing/featuremeter/service"
+	"github.com/openmeterio/openmeter/openmeter/billing/invoicing/legacy/splitlinegroup"
+	splitlinegrouptestutils "github.com/openmeterio/openmeter/openmeter/billing/invoicing/legacy/splitlinegroup/testutils"
 	billinglineengine "github.com/openmeterio/openmeter/openmeter/billing/lineengine"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
 	billingratingservice "github.com/openmeterio/openmeter/openmeter/billing/rating/service"
@@ -48,6 +50,8 @@ import (
 	meteradapter "github.com/openmeterio/openmeter/openmeter/meter/mockadapter"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/feature"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog/taxcoderesolver"
+	"github.com/openmeterio/openmeter/openmeter/registry"
 	registrybuilder "github.com/openmeterio/openmeter/openmeter/registry/builder"
 	streamingtestutils "github.com/openmeterio/openmeter/openmeter/streaming/testutils"
 	"github.com/openmeterio/openmeter/openmeter/subject"
@@ -72,12 +76,14 @@ type BaseSuite struct {
 	DBClient *db.Client
 
 	BillingAdapter          billing.Adapter
+	SplitLineGroupService   splitlinegroup.Service
 	BillingService          billing.Service
 	FeatureMeterResolver    *featuremeterservice.Resolver
 	LegacyBillingLineEngine *billinglineengine.Engine
 	SequenceService         billingsequence.Service
 	InvoiceCalculator       *invoicecalc.MockableInvoiceCalculator
 
+	Entitlements           *registry.Entitlement
 	FeatureService         feature.FeatureConnector
 	FeatureRepo            feature.FeatureRepo
 	MeterAdapter           *meteradapter.TestAdapter
@@ -92,6 +98,9 @@ type BaseSuite struct {
 	SandboxApp *appsandbox.MockableFactory
 
 	TaxCodeEnv *taxcodetestutils.TestEnv
+	// TaxCodeResolver is the production resolver v1 handlers get; the billing service only uses
+	// its read side.
+	TaxCodeResolver productcatalog.TransactionalTaxCodeResolver
 }
 
 func (s *BaseSuite) RequireRun(name string, subtest func()) {
@@ -194,6 +203,8 @@ func (s *BaseSuite) setupSuite() {
 		Tracer: noop.NewTracerProvider().Tracer("test_env"),
 	})
 
+	s.Entitlements = entitlementRegistry
+
 	// Feature
 	s.FeatureRepo = entitlementRegistry.FeatureRepo
 	s.FeatureService = entitlementRegistry.Feature
@@ -244,8 +255,10 @@ func (s *BaseSuite) setupSuite() {
 	require.NoError(t, err)
 	s.FeatureMeterResolver = featureMeterResolver
 
+	s.SplitLineGroupService = splitlinegrouptestutils.NewTestEnv(t, dbClient, slog.Default())
+
 	legacyBillingLineEngine, err := billinglineengine.New(billinglineengine.Config{
-		SplitLineGroupAdapter:        billingAdapter,
+		SplitLineGroupService:        s.SplitLineGroupService,
 		RatingService:                billingRatingService,
 		FeatureMeterResolver:         featureMeterResolver,
 		StreamingConnector:           s.MockStreamingConnector,
@@ -253,6 +266,10 @@ func (s *BaseSuite) setupSuite() {
 	})
 	require.NoError(t, err)
 	s.LegacyBillingLineEngine = legacyBillingLineEngine
+
+	taxCodeResolver, err := taxcoderesolver.NewTransactional(s.TaxCodeEnv.Service, s.TaxCodeEnv.Adapter)
+	require.NoError(t, err)
+	s.TaxCodeResolver = taxCodeResolver
 
 	billingService, err := billingservice.New(billingservice.Config{
 		Adapter:                 billingAdapter,
@@ -265,6 +282,7 @@ func (s *BaseSuite) setupSuite() {
 		Publisher:               publisher,
 		AdvancementStrategy:     billing.ForegroundAdvancementStrategy,
 		TaxCodeService:          s.TaxCodeEnv.Service,
+		TaxCodeResolver:         taxCodeResolver,
 	})
 	require.NoError(t, err)
 
@@ -655,18 +673,14 @@ func (s *BaseSuite) ProvisionBillingProfile(ctx context.Context, ns string, appI
 
 // SeedProfileDefaultTaxConfigViaAdapter seeds a stored DefaultTaxConfig on an existing
 // billing profile directly through the billing adapter, bypassing the service-level tax
-// code deprecation gate (InvoicingConfig.EnforceTaxCodeDeprecation). This simulates legacy
-// rows that were created before tax codes on billing profiles were deprecated.
+// code deprecation gate. This simulates legacy rows that were created before tax codes on
+// billing profiles were deprecated.
 //
-// The tax config is resolved in place exactly like the pre-deprecation service path
-// (productcatalog.ResolveTaxConfig cross-populates TaxCodeID and Stripe.Code), then
-// persisted via the adapter so the JSON column, tax_code_id FK and tax_behavior columns
+// It's persisted via the adapter so the JSON column, tax_code_id FK and tax_behavior columns
 // are written by the production adapter code path. Returns the re-read profile so tests
-// can assert on the stored state including read-time backfill.
-func (s *BaseSuite) SeedProfileDefaultTaxConfigViaAdapter(ctx context.Context, profileID billing.ProfileID, taxConfig *productcatalog.TaxConfig) *billing.AdapterGetProfileResponse {
+// can assert on the stored state.
+func (s *BaseSuite) SeedProfileDefaultTaxConfigViaAdapter(ctx context.Context, profileID billing.ProfileID, taxConfig *productcatalog.TaxCodeConfig) *billing.AdapterGetProfileResponse {
 	s.T().Helper()
-
-	s.Require().NoError(productcatalog.ResolveTaxConfig(ctx, s.TaxCodeEnv.Service, profileID.Namespace, taxConfig))
 
 	adapterProfile, err := s.BillingAdapter.GetProfile(ctx, billing.GetProfileInput{Profile: profileID})
 	s.Require().NoError(err)

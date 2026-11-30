@@ -108,6 +108,19 @@ type BillingSubscription struct {
 	// - Subscription anniversary (day customer signed up)
 	// - Custom date (customer-specified day)
 	BillingAnchor time.Time `json:"billing_anchor"`
+	// When billing starts for the subscription. Nothing is billed for service before
+	// this time, while access, entitlements and metering start with the subscription.
+	// Use it when the time before was already billed elsewhere, for example when
+	// importing a subscription from another billing system.
+	//
+	// It cannot be before the start of the subscription and cannot be changed later.
+	// On subscriptions billed through invoice lines it must be the start of a billing
+	// period. If not provided, billing starts with the subscription.
+	//
+	// When billing starts inside a billing period, we recommend enabling price
+	// pro-rating (`prorate_prices`) on the plan. Without it that billing period's flat
+	// fees are billed in full.
+	BillingStartsAt *time.Time `json:"billing_starts_at,omitempty"`
 	// The status of the subscription.
 	Status SubscriptionStatus `json:"status"`
 	// Settlement mode for billing.
@@ -369,9 +382,9 @@ type ChargeRealization struct {
 	// correction (or a voided run that snapshotted behind its live neighbors) instead
 	// of masking it as zero.
 	//
-	// On an `outstanding` entry this is `0` unless the `real_time_usage` expand is
-	// applied, in which case it is the not-yet-booked remainder of the live metering
-	// read (never negative).
+	// On an `outstanding` entry, usage is omitted unless `real_time_usage` supplies a
+	// live reading. When present, it is the unbooked remainder of that reading,
+	// floored at zero.
 	Usage *Numeric `json:"usage,omitempty"`
 	// The payment state of the realization, when the charge requires a fiat
 	// transaction to settle.
@@ -996,9 +1009,11 @@ type ChargeUsageBasedSystemIntent struct {
 //
 // Values:
 //
-// - `real_time_usage`: The charge's real-time usage; it sets the `usage` and the
-// `totals.realtime` fields, and fills the `outstanding` realization's `usage`
-// with the not-yet-booked remainder of the live read.
+// - `real_time_usage`: Sets `usage` and `totals.realtime` for active usage-based
+// charges and created usage-based charges whose effective service period
+// contains the current time (inclusive start, exclusive end). Deleted charges
+// are skipped. When present, the `outstanding` realization's `usage` shows the
+// unbooked remainder of the live read.
 // - `customer`: The complete customer entity of the charge.
 // - `feature`: The complete feature entity of the charge.
 // - `subscription`: The complete subscription of the charge, when present.
@@ -1306,24 +1321,6 @@ func EntitlementFromEntitlementBoolean(value EntitlementBoolean) (Entitlement, e
 	return result, nil
 }
 
-// Balance details of a metered entitlement at the evaluation time, which is the
-// `at` query parameter when given and the current time otherwise.
-type EntitlementAccessValue struct {
-	// The remaining balance of the entitlement in the usage period at the evaluation
-	// time.
-	Balance Numeric `json:"balance"`
-	// The usage recorded in the usage period at the evaluation time.
-	Usage Numeric `json:"usage"`
-	// The usage exceeding the available balance in the usage period at the evaluation
-	// time.
-	Overage Numeric `json:"overage"`
-	// The total amount granted and available to the entitlement at the evaluation
-	// time.
-	TotalAvailableGrantAmount Numeric `json:"total_available_grant_amount"`
-	// The remaining balance of each grant, keyed by grant ID.
-	GrantBalances map[string]Numeric `json:"grant_balances"`
-}
-
 // A boolean entitlement grants access to a feature.
 type EntitlementBoolean struct {
 	ID string `json:"id"`
@@ -1516,23 +1513,6 @@ func (value EntitlementType) Valid() bool {
 	default:
 		return false
 	}
-}
-
-// Entitlement value result.
-type EntitlementValueResult struct {
-	// The type of the entitlement.
-	Type EntitlementType `json:"type"`
-	// The feature key being evaluated.
-	FeatureKey string `json:"feature_key"`
-	// Whether the customer has access to the feature. Always true for `boolean` and
-	// `static` entitlements. Depends on balance for `metered` entitlements.
-	HasAccess bool `json:"has_access"`
-	// Only available for static entitlements. Config is the JSON parsable
-	// configuration of the entitlement. Useful to describe per customer configuration.
-	Config *string `json:"config,omitempty"`
-	// Only available for metered entitlements. The balance details of the entitlement
-	// at the evaluation time. Requires the `value` expand.
-	Value *EntitlementAccessValue `json:"value,omitempty"`
 }
 
 // A capability or billable dimension offered by a provider.

@@ -30,6 +30,8 @@ type Tx struct {
 	AppStripe *AppStripeClient
 	// AppStripeCustomer is the client for interacting with the AppStripeCustomer builders.
 	AppStripeCustomer *AppStripeCustomerClient
+	// AppStripeInvoiceGeneration is the client for interacting with the AppStripeInvoiceGeneration builders.
+	AppStripeInvoiceGeneration *AppStripeInvoiceGenerationClient
 	// BalanceSnapshot is the client for interacting with the BalanceSnapshot builders.
 	BalanceSnapshot *BalanceSnapshotClient
 	// BillingCustomerLock is the client for interacting with the BillingCustomerLock builders.
@@ -172,6 +174,14 @@ type Tx struct {
 	PlanPhase *PlanPhaseClient
 	// PlanRateCard is the client for interacting with the PlanRateCard builders.
 	PlanRateCard *PlanRateCardClient
+	// RTECreditBalance is the client for interacting with the RTECreditBalance builders.
+	RTECreditBalance *RTECreditBalanceClient
+	// RTEDemand is the client for interacting with the RTEDemand builders.
+	RTEDemand *RTEDemandClient
+	// RTEDemandLock is the client for interacting with the RTEDemandLock builders.
+	RTEDemandLock *RTEDemandLockClient
+	// RTEMeteredEntitlementBalance is the client for interacting with the RTEMeteredEntitlementBalance builders.
+	RTEMeteredEntitlementBalance *RTEMeteredEntitlementBalanceClient
 	// Subject is the client for interacting with the Subject builders.
 	Subject *SubjectClient
 	// Subscription is the client for interacting with the Subscription builders.
@@ -180,14 +190,14 @@ type Tx struct {
 	SubscriptionAddon *SubscriptionAddonClient
 	// SubscriptionAddonQuantity is the client for interacting with the SubscriptionAddonQuantity builders.
 	SubscriptionAddonQuantity *SubscriptionAddonQuantityClient
-	// SubscriptionBillingSyncState is the client for interacting with the SubscriptionBillingSyncState builders.
-	SubscriptionBillingSyncState *SubscriptionBillingSyncStateClient
 	// SubscriptionCostBasisPin is the client for interacting with the SubscriptionCostBasisPin builders.
 	SubscriptionCostBasisPin *SubscriptionCostBasisPinClient
 	// SubscriptionItem is the client for interacting with the SubscriptionItem builders.
 	SubscriptionItem *SubscriptionItemClient
 	// SubscriptionPhase is the client for interacting with the SubscriptionPhase builders.
 	SubscriptionPhase *SubscriptionPhaseClient
+	// SubscriptionSyncState is the client for interacting with the SubscriptionSyncState builders.
+	SubscriptionSyncState *SubscriptionSyncStateClient
 	// TaxCode is the client for interacting with the TaxCode builders.
 	TaxCode *TaxCodeClient
 	// UsageReset is the client for interacting with the UsageReset builders.
@@ -331,6 +341,7 @@ func (tx *Tx) init() {
 	tx.AppCustomer = NewAppCustomerClient(tx.config)
 	tx.AppStripe = NewAppStripeClient(tx.config)
 	tx.AppStripeCustomer = NewAppStripeCustomerClient(tx.config)
+	tx.AppStripeInvoiceGeneration = NewAppStripeInvoiceGenerationClient(tx.config)
 	tx.BalanceSnapshot = NewBalanceSnapshotClient(tx.config)
 	tx.BillingCustomerLock = NewBillingCustomerLockClient(tx.config)
 	tx.BillingCustomerOverride = NewBillingCustomerOverrideClient(tx.config)
@@ -402,14 +413,18 @@ func (tx *Tx) init() {
 	tx.PlanAddon = NewPlanAddonClient(tx.config)
 	tx.PlanPhase = NewPlanPhaseClient(tx.config)
 	tx.PlanRateCard = NewPlanRateCardClient(tx.config)
+	tx.RTECreditBalance = NewRTECreditBalanceClient(tx.config)
+	tx.RTEDemand = NewRTEDemandClient(tx.config)
+	tx.RTEDemandLock = NewRTEDemandLockClient(tx.config)
+	tx.RTEMeteredEntitlementBalance = NewRTEMeteredEntitlementBalanceClient(tx.config)
 	tx.Subject = NewSubjectClient(tx.config)
 	tx.Subscription = NewSubscriptionClient(tx.config)
 	tx.SubscriptionAddon = NewSubscriptionAddonClient(tx.config)
 	tx.SubscriptionAddonQuantity = NewSubscriptionAddonQuantityClient(tx.config)
-	tx.SubscriptionBillingSyncState = NewSubscriptionBillingSyncStateClient(tx.config)
 	tx.SubscriptionCostBasisPin = NewSubscriptionCostBasisPinClient(tx.config)
 	tx.SubscriptionItem = NewSubscriptionItemClient(tx.config)
 	tx.SubscriptionPhase = NewSubscriptionPhaseClient(tx.config)
+	tx.SubscriptionSyncState = NewSubscriptionSyncStateClient(tx.config)
 	tx.TaxCode = NewTaxCodeClient(tx.config)
 	tx.UsageReset = NewUsageResetClient(tx.config)
 }

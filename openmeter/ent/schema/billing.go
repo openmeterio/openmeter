@@ -151,6 +151,10 @@ func (BillingWorkflowConfig) Fields() []ent.Field {
 			GoType(billing.SubscriptionEndProrationMode("")).
 			Default(string(billing.SubscriptionEndProrationModeBillActualPeriod)),
 
+		field.Enum("empty_invoice_mode").
+			GoType(billing.EmptyInvoiceMode("")).
+			Default(string(billing.EmptyInvoiceModeCreate)),
+
 		// TODO: remove this legacy JSON field after all workflow-config read and write
 		// paths use the normalized tax columns as the sole representation.
 		field.JSON("invoice_default_tax_settings", productcatalog.TaxConfig{}).
@@ -575,6 +579,7 @@ func (BillingInvoiceLine) Indexes() []ent.Index {
 		index.Fields("parent_line_id").
 			StorageKey("billing_invoice_lines_parent_id_idx"),
 		index.Fields("namespace", "invoice_id"),
+		index.Fields("namespace", "charge_id"),
 		index.Fields("namespace", "parent_line_id"),
 		index.Fields("namespace", "parent_line_id", "child_unique_reference_id").
 			Annotations(
@@ -1211,6 +1216,16 @@ func (BillingInvoice) Fields() []ent.Field {
 
 		field.Enum("deletion_source").
 			GoType(billing.ChangeSource("")).
+			Optional().
+			Nillable(),
+
+		field.Enum("invoicing_app_outcome").
+			GoType(billing.InvoicingAppOutcome("")).
+			Optional().
+			Nillable(),
+
+		field.Enum("invoicing_app_outcome_reason").
+			GoType(billing.InvoicingAppOutcomeReason("")).
 			Optional().
 			Nillable(),
 

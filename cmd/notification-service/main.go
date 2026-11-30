@@ -26,7 +26,7 @@ func main() {
 	v, flags := viper.NewWithOptions(viper.WithDecodeHook(config.DecodeHook())), pflag.NewFlagSet("OpenMeter", pflag.ExitOnError)
 	ctx := context.Background()
 
-	config.SetViperDefaults(v, flags)
+	config.SetViperDefaultsWithMetadata(v, flags, config.MetadataConfiguration{Revision: revision, Version: version})
 
 	flags.String("config", "", "Configuration file")
 	flags.Bool("version", false, "Show version information")
@@ -117,6 +117,8 @@ func main() {
 		Marshaler: app.EventPublisher.Marshaler(),
 
 		Notification: app.Notification,
+
+		TaxCodeResolver: app.TaxCodeResolver,
 
 		Logger: logger,
 	}

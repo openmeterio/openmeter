@@ -2,12 +2,12 @@ package adapter
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqljson"
 
 	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
 	channeldb "github.com/openmeterio/openmeter/openmeter/ent/db/notificationchannel"
@@ -16,6 +16,7 @@ import (
 	ruledb "github.com/openmeterio/openmeter/openmeter/ent/db/notificationrule"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/predicate"
 	"github.com/openmeterio/openmeter/openmeter/notification"
+	"github.com/openmeterio/openmeter/openmeter/notification/internal/eventpayload"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/filter"
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
@@ -38,18 +39,28 @@ func EagerLoadRulesWithActiveChannels(at time.Time) func(query *entdb.Notificati
 	}
 }
 
+func (a *adapter) eventQuery(expand *notification.EventExpand) *entdb.NotificationEventQuery {
+	q := a.db.NotificationEvent.Query().WithRules(EagerLoadRulesWithActiveChannels(clock.Now()))
+	if expand != nil && expand.DeliveryStatus {
+		q.WithDeliveryStatuses()
+	}
+
+	return q
+}
+
 func (a *adapter) ListEvents(ctx context.Context, params notification.ListEventsInput) (pagination.Result[notification.Event], error) {
 	fn := func(ctx context.Context, a *adapter) (pagination.Result[notification.Event], error) {
-		query := a.db.NotificationEvent.Query().
-			WithRules(EagerLoadRulesWithActiveChannels(clock.Now())).
-			WithDeliveryStatuses()
+		query := a.eventQuery(params.Expand)
 
 		if len(params.Namespaces) > 0 {
 			query = query.Where(eventdb.NamespaceIn(params.Namespaces...))
 		}
 
 		query = filter.ApplyToQuery(query, params.ID, eventdb.FieldID)
-		query = filter.ApplyToQuery(query, params.Type, eventdb.FieldType)
+		if params.Type != nil && !params.Type.IsEmpty() {
+			query = query.Where(eventTypePredicate(eventdb.FieldType, params.Type))
+		}
+
 		query = filter.ApplyToQuery(query, params.CreatedAt, eventdb.FieldCreatedAt)
 		query = filter.ApplyToQuery(query, params.RuleID, eventdb.FieldRuleID)
 
@@ -57,7 +68,7 @@ func (a *adapter) ListEvents(ctx context.Context, params notification.ListEvents
 		// matching delivery status / channel. Negation would silently invert to "has some
 		// other status/channel", so ListEventsInput.Validate rejects it.
 		var statusPreds []predicate.NotificationEventDeliveryStatus
-		statusPreds = filter.ApplyToPredicate(statusPreds, params.DeliveryStatus, statusdb.FieldState)
+		statusPreds = filter.ApplyToPredicate(statusPreds, toDBDeliveryStateFilter(params.DeliveryStatus), statusdb.FieldState)
 		if len(statusPreds) > 0 {
 			query = query.Where(eventdb.HasDeliveryStatusesWith(statusPreds...))
 		}
@@ -76,16 +87,24 @@ func (a *adapter) ListEvents(ctx context.Context, params notification.ListEvents
 		query = query.Where(annotationPreds...)
 
 		if len(params.DeduplicationHashes) > 0 {
-			query = query.Where(
-				entutils.JSONBIn(eventdb.FieldAnnotations, notification.AnnotationBalanceEventDedupeHash, params.DeduplicationHashes),
-			)
+			query = query.Where(func(s *sql.Selector) {
+				// Match whole JSON objects so PostgreSQL can use the annotations GIN index.
+				matches := make([]*sql.Predicate, 0, len(params.DeduplicationHashes))
+				for _, hash := range params.DeduplicationHashes {
+					matches = append(matches, sqljson.ValueContains(s.C(eventdb.FieldAnnotations), map[string]string{
+						notification.AnnotationBalanceEventDedupeHash: hash,
+					}))
+				}
+
+				s.Where(sql.Or(matches...))
+			})
 		}
 
 		query = query.Where(deprecatedEventPredicates(params)...)
 
 		if !params.NextAttemptBefore.IsZero() {
 			query = query.Where(eventdb.HasDeliveryStatusesWith(
-				statusdb.StateNotIn(notification.EventDeliveryStatusStateSuccess, notification.EventDeliveryStatusStateFailed),
+				statusdb.StateNotIn(toDBEventDeliveryStatusStates(notification.EventDeliveryStatusStateSuccess, notification.EventDeliveryStatusStateFailed)...),
 				statusdb.Or(
 					statusdb.NextAttemptAtIsNil(),
 					statusdb.NextAttemptAtLTE(params.NextAttemptBefore.UTC()),
@@ -93,16 +112,18 @@ func (a *adapter) ListEvents(ctx context.Context, params notification.ListEvents
 			))
 		}
 
-		order := entutils.GetOrdering(sortx.OrderDesc)
+		sortOrder := sortx.OrderDesc
 		if !params.Order.IsDefaultValue() {
-			order = entutils.GetOrdering(params.Order)
+			sortOrder = params.Order
 		}
+
+		order := entutils.GetOrdering(sortOrder)
 
 		switch params.OrderBy {
 		case notification.OrderByCreatedAt:
-			query = query.Order(eventdb.ByCreatedAt(order...))
+			query = query.Order(eventdb.ByCreatedAt(order...), eventdb.ByID(order...))
 		case notification.OrderByType:
-			query = query.Order(eventdb.ByType(order...))
+			query = query.Order(byLegacyEventType(eventdb.FieldType, sortOrder), eventdb.ByID(order...))
 		case notification.OrderByID:
 			fallthrough
 		default:
@@ -144,11 +165,7 @@ func (a *adapter) ListEvents(ctx context.Context, params notification.ListEvents
 
 func (a *adapter) GetEvent(ctx context.Context, params notification.GetEventInput) (*notification.Event, error) {
 	fn := func(ctx context.Context, a *adapter) (*notification.Event, error) {
-		query := a.db.NotificationEvent.Query().
-			Where(eventdb.Namespace(params.Namespace)).
-			Where(eventdb.ID(params.ID)).
-			WithDeliveryStatuses().
-			WithRules(EagerLoadRulesWithActiveChannels(clock.Now()))
+		query := a.eventQuery(params.Expand).Where(eventdb.NamespaceEQ(params.Namespace), eventdb.IDEQ(params.ID))
 
 		eventRow, err := query.First(ctx)
 		if err != nil {
@@ -180,17 +197,23 @@ func (a *adapter) GetEvent(ctx context.Context, params notification.GetEventInpu
 }
 
 func (a *adapter) CreateEvent(ctx context.Context, params notification.CreateEventInput) (*notification.Event, error) {
+	if err := params.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid create event input: %w", err)
+	}
+
 	fn := func(ctx context.Context, a *adapter) (*notification.Event, error) {
-		payloadJSON, err := json.Marshal(params.Payload)
+		payloadJSON, err := eventpayload.ToDBRawMessage(params.Payload)
 		if err != nil {
 			return nil, fmt.Errorf("failed to serialize notification event payload: %w", err)
 		}
 
+		// TODO(notification-v4): keep writing a Rule reference until Rule-free
+		// Events are supported by readers, API mappings, and reconciliation.
 		query := a.db.NotificationEvent.Create().
-			SetType(params.Type).
+			SetType(toDBEventType(params.Type)).
 			SetNamespace(params.Namespace).
 			SetRuleID(params.RuleID).
-			SetPayload(string(payloadJSON)).
+			SetPayload(payloadJSON).
 			SetAnnotations(params.Annotations)
 
 		eventRow, err := query.Save(ctx)
@@ -249,7 +272,7 @@ func (a *adapter) CreateEvent(ctx context.Context, params notification.CreateEve
 					SetNamespace(params.Namespace).
 					SetEventID(eventRow.ID).
 					SetChannelID(channel.ID).
-					SetState(notification.EventDeliveryStatusStatePending).
+					SetState(toDBDeliveryState(notification.EventDeliveryStatusStatePending)).
 					AddEvents(eventRow)
 
 				statusBulkQuery = append(statusBulkQuery, q)
@@ -294,7 +317,8 @@ func deprecatedEventPredicates(params notification.ListEventsInput) []predicate.
 	}
 
 	if len(params.DeliveryStatusStates) > 0 {
-		preds = append(preds, eventdb.HasDeliveryStatusesWith(statusdb.StateIn(params.DeliveryStatusStates...)))
+		states := toDBEventDeliveryStatusStates(params.DeliveryStatusStates...)
+		preds = append(preds, eventdb.HasDeliveryStatusesWith(statusdb.StateIn(states...)))
 	}
 
 	if len(params.Features) > 0 {

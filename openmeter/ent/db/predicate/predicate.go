@@ -52,6 +52,9 @@ type AppStripe func(*sql.Selector)
 // AppStripeCustomer is the predicate function for appstripecustomer builders.
 type AppStripeCustomer func(*sql.Selector)
 
+// AppStripeInvoiceGeneration is the predicate function for appstripeinvoicegeneration builders.
+type AppStripeInvoiceGeneration func(*sql.Selector)
+
 // BalanceSnapshot is the predicate function for balancesnapshot builders.
 type BalanceSnapshot func(*sql.Selector)
 
@@ -442,8 +445,30 @@ func NotificationChannelOrErr(p NotificationChannel, err error) NotificationChan
 // NotificationEvent is the predicate function for notificationevent builders.
 type NotificationEvent func(*sql.Selector)
 
+// NotificationEventOrErr calls the predicate only if the error is not nit.
+func NotificationEventOrErr(p NotificationEvent, err error) NotificationEvent {
+	return func(s *sql.Selector) {
+		if err != nil {
+			s.AddError(err)
+			return
+		}
+		p(s)
+	}
+}
+
 // NotificationEventDeliveryStatus is the predicate function for notificationeventdeliverystatus builders.
 type NotificationEventDeliveryStatus func(*sql.Selector)
+
+// NotificationEventDeliveryStatusOrErr calls the predicate only if the error is not nit.
+func NotificationEventDeliveryStatusOrErr(p NotificationEventDeliveryStatus, err error) NotificationEventDeliveryStatus {
+	return func(s *sql.Selector) {
+		if err != nil {
+			s.AddError(err)
+			return
+		}
+		p(s)
+	}
+}
 
 // NotificationRule is the predicate function for notificationrule builders.
 type NotificationRule func(*sql.Selector)
@@ -496,6 +521,29 @@ func PlanRateCardOrErr(p PlanRateCard, err error) PlanRateCard {
 	}
 }
 
+// RTECreditBalance is the predicate function for rtecreditbalance builders.
+type RTECreditBalance func(*sql.Selector)
+
+// RTEDemand is the predicate function for rtedemand builders.
+type RTEDemand func(*sql.Selector)
+
+// RTEDemandLock is the predicate function for rtedemandlock builders.
+type RTEDemandLock func(*sql.Selector)
+
+// RTEMeteredEntitlementBalance is the predicate function for rtemeteredentitlementbalance builders.
+type RTEMeteredEntitlementBalance func(*sql.Selector)
+
+// RTEMeteredEntitlementBalanceOrErr calls the predicate only if the error is not nit.
+func RTEMeteredEntitlementBalanceOrErr(p RTEMeteredEntitlementBalance, err error) RTEMeteredEntitlementBalance {
+	return func(s *sql.Selector) {
+		if err != nil {
+			s.AddError(err)
+			return
+		}
+		p(s)
+	}
+}
+
 // Subject is the predicate function for subject builders.
 type Subject func(*sql.Selector)
 
@@ -519,9 +567,6 @@ type SubscriptionAddon func(*sql.Selector)
 // SubscriptionAddonQuantity is the predicate function for subscriptionaddonquantity builders.
 type SubscriptionAddonQuantity func(*sql.Selector)
 
-// SubscriptionBillingSyncState is the predicate function for subscriptionbillingsyncstate builders.
-type SubscriptionBillingSyncState func(*sql.Selector)
-
 // SubscriptionCostBasisPin is the predicate function for subscriptioncostbasispin builders.
 type SubscriptionCostBasisPin func(*sql.Selector)
 
@@ -541,6 +586,9 @@ func SubscriptionItemOrErr(p SubscriptionItem, err error) SubscriptionItem {
 
 // SubscriptionPhase is the predicate function for subscriptionphase builders.
 type SubscriptionPhase func(*sql.Selector)
+
+// SubscriptionSyncState is the predicate function for subscriptionsyncstate builders.
+type SubscriptionSyncState func(*sql.Selector)
 
 // TaxCode is the predicate function for dbtaxcode builders.
 type TaxCode func(*sql.Selector)

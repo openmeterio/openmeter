@@ -7,7 +7,7 @@ import (
 
 	"github.com/samber/lo"
 
-	"github.com/openmeterio/openmeter/api"
+	apiv1models "github.com/openmeterio/openmeter/api/models"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
@@ -22,11 +22,11 @@ var (
 )
 
 type EntitlementValuePayloadBase struct {
-	Entitlement api.EntitlementMetered `json:"entitlement"`
-	Feature     api.Feature            `json:"feature"`
-	Subject     api.Subject            `json:"subject"`
-	Value       api.EntitlementValue   `json:"value"`
-	Customer    api.Customer           `json:"customer"`
+	Entitlement apiv1models.EntitlementMetered `json:"entitlement"`
+	Feature     apiv1models.Feature            `json:"feature"`
+	Subject     apiv1models.Subject            `json:"subject"`
+	Value       apiv1models.EntitlementValue   `json:"value"`
+	Customer    apiv1models.Customer           `json:"customer"`
 }
 
 func (e EntitlementValuePayloadBase) ValidateWith(validators ...models.ValidatorFunc[EntitlementValuePayloadBase]) error {
@@ -45,7 +45,7 @@ var (
 type BalanceThresholdPayload struct {
 	EntitlementValuePayloadBase
 
-	Threshold api.NotificationRuleBalanceThresholdValue `json:"threshold"`
+	Threshold apiv1models.NotificationRuleBalanceThresholdValue `json:"threshold"`
 }
 
 func (b BalanceThresholdPayload) ValidateWith(validators ...models.ValidatorFunc[BalanceThresholdPayload]) error {
@@ -58,17 +58,30 @@ func (b BalanceThresholdPayload) Validate() error {
 }
 
 const (
-	BalanceThresholdTypeNumber          = api.NotificationRuleBalanceThresholdValueTypeNumber
-	BalanceThresholdTypePercent         = api.NotificationRuleBalanceThresholdValueTypePercent
-	BalanceThresholdTypeUsagePercentage = api.NotificationRuleBalanceThresholdValueTypeUsagePercentage
-	BalanceThresholdTypeBalanceValue    = api.NotificationRuleBalanceThresholdValueTypeBalanceValue
-	BalanceThresholdTypeUsageValue      = api.NotificationRuleBalanceThresholdValueTypeUsageValue
+	BalanceThresholdTypeNumber          = apiv1models.NotificationRuleBalanceThresholdValueTypeNumber
+	BalanceThresholdTypePercent         = apiv1models.NotificationRuleBalanceThresholdValueTypePercent
+	BalanceThresholdTypeUsagePercentage = apiv1models.NotificationRuleBalanceThresholdValueTypeUsagePercentage
+	BalanceThresholdTypeBalanceValue    = apiv1models.NotificationRuleBalanceThresholdValueTypeBalanceValue
+	BalanceThresholdTypeUsageValue      = apiv1models.NotificationRuleBalanceThresholdValueTypeUsageValue
 )
 
 type (
-	FeatureMeta      = api.FeatureMeta
-	BalanceThreshold = api.NotificationRuleBalanceThresholdValue
+	FeatureMeta      = apiv1models.FeatureMeta
+	BalanceThreshold = apiv1models.NotificationRuleBalanceThresholdValue
 )
+
+// CanonicalBalanceThreshold returns a copy with legacy usage types normalized.
+// Use it for comparisons without rewriting historical Event snapshots.
+func CanonicalBalanceThreshold(threshold BalanceThreshold) BalanceThreshold {
+	switch threshold.Type {
+	case BalanceThresholdTypeNumber:
+		threshold.Type = BalanceThresholdTypeUsageValue
+	case BalanceThresholdTypePercent:
+		threshold.Type = BalanceThresholdTypeUsagePercentage
+	}
+
+	return threshold
+}
 
 var (
 	_ models.Validator                                   = (*BalanceThresholdRuleConfig)(nil)

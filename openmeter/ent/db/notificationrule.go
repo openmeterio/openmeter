@@ -4,6 +4,7 @@ package db
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"strings"
 	"time"
@@ -11,7 +12,6 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/notificationrule"
-	"github.com/openmeterio/openmeter/openmeter/notification"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
@@ -32,14 +32,16 @@ type NotificationRule struct {
 	Annotations models.Annotations `json:"annotations,omitempty"`
 	// Metadata holds the value of the "metadata" field.
 	Metadata map[string]string `json:"metadata,omitempty"`
-	// The event type the rule associated with
-	Type notification.EventType `json:"type,omitempty"`
+	// Rule revision for V4, incremented by all Rule update writers; existing Rules start at 1.
+	Revision int `json:"revision,omitempty"`
+	// The event type emitted by the Rule.
+	Type string `json:"type,omitempty"`
 	// The name of the rule
 	Name string `json:"name,omitempty"`
 	// Whether the rule is disabled or not
 	Disabled bool `json:"disabled,omitempty"`
 	// Config holds the value of the "config" field.
-	Config notification.RuleConfig `json:"config,omitempty"`
+	Config jsontext.Value `json:"config,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the NotificationRuleQuery when eager-loading is set.
 	Edges        NotificationRuleEdges `json:"edges"`
@@ -84,6 +86,8 @@ func (*NotificationRule) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case notificationrule.FieldDisabled:
 			values[i] = new(sql.NullBool)
+		case notificationrule.FieldRevision:
+			values[i] = new(sql.NullInt64)
 		case notificationrule.FieldID, notificationrule.FieldNamespace, notificationrule.FieldType, notificationrule.FieldName:
 			values[i] = new(sql.NullString)
 		case notificationrule.FieldCreatedAt, notificationrule.FieldUpdatedAt, notificationrule.FieldDeletedAt:
@@ -152,11 +156,17 @@ func (_m *NotificationRule) assignValues(columns []string, values []any) error {
 					return fmt.Errorf("unmarshal field metadata: %w", err)
 				}
 			}
+		case notificationrule.FieldRevision:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field revision", values[i])
+			} else if value.Valid {
+				_m.Revision = int(value.Int64)
+			}
 		case notificationrule.FieldType:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field type", values[i])
 			} else if value.Valid {
-				_m.Type = notification.EventType(value.String)
+				_m.Type = value.String
 			}
 		case notificationrule.FieldName:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -242,8 +252,11 @@ func (_m *NotificationRule) String() string {
 	builder.WriteString("metadata=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Metadata))
 	builder.WriteString(", ")
+	builder.WriteString("revision=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Revision))
+	builder.WriteString(", ")
 	builder.WriteString("type=")
-	builder.WriteString(fmt.Sprintf("%v", _m.Type))
+	builder.WriteString(_m.Type)
 	builder.WriteString(", ")
 	builder.WriteString("name=")
 	builder.WriteString(_m.Name)

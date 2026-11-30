@@ -53,6 +53,7 @@ func (s *SubscriptionTestSuite) SetupSuite() {
 	service, err := subscriptionsyncservice.New(subscriptionsyncservice.Config{
 		BillingService:          s.BillingService,
 		LegacyBillingLineEngine: s.LegacyBillingLineEngine,
+		SplitLineGroupService:   s.SplitLineGroupService,
 		Logger:                  slog.Default(),
 		Tracer:                  noop.NewTracerProvider().Tracer("test"),
 		SubscriptionSyncAdapter: subscriptionSyncAdapter,
@@ -346,7 +347,7 @@ func (s *SubscriptionTestSuite) createCustomerWithSubscription(ctx context.Conte
 	s.NoError(err)
 	s.NotNil(subsView)
 
-	s.NoError(s.SubscriptionSyncService.SyncByView(ctx, subsView, clock.Now()))
+	s.NoError(s.SubscriptionSyncService.SyncByID(ctx, subsView.Subscription.NamespacedID, clock.Now()))
 
 	return cust
 }

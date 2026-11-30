@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
-	legacyapi "github.com/openmeterio/openmeter/api"
+	apiv1models "github.com/openmeterio/openmeter/api/models"
 	"github.com/openmeterio/openmeter/app/config"
 	"github.com/openmeterio/openmeter/openmeter/billing"
 	billinghttpdriver "github.com/openmeterio/openmeter/openmeter/billing/httpdriver"
@@ -695,7 +695,7 @@ func (s *CustomerBillingProfileTestSuite) TestLegacyPUTSetsAndClearsPin() {
 	profile := s.ProvisionBillingProfile(ctx, ns, s.InstallSandboxApp(s.T(), ns).GetID())
 	cust := s.CreateTestCustomer(ns, "customer")
 	handler := billinghttpdriver.New(testutils.NewDiscardLogger(s.T()), namespacedriver.StaticNamespaceDecoder(ns),
-		config.BillingFeatureSwitchesConfiguration{}, s.BillingService, s.AppService, nil, nil, config.CreditsConfiguration{}, nil)
+		config.BillingFeatureSwitchesConfiguration{}, s.BillingService, s.AppService, nil, nil, config.CreditsConfiguration{}, nil, s.TaxCodeResolver)
 
 	// when: an explicit reference pins the default, then omission clears it twice.
 	cases := []struct {
@@ -715,7 +715,7 @@ func (s *CustomerBillingProfileTestSuite) TestLegacyPUTSetsAndClearsPin() {
 			handler.UpsertCustomerOverride().With(billinghttpdriver.UpsertCustomerOverrideParams{CustomerId: cust.ID}).ServeHTTP(recorder, request)
 			// then: the legacy envelope exposes the persisted pin and the effective profile independently.
 			s.Require().Equal(http.StatusOK, recorder.Code, recorder.Body.String())
-			var response legacyapi.BillingProfileCustomerOverrideWithDetails
+			var response apiv1models.BillingProfileCustomerOverrideWithDetails
 			s.Require().NoError(json.Unmarshal(recorder.Body.Bytes(), &response))
 			s.Equal(profile.ID, response.BaseBillingProfileId)
 			if tc.pinned {
@@ -746,7 +746,7 @@ func (s *CustomerBillingProfileTestSuite) TestLegacyPUTMissingDefaultPreservesPi
 	})
 	s.Require().NoError(err)
 	handler := billinghttpdriver.New(testutils.NewDiscardLogger(s.T()), namespacedriver.StaticNamespaceDecoder(ns),
-		config.BillingFeatureSwitchesConfiguration{}, s.BillingService, s.AppService, nil, nil, config.CreditsConfiguration{}, nil)
+		config.BillingFeatureSwitchesConfiguration{}, s.BillingService, s.AppService, nil, nil, config.CreditsConfiguration{}, nil, s.TaxCodeResolver)
 
 	// when: PUT clears the pin but cannot resolve a profile for its response.
 	request := httptest.NewRequest(http.MethodPut, "/api/v1/billing/customers/"+cust.ID, strings.NewReader(`{}`))

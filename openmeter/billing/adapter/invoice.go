@@ -10,7 +10,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"github.com/samber/lo"
 
-	"github.com/openmeterio/openmeter/api"
+	apiv1models "github.com/openmeterio/openmeter/api/models"
 	"github.com/openmeterio/openmeter/openmeter/app"
 	"github.com/openmeterio/openmeter/openmeter/billing"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/externalid"
@@ -49,7 +49,7 @@ func (a *adapter) GetStandardInvoiceById(ctx context.Context, in billing.GetStan
 			WithBillingInvoiceValidationIssues(func(q *db.BillingInvoiceValidationIssueQuery) {
 				q.Where(billinginvoicevalidationissue.DeletedAtIsNil())
 			}).
-			WithBillingWorkflowConfig(workflowConfigWithTaxCode(in.Invoice.Namespace))
+			WithBillingWorkflowConfig(workflowConfigInNamespace(in.Invoice.Namespace))
 
 		if in.Expand.Has(billing.StandardInvoiceExpandLines) {
 			query = tx.expandInvoiceLineItems(query, in.Expand, in.Invoice.Namespace)
@@ -133,7 +133,7 @@ func (a *adapter) ListInvoices(ctx context.Context, input billing.ListInvoicesAd
 			WithBillingInvoiceValidationIssues(func(q *db.BillingInvoiceValidationIssueQuery) {
 				q.Where(billinginvoicevalidationissue.DeletedAtIsNil())
 			}).
-			WithBillingWorkflowConfig(workflowConfigWithTaxCode(input.Namespace)).
+			WithBillingWorkflowConfig(workflowConfigInNamespace(input.Namespace)).
 			Where(billinginvoice.Namespace(input.Namespace))
 
 		query = filter.ApplyToQuery(query, input.CustomerID, billinginvoice.FieldCustomerID)
@@ -218,21 +218,23 @@ func (a *adapter) ListInvoices(ctx context.Context, input billing.ListInvoicesAd
 		}
 
 		switch input.OrderBy {
-		case api.InvoiceOrderByCustomerName:
+		case apiv1models.InvoiceOrderByCustomerName:
 			query = query.Order(billinginvoice.ByCustomerName(order...))
-		case api.InvoiceOrderByIssuedAt:
+		case apiv1models.InvoiceOrderByIssuedAt:
 			query = query.Order(billinginvoice.ByIssuedAt(order...))
-		case api.InvoiceOrderByPeriodStart:
+		case apiv1models.InvoiceOrderByPeriodStart:
 			query = query.Order(billinginvoice.ByPeriodStart(order...))
-		case api.InvoiceOrderByStatus:
+		case apiv1models.InvoiceOrderByStatus:
 			query = query.Order(billinginvoice.ByStatus(order...))
-		case api.InvoiceOrderByUpdatedAt:
+		case apiv1models.InvoiceOrderByUpdatedAt:
 			query = query.Order(billinginvoice.ByUpdatedAt(order...))
-		case api.InvoiceOrderByCreatedAt:
+		case apiv1models.InvoiceOrderByCreatedAt:
 			fallthrough
 		default:
 			query = query.Order(billinginvoice.ByCreatedAt(order...))
 		}
+
+		query = query.Order(billinginvoice.ByID(order...))
 
 		response := pagination.Result[billing.Invoice]{
 			Page: input.Page,
@@ -435,7 +437,7 @@ func (a *adapter) UpdateStandardInvoice(ctx context.Context, in billing.UpdateSt
 		existingInvoice, err := tx.db.BillingInvoice.Query().
 			Where(billinginvoice.ID(in.ID)).
 			Where(billinginvoice.Namespace(in.Namespace)).
-			WithBillingWorkflowConfig(workflowConfigWithTaxCode(in.Namespace)).
+			WithBillingWorkflowConfig(workflowConfigInNamespace(in.Namespace)).
 			Only(ctx)
 		if err != nil {
 			return in, err
@@ -465,6 +467,8 @@ func (a *adapter) UpdateStandardInvoice(ctx context.Context, in billing.UpdateSt
 			SetOrClearIssuedAt(convert.SafeToUTC(in.IssuedAt)).
 			SetOrClearDeletedAt(convert.SafeToUTC(in.DeletedAt)).
 			SetOrClearDeletionSource(lo.EmptyableToPtr(in.DeletionSource)).
+			SetOrClearInvoicingAppOutcome(lo.EmptyableToPtr(in.InvoicingAppStatus.Outcome)).
+			SetOrClearInvoicingAppOutcomeReason(lo.EmptyableToPtr(in.InvoicingAppStatus.Reason)).
 			SetOrClearSentToCustomerAt(convert.SafeToUTC(in.SentToCustomerAt)).
 			SetOrClearQuantitySnapshotedAt(convert.SafeToUTC(in.QuantitySnapshotedAt))
 
@@ -680,6 +684,11 @@ func (a *adapter) mapStandardInvoiceBaseFromDB(invoice *db.BillingInvoice) billi
 		PaymentProcessingEnteredAt: convert.TimePtrIn(invoice.PaymentProcessingEnteredAt, time.UTC),
 
 		ExternalIDs: externalid.MapInvoiceExternalIDFromDB(invoice),
+
+		InvoicingAppStatus: billing.InvoicingAppStatus{
+			Outcome: lo.FromPtr(invoice.InvoicingAppOutcome),
+			Reason:  lo.FromPtr(invoice.InvoicingAppOutcomeReason),
+		},
 
 		SchemaLevel: invoice.SchemaLevel,
 	}

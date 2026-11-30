@@ -8,6 +8,8 @@ OPENMETER_ADDRESS ?= http://localhost:38888
 BENCHTIME ?= 20x
 # Number of times to repeat the whole benchmark (feed >1 into benchstat for variance).
 COUNT ?= 1
+export OPENMETER_E2E_EXPECTED_COMMIT_SHA ?= $(shell git rev-parse HEAD)
+export OPENMETER_E2E_EXPECTED_VERSION ?= v0.0.0-e2e
 OPENMETER_E2E_EXTRA_COMPOSE_FILES ?=
 OPENMETER_E2E_POSTGRES_URL ?= postgres://postgres:postgres@127.0.0.1:35432/postgres?sslmode=disable
 
@@ -64,6 +66,13 @@ test-base: ## Run the default e2e test package
 	$(MAKE) test-http-errors
 	TZ=UTC OPENMETER_ADDRESS=$(OPENMETER_ADDRESS) go test -count=1 -v ./
 
+.PHONY: test-rte
+test-rte: ## Run the opt-in client test against an RTE-enabled e2e stack
+	$(call print-target)
+	curl --fail --retry 30 --retry-max-time 120 --retry-all-errors --retry-delay 1 http://localhost:30002/healthz/subscriptions
+	TZ=UTC OPENMETER_ADDRESS=$(OPENMETER_ADDRESS) OPENMETER_E2E_POSTGRES_URL='$(OPENMETER_E2E_POSTGRES_URL)' \
+		go test -tags=rte_e2e -count=1 -v -run '^TestRTEClient$$' ./
+
 .PHONY: test-http-errors
 test-http-errors: ## Run HTTP error handling scenarios with real HTTP, gRPC, and PostgreSQL connections
 	$(call print-target)
@@ -84,6 +93,7 @@ env-local-down:
 		-f docker-compose.debug-ports.yaml \
 		-f docker-compose.openmeter.yaml \
 		-f docker-compose.openmeter-local.yaml \
+		$(OPENMETER_E2E_EXTRA_COMPOSE_FILES) \
 		down
 
 .PHONY: env-local-up

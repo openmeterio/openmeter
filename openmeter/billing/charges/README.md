@@ -38,6 +38,9 @@ projection. The type-specific detailed status is the lifecycle state.
 - Billing owns invoice aggregates, invoice creation, collection, and invoice
   lifecycle. Charge line engines translate charge state into billing lines and
   feed billing events back into the owning charge state machine.
+- The v3 charge lookup returns the same flat-fee and usage-based charge view
+  as the list. Deleted charges remain readable by ID with their realization
+  history so invoice references can still be followed.
 - Customer charge feature expansion is best-effort. Missing feature references
   retain their ID or key fallback, and a feature remains expandable when only
   its required meter is unavailable; catalog service failures still abort the
@@ -54,6 +57,17 @@ projection. The type-specific detailed status is the lifecycle state.
 
 `AdvanceCharges` coordinates concrete services; it is not a second
 implementation of their state machines.
+
+With `rte.enabled`, root `Create` and `ApplyPatches` report
+`CustomerChargesChangedEvent` per affected customer after the outer transaction
+commits. Several charges in one batch can affect the same customer's balances.
+The event identifies the customer so RTE can refresh every tracked currency and feature
+scope, including pending purchases before any ledger posting. The RTE publisher records sends, failures and drops through the replay recorder.
+It bypasses the business outbox, so a full queue or a failed send can lose the notification. Direct writes
+through concrete charge services or adapters and later payment/invoice lifecycle
+transitions do not emit this fact. A later ledger posting may invalidate the balance. For changes with
+no source event, callers can bound reuse with a maximum age on freshness requests.
+[RTE freshness](../../rte/README.md#how-a-tracked-balance-stays-current)
 
 Subscription-managed charges snapshot the current subscription plan key and
 version when created. A scheduled migration advances that reference immediately,
@@ -245,6 +259,19 @@ invoice validation issue.
   post-create auto-advance, so worker retries do not lose the intent. Credit
   purchases follow their own creation and invoice-event lifecycle.
 
+### No ephemeral state on state machines
+
+Ephemeral state on a charge state machine is forbidden. A state machine holds
+only the charge and its configured dependencies, so it can be rebuilt from the
+persisted charge between any two transitions without losing anything.
+
+A trigger's input is consumed by the transition that receives it. When several
+actions need the same input, run them in sequence in that transition's entry
+action (`statelessx.WithParameters`) instead of storing the input on the machine
+for a later transition; a later `next` trigger after a reload would find it
+missing. Invoice patches are the only exception and follow the ownership
+contract above.
+
 ### Validation issues alongside successful results
 
 Use billing's [validation issue boundary contracts](../README.md#validation-issues-alongside-successful-results)
@@ -398,6 +425,12 @@ one.
   nominal period. Its service period therefore describes the nominal checkpoint
   covered by the run, not strict provenance for every event included in its
   metered quantity.
+- The `real_time_usage` expand queries the meter for active usage-based charges
+  and created usage-based charges whose effective service period contains the
+  read time (inclusive start, exclusive end). Charges with an effective intent
+  deletion marker are skipped. An outstanding realization exposes `usage` only
+  when a live read is available. A value of `"0"` means the read has no unbooked
+  usage.
 - A usage-based run's metered quantity is cumulative from charge start to the run
   boundary and preserves the raw meter snapshot, even when negative. A billing
   standard line retains the signed line-period difference and preceding snapshot
@@ -469,6 +502,11 @@ The usage-based rating algorithms have narrower contracts in
 namespace plus managed currency ID for custom currencies. A display code is not
 globally sufficient identity: distinct managed currencies may reuse one.
 Credit-grant reads expose that managed ID.
+
+Creating a flat fee, usage-based charge, or credit purchase with a dynamic cost
+basis requires a rate for its custom currency and settlement fiat at the
+normalized service-period start. Creation checks coverage. The charge selects
+and persists its rate when its state machine first needs it.
 
 Within the charges domain, custom-currency `credit_then_invoice`:
 

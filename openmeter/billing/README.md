@@ -134,12 +134,11 @@ the portions materialized on individual invoices. Already immutable invoice
 history is not rewritten to make a later subscription change look as if it had
 always existed.
 
-Legacy split-line hierarchy reads carry persisted history facts rather than
-complete line and invoice aggregates. Deleted children remain available for
-reconciliation. Ordinary invoice lines carry only the split-group ID; reading an
-invoice does not load or validate historical groups. Previously billed amounts
-exclude deleted lines and invoices, including invoices in terminal deleted
-status without a deletion timestamp.
+[Legacy split-line groups](invoicing/legacy/splitlinegroup/README.md) own
+progressive-billing history and group operations. Ordinary invoice lines carry
+only the persisted split-group ID; reading an invoice does not load or validate
+historical groups. Billing retains invoice-line identity, persistence, lifecycle,
+and customer locking.
 
 Physical subscription attribution is the narrow exception: when a
 subscription-managed charge is rematerialized without changing its intent,
@@ -293,6 +292,14 @@ are defined in [Charges](charges/README.md#validation-issues-alongside-successfu
 
 ## Invoice lifecycle and failure
 
+Gathering and draft invoice numbers are internal; the invoicing app owns the
+final number. Stripe supplies its own final number without allocating an
+OpenMeter final number. Custom Invoicing's generated final numbers commit with
+the caller so rollback allows reuse and preserves continuity. Sandbox final
+numbers permit gaps and commit independently, releasing the namespace/scope
+counter lock before the caller finishes. Independent allocation needs a spare
+database connection and must not wait on locks held by its caller.
+
 The standard invoice state machine coordinates:
 
 1. collection and quantity snapshotting
@@ -305,7 +312,23 @@ When issuing starts, a standard invoice with no non-deleted lines is deleted
 instead of finalized. Billing records this as a system deletion, synchronizes
 the deletion with the invoicing app, and skips charge booking and payment. This
 decision is based on line presence rather than monetary totals: a non-deleted
-line with a zero total still follows the normal issuing lifecycle.
+line with a zero total still follows the issuing lifecycle.
+
+The workflow's empty invoice mode decides whether such an invoice also exists in
+the invoicing app. With `create` it is synced and finalized like any other
+invoice. With `omit`, billing asks the invoicing app whether the invoice would
+be empty there. Stripe reports invoices without line items or with a zero total;
+the sandbox and custom invoicing apps never report one. For an empty
+invoice, draft synchronization and issuing delete the app's invoice instead of
+upserting it, clear the invoicing references of the invoice, its lines and
+their discounts, and record the invoicing app outcome as skipped with the
+reason `empty_invoice`. Lines and discounts that were already removed keep
+their reference as history. A later edit that gives a draft something to bill
+syncs it again and resets the outcome. Issuing never calls the app's
+finalization for a skipped invoice, and still runs line finalization and charge
+booking. Because no payment event can arrive for an
+invoice the app never issued, billing then books authorization and settlement
+itself and the invoice ends as `paid`.
 
 The state machine runs [invoice sanity checks](stdinvoice/sanity/README.md)
 before app validation, synchronization, finalization and asynchronous readiness
@@ -380,6 +403,17 @@ event data is included only when the implementation is already available to
 the lifecycle operation.
 
 ## Consistency invariants
+
+Lock acquisition first locks the customer's existing lock row, so a caller
+waits on the row lock itself and resumes when the holder finishes. Only when the
+row is missing is it created, in the same billing transaction; nested invoice
+operations reuse the caller's connection, and a failed billing transaction also
+rolls back any lock row it created. Concurrent first use waits for the competing
+insert to commit or roll back and then locks with a separate statement under
+READ COMMITTED isolation, which gives the first holder's next transaction more
+room to lock the customer before the waiter does. The customer lock guarantees
+mutual exclusion; it does not guarantee that callers acquire it in arrival
+order.
 
 - invoice manipulation is serialized per customer and runs under the billing
   transaction and customer update lock

@@ -7,7 +7,7 @@ import (
 
 	"github.com/stripe/stripe-go/v80"
 
-	"github.com/openmeterio/openmeter/api"
+	apiv1models "github.com/openmeterio/openmeter/api/models"
 	"github.com/openmeterio/openmeter/openmeter/app"
 	"github.com/openmeterio/openmeter/openmeter/app/stripe/client"
 	"github.com/openmeterio/openmeter/openmeter/billing"
@@ -333,7 +333,7 @@ type CreateCheckoutSessionInput struct {
 	CreateCustomerInput *customer.CreateCustomerInput
 	CustomerID          *customer.CustomerID
 	StripeCustomerID    *string
-	Options             api.CreateStripeCheckoutSessionRequestOptions
+	Options             apiv1models.CreateStripeCheckoutSessionRequestOptions
 }
 
 func (i CreateCheckoutSessionInput) Validate() error {
@@ -385,11 +385,11 @@ func (i CreateCheckoutSessionInput) Validate() error {
 
 	if i.Options.UiMode != nil {
 		switch *i.Options.UiMode {
-		case api.CheckoutSessionUIModeEmbedded:
+		case apiv1models.CheckoutSessionUIModeEmbedded:
 			if i.Options.CancelURL != nil {
 				return errors.New("cancel url is not allowed for embedded ui mode")
 			}
-		case api.CheckoutSessionUIModeHosted:
+		case apiv1models.CheckoutSessionUIModeHosted:
 			if i.Options.SuccessURL == nil {
 				return errors.New("success url is required for hosted ui mode")
 			}

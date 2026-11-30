@@ -44,6 +44,7 @@ ingest:
     brokerAddressFamily: any
     socketKeepAliveEnabled: true
     topicMetadataRefreshInterval: 1m
+    apiVersionRequest: true
     debugContexts:
       - broker
       - topic
@@ -168,6 +169,8 @@ productCatalog:
   subscription:
     multiSubscriptionNamespaces:
       - "multi-subscription"
+    billingStartsAtNamespaces:
+      - "billing-starts-at"
 
 taxcode:
   seeds:
@@ -201,3 +204,11 @@ server:
       "192.168.0.0/16",
     ]
     trustedProxies: 2
+
+metadata:
+  revision: 0123456789abcdef0123456789abcdef01234567
+  version: v1.2.3
+
+events:
+  outbox:
+    drainAllRoles: true

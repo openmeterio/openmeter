@@ -25,6 +25,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
 	"github.com/openmeterio/openmeter/openmeter/billing/worker/subscriptionsync"
 	"github.com/openmeterio/openmeter/openmeter/billing/worker/subscriptionsync/adapter"
+	synchooks "github.com/openmeterio/openmeter/openmeter/billing/worker/subscriptionsync/hooks"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
@@ -41,6 +42,7 @@ import (
 	"github.com/openmeterio/openmeter/pkg/currencyx"
 	"github.com/openmeterio/openmeter/pkg/datetime"
 	"github.com/openmeterio/openmeter/pkg/featuregate"
+	"github.com/openmeterio/openmeter/pkg/filter"
 	"github.com/openmeterio/openmeter/pkg/models"
 	"github.com/openmeterio/openmeter/pkg/pagination"
 	"github.com/openmeterio/openmeter/pkg/timeutil"
@@ -69,10 +71,14 @@ func (s *SuiteBase) SetupSuite() {
 	})
 	s.NoError(err)
 	s.Adapter = adapter
+	syncHook, err := synchooks.New(synchooks.Config{Adapter: adapter, Logger: testutils.NewDiscardLogger(s.T())})
+	s.Require().NoError(err)
+	s.Require().NoError(s.SubscriptionService.RegisterHook(syncHook))
 
 	service, err := New(Config{
 		BillingService:          s.BillingService,
 		LegacyBillingLineEngine: s.LegacyBillingLineEngine,
+		SplitLineGroupService:   s.SplitLineGroupService,
 		Logger:                  slog.Default(),
 		Tracer:                  noop.NewTracerProvider().Tracer("test"),
 		SubscriptionSyncAdapter: adapter,
@@ -97,6 +103,7 @@ func (s *SuiteBase) setupChargesService(config chargestestutils.Config) {
 	service, err := New(Config{
 		BillingService:          s.BillingService,
 		LegacyBillingLineEngine: s.LegacyBillingLineEngine,
+		SplitLineGroupService:   s.SplitLineGroupService,
 		ChargesService:          s.Charges,
 		Logger:                  slog.Default(),
 		Tracer:                  noop.NewTracerProvider().Tracer("test"),
@@ -243,6 +250,20 @@ func (s *SuiteBase) getGatheringLineByChildID(invoice billing.GatheringInvoice, 
 	return nil
 }
 
+// mustGetGatheringLineByServicePeriodFrom returns the line whose service period starts at from.
+// Sync keeps the following billing period provisioned too, so tests pick a line by its period
+// instead of its position.
+func (s *SuiteBase) mustGetGatheringLineByServicePeriodFrom(lines []billing.GatheringLine, from time.Time) billing.GatheringLine {
+	s.T().Helper()
+
+	line, found := lo.Find(lines, func(line billing.GatheringLine) bool {
+		return line.ServicePeriod.From.Equal(from)
+	})
+	s.Require().Truef(found, "no gathering line starts at %s", from)
+
+	return line
+}
+
 func (s *SuiteBase) getStandardLineByChildID(invoice billing.StandardInvoice, childID string) *billing.StandardLine {
 	s.T().Helper()
 
@@ -378,9 +399,12 @@ func (s *SuiteBase) expectLines(invoice billing.GenericInvoiceReader, subscripti
 }
 
 type expectedCharge struct {
-	Matcher            lineMatcher
-	Type               chargesmeta.ChargeType
+	Matcher lineMatcher
+	Type    chargesmeta.ChargeType
+	// Status applies to every charge of the expectation. Set Statuses instead, one per
+	// period, when they differ: for example an active current period and a created next one.
 	Status             string
+	Statuses           []string
 	Price              *productcatalog.Price
 	Periods            []timeutil.ClosedPeriod
 	FullServicePeriods []timeutil.ClosedPeriod
@@ -388,6 +412,14 @@ type expectedCharge struct {
 	InvoiceAt          []*time.Time
 	GatheringLines     []expectedChargeGatheringLine
 	Realizations       []expectedChargeRealization
+}
+
+func (e expectedCharge) statusAt(idx int) string {
+	if len(e.Statuses) > 0 {
+		return e.Statuses[idx]
+	}
+
+	return e.Status
 }
 
 type expectedChargeGatheringLine struct {
@@ -430,9 +462,9 @@ func (s *SuiteBase) assertCharges(ctx context.Context, subsView subscription.Sub
 	subscriptionID := subsView.Subscription.NamespacedID
 
 	res, err := s.Charges.ListCharges(ctx, charges.ListChargesInput{
-		Namespace:       subscriptionID.Namespace,
-		SubscriptionIDs: []string{subscriptionID.ID},
-		IncludeDeleted:  true,
+		Namespace:      subscriptionID.Namespace,
+		SubscriptionID: filter.NewULIDIn(subscriptionID.ID),
+		IncludeDeleted: true,
 		Expands: chargesmeta.Expands{
 			chargesmeta.ExpandRealizations,
 			chargesmeta.ExpandDeletedRealizations,
@@ -461,7 +493,16 @@ func (s *SuiteBase) assertCharges(ctx context.Context, subsView subscription.Sub
 
 		childIDs := expectedCharge.Matcher.ChildIDs(subscriptionID.ID)
 		s.Require().NotEmpty(expectedCharge.Type, "expected charge type")
-		s.Require().NotEmpty(expectedCharge.Status, "expected charge status")
+		if len(expectedCharge.Statuses) > 0 && expectedCharge.Status != "" {
+			s.FailNow("expected charge sets both status and statuses", "matcher: %+v", expectedCharge.Matcher)
+		}
+
+		if len(expectedCharge.Statuses) > 0 {
+			s.Require().Len(expectedCharge.Statuses, len(childIDs), "expected charge statuses")
+		} else {
+			s.Require().NotEmpty(expectedCharge.Status, "expected charge status")
+		}
+
 		s.Require().Len(expectedCharge.Periods, len(childIDs), "expected charge periods")
 		if len(expectedCharge.InvoiceAt) > 0 {
 			s.Require().Len(expectedCharge.InvoiceAt, len(childIDs), "expected charge invoice at")
@@ -507,7 +548,7 @@ func (s *SuiteBase) assertCharge(ctx context.Context, charge charges.Charge, sub
 		baseIntent := usageBasedCharge.Intent.GetBaseIntent()
 		subscription := usageBasedCharge.Intent.GetSubscription()
 
-		s.Equal(expectedCharge.Status, string(usageBasedCharge.Status), "%s: status", childID)
+		s.Equal(expectedCharge.statusAt(idx), string(usageBasedCharge.Status), "%s: status", childID)
 		s.Equal(subsView.Subscription.SettlementMode, usageBasedCharge.Intent.GetSettlementMode(), "%s: settlement mode", childID)
 		s.Equal(s.Customer.ID, usageBasedCharge.Intent.GetCustomerID(), "%s: customer id", childID)
 		s.Equal(subsView.Subscription.InvoiceCurrency, usageBasedCharge.Intent.GetCurrency().GetCode(), "%s: currency", childID)
@@ -548,7 +589,7 @@ func (s *SuiteBase) assertCharge(ctx context.Context, charge charges.Charge, sub
 		baseIntent := flatFeeCharge.Intent.GetBaseIntent()
 		subscription := flatFeeCharge.Intent.GetSubscription()
 
-		s.Equal(expectedCharge.Status, string(flatFeeCharge.Status), "%s: status", childID)
+		s.Equal(expectedCharge.statusAt(idx), string(flatFeeCharge.Status), "%s: status", childID)
 		s.Equal(subsView.Subscription.SettlementMode, flatFeeCharge.Intent.GetSettlementMode(), "%s: settlement mode", childID)
 		s.Equal(s.Customer.ID, flatFeeCharge.Intent.GetCustomerID(), "%s: customer id", childID)
 		s.Equal(subsView.Subscription.InvoiceCurrency, flatFeeCharge.Intent.GetCurrency().GetCode(), "%s: currency", childID)
@@ -1116,7 +1157,7 @@ type subscriptionAddItem struct {
 	Price          *productcatalog.Price
 	BillingCadence *datetime.ISODuration
 	FeatureKey     string
-	TaxConfig      *productcatalog.TaxConfig
+	TaxConfig      *productcatalog.TaxCodeConfig
 }
 
 func (i subscriptionAddItem) AsPatch() subscription.Patch {
@@ -1198,7 +1239,7 @@ func (s *SuiteBase) populateChildIDsFromParents(invoice billing.GenericInvoice) 
 
 	for idx, line := range genericLines {
 		if line.GetChildUniqueReferenceID() == nil && line.GetSplitLineGroupID() != nil {
-			splitLineGroup, err := s.BillingAdapter.GetSplitLineGroup(s.T().Context(), billing.GetSplitLineGroupInput{
+			splitLineGroup, err := s.SplitLineGroupService.GetSplitLineGroup(s.T().Context(), models.NamespacedID{
 				Namespace: invoice.GetInvoiceID().Namespace,
 				ID:        *line.GetSplitLineGroupID(),
 			})
@@ -1243,6 +1284,19 @@ func (s *SuiteBase) createSubscriptionFromPlan(planInput plan.CreatePlanInput) s
 }
 
 func (s *SuiteBase) createSubscriptionFromPlanAt(planInput plan.CreatePlanInput, startAt time.Time) subscription.SubscriptionView {
+	return s.createSubscriptionFromPlanWithInput(planInput, subscriptionworkflow.CreateSubscriptionWorkflowInput{
+		ChangeSubscriptionWorkflowInput: subscriptionworkflow.ChangeSubscriptionWorkflowInput{
+			Timing: subscription.Timing{
+				Custom: lo.ToPtr(startAt),
+			},
+			Name: "subs-1",
+		},
+	})
+}
+
+// createSubscriptionFromPlanWithInput creates the plan and a subscription for the suite's customer from it.
+// The namespace and the customer of the input are set here.
+func (s *SuiteBase) createSubscriptionFromPlanWithInput(planInput plan.CreatePlanInput, input subscriptionworkflow.CreateSubscriptionWorkflowInput) subscription.SubscriptionView {
 	ctx := s.T().Context()
 
 	plan, err := s.PlanService.CreatePlan(ctx, planInput)
@@ -1254,19 +1308,52 @@ func (s *SuiteBase) createSubscriptionFromPlanAt(planInput plan.CreatePlanInput,
 	})
 	s.NoError(err)
 
-	subsView, err := s.SubscriptionWorkflowService.CreateFromPlan(ctx, subscriptionworkflow.CreateSubscriptionWorkflowInput{
-		ChangeSubscriptionWorkflowInput: subscriptionworkflow.ChangeSubscriptionWorkflowInput{
-			Timing: subscription.Timing{
-				Custom: lo.ToPtr(startAt),
-			},
-			Name: "subs-1",
-		},
-		Namespace:  s.Namespace,
-		CustomerID: s.Customer.ID,
-	}, subscriptionPlan)
+	input.Namespace = s.Namespace
+	input.CustomerID = s.Customer.ID
+
+	subsView, err := s.SubscriptionWorkflowService.CreateFromPlan(ctx, input, subscriptionPlan)
 
 	s.NoError(err)
 	s.NotNil(subsView)
 
 	return subsView
+}
+
+func (s *SuiteBase) getSyncState(subscriptionID models.NamespacedID) subscriptionsync.SyncStateManaged {
+	s.T().Helper()
+	states, err := s.Service.GetSyncStates(s.T().Context(), subscriptionsync.GetSyncStatesInput{subscriptionID})
+	s.Require().NoError(err)
+	s.Require().Len(states, 1)
+	s.Equal(subscriptionID, states[0].SubscriptionID)
+	s.Require().NoError(states[0].Validate())
+
+	return states[0]
+}
+
+// requireActiveDeadline checks the persisted result against the expected calendar
+// period. Subsequent syncs use the returned deadline, including its random offset.
+func (s *SuiteBase) requireActiveDeadline(subscriptionID models.NamespacedID, period timeutil.ClosedPeriod) time.Time {
+	s.T().Helper()
+	state := s.getSyncState(subscriptionID)
+	s.Equal(subscriptionsync.SyncStateStateActive, state.LastSuccessState)
+	s.Equal(lo.ToPtr(clock.Now().UTC()), state.LastSuccessAt)
+	s.Equal(state.CurrentSubsRevision, state.LastSyncedSubsRevision)
+	s.Require().NotNil(state.NextReconciliationAt)
+	duration := period.To.Sub(period.From)
+	s.Require().False(state.NextReconciliationAt.Before(period.From.Add(duration*80/100)), "deadline %s is before the 80%% point of %v", state.NextReconciliationAt, period)
+	s.Require().False(state.NextReconciliationAt.After(period.From.Add(duration*95/100)), "deadline %s is after the 95%% point of %v", state.NextReconciliationAt, period)
+	s.Require().True(state.NextReconciliationAt.After(clock.Now()), "next sync must advance the clock")
+
+	return *state.NextReconciliationAt
+}
+
+// requireUnscheduled checks that the sync that just ran recorded the given state
+// without a next reconciliation deadline. Only active results are scheduled.
+func (s *SuiteBase) requireUnscheduled(subscriptionID models.NamespacedID, want subscriptionsync.SyncStateState) {
+	s.T().Helper()
+	state := s.getSyncState(subscriptionID)
+	s.Equal(want, state.LastSuccessState)
+	s.Equal(lo.ToPtr(clock.Now().UTC()), state.LastSuccessAt)
+	s.Equal(state.CurrentSubsRevision, state.LastSyncedSubsRevision)
+	s.Nil(state.NextReconciliationAt)
 }

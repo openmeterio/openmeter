@@ -105,6 +105,18 @@ func (f AppStripeCustomerFunc) Mutate(ctx context.Context, m db.Mutation) (db.Va
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *db.AppStripeCustomerMutation", m)
 }
 
+// The AppStripeInvoiceGenerationFunc type is an adapter to allow the use of ordinary
+// function as AppStripeInvoiceGeneration mutator.
+type AppStripeInvoiceGenerationFunc func(context.Context, *db.AppStripeInvoiceGenerationMutation) (db.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AppStripeInvoiceGenerationFunc) Mutate(ctx context.Context, m db.Mutation) (db.Value, error) {
+	if mv, ok := m.(*db.AppStripeInvoiceGenerationMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *db.AppStripeInvoiceGenerationMutation", m)
+}
+
 // The BalanceSnapshotFunc type is an adapter to allow the use of ordinary
 // function as BalanceSnapshot mutator.
 type BalanceSnapshotFunc func(context.Context, *db.BalanceSnapshotMutation) (db.Value, error)
@@ -945,6 +957,54 @@ func (f PlanRateCardFunc) Mutate(ctx context.Context, m db.Mutation) (db.Value, 
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *db.PlanRateCardMutation", m)
 }
 
+// The RTECreditBalanceFunc type is an adapter to allow the use of ordinary
+// function as RTECreditBalance mutator.
+type RTECreditBalanceFunc func(context.Context, *db.RTECreditBalanceMutation) (db.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f RTECreditBalanceFunc) Mutate(ctx context.Context, m db.Mutation) (db.Value, error) {
+	if mv, ok := m.(*db.RTECreditBalanceMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *db.RTECreditBalanceMutation", m)
+}
+
+// The RTEDemandFunc type is an adapter to allow the use of ordinary
+// function as RTEDemand mutator.
+type RTEDemandFunc func(context.Context, *db.RTEDemandMutation) (db.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f RTEDemandFunc) Mutate(ctx context.Context, m db.Mutation) (db.Value, error) {
+	if mv, ok := m.(*db.RTEDemandMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *db.RTEDemandMutation", m)
+}
+
+// The RTEDemandLockFunc type is an adapter to allow the use of ordinary
+// function as RTEDemandLock mutator.
+type RTEDemandLockFunc func(context.Context, *db.RTEDemandLockMutation) (db.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f RTEDemandLockFunc) Mutate(ctx context.Context, m db.Mutation) (db.Value, error) {
+	if mv, ok := m.(*db.RTEDemandLockMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *db.RTEDemandLockMutation", m)
+}
+
+// The RTEMeteredEntitlementBalanceFunc type is an adapter to allow the use of ordinary
+// function as RTEMeteredEntitlementBalance mutator.
+type RTEMeteredEntitlementBalanceFunc func(context.Context, *db.RTEMeteredEntitlementBalanceMutation) (db.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f RTEMeteredEntitlementBalanceFunc) Mutate(ctx context.Context, m db.Mutation) (db.Value, error) {
+	if mv, ok := m.(*db.RTEMeteredEntitlementBalanceMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *db.RTEMeteredEntitlementBalanceMutation", m)
+}
+
 // The SubjectFunc type is an adapter to allow the use of ordinary
 // function as Subject mutator.
 type SubjectFunc func(context.Context, *db.SubjectMutation) (db.Value, error)
@@ -993,18 +1053,6 @@ func (f SubscriptionAddonQuantityFunc) Mutate(ctx context.Context, m db.Mutation
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *db.SubscriptionAddonQuantityMutation", m)
 }
 
-// The SubscriptionBillingSyncStateFunc type is an adapter to allow the use of ordinary
-// function as SubscriptionBillingSyncState mutator.
-type SubscriptionBillingSyncStateFunc func(context.Context, *db.SubscriptionBillingSyncStateMutation) (db.Value, error)
-
-// Mutate calls f(ctx, m).
-func (f SubscriptionBillingSyncStateFunc) Mutate(ctx context.Context, m db.Mutation) (db.Value, error) {
-	if mv, ok := m.(*db.SubscriptionBillingSyncStateMutation); ok {
-		return f(ctx, mv)
-	}
-	return nil, fmt.Errorf("unexpected mutation type %T. expect *db.SubscriptionBillingSyncStateMutation", m)
-}
-
 // The SubscriptionCostBasisPinFunc type is an adapter to allow the use of ordinary
 // function as SubscriptionCostBasisPin mutator.
 type SubscriptionCostBasisPinFunc func(context.Context, *db.SubscriptionCostBasisPinMutation) (db.Value, error)
@@ -1039,6 +1087,18 @@ func (f SubscriptionPhaseFunc) Mutate(ctx context.Context, m db.Mutation) (db.Va
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *db.SubscriptionPhaseMutation", m)
+}
+
+// The SubscriptionSyncStateFunc type is an adapter to allow the use of ordinary
+// function as SubscriptionSyncState mutator.
+type SubscriptionSyncStateFunc func(context.Context, *db.SubscriptionSyncStateMutation) (db.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SubscriptionSyncStateFunc) Mutate(ctx context.Context, m db.Mutation) (db.Value, error) {
+	if mv, ok := m.(*db.SubscriptionSyncStateMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *db.SubscriptionSyncStateMutation", m)
 }
 
 // The TaxCodeFunc type is an adapter to allow the use of ordinary

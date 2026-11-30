@@ -23,8 +23,8 @@ import (
 	metricnoop "go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/trace/noop"
 
-	"github.com/openmeterio/openmeter/api"
-	apiv3 "github.com/openmeterio/openmeter/api/v3"
+	apiv1models "github.com/openmeterio/openmeter/api/models"
+	apiv3models "github.com/openmeterio/openmeter/api/v3/models"
 	"github.com/openmeterio/openmeter/openmeter/app"
 	appcustominvoicing "github.com/openmeterio/openmeter/openmeter/app/custominvoicing"
 	appstripe "github.com/openmeterio/openmeter/openmeter/app/stripe"
@@ -49,7 +49,10 @@ import (
 	metereventadapter "github.com/openmeterio/openmeter/openmeter/meterevent/adapter"
 	"github.com/openmeterio/openmeter/openmeter/namespace/namespacedriver"
 	"github.com/openmeterio/openmeter/openmeter/notification"
+	notificationv4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
+	"github.com/openmeterio/openmeter/openmeter/notification/v4/definitions"
 	portaladapter "github.com/openmeterio/openmeter/openmeter/portal/adapter"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/addon"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/feature"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/plan"
@@ -167,7 +170,7 @@ func TestRoutes(t *testing.T) {
 				method:      http.MethodPost,
 				path:        "/api/v1/events",
 				contentType: "application/cloudevents+json",
-				body: func() *api.Event {
+				body: func() *apiv1models.Event {
 					e := event.New()
 					e.SetID("test-1")
 					e.SetType("type")
@@ -190,7 +193,7 @@ func TestRoutes(t *testing.T) {
 			},
 			res: testResponse{
 				status: http.StatusOK,
-				body: []api.IngestedEvent{
+				body: []apiv1models.IngestedEvent{
 					{
 						Event: mockEvent,
 						// empty string customer id because it's not set on the mock
@@ -210,7 +213,7 @@ func TestRoutes(t *testing.T) {
 			},
 			res: testResponse{
 				status: http.StatusOK,
-				body: []api.Meter{
+				body: []apiv1models.Meter{
 					meterhttphandler.ToAPIMeter(mockMeters[0]),
 					meterhttphandler.ToAPIMeter(mockMeters[1]),
 				},
@@ -237,9 +240,9 @@ func TestRoutes(t *testing.T) {
 			res: testResponse{
 				status: http.StatusOK,
 				body: struct {
-					Data []api.MeterQueryRow `json:"data"`
+					Data []apiv1models.MeterQueryRow `json:"data"`
 				}{
-					Data: []api.MeterQueryRow{
+					Data: []apiv1models.MeterQueryRow{
 						{WindowStart: time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC), WindowEnd: time.Date(2021, 1, 1, 1, 0, 0, 0, time.UTC), Value: 300},
 					},
 				},
@@ -251,12 +254,12 @@ func TestRoutes(t *testing.T) {
 				method:      http.MethodPost,
 				contentType: "application/json",
 				path:        "/api/v3/openmeter/meters/" + mockMeters[0].ID + "/query",
-				body:        apiv3.MeterQueryRequest{},
+				body:        apiv3models.MeterQueryRequest{},
 			},
 			res: testResponse{
 				status: http.StatusOK,
-				body: apiv3.MeterQueryResult{
-					Data: []apiv3.MeterQueryRow{
+				body: apiv3models.MeterQueryResult{
+					Data: []apiv3models.MeterQueryRow{
 						{
 							Value:      "300",
 							From:       time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC),
@@ -284,7 +287,7 @@ func TestRoutes(t *testing.T) {
 				method:      http.MethodPost,
 				contentType: "application/json",
 				path:        "/api/v3/openmeter/meters/" + mockMeters[0].ID + "/query",
-				body: apiv3.MeterQueryRequest{
+				body: apiv3models.MeterQueryRequest{
 					GroupByDimensions: &[]string{"path", "method"},
 				},
 			},
@@ -314,7 +317,7 @@ func TestRoutes(t *testing.T) {
 				method:      http.MethodPost,
 				contentType: "application/json",
 				path:        "/api/v3/openmeter/meters/" + mockMeters[0].ID + "/query",
-				body: apiv3.MeterQueryRequest{
+				body: apiv3models.MeterQueryRequest{
 					GroupByDimensions: &[]string{"subject"},
 				},
 			},
@@ -333,9 +336,9 @@ func TestRoutes(t *testing.T) {
 				method:      http.MethodPost,
 				contentType: "application/json",
 				path:        "/api/v3/openmeter/meters/" + mockMeters[0].ID + "/query",
-				body: apiv3.MeterQueryRequest{
-					Filters: &apiv3.MeterQueryFilters{
-						Dimensions: &map[string]apiv3.QueryFilterStringMapItem{
+				body: apiv3models.MeterQueryRequest{
+					Filters: &apiv3models.MeterQueryFilters{
+						Dimensions: &map[string]apiv3models.QueryFilterStringMapItem{
 							"customer_id": {
 								Eq: lo.ToPtr("customer-1"),
 							},
@@ -371,7 +374,7 @@ func TestRoutes(t *testing.T) {
 				method:      http.MethodPost,
 				contentType: "application/json",
 				path:        "/api/v3/openmeter/meters/" + mockMeters[0].ID + "/query",
-				body: apiv3.MeterQueryRequest{
+				body: apiv3models.MeterQueryRequest{
 					GroupByDimensions: &[]string{"foo"},
 				},
 			},
@@ -389,9 +392,9 @@ func TestRoutes(t *testing.T) {
 			res: testResponse{
 				status: http.StatusOK,
 				body: struct {
-					Data []api.MeterQueryRow `json:"data"`
+					Data []apiv1models.MeterQueryRow `json:"data"`
 				}{
-					Data: []api.MeterQueryRow{
+					Data: []apiv1models.MeterQueryRow{
 						{Subject: mockQueryValue.Subject, WindowStart: time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC), WindowEnd: time.Date(2021, 1, 1, 1, 0, 0, 0, time.UTC), Value: 300},
 					},
 				},
@@ -403,9 +406,9 @@ func TestRoutes(t *testing.T) {
 				method:      http.MethodPost,
 				contentType: "application/json",
 				path:        "/api/v3/openmeter/meters/" + mockMeters[0].ID + "/query",
-				body: apiv3.MeterQueryRequest{
-					Filters: &apiv3.MeterQueryFilters{
-						Dimensions: &map[string]apiv3.QueryFilterStringMapItem{
+				body: apiv3models.MeterQueryRequest{
+					Filters: &apiv3models.MeterQueryFilters{
+						Dimensions: &map[string]apiv3models.QueryFilterStringMapItem{
 							"subject": {
 								Eq: lo.ToPtr("s1"),
 							},
@@ -415,8 +418,8 @@ func TestRoutes(t *testing.T) {
 			},
 			res: testResponse{
 				status: http.StatusOK,
-				body: apiv3.MeterQueryResult{
-					Data: []apiv3.MeterQueryRow{
+				body: apiv3models.MeterQueryResult{
+					Data: []apiv3models.MeterQueryRow{
 						{
 							Value: "300",
 							From:  time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC),
@@ -444,9 +447,9 @@ func TestRoutes(t *testing.T) {
 			res: testResponse{
 				status: http.StatusOK,
 				body: struct {
-					Data []api.MeterQueryRow `json:"data"`
+					Data []apiv1models.MeterQueryRow `json:"data"`
 				}{
-					Data: []api.MeterQueryRow{
+					Data: []apiv1models.MeterQueryRow{
 						{WindowStart: time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC), WindowEnd: time.Date(2021, 1, 1, 1, 0, 0, 0, time.UTC), Value: 300},
 					},
 				},
@@ -458,9 +461,9 @@ func TestRoutes(t *testing.T) {
 				method:      http.MethodPost,
 				contentType: "application/json",
 				path:        "/api/v3/openmeter/meters/" + mockMeters[0].ID + "/query",
-				body: apiv3.MeterQueryRequest{
-					Filters: &apiv3.MeterQueryFilters{
-						Dimensions: &map[string]apiv3.QueryFilterStringMapItem{
+				body: apiv3models.MeterQueryRequest{
+					Filters: &apiv3models.MeterQueryFilters{
+						Dimensions: &map[string]apiv3models.QueryFilterStringMapItem{
 							"method": {
 								Eq: lo.ToPtr("GET"),
 							},
@@ -470,8 +473,8 @@ func TestRoutes(t *testing.T) {
 			},
 			res: testResponse{
 				status: http.StatusOK,
-				body: apiv3.MeterQueryResult{
-					Data: []apiv3.MeterQueryRow{
+				body: apiv3models.MeterQueryResult{
+					Data: []apiv3models.MeterQueryRow{
 						{
 							Value:      "300",
 							From:       time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC),
@@ -508,9 +511,9 @@ func TestRoutes(t *testing.T) {
 				method:      http.MethodPost,
 				contentType: "application/json",
 				path:        "/api/v3/openmeter/meters/" + mockMeters[0].ID + "/query",
-				body: apiv3.MeterQueryRequest{
-					Filters: &apiv3.MeterQueryFilters{
-						Dimensions: &map[string]apiv3.QueryFilterStringMapItem{
+				body: apiv3models.MeterQueryRequest{
+					Filters: &apiv3models.MeterQueryFilters{
+						Dimensions: &map[string]apiv3models.QueryFilterStringMapItem{
 							"invalid": {
 								Eq: lo.ToPtr("abcd"),
 							},
@@ -591,7 +594,7 @@ func TestRoutes(t *testing.T) {
 				method:      http.MethodPost,
 				path:        "/api/v1/portal/tokens",
 				contentType: "application/json",
-				body: api.PortalToken{
+				body: apiv1models.PortalToken{
 					Subject: "customer-1",
 				},
 			},
@@ -616,7 +619,7 @@ func TestRoutes(t *testing.T) {
 				method:      http.MethodPut,
 				contentType: "application/json",
 				path:        "/api/v3/openmeter/meters/" + mockMeters[0].ID,
-				body:        apiv3.UpdateMeterRequest{},
+				body:        apiv3models.UpdateMeterRequest{},
 			},
 			res: testResponse{
 				status: http.StatusOK,
@@ -649,7 +652,7 @@ func TestRoutes(t *testing.T) {
 				method:      http.MethodPost,
 				contentType: "application/json",
 				path:        "/api/v3/openmeter/customers/01ARZ3NDEKTSV4RRFFQ69G5FAV/entitlements/01ARZ3NDEKTSV4RRFFQ69G5FAW/reset",
-				body:        apiv3.ResetCustomerEntitlementUsageRequest{},
+				body:        apiv3models.ResetCustomerEntitlementUsageRequest{},
 			},
 			res: testResponse{
 				status: http.StatusNoContent,
@@ -716,7 +719,7 @@ func TestRoutes(t *testing.T) {
 				method:      http.MethodPost,
 				contentType: "application/json",
 				path:        "/api/v3/openmeter/customers/01ARZ3NDEKTSV4RRFFQ69G5FAV/entitlements/01ARZ3NDEKTSV4RRFFQ69G5FAW/grants",
-				body: apiv3.BillingEntitlementGrantCreateRequest{
+				body: apiv3models.BillingEntitlementGrantCreateRequest{
 					Amount:      "100",
 					EffectiveAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
 				},
@@ -882,6 +885,12 @@ func getTestServer(t *testing.T, opts ...func(*router.Config)) (*Server, *MockSt
 	})
 	assert.NoError(t, err, "failed to create entitlement access service")
 
+	notificationEventRegistry, err := notificationv4.NewEventRegistry(notificationv4.EventRegistryConfig{
+		Logger:      logger,
+		Definitions: definitions.All(),
+	})
+	require.NoError(t, err)
+
 	config := &Config{
 		RouterConfig: router.Config{
 			NamespaceDecoder:            namespacedriver.StaticNamespaceDecoder(DefaultNamespace),
@@ -901,12 +910,13 @@ func getTestServer(t *testing.T, opts ...func(*router.Config)) (*Server, *MockSt
 			EntitlementAccessService:    entitlementAccessService,
 			GrantConnector:              &NoopGrantConnector{},
 			// Use the grant repo
-			GrantRepo:          grantRepo,
-			IngestService:      &NoopIngestService{},
-			Logger:             logger,
-			MeterManageService: meterManageService,
-			MeterEventService:  meterEventService,
-			Notification:       &NoopNotificationService{},
+			GrantRepo:                 grantRepo,
+			IngestService:             &NoopIngestService{},
+			Logger:                    logger,
+			MeterManageService:        meterManageService,
+			MeterEventService:         meterEventService,
+			Notification:              &NoopNotificationService{},
+			NotificationEventRegistry: notificationEventRegistry,
 			// Use the plan service
 			Plan:      planService,
 			PlanAddon: planAddonService,
@@ -916,6 +926,7 @@ func getTestServer(t *testing.T, opts ...func(*router.Config)) (*Server, *MockSt
 			ProgressManager:         progressmanageradapter.NewNoop(),
 			StreamingConnector:      mockStreamingConnector,
 			TaxCodeService:          &NoopTaxCodeService{},
+			TaxCodeResolver:         &NoopTaxCodeResolver{},
 			// Use the subscription service
 			SubscriptionService: subscriptionService,
 			// Use the subscription workflow service
@@ -1001,6 +1012,49 @@ func TestListChargesRoute(t *testing.T) {
 
 		require.Equal(t, http.StatusBadRequest, w.Code)
 	})
+
+	t.Run("accepts the subscription filter", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v3/openmeter/charges?filter[subscription_id][eq]=01ARZ3NDEKTSV4RRFFQ69G5FAV", nil)
+		w := httptest.NewRecorder()
+		testServer.ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusOK, w.Code)
+	})
+
+	t.Run("rejects a malformed subscription filter", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v3/openmeter/charges?filter[subscription_id][eq]=not-a-ulid", nil)
+		w := httptest.NewRecorder()
+		testServer.ServeHTTP(w, req)
+
+		require.Equal(t, http.StatusBadRequest, w.Code)
+	})
+}
+
+func TestGetChargeRoute(t *testing.T) {
+	testServer, _ := getTestServer(t, func(c *router.Config) {
+		c.ChargeService = &NoopChargeService{}
+	})
+	const chargeID = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+	const path = "/api/v3/openmeter/charges/"
+
+	tests := []struct {
+		name   string
+		path   string
+		status int
+	}{
+		{"missing charge", path + chargeID + "?expand=customer,realization.totals", http.StatusNotFound},
+		{"invalid charge ID", path + "not-a-ulid", http.StatusNotFound},
+		{"invalid expand", path + chargeID + "?expand=unknown", http.StatusBadRequest},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+			w := httptest.NewRecorder()
+			testServer.ServeHTTP(w, req)
+			require.Equal(t, tt.status, w.Code, w.Body.String())
+		})
+	}
 }
 
 // NoopChargeService is a no-op implementation of billingcharges.Service for testing.
@@ -1048,6 +1102,10 @@ func (n NoopChargeService) HandleCreditPurchaseExternalPaymentStateTransition(_ 
 
 func (n NoopChargeService) CreateCustomerCharge(_ context.Context, _ billingcharges.CreateCustomerChargeInput) (billingcharges.CustomerCharge, error) {
 	return billingcharges.CustomerCharge{}, nil
+}
+
+func (n NoopChargeService) GetCustomerCharge(_ context.Context, input billingcharges.GetByIDInput) (billingcharges.CustomerCharge, error) {
+	return billingcharges.CustomerCharge{}, models.NewGenericNotFoundError(fmt.Errorf("charge %s not found", input.ChargeID.ID))
 }
 
 func (n NoopChargeService) DeleteCustomerCharge(_ context.Context, _ billingcharges.DeleteCustomerChargeInput) error {
@@ -1650,6 +1708,14 @@ func (n NoopAppStripeService) GetSupplierContact(ctx context.Context, input apps
 	return billing.SupplierContact{}, nil
 }
 
+func (n NoopAppStripeService) GetLatestInvoiceGeneration(ctx context.Context, invoiceID billing.InvoiceID) (int, error) {
+	return 0, nil
+}
+
+func (n NoopAppStripeService) IncrementInvoiceGeneration(ctx context.Context, invoiceID billing.InvoiceID) error {
+	return nil
+}
+
 func (n NoopAppStripeService) GetMaskedSecretAPIKey(ctx context.Context, secretAPIKeyID secretentity.SecretID) (string, error) {
 	return "", nil
 }
@@ -2167,23 +2233,6 @@ func (n NoopBillingService) GetGatheringLinesForSubscription(ctx context.Context
 	return billing.GatheringLines{}, nil
 }
 
-// InvoiceSplitLineGroupService methods
-func (n NoopBillingService) DeleteSplitLineGroup(ctx context.Context, input billing.DeleteSplitLineGroupInput) error {
-	return nil
-}
-
-func (n NoopBillingService) UpdateSplitLineGroup(ctx context.Context, input billing.UpdateSplitLineGroupInput) (billing.SplitLineGroup, error) {
-	return billing.SplitLineGroup{}, nil
-}
-
-func (n NoopBillingService) GetSplitLineGroupsForSubscription(ctx context.Context, input billing.GetLinesForSubscriptionInput) ([]billing.SplitLineHierarchy, error) {
-	return []billing.SplitLineHierarchy{}, nil
-}
-
-func (n NoopBillingService) GetSplitLineGroup(ctx context.Context, input billing.GetSplitLineGroupInput) (billing.SplitLineHierarchy, error) {
-	return billing.SplitLineHierarchy{}, nil
-}
-
 // InvoiceService methods
 func (n NoopBillingService) ListInvoices(ctx context.Context, input billing.ListInvoicesInput) (billing.ListInvoicesResponse, error) {
 	return billing.ListInvoicesResponse{}, nil
@@ -2355,6 +2404,51 @@ func (n NoopTaxCodeService) GetOrganizationDefaultTaxCodes(ctx context.Context, 
 
 func (n NoopTaxCodeService) UpsertOrganizationDefaultTaxCodes(ctx context.Context, input taxcode.UpsertOrganizationDefaultTaxCodesInput) (taxcode.OrganizationDefaultTaxCodes, error) {
 	return taxcode.OrganizationDefaultTaxCodes{}, nil
+}
+
+// NoopTaxCodeResolver resolves nothing: responses render without stripe.code and legacy
+// stripe.code input resolves to a Tax Code with an empty ID.
+var (
+	_ productcatalog.TransactionalTaxCodeResolver = (*NoopTaxCodeResolver)(nil)
+	_ productcatalog.TaxCodeBackfillResolver      = (*NoopTaxCodeResolver)(nil)
+)
+
+type NoopTaxCodeResolver struct{}
+
+func (n NoopTaxCodeResolver) Resolve(ctx context.Context, namespace string, id string) (*taxcode.TaxCode, error) {
+	return &taxcode.TaxCode{}, nil
+}
+
+func (n NoopTaxCodeResolver) BatchResolve(ctx context.Context, namespace string, ids ...string) (map[string]*taxcode.TaxCode, error) {
+	return map[string]*taxcode.TaxCode{}, nil
+}
+
+func (n NoopTaxCodeResolver) WithNamespace(namespace string) productcatalog.NamespacedTaxCodeResolver {
+	return noopNamespacedTaxCodeResolver{namespace: namespace}
+}
+
+func (n NoopTaxCodeResolver) WithResolver(ctx context.Context, fn func(ctx context.Context, resolver productcatalog.TaxCodeBackfillResolver) error) error {
+	return fn(ctx, n)
+}
+
+func (n NoopTaxCodeResolver) ResolveOrBackfillTaxCode(ctx context.Context, input productcatalog.ResolveOrBackfillTaxCodeInput) (*taxcode.TaxCode, error) {
+	return &taxcode.TaxCode{}, nil
+}
+
+type noopNamespacedTaxCodeResolver struct {
+	namespace string
+}
+
+func (n noopNamespacedTaxCodeResolver) Resolve(ctx context.Context, id string) (*taxcode.TaxCode, error) {
+	return &taxcode.TaxCode{}, nil
+}
+
+func (n noopNamespacedTaxCodeResolver) BatchResolve(ctx context.Context, ids ...string) (map[string]*taxcode.TaxCode, error) {
+	return map[string]*taxcode.TaxCode{}, nil
+}
+
+func (n noopNamespacedTaxCodeResolver) Namespace() string {
+	return n.namespace
 }
 
 // SubjectService methods

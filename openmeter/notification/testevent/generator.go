@@ -11,9 +11,9 @@ import (
 	"github.com/oklog/ulid/v2"
 	"github.com/samber/lo"
 
-	"github.com/openmeterio/openmeter/api"
+	apiv1models "github.com/openmeterio/openmeter/api/models"
 	"github.com/openmeterio/openmeter/openmeter/billing"
-	billinghttp "github.com/openmeterio/openmeter/openmeter/billing/httpdriver"
+	billingconvert "github.com/openmeterio/openmeter/openmeter/billing/apiconvert"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/notification"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
@@ -23,12 +23,14 @@ import (
 )
 
 type Generator struct {
-	billingService billing.Service
+	billingService  billing.Service
+	taxCodeResolver productcatalog.TaxCodeResolver
 }
 
-func NewGenerator(billingService billing.Service) *Generator {
+func NewGenerator(billingService billing.Service, taxCodeResolver productcatalog.TaxCodeResolver) *Generator {
 	return &Generator{
-		billingService: billingService,
+		billingService:  billingService,
+		taxCodeResolver: taxCodeResolver,
 	}
 }
 
@@ -72,8 +74,8 @@ func (t *Generator) newTestBalanceThresholdPayload() notification.EventPayload {
 	payload.Type = notification.EventTypeBalanceThreshold
 	payload.BalanceThreshold = &notification.BalanceThresholdPayload{
 		EntitlementValuePayloadBase: notification.EntitlementValuePayloadBase(*payload.EntitlementReset),
-		Threshold: api.NotificationRuleBalanceThresholdValue{
-			Type:  api.NotificationRuleBalanceThresholdValueTypePercent,
+		Threshold: apiv1models.NotificationRuleBalanceThresholdValue{
+			Type:  apiv1models.NotificationRuleBalanceThresholdValueTypePercent,
 			Value: 50,
 		},
 	}
@@ -90,9 +92,9 @@ func (t *Generator) newTestEntitlementResetPayload() notification.EventPayload {
 		to        = now.Add(-12 * time.Hour)
 	)
 
-	day := &api.RecurringPeriodInterval{}
+	day := &apiv1models.RecurringPeriodInterval{}
 
-	_ = day.FromRecurringPeriodIntervalEnum(api.RecurringPeriodIntervalEnumDAY)
+	_ = day.FromRecurringPeriodIntervalEnum(apiv1models.RecurringPeriodIntervalEnumDAY)
 
 	return notification.EventPayload{
 		EventPayloadMeta: notification.EventPayloadMeta{
@@ -100,9 +102,9 @@ func (t *Generator) newTestEntitlementResetPayload() notification.EventPayload {
 			Version: notification.EventPayloadVersionCurrent,
 		},
 		EntitlementReset: &notification.EntitlementResetPayload{
-			Entitlement: api.EntitlementMetered{
+			Entitlement: apiv1models.EntitlementMetered{
 				CreatedAt: createdAt,
-				CurrentUsagePeriod: api.Period{
+				CurrentUsagePeriod: apiv1models.Period{
 					From: from,
 					To:   to,
 				},
@@ -121,15 +123,15 @@ func (t *Generator) newTestEntitlementResetPayload() notification.EventPayload {
 				},
 				PreserveOverageAtReset: lo.ToPtr(true),
 				SubjectKey:             "test-subject-1",
-				Type:                   api.EntitlementMeteredTypeMetered,
+				Type:                   apiv1models.EntitlementMeteredTypeMetered,
 				UpdatedAt:              updatedAt,
-				UsagePeriod: api.RecurringPeriod{
+				UsagePeriod: apiv1models.RecurringPeriod{
 					Anchor:      from,
 					Interval:    *day,
 					IntervalISO: "P1D",
 				},
 			},
-			Feature: api.Feature{
+			Feature: apiv1models.Feature{
 				ArchivedAt: nil,
 				CreatedAt:  createdAt,
 				DeletedAt:  nil,
@@ -143,7 +145,7 @@ func (t *Generator) newTestEntitlementResetPayload() notification.EventPayload {
 				Name:                "test-meter-1",
 				UpdatedAt:           updatedAt,
 			},
-			Subject: api.Subject{
+			Subject: apiv1models.Subject{
 				CurrentPeriodEnd:   lo.ToPtr(from),
 				CurrentPeriodStart: lo.ToPtr(to),
 				DisplayName:        lo.ToPtr("Test Subject 1"),
@@ -154,13 +156,13 @@ func (t *Generator) newTestEntitlementResetPayload() notification.EventPayload {
 				},
 				StripeCustomerId: lo.ToPtr("01J5AW2XS6DYHH7E9PNJSQJ341"),
 			},
-			Value: api.EntitlementValue{
+			Value: apiv1models.EntitlementValue{
 				Balance:   lo.ToPtr(10_000.0),
 				HasAccess: true,
 				Overage:   lo.ToPtr(99.0),
 				Usage:     lo.ToPtr(5_001.0),
 			},
-			Customer: api.Customer{
+			Customer: apiv1models.Customer{
 				BillingAddress:        nil,
 				CreatedAt:             createdAt,
 				Currency:              nil,
@@ -174,7 +176,7 @@ func (t *Generator) newTestEntitlementResetPayload() notification.EventPayload {
 				PrimaryEmail:          nil,
 				Subscriptions:         nil,
 				UpdatedAt:             updatedAt,
-				UsageAttribution: &api.CustomerUsageAttribution{
+				UsageAttribution: &apiv1models.CustomerUsageAttribution{
 					SubjectKeys: []string{"test-subject-1"},
 				},
 			},
@@ -235,7 +237,12 @@ func (t *Generator) newTestInvoicePayload(ctx context.Context, namespace string,
 		return notification.EventPayload{}, err
 	}
 
-	apiInvoice, err := billinghttp.MapEventInvoiceToAPI(eventInvoice)
+	taxCodes, err := billingconvert.ResolveWorkflowTaxCodes(ctx, t.taxCodeResolver, invoice.Namespace, invoice.Workflow.Config)
+	if err != nil {
+		return notification.EventPayload{}, err
+	}
+
+	apiInvoice, err := billingconvert.ToAPIEventInvoice(eventInvoice, taxCodes)
 	if err != nil {
 		return notification.EventPayload{}, err
 	}

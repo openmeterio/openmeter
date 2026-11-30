@@ -3,6 +3,7 @@
 package db
 
 import (
+	"encoding/json/jsontext"
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
@@ -12,7 +13,6 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/detailedline"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/creditsapplied"
 	"github.com/openmeterio/openmeter/openmeter/llmcost"
-	"github.com/openmeterio/openmeter/openmeter/notification"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/feature"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/unitconfig"
@@ -496,6 +496,20 @@ func (u *AppStripeCustomerUpdateOne) SetOrClearStripeDefaultPaymentMethodID(valu
 		return u.ClearStripeDefaultPaymentMethodID()
 	}
 	return u.SetStripeDefaultPaymentMethodID(*value)
+}
+
+func (u *AppStripeInvoiceGenerationUpdate) SetOrClearDeletedAt(value *time.Time) *AppStripeInvoiceGenerationUpdate {
+	if value == nil {
+		return u.ClearDeletedAt()
+	}
+	return u.SetDeletedAt(*value)
+}
+
+func (u *AppStripeInvoiceGenerationUpdateOne) SetOrClearDeletedAt(value *time.Time) *AppStripeInvoiceGenerationUpdateOne {
+	if value == nil {
+		return u.ClearDeletedAt()
+	}
+	return u.SetDeletedAt(*value)
 }
 
 func (u *BalanceSnapshotUpdate) SetOrClearDeletedAt(value *time.Time) *BalanceSnapshotUpdate {
@@ -1350,6 +1364,34 @@ func (u *BillingInvoiceUpdateOne) SetOrClearDeletionSource(value *billing.Change
 		return u.ClearDeletionSource()
 	}
 	return u.SetDeletionSource(*value)
+}
+
+func (u *BillingInvoiceUpdate) SetOrClearInvoicingAppOutcome(value *billing.InvoicingAppOutcome) *BillingInvoiceUpdate {
+	if value == nil {
+		return u.ClearInvoicingAppOutcome()
+	}
+	return u.SetInvoicingAppOutcome(*value)
+}
+
+func (u *BillingInvoiceUpdateOne) SetOrClearInvoicingAppOutcome(value *billing.InvoicingAppOutcome) *BillingInvoiceUpdateOne {
+	if value == nil {
+		return u.ClearInvoicingAppOutcome()
+	}
+	return u.SetInvoicingAppOutcome(*value)
+}
+
+func (u *BillingInvoiceUpdate) SetOrClearInvoicingAppOutcomeReason(value *billing.InvoicingAppOutcomeReason) *BillingInvoiceUpdate {
+	if value == nil {
+		return u.ClearInvoicingAppOutcomeReason()
+	}
+	return u.SetInvoicingAppOutcomeReason(*value)
+}
+
+func (u *BillingInvoiceUpdateOne) SetOrClearInvoicingAppOutcomeReason(value *billing.InvoicingAppOutcomeReason) *BillingInvoiceUpdateOne {
+	if value == nil {
+		return u.ClearInvoicingAppOutcomeReason()
+	}
+	return u.SetInvoicingAppOutcomeReason(*value)
 }
 
 func (u *BillingInvoiceUpdate) SetOrClearDueAt(value *time.Time) *BillingInvoiceUpdate {
@@ -5496,6 +5538,48 @@ func (u *NotificationChannelUpdateOne) SetOrClearDisabled(value *bool) *Notifica
 	return u.SetDisabled(*value)
 }
 
+func (u *NotificationChannelUpdate) SetOrClearEventTypeFilter(value *[]string) *NotificationChannelUpdate {
+	if value == nil {
+		return u.ClearEventTypeFilter()
+	}
+	return u.SetEventTypeFilter(*value)
+}
+
+func (u *NotificationChannelUpdateOne) SetOrClearEventTypeFilter(value *[]string) *NotificationChannelUpdateOne {
+	if value == nil {
+		return u.ClearEventTypeFilter()
+	}
+	return u.SetEventTypeFilter(*value)
+}
+
+func (u *NotificationChannelUpdate) SetOrClearProviderData(value *map[string]string) *NotificationChannelUpdate {
+	if value == nil {
+		return u.ClearProviderData()
+	}
+	return u.SetProviderData(*value)
+}
+
+func (u *NotificationChannelUpdateOne) SetOrClearProviderData(value *map[string]string) *NotificationChannelUpdateOne {
+	if value == nil {
+		return u.ClearProviderData()
+	}
+	return u.SetProviderData(*value)
+}
+
+func (u *NotificationChannelUpdate) SetOrClearReconcileNextAt(value *time.Time) *NotificationChannelUpdate {
+	if value == nil {
+		return u.ClearReconcileNextAt()
+	}
+	return u.SetReconcileNextAt(*value)
+}
+
+func (u *NotificationChannelUpdateOne) SetOrClearReconcileNextAt(value *time.Time) *NotificationChannelUpdateOne {
+	if value == nil {
+		return u.ClearReconcileNextAt()
+	}
+	return u.SetReconcileNextAt(*value)
+}
+
 func (u *NotificationEventUpdate) SetOrClearAnnotations(value *models.Annotations) *NotificationEventUpdate {
 	if value == nil {
 		return u.ClearAnnotations()
@@ -5510,6 +5594,20 @@ func (u *NotificationEventUpdateOne) SetOrClearAnnotations(value *models.Annotat
 	return u.SetAnnotations(*value)
 }
 
+func (u *NotificationEventUpdate) SetOrClearProviderData(value *map[string]string) *NotificationEventUpdate {
+	if value == nil {
+		return u.ClearProviderData()
+	}
+	return u.SetProviderData(*value)
+}
+
+func (u *NotificationEventUpdateOne) SetOrClearProviderData(value *map[string]string) *NotificationEventUpdateOne {
+	if value == nil {
+		return u.ClearProviderData()
+	}
+	return u.SetProviderData(*value)
+}
+
 func (u *NotificationEventDeliveryStatusUpdate) SetOrClearAnnotations(value *models.Annotations) *NotificationEventDeliveryStatusUpdate {
 	if value == nil {
 		return u.ClearAnnotations()
@@ -5522,6 +5620,20 @@ func (u *NotificationEventDeliveryStatusUpdateOne) SetOrClearAnnotations(value *
 		return u.ClearAnnotations()
 	}
 	return u.SetAnnotations(*value)
+}
+
+func (u *NotificationEventDeliveryStatusUpdate) SetOrClearDispatchQueuedAt(value *time.Time) *NotificationEventDeliveryStatusUpdate {
+	if value == nil {
+		return u.ClearDispatchQueuedAt()
+	}
+	return u.SetDispatchQueuedAt(*value)
+}
+
+func (u *NotificationEventDeliveryStatusUpdateOne) SetOrClearDispatchQueuedAt(value *time.Time) *NotificationEventDeliveryStatusUpdateOne {
+	if value == nil {
+		return u.ClearDispatchQueuedAt()
+	}
+	return u.SetDispatchQueuedAt(*value)
 }
 
 func (u *NotificationEventDeliveryStatusUpdate) SetOrClearReason(value *string) *NotificationEventDeliveryStatusUpdate {
@@ -5552,18 +5664,32 @@ func (u *NotificationEventDeliveryStatusUpdateOne) SetOrClearNextAttemptAt(value
 	return u.SetNextAttemptAt(*value)
 }
 
-func (u *NotificationEventDeliveryStatusUpdate) SetOrClearAttempts(value *[]notification.EventDeliveryAttempt) *NotificationEventDeliveryStatusUpdate {
+func (u *NotificationEventDeliveryStatusUpdate) SetOrClearAttempts(value *jsontext.Value) *NotificationEventDeliveryStatusUpdate {
 	if value == nil {
 		return u.ClearAttempts()
 	}
 	return u.SetAttempts(*value)
 }
 
-func (u *NotificationEventDeliveryStatusUpdateOne) SetOrClearAttempts(value *[]notification.EventDeliveryAttempt) *NotificationEventDeliveryStatusUpdateOne {
+func (u *NotificationEventDeliveryStatusUpdateOne) SetOrClearAttempts(value *jsontext.Value) *NotificationEventDeliveryStatusUpdateOne {
 	if value == nil {
 		return u.ClearAttempts()
 	}
 	return u.SetAttempts(*value)
+}
+
+func (u *NotificationEventDeliveryStatusUpdate) SetOrClearProviderData(value *map[string]string) *NotificationEventDeliveryStatusUpdate {
+	if value == nil {
+		return u.ClearProviderData()
+	}
+	return u.SetProviderData(*value)
+}
+
+func (u *NotificationEventDeliveryStatusUpdateOne) SetOrClearProviderData(value *map[string]string) *NotificationEventDeliveryStatusUpdateOne {
+	if value == nil {
+		return u.ClearProviderData()
+	}
+	return u.SetProviderData(*value)
 }
 
 func (u *NotificationRuleUpdate) SetOrClearDeletedAt(value *time.Time) *NotificationRuleUpdate {
@@ -6042,6 +6168,90 @@ func (u *PlanRateCardUpdateOne) SetOrClearFeatureID(value *string) *PlanRateCard
 	return u.SetFeatureID(*value)
 }
 
+func (u *RTECreditBalanceUpdate) SetOrClearDeletedAt(value *time.Time) *RTECreditBalanceUpdate {
+	if value == nil {
+		return u.ClearDeletedAt()
+	}
+	return u.SetDeletedAt(*value)
+}
+
+func (u *RTECreditBalanceUpdateOne) SetOrClearDeletedAt(value *time.Time) *RTECreditBalanceUpdateOne {
+	if value == nil {
+		return u.ClearDeletedAt()
+	}
+	return u.SetDeletedAt(*value)
+}
+
+func (u *RTEDemandUpdate) SetOrClearDeletedAt(value *time.Time) *RTEDemandUpdate {
+	if value == nil {
+		return u.ClearDeletedAt()
+	}
+	return u.SetDeletedAt(*value)
+}
+
+func (u *RTEDemandUpdateOne) SetOrClearDeletedAt(value *time.Time) *RTEDemandUpdateOne {
+	if value == nil {
+		return u.ClearDeletedAt()
+	}
+	return u.SetDeletedAt(*value)
+}
+
+func (u *RTEDemandUpdate) SetOrClearPullUntil(value *time.Time) *RTEDemandUpdate {
+	if value == nil {
+		return u.ClearPullUntil()
+	}
+	return u.SetPullUntil(*value)
+}
+
+func (u *RTEDemandUpdateOne) SetOrClearPullUntil(value *time.Time) *RTEDemandUpdateOne {
+	if value == nil {
+		return u.ClearPullUntil()
+	}
+	return u.SetPullUntil(*value)
+}
+
+func (u *RTEDemandUpdate) SetOrClearSourceDeleteAt(value *time.Time) *RTEDemandUpdate {
+	if value == nil {
+		return u.ClearSourceDeleteAt()
+	}
+	return u.SetSourceDeleteAt(*value)
+}
+
+func (u *RTEDemandUpdateOne) SetOrClearSourceDeleteAt(value *time.Time) *RTEDemandUpdateOne {
+	if value == nil {
+		return u.ClearSourceDeleteAt()
+	}
+	return u.SetSourceDeleteAt(*value)
+}
+
+func (u *RTEDemandUpdate) SetOrClearLastCalculatedAt(value *time.Time) *RTEDemandUpdate {
+	if value == nil {
+		return u.ClearLastCalculatedAt()
+	}
+	return u.SetLastCalculatedAt(*value)
+}
+
+func (u *RTEDemandUpdateOne) SetOrClearLastCalculatedAt(value *time.Time) *RTEDemandUpdateOne {
+	if value == nil {
+		return u.ClearLastCalculatedAt()
+	}
+	return u.SetLastCalculatedAt(*value)
+}
+
+func (u *RTEMeteredEntitlementBalanceUpdate) SetOrClearDeletedAt(value *time.Time) *RTEMeteredEntitlementBalanceUpdate {
+	if value == nil {
+		return u.ClearDeletedAt()
+	}
+	return u.SetDeletedAt(*value)
+}
+
+func (u *RTEMeteredEntitlementBalanceUpdateOne) SetOrClearDeletedAt(value *time.Time) *RTEMeteredEntitlementBalanceUpdateOne {
+	if value == nil {
+		return u.ClearDeletedAt()
+	}
+	return u.SetDeletedAt(*value)
+}
+
 func (u *SubjectUpdate) SetOrClearDeletedAt(value *time.Time) *SubjectUpdate {
 	if value == nil {
 		return u.ClearDeletedAt()
@@ -6222,20 +6432,6 @@ func (u *SubscriptionAddonQuantityUpdateOne) SetOrClearDeletedAt(value *time.Tim
 		return u.ClearDeletedAt()
 	}
 	return u.SetDeletedAt(*value)
-}
-
-func (u *SubscriptionBillingSyncStateUpdate) SetOrClearNextSyncAfter(value *time.Time) *SubscriptionBillingSyncStateUpdate {
-	if value == nil {
-		return u.ClearNextSyncAfter()
-	}
-	return u.SetNextSyncAfter(*value)
-}
-
-func (u *SubscriptionBillingSyncStateUpdateOne) SetOrClearNextSyncAfter(value *time.Time) *SubscriptionBillingSyncStateUpdateOne {
-	if value == nil {
-		return u.ClearNextSyncAfter()
-	}
-	return u.SetNextSyncAfter(*value)
 }
 
 func (u *SubscriptionCostBasisPinUpdate) SetOrClearDeletedAt(value *time.Time) *SubscriptionCostBasisPinUpdate {
@@ -6572,6 +6768,48 @@ func (u *SubscriptionPhaseUpdateOne) SetOrClearSortHint(value *uint8) *Subscript
 		return u.ClearSortHint()
 	}
 	return u.SetSortHint(*value)
+}
+
+func (u *SubscriptionSyncStateUpdate) SetOrClearDeletedAt(value *time.Time) *SubscriptionSyncStateUpdate {
+	if value == nil {
+		return u.ClearDeletedAt()
+	}
+	return u.SetDeletedAt(*value)
+}
+
+func (u *SubscriptionSyncStateUpdateOne) SetOrClearDeletedAt(value *time.Time) *SubscriptionSyncStateUpdateOne {
+	if value == nil {
+		return u.ClearDeletedAt()
+	}
+	return u.SetDeletedAt(*value)
+}
+
+func (u *SubscriptionSyncStateUpdate) SetOrClearLastSuccessAt(value *time.Time) *SubscriptionSyncStateUpdate {
+	if value == nil {
+		return u.ClearLastSuccessAt()
+	}
+	return u.SetLastSuccessAt(*value)
+}
+
+func (u *SubscriptionSyncStateUpdateOne) SetOrClearLastSuccessAt(value *time.Time) *SubscriptionSyncStateUpdateOne {
+	if value == nil {
+		return u.ClearLastSuccessAt()
+	}
+	return u.SetLastSuccessAt(*value)
+}
+
+func (u *SubscriptionSyncStateUpdate) SetOrClearNextReconciliationAt(value *time.Time) *SubscriptionSyncStateUpdate {
+	if value == nil {
+		return u.ClearNextReconciliationAt()
+	}
+	return u.SetNextReconciliationAt(*value)
+}
+
+func (u *SubscriptionSyncStateUpdateOne) SetOrClearNextReconciliationAt(value *time.Time) *SubscriptionSyncStateUpdateOne {
+	if value == nil {
+		return u.ClearNextReconciliationAt()
+	}
+	return u.SetNextReconciliationAt(*value)
 }
 
 func (u *TaxCodeUpdate) SetOrClearMetadata(value *map[string]string) *TaxCodeUpdate {

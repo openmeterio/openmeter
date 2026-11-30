@@ -40,6 +40,14 @@ type BalanceConnector interface {
 
 var _ BalanceConnector = &connector{}
 
+type skipBalanceSnapshotWrite struct{}
+
+// WithoutBalanceSnapshotWrites lets a shadow reader reuse existing snapshots without
+// taking the owner lock or saving checkpoints that would change later production reads.
+func WithoutBalanceSnapshotWrites(ctx context.Context) context.Context {
+	return context.WithValue(ctx, skipBalanceSnapshotWrite{}, true)
+}
+
 // GetBalanceSinceSnapshot returns the result of the engine.Run since a given snapshot.
 func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.NamespacedID, snap balance.Snapshot, at time.Time) (engine.RunResult, error) {
 	ctx, span := m.Tracer.Start(ctx, "credit.GetBalanceSinceSnapshot", cTrace.WithOwner(ownerID), trace.WithAttributes(attribute.String("at", at.String())))
@@ -65,7 +73,7 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.
 	}
 
 	// get all relevant grants
-	grants, err := m.GrantRepo.ListActiveGrantsBetween(ctx, ownerID, period.From, period.To)
+	grants, err := m.listActiveGrantsBetween(ctx, ownerID, period.From, period.To)
 	if err != nil {
 		return def, fmt.Errorf("failed to list active grants at %s for owner %s: %w", at, ownerID.ID, err)
 	}
@@ -99,6 +107,10 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.
 	err = m.removeInactiveGrantsFromSnapshotAt(&result.Snapshot, grants, at)
 	if err != nil {
 		return def, fmt.Errorf("failed to remove inactive grants from snapshot: %w", err)
+	}
+
+	if ctx.Value(skipBalanceSnapshotWrite{}) == true {
+		return result, nil
 	}
 
 	periodStart, err := m.OwnerConnector.GetUsagePeriodStartAt(ctx, ownerID, at)
@@ -178,7 +190,7 @@ func (m *connector) GetBalanceForPeriod(ctx context.Context, ownerID models.Name
 	}
 
 	// get all relevant grants
-	grants, err := m.GrantRepo.ListActiveGrantsBetween(ctx, ownerID, res.Snapshot.At, period.To)
+	grants, err := m.listActiveGrantsBetween(ctx, ownerID, res.Snapshot.At, period.To)
 	if err != nil {
 		return def, err
 	}
@@ -278,7 +290,7 @@ func (m *connector) ResetUsageForOwner(ctx context.Context, ownerID models.Names
 	resetBehavior := owner.ResetBehavior
 	resetBehavior.PreserveOverage = params.PreserveOverage
 
-	grants, err := m.GrantRepo.ListActiveGrantsBetween(ctx, ownerID, bal.At, at)
+	grants, err := m.listActiveGrantsBetween(ctx, ownerID, bal.At, at)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list active grants at %s for owner %s: %w", at, ownerID.ID, err)
 	}

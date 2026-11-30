@@ -289,6 +289,8 @@ type StandardInvoiceBase struct {
 
 	ExternalIDs externalid.InvoiceExternalIDs `json:"externalIds,omitempty"`
 
+	InvoicingAppStatus InvoicingAppStatus `json:"invoicingAppStatus,omitzero"`
+
 	SchemaLevel int `json:"schemaLevel"`
 
 	// TODO[later]: Let's also include the totals here, as that's part of the invoice db table
@@ -321,6 +323,10 @@ func (i StandardInvoiceBase) Validate() error {
 		if err := i.Period.Validate(); err != nil {
 			outErr = errors.Join(outErr, ValidationWithFieldPrefix("period", err))
 		}
+	}
+
+	if err := i.InvoicingAppStatus.Validate(); err != nil {
+		outErr = errors.Join(outErr, ValidationWithFieldPrefix("invoicingAppStatus", err))
 	}
 
 	return outErr
@@ -480,6 +486,27 @@ func (i *StandardInvoice) HasCriticalValidationIssues() bool {
 	return found
 }
 
+func (i *StandardInvoice) ClearInvoicingAppReferences() {
+	i.ExternalIDs.Invoicing = ""
+
+	for _, line := range i.Lines.OrEmpty() {
+		line.ExternalIDs.Invoicing = ""
+
+		for idx := range line.Discounts.Usage {
+			line.Discounts.Usage[idx].ExternalIDs.Invoicing = ""
+		}
+
+		for idx := range line.DetailedLines {
+			detailedLine := &line.DetailedLines[idx]
+			detailedLine.ExternalIDs.Invoicing = ""
+
+			for discountIdx := range detailedLine.AmountDiscounts {
+				detailedLine.AmountDiscounts[discountIdx].ExternalIDs.Invoicing = ""
+			}
+		}
+	}
+}
+
 // RemoveMetaForCompare returns a copy of the invoice without the fields that are not relevant for higher level
 // tests that compare invoices. What gets removed:
 // - Line's DB state
@@ -518,11 +545,20 @@ type DetailedLineWithResolvedTaxConfig struct {
 
 // GetLeafLinesWithResolvedTaxConfig returns invoice leaf lines together with the effective tax
 // config inherited from the parent standard line.
+//
+// The invoice default carries no Stripe code. That's fine here: invoice calculation already merged
+// the default, Stripe code included, into every line (SnapshotTaxConfigIntoLines), so merging it
+// again only matters for lines that never went through calculation.
 func (i *StandardInvoice) GetLeafLinesWithResolvedTaxConfig() []DetailedLineWithResolvedTaxConfig {
 	out := make([]DetailedLineWithResolvedTaxConfig, 0)
 
+	var defaultTaxConfig *TaxConfig
+	if cfg := i.Workflow.Config.Invoicing.DefaultTaxConfig; cfg != nil {
+		defaultTaxConfig = FromProductCatalog(lo.ToPtr(cfg.ToTaxConfig()))
+	}
+
 	for _, parentLine := range i.Lines.OrEmpty() {
-		taxConfig := MergeTaxConfigs(FromProductCatalog(i.Workflow.Config.Invoicing.DefaultTaxConfig), parentLine.TaxConfig)
+		taxConfig := MergeTaxConfigs(defaultTaxConfig, parentLine.TaxConfig)
 		for _, line := range parentLine.DetailedLines {
 			out = append(out, DetailedLineWithResolvedTaxConfig{
 				DetailedLine: line,
@@ -980,39 +1016,51 @@ type SimulateInvoiceInput struct {
 }
 
 func (i SimulateInvoiceInput) Validate() error {
-	if i.CustomerID != nil {
-		if *i.CustomerID == "" {
-			return errors.New("customer ID is required")
-		}
+	var errs []error
+
+	if i.CustomerID != nil && *i.CustomerID == "" {
+		errs = append(errs, errors.New("customer ID is required"))
 	}
 
 	if i.Customer != nil {
 		if err := i.Customer.Validate(); err != nil {
-			return fmt.Errorf("customer: %w", err)
+			errs = append(errs, fmt.Errorf("customer: %w", err))
 		}
 	}
 
 	if i.CustomerID == nil && i.Customer == nil {
-		return errors.New("either customer ID or customer is required")
+		errs = append(errs, errors.New("either customer ID or customer is required"))
 	}
 
 	if i.CustomerID != nil && i.Customer != nil {
-		return errors.New("only one of customer ID or customer can be specified")
+		errs = append(errs, errors.New("only one of customer ID or customer can be specified"))
 	}
 
 	if i.Namespace == "" {
-		return errors.New("namespace is required")
+		errs = append(errs, errors.New("namespace is required"))
 	}
 
 	if i.Currency == "" {
-		return errors.New("currency is required")
+		errs = append(errs, errors.New("currency is required"))
 	}
 
 	if len(i.Lines.OrEmpty()) == 0 {
-		return errors.New("lines are required")
+		errs = append(errs, errors.New("lines are required"))
 	}
 
-	return nil
+	// Simulation rates each line through its engine. Report a bad engine as a
+	// client error instead of failing later in the engine lookup.
+	for idx, line := range i.Lines.OrEmpty() {
+		if line.DeletedAt != nil {
+			continue
+		}
+
+		if err := line.Engine.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("line[%d]: %w", idx, err))
+		}
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
 type UpsertValidationIssuesInput struct {

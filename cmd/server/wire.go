@@ -29,7 +29,9 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/meterevent"
 	"github.com/openmeterio/openmeter/openmeter/namespace"
 	"github.com/openmeterio/openmeter/openmeter/notification"
+	notificationv4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	"github.com/openmeterio/openmeter/openmeter/portal"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/addon"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/feature"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/plan"
@@ -79,12 +81,14 @@ type Application struct {
 	LedgerNamespaceHandler           namespace.Handler
 	LLMCostService                   llmcost.Service
 	Logger                           *slog.Logger
+	Metadata                         common.Metadata
 	MetricMeter                      metric.Meter
 	MeterConfigInitializer           common.MeterConfigInitializer
 	MeterManageService               meter.ManageService
 	MeterEventService                meterevent.Service
 	NamespaceManager                 *namespace.Manager
 	Notification                     notification.Service
+	NotificationEventRegistry        *notificationv4.EventRegistry
 	NotificationEventHandler         notification.EventHandler
 	Plan                             plan.Service
 	PlanAddon                        planaddon.Service
@@ -99,6 +103,7 @@ type Application struct {
 	StreamingConnector               streaming.Connector
 	TaxCodeNamespaceHandler          *taxcode.NamespaceHandler
 	TaxCodeService                   taxcode.Service
+	TaxCodeResolver                  productcatalog.TransactionalTaxCodeResolver
 	TelemetryServer                  common.TelemetryServer
 	TerminationChecker               *common.TerminationChecker
 	RuntimeMetricsCollector          common.RuntimeMetricsCollector
@@ -141,6 +146,7 @@ func initializeApplication(ctx context.Context, conf config.Configuration) (Appl
 		common.NewIngestService,
 		common.NewServerPublisher,
 		common.Notification,
+		common.NotificationEventRegistry,
 		common.Streaming,
 		common.Portal,
 		common.ProductCatalog,

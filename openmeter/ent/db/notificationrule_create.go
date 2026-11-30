@@ -4,6 +4,7 @@ package db
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"time"
@@ -15,7 +16,6 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/ent/db/notificationchannel"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/notificationevent"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/notificationrule"
-	"github.com/openmeterio/openmeter/openmeter/notification"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
@@ -87,8 +87,22 @@ func (_c *NotificationRuleCreate) SetMetadata(v map[string]string) *Notification
 	return _c
 }
 
+// SetRevision sets the "revision" field.
+func (_c *NotificationRuleCreate) SetRevision(v int) *NotificationRuleCreate {
+	_c.mutation.SetRevision(v)
+	return _c
+}
+
+// SetNillableRevision sets the "revision" field if the given value is not nil.
+func (_c *NotificationRuleCreate) SetNillableRevision(v *int) *NotificationRuleCreate {
+	if v != nil {
+		_c.SetRevision(*v)
+	}
+	return _c
+}
+
 // SetType sets the "type" field.
-func (_c *NotificationRuleCreate) SetType(v notification.EventType) *NotificationRuleCreate {
+func (_c *NotificationRuleCreate) SetType(v string) *NotificationRuleCreate {
 	_c.mutation.SetType(v)
 	return _c
 }
@@ -114,7 +128,7 @@ func (_c *NotificationRuleCreate) SetNillableDisabled(v *bool) *NotificationRule
 }
 
 // SetConfig sets the "config" field.
-func (_c *NotificationRuleCreate) SetConfig(v notification.RuleConfig) *NotificationRuleCreate {
+func (_c *NotificationRuleCreate) SetConfig(v jsontext.Value) *NotificationRuleCreate {
 	_c.mutation.SetConfig(v)
 	return _c
 }
@@ -206,6 +220,10 @@ func (_c *NotificationRuleCreate) defaults() {
 		v := notificationrule.DefaultUpdatedAt()
 		_c.mutation.SetUpdatedAt(v)
 	}
+	if _, ok := _c.mutation.Revision(); !ok {
+		v := notificationrule.DefaultRevision
+		_c.mutation.SetRevision(v)
+	}
 	if _, ok := _c.mutation.Disabled(); !ok {
 		v := notificationrule.DefaultDisabled
 		_c.mutation.SetDisabled(v)
@@ -232,13 +250,16 @@ func (_c *NotificationRuleCreate) check() error {
 	if _, ok := _c.mutation.UpdatedAt(); !ok {
 		return &ValidationError{Name: "updated_at", err: errors.New(`db: missing required field "NotificationRule.updated_at"`)}
 	}
+	if _, ok := _c.mutation.Revision(); !ok {
+		return &ValidationError{Name: "revision", err: errors.New(`db: missing required field "NotificationRule.revision"`)}
+	}
+	if v, ok := _c.mutation.Revision(); ok {
+		if err := notificationrule.RevisionValidator(v); err != nil {
+			return &ValidationError{Name: "revision", err: fmt.Errorf(`db: validator failed for field "NotificationRule.revision": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.GetType(); !ok {
 		return &ValidationError{Name: "type", err: errors.New(`db: missing required field "NotificationRule.type"`)}
-	}
-	if v, ok := _c.mutation.GetType(); ok {
-		if err := notificationrule.TypeValidator(v); err != nil {
-			return &ValidationError{Name: "type", err: fmt.Errorf(`db: validator failed for field "NotificationRule.type": %w`, err)}
-		}
 	}
 	if _, ok := _c.mutation.Name(); !ok {
 		return &ValidationError{Name: "name", err: errors.New(`db: missing required field "NotificationRule.name"`)}
@@ -250,11 +271,6 @@ func (_c *NotificationRuleCreate) check() error {
 	}
 	if _, ok := _c.mutation.Config(); !ok {
 		return &ValidationError{Name: "config", err: errors.New(`db: missing required field "NotificationRule.config"`)}
-	}
-	if v, ok := _c.mutation.Config(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "config", err: fmt.Errorf(`db: validator failed for field "NotificationRule.config": %w`, err)}
-		}
 	}
 	return nil
 }
@@ -319,8 +335,12 @@ func (_c *NotificationRuleCreate) createSpec() (*NotificationRule, *sqlgraph.Cre
 		_spec.SetField(notificationrule.FieldMetadata, field.TypeJSON, value)
 		_node.Metadata = value
 	}
+	if value, ok := _c.mutation.Revision(); ok {
+		_spec.SetField(notificationrule.FieldRevision, field.TypeInt, value)
+		_node.Revision = value
+	}
 	if value, ok := _c.mutation.GetType(); ok {
-		_spec.SetField(notificationrule.FieldType, field.TypeEnum, value)
+		_spec.SetField(notificationrule.FieldType, field.TypeString, value)
 		_node.Type = value
 	}
 	if value, ok := _c.mutation.Name(); ok {
@@ -489,6 +509,24 @@ func (u *NotificationRuleUpsert) ClearMetadata() *NotificationRuleUpsert {
 	return u
 }
 
+// SetRevision sets the "revision" field.
+func (u *NotificationRuleUpsert) SetRevision(v int) *NotificationRuleUpsert {
+	u.Set(notificationrule.FieldRevision, v)
+	return u
+}
+
+// UpdateRevision sets the "revision" field to the value that was provided on create.
+func (u *NotificationRuleUpsert) UpdateRevision() *NotificationRuleUpsert {
+	u.SetExcluded(notificationrule.FieldRevision)
+	return u
+}
+
+// AddRevision adds v to the "revision" field.
+func (u *NotificationRuleUpsert) AddRevision(v int) *NotificationRuleUpsert {
+	u.Add(notificationrule.FieldRevision, v)
+	return u
+}
+
 // SetName sets the "name" field.
 func (u *NotificationRuleUpsert) SetName(v string) *NotificationRuleUpsert {
 	u.Set(notificationrule.FieldName, v)
@@ -520,7 +558,7 @@ func (u *NotificationRuleUpsert) ClearDisabled() *NotificationRuleUpsert {
 }
 
 // SetConfig sets the "config" field.
-func (u *NotificationRuleUpsert) SetConfig(v notification.RuleConfig) *NotificationRuleUpsert {
+func (u *NotificationRuleUpsert) SetConfig(v jsontext.Value) *NotificationRuleUpsert {
 	u.Set(notificationrule.FieldConfig, v)
 	return u
 }
@@ -665,6 +703,27 @@ func (u *NotificationRuleUpsertOne) ClearMetadata() *NotificationRuleUpsertOne {
 	})
 }
 
+// SetRevision sets the "revision" field.
+func (u *NotificationRuleUpsertOne) SetRevision(v int) *NotificationRuleUpsertOne {
+	return u.Update(func(s *NotificationRuleUpsert) {
+		s.SetRevision(v)
+	})
+}
+
+// AddRevision adds v to the "revision" field.
+func (u *NotificationRuleUpsertOne) AddRevision(v int) *NotificationRuleUpsertOne {
+	return u.Update(func(s *NotificationRuleUpsert) {
+		s.AddRevision(v)
+	})
+}
+
+// UpdateRevision sets the "revision" field to the value that was provided on create.
+func (u *NotificationRuleUpsertOne) UpdateRevision() *NotificationRuleUpsertOne {
+	return u.Update(func(s *NotificationRuleUpsert) {
+		s.UpdateRevision()
+	})
+}
+
 // SetName sets the "name" field.
 func (u *NotificationRuleUpsertOne) SetName(v string) *NotificationRuleUpsertOne {
 	return u.Update(func(s *NotificationRuleUpsert) {
@@ -701,7 +760,7 @@ func (u *NotificationRuleUpsertOne) ClearDisabled() *NotificationRuleUpsertOne {
 }
 
 // SetConfig sets the "config" field.
-func (u *NotificationRuleUpsertOne) SetConfig(v notification.RuleConfig) *NotificationRuleUpsertOne {
+func (u *NotificationRuleUpsertOne) SetConfig(v jsontext.Value) *NotificationRuleUpsertOne {
 	return u.Update(func(s *NotificationRuleUpsert) {
 		s.SetConfig(v)
 	})
@@ -1018,6 +1077,27 @@ func (u *NotificationRuleUpsertBulk) ClearMetadata() *NotificationRuleUpsertBulk
 	})
 }
 
+// SetRevision sets the "revision" field.
+func (u *NotificationRuleUpsertBulk) SetRevision(v int) *NotificationRuleUpsertBulk {
+	return u.Update(func(s *NotificationRuleUpsert) {
+		s.SetRevision(v)
+	})
+}
+
+// AddRevision adds v to the "revision" field.
+func (u *NotificationRuleUpsertBulk) AddRevision(v int) *NotificationRuleUpsertBulk {
+	return u.Update(func(s *NotificationRuleUpsert) {
+		s.AddRevision(v)
+	})
+}
+
+// UpdateRevision sets the "revision" field to the value that was provided on create.
+func (u *NotificationRuleUpsertBulk) UpdateRevision() *NotificationRuleUpsertBulk {
+	return u.Update(func(s *NotificationRuleUpsert) {
+		s.UpdateRevision()
+	})
+}
+
 // SetName sets the "name" field.
 func (u *NotificationRuleUpsertBulk) SetName(v string) *NotificationRuleUpsertBulk {
 	return u.Update(func(s *NotificationRuleUpsert) {
@@ -1054,7 +1134,7 @@ func (u *NotificationRuleUpsertBulk) ClearDisabled() *NotificationRuleUpsertBulk
 }
 
 // SetConfig sets the "config" field.
-func (u *NotificationRuleUpsertBulk) SetConfig(v notification.RuleConfig) *NotificationRuleUpsertBulk {
+func (u *NotificationRuleUpsertBulk) SetConfig(v jsontext.Value) *NotificationRuleUpsertBulk {
 	return u.Update(func(s *NotificationRuleUpsert) {
 		s.SetConfig(v)
 	})

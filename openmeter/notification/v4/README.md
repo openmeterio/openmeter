@@ -3,7 +3,7 @@
 Package `v4` holds the Notification vNext model. It is built next to the
 existing [Notifications](../README.md) domain, which keeps serving V1. This
 README covers Event types and the Event Registry. Providers are documented in
-[Svix](providers/svix/README.md) and [no-op](providers/noop/README.md).
+[Svix](provider/svix/README.md) and [no-op](provider/noop/README.md).
 
 Producing domains import `v4` for `EventType`, so `v4` must not import
 Notification or any domain package; doing so would create an import cycle.
@@ -30,37 +30,68 @@ identity that crosses API, Kafka, persistence, and Provider boundaries.
 ## Contracts belong to the producing domain
 
 The domain that produces an Event type owns its payload and, for Rule-produced
-types, its Rule configuration. Contracts are defined in TypeSpec and generated
-into that domain's `notificationevents` package; see
-[Notification Event contracts](../../../api/spec/README.md#notification-event-contracts-packagesaipsrcdomainnotification-events).
+types, its Rule configuration. Contracts are defined in TypeSpec next to the
+domain's other v3 API models; see
+[Notification Event contracts](../../../api/spec/README.md#notification-event-contracts).
 Notification validates payloads against the contract but never interprets
 them.
 
-For each contract, the generated package exposes the Event type as
-`<Stem>V<n>EventType`, the embedded draft 2020-12 schemas as
-`<Stem>V<n>PayloadJSONSchema` and, for Rule-produced types,
-`<Stem>V<n>RuleConfigJSONSchema`, plus the matching Go structs. A schema's
-`$id` is `<event type>.payload` or `<event type>.rule_config`. These values
-are what an `EventTypeDefinition` is built from.
+The Go types of a contract are generated into `api/v3/models`, because the v3
+Event API references them. Producers build payloads from those types. The
+[`definitions`](definitions) package is generated too: for each contract it
+exposes the Event type as `<Stem>V<n>EventType`, the embedded draft 2020-12
+schemas as `<Stem>V<n>PayloadJSONSchema` and, for Rule-produced types,
+`<Stem>V<n>RuleConfigJSONSchema`, and the complete `<Stem>V<n>Definition`. A
+schema's `$id` is `<event type>.payload` or `<event type>.rule_config`.
+
+`definitions.All()` returns every definition. It is generated, so it cannot
+miss a contract; wiring must still pass it to the registry, which accepts any
+list.
 
 An `EventTypeDefinition` binds an Event type to its contracts:
 
 - **Payload schema** is required.
-- **Rule** is nil when no Rule can produce the type, as for system Events such
-  as `v1.billing.invoice.created`. Otherwise it carries the Rule configuration
-  schema and an optional namespace-aware domain validator.
+- **Description** explains the type to API users and names the legacy type it
+  replaces, if any. It comes from the payload's doc comment. It is not part of
+  the contract: `Equal` and the fingerprint ignore it.
+- **Rule** is nil when no Rule can produce the type, as for system Events.
+  Otherwise it carries the Rule configuration schema.
 - **DeprecatedBy** names the immediate replacement and is advisory. Deprecated
   types stay registered and usable; existing Events and Rules are never
   migrated. A type cannot replace itself, and following replacements must end
   at a type that is not deprecated.
 
+The v3 API serves the registry at `/openmeter/notification/event-types`: the
+list returns type, description and replacement, and getting one type also
+returns its schemas.
+
 `Validate` checks a definition on its own; references to other definitions are
 checked by the registry. Callers with stricter needs, such as requiring a
 Rule-capable type, add their own checks through `ValidateWith`.
 
-Definitions are equal when their identity, schema bytes, Rule presence, and
-replacement match. The Rule validator is a function and is ignored. Schemas
-that differ only in formatting are not equal.
+Definitions are equal when their identity, schemas, Rule presence, and
+replacement match. Schemas are compared in canonical form, so formatting and
+object key order do not matter, but array order and number text do.
+
+A released definition must not change in place; a changed contract is a new
+Event type version. `definitions.Fingerprint` hashes what must stay fixed: the
+Event type and its schemas in canonical form, but not `DeprecatedBy`, which is
+set on released definitions. It also skips the schema annotations
+(`description`, `title`, `$comment`, `examples`, `deprecated`), so fixing the
+docs of a released contract does not count as a change. [`definitions.sum`](definitions/definitions.sum)
+records the fingerprint of every definition and, in a separate column, its
+replacement. The file is embedded, and `definitions.Verify` fails a test when
+either no longer matches, so removing or changing a deprecation is caught too.
+Only the author can tell whether a definition was released, so fixing an
+unreleased one means rewriting the file with
+`make update-notification-definitions-sum`, and the change shows up in review.
+`make generate` deliberately does not rewrite it, so routine regeneration
+cannot silently accept a changed contract.
+
+A definition is pure contract data. Domain validation of Rule configurations
+needs domain services, such as checking that referenced features exist, so it
+is not part of the definition: the owning domain provides the validator and
+wiring passes it to the registry.
 
 ## Event Registry
 
@@ -74,7 +105,9 @@ for concurrent use. Construction fails, and with it dependency injection, when:
   documents, so a contract cannot change through a remote or local file it
   points to. Built-in metaschemas still resolve, and draft 2020-12 applies when
   a schema declares no `$schema`;
-- `DeprecatedBy` names an unregistered type, or replacements form a cycle.
+- `DeprecatedBy` names an unregistered type, or replacements form a cycle;
+- a Rule configuration validator is nil, names a type that is unregistered or
+  that Rules cannot produce, or names a type that already has one.
 
 The registry stores deep copies of the definitions and returns copies, so a
 caller cannot change a contract after it has been validated.
@@ -87,7 +120,15 @@ caller cannot change a contract after it has been validated.
   knows. The namespace argument is unused for now.
 - **Rule configurations** are checked against the schema first, then by the
   domain validator, so domain validators only see well-formed configurations.
-  Asking for the Rule validator of a type without `Rule` is an error.
+  This is the check for creating and updating a Rule. Validator bindings are
+  optional: a type without one gets the schema check only, so wiring must bind
+  a validator wherever Rule creation needs domain checks.
+- **Rule snapshots** on Events are checked against the schema only, through
+  `RuleConfigSchemaValidator`. The domain already evaluated that
+  configuration, and checking it against current domain state could reject a
+  snapshot of a Rule that was valid when it ran.
+
+Asking for either Rule validator of a type without `Rule` is an error.
 
 Schema failures and Rule-less types return `models.GenericValidationError`.
 Unregistered types return `models.GenericNotFoundError`. Domain validator
@@ -117,6 +158,7 @@ registers. Channel Event type filters are meant to use the same grammar.
 - The registry is process-local. Each replica knows only the types built into
   its binary, so during a rolling deployment replicas can disagree about which
   types exist.
-- Released contracts are immutable by review rule only. No contract ledger or
-  CI check detects an in-place change yet.
+- `definitions.sum` catches an in-place change in CI, but whether the change
+  is safe is decided in review. Nothing checks what a given database has
+  already seen.
 - Listing is not paginated; the list is small and held in memory.

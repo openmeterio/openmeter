@@ -224,6 +224,26 @@ func (e *AppStripeCustomer) GetDeletedAt() *time.Time {
 	return e.DeletedAt
 }
 
+func (e *AppStripeInvoiceGeneration) GetID() string {
+	return e.ID
+}
+
+func (e *AppStripeInvoiceGeneration) GetNamespace() string {
+	return e.Namespace
+}
+
+func (e *AppStripeInvoiceGeneration) GetCreatedAt() time.Time {
+	return e.CreatedAt
+}
+
+func (e *AppStripeInvoiceGeneration) GetUpdatedAt() time.Time {
+	return e.UpdatedAt
+}
+
+func (e *AppStripeInvoiceGeneration) GetDeletedAt() *time.Time {
+	return e.DeletedAt
+}
+
 func (e *BalanceSnapshot) GetNamespace() string {
 	return e.Namespace
 }
@@ -3116,6 +3136,54 @@ func (e *PlanRateCard) GetTaxBehavior() *productcatalog.TaxBehavior {
 	return e.TaxBehavior
 }
 
+func (e *RTECreditBalance) GetNamespace() string {
+	return e.Namespace
+}
+
+func (e *RTECreditBalance) GetCreatedAt() time.Time {
+	return e.CreatedAt
+}
+
+func (e *RTECreditBalance) GetUpdatedAt() time.Time {
+	return e.UpdatedAt
+}
+
+func (e *RTECreditBalance) GetDeletedAt() *time.Time {
+	return e.DeletedAt
+}
+
+func (e *RTEDemand) GetNamespace() string {
+	return e.Namespace
+}
+
+func (e *RTEDemand) GetCreatedAt() time.Time {
+	return e.CreatedAt
+}
+
+func (e *RTEDemand) GetUpdatedAt() time.Time {
+	return e.UpdatedAt
+}
+
+func (e *RTEDemand) GetDeletedAt() *time.Time {
+	return e.DeletedAt
+}
+
+func (e *RTEMeteredEntitlementBalance) GetNamespace() string {
+	return e.Namespace
+}
+
+func (e *RTEMeteredEntitlementBalance) GetCreatedAt() time.Time {
+	return e.CreatedAt
+}
+
+func (e *RTEMeteredEntitlementBalance) GetUpdatedAt() time.Time {
+	return e.UpdatedAt
+}
+
+func (e *RTEMeteredEntitlementBalance) GetDeletedAt() *time.Time {
+	return e.DeletedAt
+}
+
 func (e *Subject) GetID() string {
 	return e.ID
 }
@@ -3216,14 +3284,6 @@ func (e *SubscriptionAddonQuantity) GetDeletedAt() *time.Time {
 	return e.DeletedAt
 }
 
-func (e *SubscriptionBillingSyncState) GetID() string {
-	return e.ID
-}
-
-func (e *SubscriptionBillingSyncState) GetNamespace() string {
-	return e.Namespace
-}
-
 func (e *SubscriptionCostBasisPin) GetID() string {
 	return e.ID
 }
@@ -3298,6 +3358,26 @@ func (e *SubscriptionPhase) GetDeletedAt() *time.Time {
 
 func (e *SubscriptionPhase) GetMetadata() map[string]string {
 	return e.Metadata
+}
+
+func (e *SubscriptionSyncState) GetID() string {
+	return e.ID
+}
+
+func (e *SubscriptionSyncState) GetNamespace() string {
+	return e.Namespace
+}
+
+func (e *SubscriptionSyncState) GetCreatedAt() time.Time {
+	return e.CreatedAt
+}
+
+func (e *SubscriptionSyncState) GetUpdatedAt() time.Time {
+	return e.UpdatedAt
+}
+
+func (e *SubscriptionSyncState) GetDeletedAt() *time.Time {
+	return e.DeletedAt
 }
 
 func (e *TaxCode) GetID() string {

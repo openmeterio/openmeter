@@ -13,7 +13,12 @@ func main() {
 	cmd := &cobra.Command{
 		Use: "entschema",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			constraints, err := os.ReadFile("tools/migrate/deferred_constraints.sql")
+			extensions, err := os.ReadFile("tools/migrate/extensions.sql")
+			if err != nil {
+				return err
+			}
+
+			supplementalDDL, err := os.ReadFile("tools/migrate/supplemental_schema.sql")
 			if err != nil {
 				return err
 			}
@@ -21,13 +26,13 @@ func main() {
 			ddl, err := entschema.GenerateSQL(cmd.Context(), entschema.GenerateSQLInput{
 				SchemaPath:      "./openmeter/ent/schema",
 				PostgresVersion: "15",
-				SupplementalDDL: string(constraints),
+				SupplementalDDL: string(supplementalDDL),
 			})
 			if err != nil {
 				return err
 			}
 
-			_, err = fmt.Fprint(cmd.OutOrStdout(), ddl)
+			_, err = fmt.Fprint(cmd.OutOrStdout(), string(extensions)+"\n"+ddl)
 
 			return err
 		},

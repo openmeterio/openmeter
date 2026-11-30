@@ -54,6 +54,7 @@ func TestV3PlanAddonAttachLifecycle(t *testing.T) {
 		require.NotEmpty(t, addonID)
 
 		body := validPlanAddonRequest(standardPhase.Key, addonID)
+		body.Labels = &map[string]string{"placement": "upsell"}
 
 		planAddon, err := c.PlanAddons.Create(t.Context(), planID, body)
 		c.requireStatus(http.StatusCreated, err)
@@ -61,6 +62,7 @@ func TestV3PlanAddonAttachLifecycle(t *testing.T) {
 
 		assert.Equal(t, standardPhase.Key, planAddon.FromPlanPhase)
 		assert.Equal(t, addonID, planAddon.Addon.ID)
+		assert.Equal(t, map[string]string{"placement": "upsell"}, planAddon.Labels)
 
 		planAddonID = planAddon.ID
 	})
@@ -75,6 +77,7 @@ func TestV3PlanAddonAttachLifecycle(t *testing.T) {
 		assert.Equal(t, planAddonID, planAddon.ID)
 		assert.Equal(t, standardPhase.Key, planAddon.FromPlanPhase)
 		assert.Equal(t, addonID, planAddon.Addon.ID)
+		assert.Equal(t, map[string]string{"placement": "upsell"}, planAddon.Labels)
 	})
 
 	t.Run("Should list plan-addons and find the attached addon", func(t *testing.T) {
@@ -209,7 +212,7 @@ func TestV3PlanAddonAttachStatusMatrix(t *testing.T) {
 
 // Attach instance_type × max_quantity matrix.
 //
-// Exercises the TypeSpec schema binder (invalid_parameters[].rule="minimum")
+// Exercises the TypeSpec schema binder (invalid_parameters[].rule="min")
 // for max_quantity<1, which the API schema enforces before the handler runs.
 func TestV3PlanAddonInstanceTypeMaxQuantityMatrix(t *testing.T) {
 	cases := []struct {
@@ -244,7 +247,7 @@ func TestV3PlanAddonInstanceTypeMaxQuantityMatrix(t *testing.T) {
 			instanceType:   v3sdk.AddonInstanceTypeMultiple,
 			maxQuantity:    lo.ToPtr(int64(0)),
 			expectedStatus: http.StatusBadRequest,
-			expectedRule:   "minimum",
+			expectedRule:   "min",
 		},
 	}
 

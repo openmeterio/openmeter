@@ -23,6 +23,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/ent/db/appcustominvoicingcustomer"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/appstripe"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/appstripecustomer"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/appstripeinvoicegeneration"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/balancesnapshot"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/billingcustomerlock"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/billingcustomeroverride"
@@ -93,14 +94,18 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/ent/db/planaddon"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/planphase"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/planratecard"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/rtecreditbalance"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/rtedemand"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/rtedemandlock"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/rtemeteredentitlementbalance"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subject"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subscription"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subscriptionaddon"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subscriptionaddonquantity"
-	"github.com/openmeterio/openmeter/openmeter/ent/db/subscriptionbillingsyncstate"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subscriptioncostbasispin"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subscriptionitem"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subscriptionphase"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/subscriptionsyncstate"
 	dbtaxcode "github.com/openmeterio/openmeter/openmeter/ent/db/taxcode"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/usagereset"
 
@@ -128,6 +133,8 @@ type Client struct {
 	AppStripe *AppStripeClient
 	// AppStripeCustomer is the client for interacting with the AppStripeCustomer builders.
 	AppStripeCustomer *AppStripeCustomerClient
+	// AppStripeInvoiceGeneration is the client for interacting with the AppStripeInvoiceGeneration builders.
+	AppStripeInvoiceGeneration *AppStripeInvoiceGenerationClient
 	// BalanceSnapshot is the client for interacting with the BalanceSnapshot builders.
 	BalanceSnapshot *BalanceSnapshotClient
 	// BillingCustomerLock is the client for interacting with the BillingCustomerLock builders.
@@ -270,6 +277,14 @@ type Client struct {
 	PlanPhase *PlanPhaseClient
 	// PlanRateCard is the client for interacting with the PlanRateCard builders.
 	PlanRateCard *PlanRateCardClient
+	// RTECreditBalance is the client for interacting with the RTECreditBalance builders.
+	RTECreditBalance *RTECreditBalanceClient
+	// RTEDemand is the client for interacting with the RTEDemand builders.
+	RTEDemand *RTEDemandClient
+	// RTEDemandLock is the client for interacting with the RTEDemandLock builders.
+	RTEDemandLock *RTEDemandLockClient
+	// RTEMeteredEntitlementBalance is the client for interacting with the RTEMeteredEntitlementBalance builders.
+	RTEMeteredEntitlementBalance *RTEMeteredEntitlementBalanceClient
 	// Subject is the client for interacting with the Subject builders.
 	Subject *SubjectClient
 	// Subscription is the client for interacting with the Subscription builders.
@@ -278,14 +293,14 @@ type Client struct {
 	SubscriptionAddon *SubscriptionAddonClient
 	// SubscriptionAddonQuantity is the client for interacting with the SubscriptionAddonQuantity builders.
 	SubscriptionAddonQuantity *SubscriptionAddonQuantityClient
-	// SubscriptionBillingSyncState is the client for interacting with the SubscriptionBillingSyncState builders.
-	SubscriptionBillingSyncState *SubscriptionBillingSyncStateClient
 	// SubscriptionCostBasisPin is the client for interacting with the SubscriptionCostBasisPin builders.
 	SubscriptionCostBasisPin *SubscriptionCostBasisPinClient
 	// SubscriptionItem is the client for interacting with the SubscriptionItem builders.
 	SubscriptionItem *SubscriptionItemClient
 	// SubscriptionPhase is the client for interacting with the SubscriptionPhase builders.
 	SubscriptionPhase *SubscriptionPhaseClient
+	// SubscriptionSyncState is the client for interacting with the SubscriptionSyncState builders.
+	SubscriptionSyncState *SubscriptionSyncStateClient
 	// TaxCode is the client for interacting with the TaxCode builders.
 	TaxCode *TaxCodeClient
 	// UsageReset is the client for interacting with the UsageReset builders.
@@ -309,6 +324,7 @@ func (c *Client) init() {
 	c.AppCustomer = NewAppCustomerClient(c.config)
 	c.AppStripe = NewAppStripeClient(c.config)
 	c.AppStripeCustomer = NewAppStripeCustomerClient(c.config)
+	c.AppStripeInvoiceGeneration = NewAppStripeInvoiceGenerationClient(c.config)
 	c.BalanceSnapshot = NewBalanceSnapshotClient(c.config)
 	c.BillingCustomerLock = NewBillingCustomerLockClient(c.config)
 	c.BillingCustomerOverride = NewBillingCustomerOverrideClient(c.config)
@@ -380,14 +396,18 @@ func (c *Client) init() {
 	c.PlanAddon = NewPlanAddonClient(c.config)
 	c.PlanPhase = NewPlanPhaseClient(c.config)
 	c.PlanRateCard = NewPlanRateCardClient(c.config)
+	c.RTECreditBalance = NewRTECreditBalanceClient(c.config)
+	c.RTEDemand = NewRTEDemandClient(c.config)
+	c.RTEDemandLock = NewRTEDemandLockClient(c.config)
+	c.RTEMeteredEntitlementBalance = NewRTEMeteredEntitlementBalanceClient(c.config)
 	c.Subject = NewSubjectClient(c.config)
 	c.Subscription = NewSubscriptionClient(c.config)
 	c.SubscriptionAddon = NewSubscriptionAddonClient(c.config)
 	c.SubscriptionAddonQuantity = NewSubscriptionAddonQuantityClient(c.config)
-	c.SubscriptionBillingSyncState = NewSubscriptionBillingSyncStateClient(c.config)
 	c.SubscriptionCostBasisPin = NewSubscriptionCostBasisPinClient(c.config)
 	c.SubscriptionItem = NewSubscriptionItemClient(c.config)
 	c.SubscriptionPhase = NewSubscriptionPhaseClient(c.config)
+	c.SubscriptionSyncState = NewSubscriptionSyncStateClient(c.config)
 	c.TaxCode = NewTaxCodeClient(c.config)
 	c.UsageReset = NewUsageResetClient(c.config)
 }
@@ -490,6 +510,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		AppCustomer:                        NewAppCustomerClient(cfg),
 		AppStripe:                          NewAppStripeClient(cfg),
 		AppStripeCustomer:                  NewAppStripeCustomerClient(cfg),
+		AppStripeInvoiceGeneration:         NewAppStripeInvoiceGenerationClient(cfg),
 		BalanceSnapshot:                    NewBalanceSnapshotClient(cfg),
 		BillingCustomerLock:                NewBillingCustomerLockClient(cfg),
 		BillingCustomerOverride:            NewBillingCustomerOverrideClient(cfg),
@@ -561,14 +582,18 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		PlanAddon:                                        NewPlanAddonClient(cfg),
 		PlanPhase:                                        NewPlanPhaseClient(cfg),
 		PlanRateCard:                                     NewPlanRateCardClient(cfg),
+		RTECreditBalance:                                 NewRTECreditBalanceClient(cfg),
+		RTEDemand:                                        NewRTEDemandClient(cfg),
+		RTEDemandLock:                                    NewRTEDemandLockClient(cfg),
+		RTEMeteredEntitlementBalance:                     NewRTEMeteredEntitlementBalanceClient(cfg),
 		Subject:                                          NewSubjectClient(cfg),
 		Subscription:                                     NewSubscriptionClient(cfg),
 		SubscriptionAddon:                                NewSubscriptionAddonClient(cfg),
 		SubscriptionAddonQuantity:                        NewSubscriptionAddonQuantityClient(cfg),
-		SubscriptionBillingSyncState:                     NewSubscriptionBillingSyncStateClient(cfg),
 		SubscriptionCostBasisPin:                         NewSubscriptionCostBasisPinClient(cfg),
 		SubscriptionItem:                                 NewSubscriptionItemClient(cfg),
 		SubscriptionPhase:                                NewSubscriptionPhaseClient(cfg),
+		SubscriptionSyncState:                            NewSubscriptionSyncStateClient(cfg),
 		TaxCode:                                          NewTaxCodeClient(cfg),
 		UsageReset:                                       NewUsageResetClient(cfg),
 	}, nil
@@ -598,6 +623,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		AppCustomer:                        NewAppCustomerClient(cfg),
 		AppStripe:                          NewAppStripeClient(cfg),
 		AppStripeCustomer:                  NewAppStripeCustomerClient(cfg),
+		AppStripeInvoiceGeneration:         NewAppStripeInvoiceGenerationClient(cfg),
 		BalanceSnapshot:                    NewBalanceSnapshotClient(cfg),
 		BillingCustomerLock:                NewBillingCustomerLockClient(cfg),
 		BillingCustomerOverride:            NewBillingCustomerOverrideClient(cfg),
@@ -669,14 +695,18 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		PlanAddon:                                        NewPlanAddonClient(cfg),
 		PlanPhase:                                        NewPlanPhaseClient(cfg),
 		PlanRateCard:                                     NewPlanRateCardClient(cfg),
+		RTECreditBalance:                                 NewRTECreditBalanceClient(cfg),
+		RTEDemand:                                        NewRTEDemandClient(cfg),
+		RTEDemandLock:                                    NewRTEDemandLockClient(cfg),
+		RTEMeteredEntitlementBalance:                     NewRTEMeteredEntitlementBalanceClient(cfg),
 		Subject:                                          NewSubjectClient(cfg),
 		Subscription:                                     NewSubscriptionClient(cfg),
 		SubscriptionAddon:                                NewSubscriptionAddonClient(cfg),
 		SubscriptionAddonQuantity:                        NewSubscriptionAddonQuantityClient(cfg),
-		SubscriptionBillingSyncState:                     NewSubscriptionBillingSyncStateClient(cfg),
 		SubscriptionCostBasisPin:                         NewSubscriptionCostBasisPinClient(cfg),
 		SubscriptionItem:                                 NewSubscriptionItemClient(cfg),
 		SubscriptionPhase:                                NewSubscriptionPhaseClient(cfg),
+		SubscriptionSyncState:                            NewSubscriptionSyncStateClient(cfg),
 		TaxCode:                                          NewTaxCodeClient(cfg),
 		UsageReset:                                       NewUsageResetClient(cfg),
 	}, nil
@@ -710,11 +740,12 @@ func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.Addon, c.AddonRateCard, c.App, c.AppCustomInvoicing,
 		c.AppCustomInvoicingCustomer, c.AppCustomer, c.AppStripe, c.AppStripeCustomer,
-		c.BalanceSnapshot, c.BillingCustomerLock, c.BillingCustomerOverride,
-		c.BillingGatheringInvoiceLine, c.BillingInvoice, c.BillingInvoiceLine,
-		c.BillingInvoiceLineUsageDiscount, c.BillingInvoiceSplitLineGroup,
-		c.BillingInvoiceUsageBasedLineConfig, c.BillingInvoiceValidationIssue,
-		c.BillingInvoiceWriteSchemaLevel, c.BillingProfile, c.BillingSequenceNumbers,
+		c.AppStripeInvoiceGeneration, c.BalanceSnapshot, c.BillingCustomerLock,
+		c.BillingCustomerOverride, c.BillingGatheringInvoiceLine, c.BillingInvoice,
+		c.BillingInvoiceLine, c.BillingInvoiceLineUsageDiscount,
+		c.BillingInvoiceSplitLineGroup, c.BillingInvoiceUsageBasedLineConfig,
+		c.BillingInvoiceValidationIssue, c.BillingInvoiceWriteSchemaLevel,
+		c.BillingProfile, c.BillingSequenceNumbers,
 		c.BillingStandardInvoiceDetailedLine,
 		c.BillingStandardInvoiceDetailedLineAmountDiscount, c.BillingWorkflowConfig,
 		c.Charge, c.ChargeCreditPurchase, c.ChargeCreditPurchaseCostBasis,
@@ -736,10 +767,10 @@ func (c *Client) Use(hooks ...Hook) {
 		c.LedgerTransactionGroup, c.Meter, c.NotificationChannel, c.NotificationEvent,
 		c.NotificationEventDeliveryStatus, c.NotificationRule,
 		c.OrganizationDefaultTaxCodes, c.Plan, c.PlanAddon, c.PlanPhase,
-		c.PlanRateCard, c.Subject, c.Subscription, c.SubscriptionAddon,
-		c.SubscriptionAddonQuantity, c.SubscriptionBillingSyncState,
-		c.SubscriptionCostBasisPin, c.SubscriptionItem, c.SubscriptionPhase, c.TaxCode,
-		c.UsageReset,
+		c.PlanRateCard, c.RTECreditBalance, c.RTEDemand, c.RTEDemandLock,
+		c.RTEMeteredEntitlementBalance, c.Subject, c.Subscription, c.SubscriptionAddon,
+		c.SubscriptionAddonQuantity, c.SubscriptionCostBasisPin, c.SubscriptionItem,
+		c.SubscriptionPhase, c.SubscriptionSyncState, c.TaxCode, c.UsageReset,
 	} {
 		n.Use(hooks...)
 	}
@@ -751,11 +782,12 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.Addon, c.AddonRateCard, c.App, c.AppCustomInvoicing,
 		c.AppCustomInvoicingCustomer, c.AppCustomer, c.AppStripe, c.AppStripeCustomer,
-		c.BalanceSnapshot, c.BillingCustomerLock, c.BillingCustomerOverride,
-		c.BillingGatheringInvoiceLine, c.BillingInvoice, c.BillingInvoiceLine,
-		c.BillingInvoiceLineUsageDiscount, c.BillingInvoiceSplitLineGroup,
-		c.BillingInvoiceUsageBasedLineConfig, c.BillingInvoiceValidationIssue,
-		c.BillingInvoiceWriteSchemaLevel, c.BillingProfile, c.BillingSequenceNumbers,
+		c.AppStripeInvoiceGeneration, c.BalanceSnapshot, c.BillingCustomerLock,
+		c.BillingCustomerOverride, c.BillingGatheringInvoiceLine, c.BillingInvoice,
+		c.BillingInvoiceLine, c.BillingInvoiceLineUsageDiscount,
+		c.BillingInvoiceSplitLineGroup, c.BillingInvoiceUsageBasedLineConfig,
+		c.BillingInvoiceValidationIssue, c.BillingInvoiceWriteSchemaLevel,
+		c.BillingProfile, c.BillingSequenceNumbers,
 		c.BillingStandardInvoiceDetailedLine,
 		c.BillingStandardInvoiceDetailedLineAmountDiscount, c.BillingWorkflowConfig,
 		c.Charge, c.ChargeCreditPurchase, c.ChargeCreditPurchaseCostBasis,
@@ -777,10 +809,10 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.LedgerTransactionGroup, c.Meter, c.NotificationChannel, c.NotificationEvent,
 		c.NotificationEventDeliveryStatus, c.NotificationRule,
 		c.OrganizationDefaultTaxCodes, c.Plan, c.PlanAddon, c.PlanPhase,
-		c.PlanRateCard, c.Subject, c.Subscription, c.SubscriptionAddon,
-		c.SubscriptionAddonQuantity, c.SubscriptionBillingSyncState,
-		c.SubscriptionCostBasisPin, c.SubscriptionItem, c.SubscriptionPhase, c.TaxCode,
-		c.UsageReset,
+		c.PlanRateCard, c.RTECreditBalance, c.RTEDemand, c.RTEDemandLock,
+		c.RTEMeteredEntitlementBalance, c.Subject, c.Subscription, c.SubscriptionAddon,
+		c.SubscriptionAddonQuantity, c.SubscriptionCostBasisPin, c.SubscriptionItem,
+		c.SubscriptionPhase, c.SubscriptionSyncState, c.TaxCode, c.UsageReset,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -805,6 +837,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.AppStripe.mutate(ctx, m)
 	case *AppStripeCustomerMutation:
 		return c.AppStripeCustomer.mutate(ctx, m)
+	case *AppStripeInvoiceGenerationMutation:
+		return c.AppStripeInvoiceGeneration.mutate(ctx, m)
 	case *BalanceSnapshotMutation:
 		return c.BalanceSnapshot.mutate(ctx, m)
 	case *BillingCustomerLockMutation:
@@ -945,6 +979,14 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.PlanPhase.mutate(ctx, m)
 	case *PlanRateCardMutation:
 		return c.PlanRateCard.mutate(ctx, m)
+	case *RTECreditBalanceMutation:
+		return c.RTECreditBalance.mutate(ctx, m)
+	case *RTEDemandMutation:
+		return c.RTEDemand.mutate(ctx, m)
+	case *RTEDemandLockMutation:
+		return c.RTEDemandLock.mutate(ctx, m)
+	case *RTEMeteredEntitlementBalanceMutation:
+		return c.RTEMeteredEntitlementBalance.mutate(ctx, m)
 	case *SubjectMutation:
 		return c.Subject.mutate(ctx, m)
 	case *SubscriptionMutation:
@@ -953,14 +995,14 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.SubscriptionAddon.mutate(ctx, m)
 	case *SubscriptionAddonQuantityMutation:
 		return c.SubscriptionAddonQuantity.mutate(ctx, m)
-	case *SubscriptionBillingSyncStateMutation:
-		return c.SubscriptionBillingSyncState.mutate(ctx, m)
 	case *SubscriptionCostBasisPinMutation:
 		return c.SubscriptionCostBasisPin.mutate(ctx, m)
 	case *SubscriptionItemMutation:
 		return c.SubscriptionItem.mutate(ctx, m)
 	case *SubscriptionPhaseMutation:
 		return c.SubscriptionPhase.mutate(ctx, m)
+	case *SubscriptionSyncStateMutation:
+		return c.SubscriptionSyncState.mutate(ctx, m)
 	case *TaxCodeMutation:
 		return c.TaxCode.mutate(ctx, m)
 	case *UsageResetMutation:
@@ -2431,6 +2473,139 @@ func (c *AppStripeCustomerClient) mutate(ctx context.Context, m *AppStripeCustom
 		return (&AppStripeCustomerDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("db: unknown AppStripeCustomer mutation op: %q", m.Op())
+	}
+}
+
+// AppStripeInvoiceGenerationClient is a client for the AppStripeInvoiceGeneration schema.
+type AppStripeInvoiceGenerationClient struct {
+	config
+}
+
+// NewAppStripeInvoiceGenerationClient returns a client for the AppStripeInvoiceGeneration from the given config.
+func NewAppStripeInvoiceGenerationClient(c config) *AppStripeInvoiceGenerationClient {
+	return &AppStripeInvoiceGenerationClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `appstripeinvoicegeneration.Hooks(f(g(h())))`.
+func (c *AppStripeInvoiceGenerationClient) Use(hooks ...Hook) {
+	c.hooks.AppStripeInvoiceGeneration = append(c.hooks.AppStripeInvoiceGeneration, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `appstripeinvoicegeneration.Intercept(f(g(h())))`.
+func (c *AppStripeInvoiceGenerationClient) Intercept(interceptors ...Interceptor) {
+	c.inters.AppStripeInvoiceGeneration = append(c.inters.AppStripeInvoiceGeneration, interceptors...)
+}
+
+// Create returns a builder for creating a AppStripeInvoiceGeneration entity.
+func (c *AppStripeInvoiceGenerationClient) Create() *AppStripeInvoiceGenerationCreate {
+	mutation := newAppStripeInvoiceGenerationMutation(c.config, OpCreate)
+	return &AppStripeInvoiceGenerationCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of AppStripeInvoiceGeneration entities.
+func (c *AppStripeInvoiceGenerationClient) CreateBulk(builders ...*AppStripeInvoiceGenerationCreate) *AppStripeInvoiceGenerationCreateBulk {
+	return &AppStripeInvoiceGenerationCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *AppStripeInvoiceGenerationClient) MapCreateBulk(slice any, setFunc func(*AppStripeInvoiceGenerationCreate, int)) *AppStripeInvoiceGenerationCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &AppStripeInvoiceGenerationCreateBulk{err: fmt.Errorf("calling to AppStripeInvoiceGenerationClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*AppStripeInvoiceGenerationCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &AppStripeInvoiceGenerationCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for AppStripeInvoiceGeneration.
+func (c *AppStripeInvoiceGenerationClient) Update() *AppStripeInvoiceGenerationUpdate {
+	mutation := newAppStripeInvoiceGenerationMutation(c.config, OpUpdate)
+	return &AppStripeInvoiceGenerationUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *AppStripeInvoiceGenerationClient) UpdateOne(_m *AppStripeInvoiceGeneration) *AppStripeInvoiceGenerationUpdateOne {
+	mutation := newAppStripeInvoiceGenerationMutation(c.config, OpUpdateOne, withAppStripeInvoiceGeneration(_m))
+	return &AppStripeInvoiceGenerationUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *AppStripeInvoiceGenerationClient) UpdateOneID(id string) *AppStripeInvoiceGenerationUpdateOne {
+	mutation := newAppStripeInvoiceGenerationMutation(c.config, OpUpdateOne, withAppStripeInvoiceGenerationID(id))
+	return &AppStripeInvoiceGenerationUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for AppStripeInvoiceGeneration.
+func (c *AppStripeInvoiceGenerationClient) Delete() *AppStripeInvoiceGenerationDelete {
+	mutation := newAppStripeInvoiceGenerationMutation(c.config, OpDelete)
+	return &AppStripeInvoiceGenerationDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *AppStripeInvoiceGenerationClient) DeleteOne(_m *AppStripeInvoiceGeneration) *AppStripeInvoiceGenerationDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *AppStripeInvoiceGenerationClient) DeleteOneID(id string) *AppStripeInvoiceGenerationDeleteOne {
+	builder := c.Delete().Where(appstripeinvoicegeneration.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &AppStripeInvoiceGenerationDeleteOne{builder}
+}
+
+// Query returns a query builder for AppStripeInvoiceGeneration.
+func (c *AppStripeInvoiceGenerationClient) Query() *AppStripeInvoiceGenerationQuery {
+	return &AppStripeInvoiceGenerationQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeAppStripeInvoiceGeneration},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a AppStripeInvoiceGeneration entity by its id.
+func (c *AppStripeInvoiceGenerationClient) Get(ctx context.Context, id string) (*AppStripeInvoiceGeneration, error) {
+	return c.Query().Where(appstripeinvoicegeneration.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *AppStripeInvoiceGenerationClient) GetX(ctx context.Context, id string) *AppStripeInvoiceGeneration {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *AppStripeInvoiceGenerationClient) Hooks() []Hook {
+	return c.hooks.AppStripeInvoiceGeneration
+}
+
+// Interceptors returns the client interceptors.
+func (c *AppStripeInvoiceGenerationClient) Interceptors() []Interceptor {
+	return c.inters.AppStripeInvoiceGeneration
+}
+
+func (c *AppStripeInvoiceGenerationClient) mutate(ctx context.Context, m *AppStripeInvoiceGenerationMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&AppStripeInvoiceGenerationCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&AppStripeInvoiceGenerationUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&AppStripeInvoiceGenerationUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&AppStripeInvoiceGenerationDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("db: unknown AppStripeInvoiceGeneration mutation op: %q", m.Op())
 	}
 }
 
@@ -15886,6 +16061,554 @@ func (c *PlanRateCardClient) mutate(ctx context.Context, m *PlanRateCardMutation
 	}
 }
 
+// RTECreditBalanceClient is a client for the RTECreditBalance schema.
+type RTECreditBalanceClient struct {
+	config
+}
+
+// NewRTECreditBalanceClient returns a client for the RTECreditBalance from the given config.
+func NewRTECreditBalanceClient(c config) *RTECreditBalanceClient {
+	return &RTECreditBalanceClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `rtecreditbalance.Hooks(f(g(h())))`.
+func (c *RTECreditBalanceClient) Use(hooks ...Hook) {
+	c.hooks.RTECreditBalance = append(c.hooks.RTECreditBalance, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `rtecreditbalance.Intercept(f(g(h())))`.
+func (c *RTECreditBalanceClient) Intercept(interceptors ...Interceptor) {
+	c.inters.RTECreditBalance = append(c.inters.RTECreditBalance, interceptors...)
+}
+
+// Create returns a builder for creating a RTECreditBalance entity.
+func (c *RTECreditBalanceClient) Create() *RTECreditBalanceCreate {
+	mutation := newRTECreditBalanceMutation(c.config, OpCreate)
+	return &RTECreditBalanceCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of RTECreditBalance entities.
+func (c *RTECreditBalanceClient) CreateBulk(builders ...*RTECreditBalanceCreate) *RTECreditBalanceCreateBulk {
+	return &RTECreditBalanceCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *RTECreditBalanceClient) MapCreateBulk(slice any, setFunc func(*RTECreditBalanceCreate, int)) *RTECreditBalanceCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &RTECreditBalanceCreateBulk{err: fmt.Errorf("calling to RTECreditBalanceClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*RTECreditBalanceCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &RTECreditBalanceCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for RTECreditBalance.
+func (c *RTECreditBalanceClient) Update() *RTECreditBalanceUpdate {
+	mutation := newRTECreditBalanceMutation(c.config, OpUpdate)
+	return &RTECreditBalanceUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *RTECreditBalanceClient) UpdateOne(_m *RTECreditBalance) *RTECreditBalanceUpdateOne {
+	mutation := newRTECreditBalanceMutation(c.config, OpUpdateOne, withRTECreditBalance(_m))
+	return &RTECreditBalanceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *RTECreditBalanceClient) UpdateOneID(id int) *RTECreditBalanceUpdateOne {
+	mutation := newRTECreditBalanceMutation(c.config, OpUpdateOne, withRTECreditBalanceID(id))
+	return &RTECreditBalanceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for RTECreditBalance.
+func (c *RTECreditBalanceClient) Delete() *RTECreditBalanceDelete {
+	mutation := newRTECreditBalanceMutation(c.config, OpDelete)
+	return &RTECreditBalanceDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *RTECreditBalanceClient) DeleteOne(_m *RTECreditBalance) *RTECreditBalanceDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *RTECreditBalanceClient) DeleteOneID(id int) *RTECreditBalanceDeleteOne {
+	builder := c.Delete().Where(rtecreditbalance.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &RTECreditBalanceDeleteOne{builder}
+}
+
+// Query returns a query builder for RTECreditBalance.
+func (c *RTECreditBalanceClient) Query() *RTECreditBalanceQuery {
+	return &RTECreditBalanceQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeRTECreditBalance},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a RTECreditBalance entity by its id.
+func (c *RTECreditBalanceClient) Get(ctx context.Context, id int) (*RTECreditBalance, error) {
+	return c.Query().Where(rtecreditbalance.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *RTECreditBalanceClient) GetX(ctx context.Context, id int) *RTECreditBalance {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *RTECreditBalanceClient) Hooks() []Hook {
+	return c.hooks.RTECreditBalance
+}
+
+// Interceptors returns the client interceptors.
+func (c *RTECreditBalanceClient) Interceptors() []Interceptor {
+	return c.inters.RTECreditBalance
+}
+
+func (c *RTECreditBalanceClient) mutate(ctx context.Context, m *RTECreditBalanceMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&RTECreditBalanceCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&RTECreditBalanceUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&RTECreditBalanceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&RTECreditBalanceDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("db: unknown RTECreditBalance mutation op: %q", m.Op())
+	}
+}
+
+// RTEDemandClient is a client for the RTEDemand schema.
+type RTEDemandClient struct {
+	config
+}
+
+// NewRTEDemandClient returns a client for the RTEDemand from the given config.
+func NewRTEDemandClient(c config) *RTEDemandClient {
+	return &RTEDemandClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `rtedemand.Hooks(f(g(h())))`.
+func (c *RTEDemandClient) Use(hooks ...Hook) {
+	c.hooks.RTEDemand = append(c.hooks.RTEDemand, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `rtedemand.Intercept(f(g(h())))`.
+func (c *RTEDemandClient) Intercept(interceptors ...Interceptor) {
+	c.inters.RTEDemand = append(c.inters.RTEDemand, interceptors...)
+}
+
+// Create returns a builder for creating a RTEDemand entity.
+func (c *RTEDemandClient) Create() *RTEDemandCreate {
+	mutation := newRTEDemandMutation(c.config, OpCreate)
+	return &RTEDemandCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of RTEDemand entities.
+func (c *RTEDemandClient) CreateBulk(builders ...*RTEDemandCreate) *RTEDemandCreateBulk {
+	return &RTEDemandCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *RTEDemandClient) MapCreateBulk(slice any, setFunc func(*RTEDemandCreate, int)) *RTEDemandCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &RTEDemandCreateBulk{err: fmt.Errorf("calling to RTEDemandClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*RTEDemandCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &RTEDemandCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for RTEDemand.
+func (c *RTEDemandClient) Update() *RTEDemandUpdate {
+	mutation := newRTEDemandMutation(c.config, OpUpdate)
+	return &RTEDemandUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *RTEDemandClient) UpdateOne(_m *RTEDemand) *RTEDemandUpdateOne {
+	mutation := newRTEDemandMutation(c.config, OpUpdateOne, withRTEDemand(_m))
+	return &RTEDemandUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *RTEDemandClient) UpdateOneID(id int) *RTEDemandUpdateOne {
+	mutation := newRTEDemandMutation(c.config, OpUpdateOne, withRTEDemandID(id))
+	return &RTEDemandUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for RTEDemand.
+func (c *RTEDemandClient) Delete() *RTEDemandDelete {
+	mutation := newRTEDemandMutation(c.config, OpDelete)
+	return &RTEDemandDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *RTEDemandClient) DeleteOne(_m *RTEDemand) *RTEDemandDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *RTEDemandClient) DeleteOneID(id int) *RTEDemandDeleteOne {
+	builder := c.Delete().Where(rtedemand.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &RTEDemandDeleteOne{builder}
+}
+
+// Query returns a query builder for RTEDemand.
+func (c *RTEDemandClient) Query() *RTEDemandQuery {
+	return &RTEDemandQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeRTEDemand},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a RTEDemand entity by its id.
+func (c *RTEDemandClient) Get(ctx context.Context, id int) (*RTEDemand, error) {
+	return c.Query().Where(rtedemand.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *RTEDemandClient) GetX(ctx context.Context, id int) *RTEDemand {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *RTEDemandClient) Hooks() []Hook {
+	return c.hooks.RTEDemand
+}
+
+// Interceptors returns the client interceptors.
+func (c *RTEDemandClient) Interceptors() []Interceptor {
+	return c.inters.RTEDemand
+}
+
+func (c *RTEDemandClient) mutate(ctx context.Context, m *RTEDemandMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&RTEDemandCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&RTEDemandUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&RTEDemandUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&RTEDemandDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("db: unknown RTEDemand mutation op: %q", m.Op())
+	}
+}
+
+// RTEDemandLockClient is a client for the RTEDemandLock schema.
+type RTEDemandLockClient struct {
+	config
+}
+
+// NewRTEDemandLockClient returns a client for the RTEDemandLock from the given config.
+func NewRTEDemandLockClient(c config) *RTEDemandLockClient {
+	return &RTEDemandLockClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `rtedemandlock.Hooks(f(g(h())))`.
+func (c *RTEDemandLockClient) Use(hooks ...Hook) {
+	c.hooks.RTEDemandLock = append(c.hooks.RTEDemandLock, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `rtedemandlock.Intercept(f(g(h())))`.
+func (c *RTEDemandLockClient) Intercept(interceptors ...Interceptor) {
+	c.inters.RTEDemandLock = append(c.inters.RTEDemandLock, interceptors...)
+}
+
+// Create returns a builder for creating a RTEDemandLock entity.
+func (c *RTEDemandLockClient) Create() *RTEDemandLockCreate {
+	mutation := newRTEDemandLockMutation(c.config, OpCreate)
+	return &RTEDemandLockCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of RTEDemandLock entities.
+func (c *RTEDemandLockClient) CreateBulk(builders ...*RTEDemandLockCreate) *RTEDemandLockCreateBulk {
+	return &RTEDemandLockCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *RTEDemandLockClient) MapCreateBulk(slice any, setFunc func(*RTEDemandLockCreate, int)) *RTEDemandLockCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &RTEDemandLockCreateBulk{err: fmt.Errorf("calling to RTEDemandLockClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*RTEDemandLockCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &RTEDemandLockCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for RTEDemandLock.
+func (c *RTEDemandLockClient) Update() *RTEDemandLockUpdate {
+	mutation := newRTEDemandLockMutation(c.config, OpUpdate)
+	return &RTEDemandLockUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *RTEDemandLockClient) UpdateOne(_m *RTEDemandLock) *RTEDemandLockUpdateOne {
+	mutation := newRTEDemandLockMutation(c.config, OpUpdateOne, withRTEDemandLock(_m))
+	return &RTEDemandLockUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *RTEDemandLockClient) UpdateOneID(id int) *RTEDemandLockUpdateOne {
+	mutation := newRTEDemandLockMutation(c.config, OpUpdateOne, withRTEDemandLockID(id))
+	return &RTEDemandLockUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for RTEDemandLock.
+func (c *RTEDemandLockClient) Delete() *RTEDemandLockDelete {
+	mutation := newRTEDemandLockMutation(c.config, OpDelete)
+	return &RTEDemandLockDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *RTEDemandLockClient) DeleteOne(_m *RTEDemandLock) *RTEDemandLockDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *RTEDemandLockClient) DeleteOneID(id int) *RTEDemandLockDeleteOne {
+	builder := c.Delete().Where(rtedemandlock.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &RTEDemandLockDeleteOne{builder}
+}
+
+// Query returns a query builder for RTEDemandLock.
+func (c *RTEDemandLockClient) Query() *RTEDemandLockQuery {
+	return &RTEDemandLockQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeRTEDemandLock},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a RTEDemandLock entity by its id.
+func (c *RTEDemandLockClient) Get(ctx context.Context, id int) (*RTEDemandLock, error) {
+	return c.Query().Where(rtedemandlock.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *RTEDemandLockClient) GetX(ctx context.Context, id int) *RTEDemandLock {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryDemand queries the demand edge of a RTEDemandLock.
+func (c *RTEDemandLockClient) QueryDemand(_m *RTEDemandLock) *RTEDemandQuery {
+	query := (&RTEDemandClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(rtedemandlock.Table, rtedemandlock.FieldID, id),
+			sqlgraph.To(rtedemand.Table, rtedemand.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, false, rtedemandlock.DemandTable, rtedemandlock.DemandColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *RTEDemandLockClient) Hooks() []Hook {
+	return c.hooks.RTEDemandLock
+}
+
+// Interceptors returns the client interceptors.
+func (c *RTEDemandLockClient) Interceptors() []Interceptor {
+	return c.inters.RTEDemandLock
+}
+
+func (c *RTEDemandLockClient) mutate(ctx context.Context, m *RTEDemandLockMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&RTEDemandLockCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&RTEDemandLockUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&RTEDemandLockUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&RTEDemandLockDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("db: unknown RTEDemandLock mutation op: %q", m.Op())
+	}
+}
+
+// RTEMeteredEntitlementBalanceClient is a client for the RTEMeteredEntitlementBalance schema.
+type RTEMeteredEntitlementBalanceClient struct {
+	config
+}
+
+// NewRTEMeteredEntitlementBalanceClient returns a client for the RTEMeteredEntitlementBalance from the given config.
+func NewRTEMeteredEntitlementBalanceClient(c config) *RTEMeteredEntitlementBalanceClient {
+	return &RTEMeteredEntitlementBalanceClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `rtemeteredentitlementbalance.Hooks(f(g(h())))`.
+func (c *RTEMeteredEntitlementBalanceClient) Use(hooks ...Hook) {
+	c.hooks.RTEMeteredEntitlementBalance = append(c.hooks.RTEMeteredEntitlementBalance, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `rtemeteredentitlementbalance.Intercept(f(g(h())))`.
+func (c *RTEMeteredEntitlementBalanceClient) Intercept(interceptors ...Interceptor) {
+	c.inters.RTEMeteredEntitlementBalance = append(c.inters.RTEMeteredEntitlementBalance, interceptors...)
+}
+
+// Create returns a builder for creating a RTEMeteredEntitlementBalance entity.
+func (c *RTEMeteredEntitlementBalanceClient) Create() *RTEMeteredEntitlementBalanceCreate {
+	mutation := newRTEMeteredEntitlementBalanceMutation(c.config, OpCreate)
+	return &RTEMeteredEntitlementBalanceCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of RTEMeteredEntitlementBalance entities.
+func (c *RTEMeteredEntitlementBalanceClient) CreateBulk(builders ...*RTEMeteredEntitlementBalanceCreate) *RTEMeteredEntitlementBalanceCreateBulk {
+	return &RTEMeteredEntitlementBalanceCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *RTEMeteredEntitlementBalanceClient) MapCreateBulk(slice any, setFunc func(*RTEMeteredEntitlementBalanceCreate, int)) *RTEMeteredEntitlementBalanceCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &RTEMeteredEntitlementBalanceCreateBulk{err: fmt.Errorf("calling to RTEMeteredEntitlementBalanceClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*RTEMeteredEntitlementBalanceCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &RTEMeteredEntitlementBalanceCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for RTEMeteredEntitlementBalance.
+func (c *RTEMeteredEntitlementBalanceClient) Update() *RTEMeteredEntitlementBalanceUpdate {
+	mutation := newRTEMeteredEntitlementBalanceMutation(c.config, OpUpdate)
+	return &RTEMeteredEntitlementBalanceUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *RTEMeteredEntitlementBalanceClient) UpdateOne(_m *RTEMeteredEntitlementBalance) *RTEMeteredEntitlementBalanceUpdateOne {
+	mutation := newRTEMeteredEntitlementBalanceMutation(c.config, OpUpdateOne, withRTEMeteredEntitlementBalance(_m))
+	return &RTEMeteredEntitlementBalanceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *RTEMeteredEntitlementBalanceClient) UpdateOneID(id int) *RTEMeteredEntitlementBalanceUpdateOne {
+	mutation := newRTEMeteredEntitlementBalanceMutation(c.config, OpUpdateOne, withRTEMeteredEntitlementBalanceID(id))
+	return &RTEMeteredEntitlementBalanceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for RTEMeteredEntitlementBalance.
+func (c *RTEMeteredEntitlementBalanceClient) Delete() *RTEMeteredEntitlementBalanceDelete {
+	mutation := newRTEMeteredEntitlementBalanceMutation(c.config, OpDelete)
+	return &RTEMeteredEntitlementBalanceDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *RTEMeteredEntitlementBalanceClient) DeleteOne(_m *RTEMeteredEntitlementBalance) *RTEMeteredEntitlementBalanceDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *RTEMeteredEntitlementBalanceClient) DeleteOneID(id int) *RTEMeteredEntitlementBalanceDeleteOne {
+	builder := c.Delete().Where(rtemeteredentitlementbalance.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &RTEMeteredEntitlementBalanceDeleteOne{builder}
+}
+
+// Query returns a query builder for RTEMeteredEntitlementBalance.
+func (c *RTEMeteredEntitlementBalanceClient) Query() *RTEMeteredEntitlementBalanceQuery {
+	return &RTEMeteredEntitlementBalanceQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeRTEMeteredEntitlementBalance},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a RTEMeteredEntitlementBalance entity by its id.
+func (c *RTEMeteredEntitlementBalanceClient) Get(ctx context.Context, id int) (*RTEMeteredEntitlementBalance, error) {
+	return c.Query().Where(rtemeteredentitlementbalance.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *RTEMeteredEntitlementBalanceClient) GetX(ctx context.Context, id int) *RTEMeteredEntitlementBalance {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *RTEMeteredEntitlementBalanceClient) Hooks() []Hook {
+	return c.hooks.RTEMeteredEntitlementBalance
+}
+
+// Interceptors returns the client interceptors.
+func (c *RTEMeteredEntitlementBalanceClient) Interceptors() []Interceptor {
+	return c.inters.RTEMeteredEntitlementBalance
+}
+
+func (c *RTEMeteredEntitlementBalanceClient) mutate(ctx context.Context, m *RTEMeteredEntitlementBalanceMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&RTEMeteredEntitlementBalanceCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&RTEMeteredEntitlementBalanceUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&RTEMeteredEntitlementBalanceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&RTEMeteredEntitlementBalanceDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("db: unknown RTEMeteredEntitlementBalance mutation op: %q", m.Op())
+	}
+}
+
 // SubjectClient is a client for the Subject schema.
 type SubjectClient struct {
 	config
@@ -16287,15 +17010,15 @@ func (c *SubscriptionClient) QueryAddons(_m *Subscription) *SubscriptionAddonQue
 	return query
 }
 
-// QueryBillingSyncState queries the billing_sync_state edge of a Subscription.
-func (c *SubscriptionClient) QueryBillingSyncState(_m *Subscription) *SubscriptionBillingSyncStateQuery {
-	query := (&SubscriptionBillingSyncStateClient{config: c.config}).Query()
+// QuerySyncState queries the sync_state edge of a Subscription.
+func (c *SubscriptionClient) QuerySyncState(_m *Subscription) *SubscriptionSyncStateQuery {
+	query := (&SubscriptionSyncStateClient{config: c.config}).Query()
 	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
 		id := _m.ID
 		step := sqlgraph.NewStep(
 			sqlgraph.From(subscription.Table, subscription.FieldID, id),
-			sqlgraph.To(subscriptionbillingsyncstate.Table, subscriptionbillingsyncstate.FieldID),
-			sqlgraph.Edge(sqlgraph.O2O, false, subscription.BillingSyncStateTable, subscription.BillingSyncStateColumn),
+			sqlgraph.To(subscriptionsyncstate.Table, subscriptionsyncstate.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, false, subscription.SyncStateTable, subscription.SyncStateColumn),
 		)
 		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
 		return fromV, nil
@@ -16671,155 +17394,6 @@ func (c *SubscriptionAddonQuantityClient) mutate(ctx context.Context, m *Subscri
 		return (&SubscriptionAddonQuantityDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("db: unknown SubscriptionAddonQuantity mutation op: %q", m.Op())
-	}
-}
-
-// SubscriptionBillingSyncStateClient is a client for the SubscriptionBillingSyncState schema.
-type SubscriptionBillingSyncStateClient struct {
-	config
-}
-
-// NewSubscriptionBillingSyncStateClient returns a client for the SubscriptionBillingSyncState from the given config.
-func NewSubscriptionBillingSyncStateClient(c config) *SubscriptionBillingSyncStateClient {
-	return &SubscriptionBillingSyncStateClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `subscriptionbillingsyncstate.Hooks(f(g(h())))`.
-func (c *SubscriptionBillingSyncStateClient) Use(hooks ...Hook) {
-	c.hooks.SubscriptionBillingSyncState = append(c.hooks.SubscriptionBillingSyncState, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `subscriptionbillingsyncstate.Intercept(f(g(h())))`.
-func (c *SubscriptionBillingSyncStateClient) Intercept(interceptors ...Interceptor) {
-	c.inters.SubscriptionBillingSyncState = append(c.inters.SubscriptionBillingSyncState, interceptors...)
-}
-
-// Create returns a builder for creating a SubscriptionBillingSyncState entity.
-func (c *SubscriptionBillingSyncStateClient) Create() *SubscriptionBillingSyncStateCreate {
-	mutation := newSubscriptionBillingSyncStateMutation(c.config, OpCreate)
-	return &SubscriptionBillingSyncStateCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of SubscriptionBillingSyncState entities.
-func (c *SubscriptionBillingSyncStateClient) CreateBulk(builders ...*SubscriptionBillingSyncStateCreate) *SubscriptionBillingSyncStateCreateBulk {
-	return &SubscriptionBillingSyncStateCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *SubscriptionBillingSyncStateClient) MapCreateBulk(slice any, setFunc func(*SubscriptionBillingSyncStateCreate, int)) *SubscriptionBillingSyncStateCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &SubscriptionBillingSyncStateCreateBulk{err: fmt.Errorf("calling to SubscriptionBillingSyncStateClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*SubscriptionBillingSyncStateCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &SubscriptionBillingSyncStateCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for SubscriptionBillingSyncState.
-func (c *SubscriptionBillingSyncStateClient) Update() *SubscriptionBillingSyncStateUpdate {
-	mutation := newSubscriptionBillingSyncStateMutation(c.config, OpUpdate)
-	return &SubscriptionBillingSyncStateUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *SubscriptionBillingSyncStateClient) UpdateOne(_m *SubscriptionBillingSyncState) *SubscriptionBillingSyncStateUpdateOne {
-	mutation := newSubscriptionBillingSyncStateMutation(c.config, OpUpdateOne, withSubscriptionBillingSyncState(_m))
-	return &SubscriptionBillingSyncStateUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *SubscriptionBillingSyncStateClient) UpdateOneID(id string) *SubscriptionBillingSyncStateUpdateOne {
-	mutation := newSubscriptionBillingSyncStateMutation(c.config, OpUpdateOne, withSubscriptionBillingSyncStateID(id))
-	return &SubscriptionBillingSyncStateUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for SubscriptionBillingSyncState.
-func (c *SubscriptionBillingSyncStateClient) Delete() *SubscriptionBillingSyncStateDelete {
-	mutation := newSubscriptionBillingSyncStateMutation(c.config, OpDelete)
-	return &SubscriptionBillingSyncStateDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *SubscriptionBillingSyncStateClient) DeleteOne(_m *SubscriptionBillingSyncState) *SubscriptionBillingSyncStateDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *SubscriptionBillingSyncStateClient) DeleteOneID(id string) *SubscriptionBillingSyncStateDeleteOne {
-	builder := c.Delete().Where(subscriptionbillingsyncstate.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &SubscriptionBillingSyncStateDeleteOne{builder}
-}
-
-// Query returns a query builder for SubscriptionBillingSyncState.
-func (c *SubscriptionBillingSyncStateClient) Query() *SubscriptionBillingSyncStateQuery {
-	return &SubscriptionBillingSyncStateQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeSubscriptionBillingSyncState},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a SubscriptionBillingSyncState entity by its id.
-func (c *SubscriptionBillingSyncStateClient) Get(ctx context.Context, id string) (*SubscriptionBillingSyncState, error) {
-	return c.Query().Where(subscriptionbillingsyncstate.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *SubscriptionBillingSyncStateClient) GetX(ctx context.Context, id string) *SubscriptionBillingSyncState {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// QuerySubscription queries the subscription edge of a SubscriptionBillingSyncState.
-func (c *SubscriptionBillingSyncStateClient) QuerySubscription(_m *SubscriptionBillingSyncState) *SubscriptionQuery {
-	query := (&SubscriptionClient{config: c.config}).Query()
-	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
-		id := _m.ID
-		step := sqlgraph.NewStep(
-			sqlgraph.From(subscriptionbillingsyncstate.Table, subscriptionbillingsyncstate.FieldID, id),
-			sqlgraph.To(subscription.Table, subscription.FieldID),
-			sqlgraph.Edge(sqlgraph.O2O, true, subscriptionbillingsyncstate.SubscriptionTable, subscriptionbillingsyncstate.SubscriptionColumn),
-		)
-		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
-		return fromV, nil
-	}
-	return query
-}
-
-// Hooks returns the client hooks.
-func (c *SubscriptionBillingSyncStateClient) Hooks() []Hook {
-	return c.hooks.SubscriptionBillingSyncState
-}
-
-// Interceptors returns the client interceptors.
-func (c *SubscriptionBillingSyncStateClient) Interceptors() []Interceptor {
-	return c.inters.SubscriptionBillingSyncState
-}
-
-func (c *SubscriptionBillingSyncStateClient) mutate(ctx context.Context, m *SubscriptionBillingSyncStateMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&SubscriptionBillingSyncStateCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&SubscriptionBillingSyncStateUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&SubscriptionBillingSyncStateUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&SubscriptionBillingSyncStateDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("db: unknown SubscriptionBillingSyncState mutation op: %q", m.Op())
 	}
 }
 
@@ -17558,6 +18132,155 @@ func (c *SubscriptionPhaseClient) mutate(ctx context.Context, m *SubscriptionPha
 	}
 }
 
+// SubscriptionSyncStateClient is a client for the SubscriptionSyncState schema.
+type SubscriptionSyncStateClient struct {
+	config
+}
+
+// NewSubscriptionSyncStateClient returns a client for the SubscriptionSyncState from the given config.
+func NewSubscriptionSyncStateClient(c config) *SubscriptionSyncStateClient {
+	return &SubscriptionSyncStateClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `subscriptionsyncstate.Hooks(f(g(h())))`.
+func (c *SubscriptionSyncStateClient) Use(hooks ...Hook) {
+	c.hooks.SubscriptionSyncState = append(c.hooks.SubscriptionSyncState, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `subscriptionsyncstate.Intercept(f(g(h())))`.
+func (c *SubscriptionSyncStateClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SubscriptionSyncState = append(c.inters.SubscriptionSyncState, interceptors...)
+}
+
+// Create returns a builder for creating a SubscriptionSyncState entity.
+func (c *SubscriptionSyncStateClient) Create() *SubscriptionSyncStateCreate {
+	mutation := newSubscriptionSyncStateMutation(c.config, OpCreate)
+	return &SubscriptionSyncStateCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SubscriptionSyncState entities.
+func (c *SubscriptionSyncStateClient) CreateBulk(builders ...*SubscriptionSyncStateCreate) *SubscriptionSyncStateCreateBulk {
+	return &SubscriptionSyncStateCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SubscriptionSyncStateClient) MapCreateBulk(slice any, setFunc func(*SubscriptionSyncStateCreate, int)) *SubscriptionSyncStateCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SubscriptionSyncStateCreateBulk{err: fmt.Errorf("calling to SubscriptionSyncStateClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SubscriptionSyncStateCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SubscriptionSyncStateCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SubscriptionSyncState.
+func (c *SubscriptionSyncStateClient) Update() *SubscriptionSyncStateUpdate {
+	mutation := newSubscriptionSyncStateMutation(c.config, OpUpdate)
+	return &SubscriptionSyncStateUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SubscriptionSyncStateClient) UpdateOne(_m *SubscriptionSyncState) *SubscriptionSyncStateUpdateOne {
+	mutation := newSubscriptionSyncStateMutation(c.config, OpUpdateOne, withSubscriptionSyncState(_m))
+	return &SubscriptionSyncStateUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SubscriptionSyncStateClient) UpdateOneID(id string) *SubscriptionSyncStateUpdateOne {
+	mutation := newSubscriptionSyncStateMutation(c.config, OpUpdateOne, withSubscriptionSyncStateID(id))
+	return &SubscriptionSyncStateUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SubscriptionSyncState.
+func (c *SubscriptionSyncStateClient) Delete() *SubscriptionSyncStateDelete {
+	mutation := newSubscriptionSyncStateMutation(c.config, OpDelete)
+	return &SubscriptionSyncStateDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SubscriptionSyncStateClient) DeleteOne(_m *SubscriptionSyncState) *SubscriptionSyncStateDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SubscriptionSyncStateClient) DeleteOneID(id string) *SubscriptionSyncStateDeleteOne {
+	builder := c.Delete().Where(subscriptionsyncstate.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SubscriptionSyncStateDeleteOne{builder}
+}
+
+// Query returns a query builder for SubscriptionSyncState.
+func (c *SubscriptionSyncStateClient) Query() *SubscriptionSyncStateQuery {
+	return &SubscriptionSyncStateQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSubscriptionSyncState},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SubscriptionSyncState entity by its id.
+func (c *SubscriptionSyncStateClient) Get(ctx context.Context, id string) (*SubscriptionSyncState, error) {
+	return c.Query().Where(subscriptionsyncstate.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SubscriptionSyncStateClient) GetX(ctx context.Context, id string) *SubscriptionSyncState {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QuerySubscription queries the subscription edge of a SubscriptionSyncState.
+func (c *SubscriptionSyncStateClient) QuerySubscription(_m *SubscriptionSyncState) *SubscriptionQuery {
+	query := (&SubscriptionClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(subscriptionsyncstate.Table, subscriptionsyncstate.FieldID, id),
+			sqlgraph.To(subscription.Table, subscription.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, true, subscriptionsyncstate.SubscriptionTable, subscriptionsyncstate.SubscriptionColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *SubscriptionSyncStateClient) Hooks() []Hook {
+	return c.hooks.SubscriptionSyncState
+}
+
+// Interceptors returns the client interceptors.
+func (c *SubscriptionSyncStateClient) Interceptors() []Interceptor {
+	return c.inters.SubscriptionSyncState
+}
+
+func (c *SubscriptionSyncStateClient) mutate(ctx context.Context, m *SubscriptionSyncStateMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SubscriptionSyncStateCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SubscriptionSyncStateUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SubscriptionSyncStateUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SubscriptionSyncStateDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("db: unknown SubscriptionSyncState mutation op: %q", m.Op())
+	}
+}
+
 // TaxCodeClient is a client for the TaxCode schema.
 type TaxCodeClient struct {
 	config
@@ -18068,12 +18791,13 @@ func (c *UsageResetClient) mutate(ctx context.Context, m *UsageResetMutation) (V
 type (
 	hooks struct {
 		Addon, AddonRateCard, App, AppCustomInvoicing, AppCustomInvoicingCustomer,
-		AppCustomer, AppStripe, AppStripeCustomer, BalanceSnapshot,
-		BillingCustomerLock, BillingCustomerOverride, BillingGatheringInvoiceLine,
-		BillingInvoice, BillingInvoiceLine, BillingInvoiceLineUsageDiscount,
-		BillingInvoiceSplitLineGroup, BillingInvoiceUsageBasedLineConfig,
-		BillingInvoiceValidationIssue, BillingInvoiceWriteSchemaLevel, BillingProfile,
-		BillingSequenceNumbers, BillingStandardInvoiceDetailedLine,
+		AppCustomer, AppStripe, AppStripeCustomer, AppStripeInvoiceGeneration,
+		BalanceSnapshot, BillingCustomerLock, BillingCustomerOverride,
+		BillingGatheringInvoiceLine, BillingInvoice, BillingInvoiceLine,
+		BillingInvoiceLineUsageDiscount, BillingInvoiceSplitLineGroup,
+		BillingInvoiceUsageBasedLineConfig, BillingInvoiceValidationIssue,
+		BillingInvoiceWriteSchemaLevel, BillingProfile, BillingSequenceNumbers,
+		BillingStandardInvoiceDetailedLine,
 		BillingStandardInvoiceDetailedLineAmountDiscount, BillingWorkflowConfig,
 		Charge, ChargeCreditPurchase, ChargeCreditPurchaseCostBasis,
 		ChargeCreditPurchaseCreditGrant, ChargeCreditPurchaseExternalPayment,
@@ -18091,19 +18815,21 @@ type (
 		LedgerCustomerAccount, LedgerEntry, LedgerSubAccount, LedgerSubAccountRoute,
 		LedgerTransaction, LedgerTransactionGroup, Meter, NotificationChannel,
 		NotificationEvent, NotificationEventDeliveryStatus, NotificationRule,
-		OrganizationDefaultTaxCodes, Plan, PlanAddon, PlanPhase, PlanRateCard, Subject,
-		Subscription, SubscriptionAddon, SubscriptionAddonQuantity,
-		SubscriptionBillingSyncState, SubscriptionCostBasisPin, SubscriptionItem,
-		SubscriptionPhase, TaxCode, UsageReset []ent.Hook
+		OrganizationDefaultTaxCodes, Plan, PlanAddon, PlanPhase, PlanRateCard,
+		RTECreditBalance, RTEDemand, RTEDemandLock, RTEMeteredEntitlementBalance,
+		Subject, Subscription, SubscriptionAddon, SubscriptionAddonQuantity,
+		SubscriptionCostBasisPin, SubscriptionItem, SubscriptionPhase,
+		SubscriptionSyncState, TaxCode, UsageReset []ent.Hook
 	}
 	inters struct {
 		Addon, AddonRateCard, App, AppCustomInvoicing, AppCustomInvoicingCustomer,
-		AppCustomer, AppStripe, AppStripeCustomer, BalanceSnapshot,
-		BillingCustomerLock, BillingCustomerOverride, BillingGatheringInvoiceLine,
-		BillingInvoice, BillingInvoiceLine, BillingInvoiceLineUsageDiscount,
-		BillingInvoiceSplitLineGroup, BillingInvoiceUsageBasedLineConfig,
-		BillingInvoiceValidationIssue, BillingInvoiceWriteSchemaLevel, BillingProfile,
-		BillingSequenceNumbers, BillingStandardInvoiceDetailedLine,
+		AppCustomer, AppStripe, AppStripeCustomer, AppStripeInvoiceGeneration,
+		BalanceSnapshot, BillingCustomerLock, BillingCustomerOverride,
+		BillingGatheringInvoiceLine, BillingInvoice, BillingInvoiceLine,
+		BillingInvoiceLineUsageDiscount, BillingInvoiceSplitLineGroup,
+		BillingInvoiceUsageBasedLineConfig, BillingInvoiceValidationIssue,
+		BillingInvoiceWriteSchemaLevel, BillingProfile, BillingSequenceNumbers,
+		BillingStandardInvoiceDetailedLine,
 		BillingStandardInvoiceDetailedLineAmountDiscount, BillingWorkflowConfig,
 		Charge, ChargeCreditPurchase, ChargeCreditPurchaseCostBasis,
 		ChargeCreditPurchaseCreditGrant, ChargeCreditPurchaseExternalPayment,
@@ -18122,10 +18848,10 @@ type (
 		LedgerSubAccountRoute, LedgerTransaction, LedgerTransactionGroup, Meter,
 		NotificationChannel, NotificationEvent, NotificationEventDeliveryStatus,
 		NotificationRule, OrganizationDefaultTaxCodes, Plan, PlanAddon, PlanPhase,
-		PlanRateCard, Subject, Subscription, SubscriptionAddon,
-		SubscriptionAddonQuantity, SubscriptionBillingSyncState,
-		SubscriptionCostBasisPin, SubscriptionItem, SubscriptionPhase, TaxCode,
-		UsageReset []ent.Interceptor
+		PlanRateCard, RTECreditBalance, RTEDemand, RTEDemandLock,
+		RTEMeteredEntitlementBalance, Subject, Subscription, SubscriptionAddon,
+		SubscriptionAddonQuantity, SubscriptionCostBasisPin, SubscriptionItem,
+		SubscriptionPhase, SubscriptionSyncState, TaxCode, UsageReset []ent.Interceptor
 	}
 )
 

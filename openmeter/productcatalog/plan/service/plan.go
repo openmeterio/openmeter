@@ -29,54 +29,6 @@ func (s service) ListPlans(ctx context.Context, params plan.ListPlansInput) (pag
 	return fn(ctx)
 }
 
-// resolveTaxCodes ensures that each RateCard with a Stripe tax code in its TaxConfig
-// has a corresponding TaxCode entity in the namespace. If no matching TaxCode exists,
-// one is created. The RateCard's TaxConfig.TaxCodeID is then populated.
-func (s service) resolveTaxCodes(ctx context.Context, namespace string, rateCards *productcatalog.RateCards) error {
-	if rateCards == nil || len(*rateCards) == 0 {
-		return nil
-	}
-
-	for _, rc := range *rateCards {
-		meta := rc.AsMeta()
-		if meta.TaxConfig == nil {
-			continue
-		}
-
-		if err := productcatalog.ResolveTaxConfig(ctx, s.taxCode, namespace, meta.TaxConfig); err != nil {
-			return err
-		}
-
-		var rcNew productcatalog.RateCard
-
-		switch rc.Type() {
-		case productcatalog.FlatFeeRateCardType:
-			rcNew = &productcatalog.FlatFeeRateCard{
-				RateCardMeta:   meta,
-				BillingCadence: rc.GetBillingCadence(),
-			}
-		case productcatalog.UsageBasedRateCardType:
-			bc := rc.GetBillingCadence()
-			if bc == nil {
-				return fmt.Errorf("billing cadence is required for usage-based rate card")
-			}
-
-			rcNew = &productcatalog.UsageBasedRateCard{
-				RateCardMeta:   meta,
-				BillingCadence: *bc,
-			}
-		default:
-			return fmt.Errorf("unsupported RateCard type: %s", rc.Type())
-		}
-
-		if err := rc.Merge(rcNew); err != nil {
-			return fmt.Errorf("failed to merge RateCard: %w", err)
-		}
-	}
-
-	return nil
-}
-
 func (s service) CreatePlan(ctx context.Context, params plan.CreatePlanInput) (*plan.Plan, error) {
 	fn := func(ctx context.Context) (*plan.Plan, error) {
 		if err := params.Validate(); err != nil {
@@ -141,8 +93,17 @@ func (s service) CreatePlan(ctx context.Context, params plan.CreatePlanInput) (*
 							params.Key, params.Phases[idx].Key, err))
 				}
 
-				if err = s.resolveTaxCodes(ctx, params.Namespace, &params.Phases[idx].RateCards); err != nil {
-					return nil, fmt.Errorf("failed to resolve TaxCodes for RateCards in PlanPhase: %w", err)
+				if err = productcatalog.ValidateRateCardTaxCodes(ctx, s.taxCodeResolver, params.Namespace, params.Phases[idx].RateCards); err != nil {
+					err = fmt.Errorf("invalid tax codes for ratecards in plan phase [plan.key=%s plan.phase.key=%s]: %w",
+						params.Key, params.Phases[idx].Key, err)
+
+					// Only prefix validation errors with the phase: a field prefix turns any error into a
+					// validation issue, so a failed lookup would become a 400 carrying the DB error text.
+					if models.IsGenericValidationError(err) {
+						err = models.ErrorWithFieldPrefix(phaseFieldSelector, err)
+					}
+
+					return nil, err
 				}
 			}
 		}
@@ -331,6 +292,9 @@ func (s service) UpdatePlan(ctx context.Context, params plan.UpdatePlanInput) (*
 		params.EffectivePeriod = productcatalog.EffectivePeriod{}
 
 		if params.Phases != nil && len(*params.Phases) > 0 {
+			// Tax Codes the stored plan already holds are inherited, so a deleted one can stay.
+			allowDeleted := pp.TaxCodeIDs()
+
 			for idx := range *params.Phases {
 				phaseFieldSelector := models.NewFieldSelectorGroup(
 					models.NewFieldSelector("phases").
@@ -345,8 +309,19 @@ func (s service) UpdatePlan(ctx context.Context, params plan.UpdatePlanInput) (*
 							params.ID, (*params.Phases)[idx].Key, err))
 				}
 
-				if err := s.resolveTaxCodes(ctx, params.Namespace, &(*params.Phases)[idx].RateCards); err != nil {
-					return nil, fmt.Errorf("failed to resolve TaxCodes for RateCards in PlanPhase: %w", err)
+				// Scheduled plans are checked once below by the publish gate.
+				if planStatus == productcatalog.PlanStatusDraft {
+					if err := productcatalog.ValidateRateCardTaxCodes(ctx, s.taxCodeResolver, params.Namespace, (*params.Phases)[idx].RateCards, allowDeleted...); err != nil {
+						err = fmt.Errorf("invalid tax codes for ratecards in plan phase [plan.id=%s plan.phase.key=%s]: %w",
+							params.ID, (*params.Phases)[idx].Key, err)
+
+						// Same as in CreatePlan: lookup failures must not be prefixed, or they become a 400.
+						if models.IsGenericValidationError(err) {
+							err = models.ErrorWithFieldPrefix(phaseFieldSelector, err)
+						}
+
+						return nil, err
+					}
 				}
 			}
 
@@ -363,6 +338,25 @@ func (s service) UpdatePlan(ctx context.Context, params plan.UpdatePlanInput) (*
 		// become stable currency identities.
 		if err = params.ValidateWithPlan(pp); err != nil {
 			return nil, fmt.Errorf("invalid Plan update: %w", err)
+		}
+
+		// A scheduled plan must stay publishable, so run the publish tax gate on the plan the
+		// update would store: it rejects a deleted reference the stored version holds as well as
+		// one the update brings in, while still letting the update fix it by replacing the code.
+		// Not via ValidateWith: it would turn a failed lookup into a 400.
+		if planStatus == productcatalog.PlanStatusScheduled {
+			candidate := pp
+			if params.Phases != nil {
+				candidate.Phases = *params.Phases
+			}
+
+			if err = productcatalog.ValidatePlanWithTaxCodes(ctx, s.taxCodeResolver, params.Namespace)(candidate); err != nil {
+				if !models.IsGenericValidationError(err) {
+					return nil, fmt.Errorf("failed to validate tax codes of Plan update: %w", err)
+				}
+
+				return nil, fmt.Errorf("invalid Plan update: %w", err)
+			}
 		}
 
 		currencyCandidate := pp
@@ -515,6 +509,19 @@ func (s service) PublishPlan(ctx context.Context, params plan.PublishPlanInput) 
 			productcatalog.ValidatePlanWithFeatures(ctx, s.featureResolver.WithNamespace(params.Namespace)),
 		)
 		if err != nil {
+			errs = append(errs, fmt.Errorf("invalid plan [id=%s key=%s version=%d]: %w",
+				p.ID, p.Key, p.Version, err),
+			)
+		}
+
+		// Publishing is the gate for inherited deleted Tax Code references.
+		// Not via ValidateWith: it would turn a failed lookup into a 400.
+		if err = productcatalog.ValidatePlanWithTaxCodes(ctx, s.taxCodeResolver, params.Namespace)(pp); err != nil {
+			if !models.IsGenericValidationError(err) {
+				return nil, fmt.Errorf("failed to validate tax codes of plan [id=%s key=%s version=%d]: %w",
+					p.ID, p.Key, p.Version, err)
+			}
+
 			errs = append(errs, fmt.Errorf("invalid plan [id=%s key=%s version=%d]: %w",
 				p.ID, p.Key, p.Version, err),
 			)

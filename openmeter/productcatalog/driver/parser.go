@@ -7,44 +7,20 @@ import (
 	"github.com/alpacahq/alpacadecimal"
 	"github.com/samber/lo"
 
-	"github.com/openmeterio/openmeter/api"
+	apiv1models "github.com/openmeterio/openmeter/api/models"
 	"github.com/openmeterio/openmeter/openmeter/apiconverter"
 	"github.com/openmeterio/openmeter/openmeter/llmcost"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/feature"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog/feature/apiconvert"
 	"github.com/openmeterio/openmeter/pkg/convert"
 	"github.com/openmeterio/openmeter/pkg/filter"
 )
 
-func MapFeatureToResponse(f feature.Feature) (api.Feature, error) {
-	meterGroupByFilters := feature.ConvertMeterGroupByFiltersToMapString(f.MeterGroupByFilters)
-
-	resp := api.Feature{
-		CreatedAt:                   f.CreatedAt,
-		DeletedAt:                   nil,
-		UpdatedAt:                   f.UpdatedAt,
-		Id:                          f.ID,
-		Key:                         f.Key,
-		Metadata:                    convert.MapToPointer(f.Metadata),
-		Name:                        f.Name,
-		ArchivedAt:                  f.ArchivedAt,
-		MeterGroupByFilters:         convert.MapToPointer(meterGroupByFilters),
-		AdvancedMeterGroupByFilters: convert.MapToPointer(apiconverter.ConvertStringMapToAPIPtr(f.MeterGroupByFilters)),
-		MeterSlug:                   f.MeterSlug,
-	}
-
-	if f.UnitCost != nil {
-		apiUnitCost, err := domainUnitCostToAPI(f.UnitCost)
-		if err != nil {
-			return api.Feature{}, fmt.Errorf("failed to convert unit cost: %w", err)
-		}
-
-		resp.UnitCost = &apiUnitCost
-	}
-
-	return resp, nil
+func MapFeatureToResponse(f feature.Feature) (apiv1models.Feature, error) {
+	return apiconvert.ToAPIFeature(f)
 }
 
-func MapFeatureCreateInputsRequest(namespace string, f api.FeatureCreateInputs, meterID *string) (feature.CreateFeatureInputs, error) {
+func MapFeatureCreateInputsRequest(namespace string, f apiv1models.FeatureCreateInputs, meterID *string) (feature.CreateFeatureInputs, error) {
 	// if advancedMeterGroupByFilters is set, use it
 	// otherwise, use legacy meterGroupByFilters
 	meterGroupByFilters := lo.FromPtrOr(apiconverter.ConvertStringMapPtr(f.AdvancedMeterGroupByFilters), map[string]filter.FilterString{})
@@ -73,53 +49,7 @@ func MapFeatureCreateInputsRequest(namespace string, f api.FeatureCreateInputs, 
 	return inputs, nil
 }
 
-func domainUnitCostToAPI(u *feature.UnitCost) (api.FeatureUnitCost, error) {
-	var out api.FeatureUnitCost
-
-	switch u.Type {
-	case feature.UnitCostTypeManual:
-		if err := out.FromFeatureManualUnitCost(api.FeatureManualUnitCost{
-			Amount: u.Manual.Amount.String(),
-		}); err != nil {
-			return out, fmt.Errorf("failed to convert manual unit cost: %w", err)
-		}
-	case feature.UnitCostTypeLLM:
-		llmCost := api.FeatureLLMUnitCost{}
-		if u.LLM.ProviderProperty != "" {
-			llmCost.ProviderProperty = lo.ToPtr(u.LLM.ProviderProperty)
-		}
-
-		if u.LLM.Provider != "" {
-			llmCost.Provider = lo.ToPtr(u.LLM.Provider)
-		}
-
-		if u.LLM.ModelProperty != "" {
-			llmCost.ModelProperty = lo.ToPtr(u.LLM.ModelProperty)
-		}
-
-		if u.LLM.Model != "" {
-			llmCost.Model = lo.ToPtr(u.LLM.Model)
-		}
-
-		if u.LLM.TokenTypeProperty != "" {
-			llmCost.TokenTypeProperty = lo.ToPtr(u.LLM.TokenTypeProperty)
-		}
-
-		if u.LLM.TokenType != "" {
-			llmCost.TokenType = lo.ToPtr(u.LLM.TokenType)
-		}
-
-		if err := out.FromFeatureLLMUnitCost(llmCost); err != nil {
-			return out, fmt.Errorf("failed to convert LLM unit cost: %w", err)
-		}
-	default:
-		return out, fmt.Errorf("unknown unit cost type: %s", u.Type)
-	}
-
-	return out, nil
-}
-
-func apiUnitCostToDomain(u *api.FeatureUnitCost) (*feature.UnitCost, error) {
+func apiUnitCostToDomain(u *apiv1models.FeatureUnitCost) (*feature.UnitCost, error) {
 	discriminator, err := u.Discriminator()
 	if err != nil {
 		return nil, fmt.Errorf("failed to determine unit cost type: %w", err)
@@ -222,7 +152,7 @@ func extractEqFilterValue(filters feature.MeterGroupByFilters, key string) strin
 }
 
 // enrichFeatureResponseWithPricing adds resolved LLM pricing to the feature API response.
-func enrichFeatureResponseWithPricing(resp *api.Feature, pricing *llmcost.ModelPricing) {
+func enrichFeatureResponseWithPricing(resp *apiv1models.Feature, pricing *llmcost.ModelPricing) {
 	if resp.UnitCost == nil || pricing == nil {
 		return
 	}
@@ -232,7 +162,7 @@ func enrichFeatureResponseWithPricing(resp *api.Feature, pricing *llmcost.ModelP
 		return
 	}
 
-	apiPricing := api.FeatureLLMUnitCostPricing{
+	apiPricing := apiv1models.FeatureLLMUnitCostPricing{
 		InputPerToken:  pricing.InputPerToken.String(),
 		OutputPerToken: pricing.OutputPerToken.String(),
 	}

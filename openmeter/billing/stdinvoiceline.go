@@ -299,6 +299,7 @@ func (i standardInvoiceLineGenericWrapper) WithTargetState(target GenericInvoice
 	merged.UpdatedAt = i.UpdatedAt
 	merged.DeletedAt = i.DeletedAt
 	merged.InvoiceID = i.InvoiceID
+	merged.ExternalIDs = i.ExternalIDs
 	merged.DBState = i.DBState
 	merged.DetailedLines = i.DetailedLinesWithIDReuse(merged.DetailedLines)
 
@@ -307,6 +308,29 @@ func (i standardInvoiceLineGenericWrapper) WithTargetState(target GenericInvoice
 
 func (i standardInvoiceLineGenericWrapper) AsGenericInvoiceLine() GenericInvoiceLine {
 	return &i
+}
+
+type StandardLineWithInvoiceHeader struct {
+	Line    *StandardLine
+	Invoice StandardInvoice
+}
+
+func (l StandardLineWithInvoiceHeader) Validate() error {
+	if l.Line == nil {
+		return errors.New("line is required")
+	}
+
+	if err := l.Line.Validate(); err != nil {
+		return fmt.Errorf("line: %w", err)
+	}
+
+	// This transport only carries the parent invoice entity as a header object,
+	// so we validate invoice identity here instead of requiring a fully fetched invoice aggregate.
+	if l.Invoice.ID == "" {
+		return errors.New("invoice id is required")
+	}
+
+	return nil
 }
 
 type StandardLine struct {
@@ -914,6 +938,9 @@ func (c StandardLine) DetailedLinesWithIDReuse(l DetailedLines) DetailedLines {
 			// don't trigger an update in vain
 			newChild.CreatedAt = existing.CreatedAt
 			newChild.UpdatedAt = existing.UpdatedAt
+
+			// The reused row is still the same object in the invoicing app
+			newChild.ExternalIDs = existing.ExternalIDs
 
 			discountsWithIDReuse := newChild.AmountDiscounts.ReuseIDsFrom(existing.AmountDiscounts)
 			newChild.AmountDiscounts = discountsWithIDReuse

@@ -8,10 +8,13 @@ import (
 
 	"github.com/samber/lo"
 
-	"github.com/openmeterio/openmeter/api"
+	apiv1models "github.com/openmeterio/openmeter/api/models"
 	"github.com/openmeterio/openmeter/openmeter/billing"
+	billingconvert "github.com/openmeterio/openmeter/openmeter/billing/apiconvert"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	customerhttpdriver "github.com/openmeterio/openmeter/openmeter/customer/httpdriver"
+	"github.com/openmeterio/openmeter/openmeter/taxcode"
+	"github.com/openmeterio/openmeter/pkg/defaultx"
 	"github.com/openmeterio/openmeter/pkg/framework/commonhttp"
 	"github.com/openmeterio/openmeter/pkg/framework/transport/httptransport"
 	"github.com/openmeterio/openmeter/pkg/models"
@@ -21,8 +24,8 @@ import (
 
 type (
 	ListCustomerOverridesRequest  = billing.ListCustomerBillingProfilesInput
-	ListCustomerOverridesResponse = api.BillingProfileCustomerOverrideWithDetailsPaginatedResponse
-	ListCustomerOverridesParams   = api.ListBillingProfileCustomerOverridesParams
+	ListCustomerOverridesResponse = apiv1models.BillingProfileCustomerOverrideWithDetailsPaginatedResponse
+	ListCustomerOverridesParams   = apiv1models.ListBillingProfileCustomerOverridesParams
 	ListCustomerOverridesHandler  httptransport.HandlerWithArgs[ListCustomerOverridesRequest, ListCustomerOverridesResponse, ListCustomerOverridesParams]
 )
 
@@ -39,7 +42,7 @@ func (h *handler) ListCustomerOverrides() ListCustomerOverridesHandler {
 				return ListCustomerOverridesRequest{}, err
 			}
 
-			return ListCustomerOverridesRequest{
+			req := ListCustomerOverridesRequest{
 				Namespace:                     ns,
 				BillingProfiles:               lo.FromPtr(input.BillingProfile),
 				IncludeAllCustomers:           lo.FromPtr(input.IncludeAllCustomers),
@@ -50,14 +53,24 @@ func (h *handler) ListCustomerOverrides() ListCustomerOverridesHandler {
 				CustomerPrimaryEmail:          lo.FromPtr(input.CustomerPrimaryEmail),
 
 				Expand:  expand,
-				OrderBy: billing.CustomerBillingProfileOrderBy(lo.FromPtrOr(input.OrderBy, api.BillingProfileCustomerOverrideOrderByOrderingOrderBy(billing.DefaultCustomerBillingProfileOrderBy))),
-				Order:   sortx.Order(lo.FromPtrOr(input.Order, api.SortOrderDESC)),
+				OrderBy: billing.CustomerBillingProfileOrderBy(lo.FromPtrOr(input.OrderBy, apiv1models.BillingProfileCustomerOverrideOrderByOrderingOrderBy(billing.DefaultCustomerBillingProfileOrderBy))),
+				Order:   sortx.Order(lo.FromPtrOr(input.Order, apiv1models.SortOrderDESC)),
 
 				Page: pagination.Page{
 					PageSize:   lo.FromPtr(input.PageSize),
 					PageNumber: lo.FromPtr(input.Page),
 				},
-			}, nil
+			}
+
+			// Without either page parameter, every override is listed. With only one of
+			// them, default the other one: a page number of 0 would give the database a
+			// negative offset.
+			if !req.Page.IsZero() {
+				req.Page.PageNumber = defaultx.IfZero(req.Page.PageNumber, commonhttp.DefaultPage)
+				req.Page.PageSize = defaultx.IfZero(req.Page.PageSize, commonhttp.DefaultPageSize)
+			}
+
+			return req, nil
 		},
 		func(ctx context.Context, input ListCustomerOverridesRequest) (ListCustomerOverridesResponse, error) {
 			overrides, err := h.service.ListCustomerBillingProfiles(ctx, input)
@@ -66,14 +79,22 @@ func (h *handler) ListCustomerOverrides() ListCustomerOverridesHandler {
 			}
 
 			res := ListCustomerOverridesResponse{
-				Items:      make([]api.BillingProfileCustomerOverrideWithDetails, 0, len(overrides.Items)),
+				Items:      make([]apiv1models.BillingProfileCustomerOverrideWithDetails, 0, len(overrides.Items)),
 				Page:       overrides.Page.PageNumber,
 				PageSize:   overrides.Page.PageSize,
 				TotalCount: overrides.TotalCount,
 			}
 
+			taxCodes, err := billingconvert.ResolveWorkflowTaxCodes(ctx, h.taxCodeResolver, input.Namespace,
+				lo.Map(overrides.Items, func(o billing.CustomerBillingProfile, _ int) billing.WorkflowConfig {
+					return o.EffectiveProfile.WorkflowConfig
+				})...)
+			if err != nil {
+				return ListCustomerOverridesResponse{}, err
+			}
+
 			for _, override := range overrides.Items {
-				override, err := h.mapCustomerOverrideToAPI(ctx, override)
+				override, err := mapCustomerOverrideToAPI(override, taxCodes)
 				if err != nil {
 					return ListCustomerOverridesResponse{}, err
 				}
@@ -94,10 +115,10 @@ func (h *handler) ListCustomerOverrides() ListCustomerOverridesHandler {
 
 type (
 	GetCustomerOverrideRequest  = billing.GetCustomerBillingProfileInput
-	GetCustomerOverrideResponse = api.BillingProfileCustomerOverrideWithDetails
+	GetCustomerOverrideResponse = apiv1models.BillingProfileCustomerOverrideWithDetails
 	GetCustomerOverrideParams   struct {
 		CustomerId string `json:"customerId"`
-		Expand     *api.BillingProfileListCustomerOverridesParamsExpand
+		Expand     *apiv1models.BillingProfileListCustomerOverridesParamsExpand
 	}
 	GetCustomerOverrideHandler httptransport.HandlerWithArgs[GetCustomerOverrideRequest, GetCustomerOverrideResponse, GetCustomerOverrideParams]
 )
@@ -129,7 +150,7 @@ func (h *handler) GetCustomerOverride() GetCustomerOverrideHandler {
 				return GetCustomerOverrideResponse{}, err
 			}
 
-			res, err := h.mapCustomerOverrideToAPI(ctx, override)
+			res, err := h.mapCustomerOverrideWithTaxCodesToAPI(ctx, override)
 			if err != nil {
 				return GetCustomerOverrideResponse{}, err
 			}
@@ -150,7 +171,7 @@ type (
 		Customer  customer.CustomerID
 		ProfileID *string
 	}
-	UpsertCustomerOverrideResponse = api.BillingProfileCustomerOverrideWithDetails
+	UpsertCustomerOverrideResponse = apiv1models.BillingProfileCustomerOverrideWithDetails
 	UpsertCustomerOverrideParams   struct {
 		CustomerId string `json:"customerId"`
 	}
@@ -165,7 +186,7 @@ func (h *handler) UpsertCustomerOverride() UpsertCustomerOverrideHandler {
 				return UpsertCustomerOverrideRequest{}, fmt.Errorf("failed to resolve namespace: %w", err)
 			}
 
-			body := api.BillingProfileCustomerOverrideCreate{}
+			body := apiv1models.BillingProfileCustomerOverrideCreate{}
 
 			if err := commonhttp.JSONRequestBodyDecoder(r, &body); err != nil {
 				return UpsertCustomerOverrideRequest{}, err
@@ -203,7 +224,7 @@ func (h *handler) UpsertCustomerOverride() UpsertCustomerOverrideHandler {
 				return UpsertCustomerOverrideResponse{}, err
 			}
 
-			return h.mapCustomerOverrideToAPI(ctx, profile)
+			return h.mapCustomerOverrideWithTaxCodesToAPI(ctx, profile)
 		},
 		commonhttp.JSONResponseEncoderWithStatus[UpsertCustomerOverrideResponse](http.StatusOK),
 		httptransport.AppendOptions(
@@ -255,7 +276,7 @@ func (h *handler) DeleteCustomerOverride() DeleteCustomerOverrideHandler {
 	)
 }
 
-func (h *handler) mapCustomerBillingProfileExpandToEntity(in *api.BillingProfileListCustomerOverridesParamsExpand) (billing.CustomerBillingProfileExpand, error) {
+func (h *handler) mapCustomerBillingProfileExpandToEntity(in *apiv1models.BillingProfileListCustomerOverridesParamsExpand) (billing.CustomerBillingProfileExpand, error) {
 	if in == nil {
 		return billing.CustomerBillingProfileExpand{}, nil
 	}
@@ -264,9 +285,9 @@ func (h *handler) mapCustomerBillingProfileExpandToEntity(in *api.BillingProfile
 
 	for _, e := range *in {
 		switch e {
-		case api.BillingProfileCustomerOverrideExpandApps:
+		case apiv1models.BillingProfileCustomerOverrideExpandApps:
 			expand.Apps = true
-		case api.BillingProfileCustomerOverrideExpandCustomer:
+		case apiv1models.BillingProfileCustomerOverrideExpandCustomer:
 			expand.Customer = true
 		default:
 			return billing.CustomerBillingProfileExpand{}, models.NewGenericValidationError(fmt.Errorf("invalid expand: %s", e))
@@ -276,11 +297,20 @@ func (h *handler) mapCustomerBillingProfileExpandToEntity(in *api.BillingProfile
 	return expand, nil
 }
 
-func (h *handler) mapCustomerOverrideToAPI(ctx context.Context, in billing.CustomerBillingProfile) (api.BillingProfileCustomerOverrideWithDetails, error) {
-	res := api.BillingProfileCustomerOverrideWithDetails{}
+func (h *handler) mapCustomerOverrideWithTaxCodesToAPI(ctx context.Context, in billing.CustomerBillingProfile) (apiv1models.BillingProfileCustomerOverrideWithDetails, error) {
+	taxCodes, err := billingconvert.ResolveWorkflowTaxCodes(ctx, h.taxCodeResolver, in.CustomerID.Namespace, in.EffectiveProfile.WorkflowConfig)
+	if err != nil {
+		return apiv1models.BillingProfileCustomerOverrideWithDetails{}, err
+	}
+
+	return mapCustomerOverrideToAPI(in, taxCodes)
+}
+
+func mapCustomerOverrideToAPI(in billing.CustomerBillingProfile, taxCodes map[string]*taxcode.TaxCode) (apiv1models.BillingProfileCustomerOverrideWithDetails, error) {
+	res := apiv1models.BillingProfileCustomerOverrideWithDetails{}
 
 	if in.AssignedProfile != nil {
-		res.CustomerOverride = &api.BillingProfileCustomerOverride{
+		res.CustomerOverride = &apiv1models.BillingProfileCustomerOverride{
 			BillingProfileId: &in.AssignedProfile.ProfileID,
 			CustomerId:       in.CustomerID.ID,
 			CreatedAt:        in.AssignedProfile.CreatedAt,
@@ -299,7 +329,7 @@ func (h *handler) mapCustomerOverrideToAPI(ctx context.Context, in billing.Custo
 
 	res.BaseBillingProfileId = in.EffectiveProfile.ID
 
-	profile, err := h.mapCustomerProfileToAPI(ctx, in.EffectiveProfile)
+	profile, err := toAPIBillingCustomerProfile(in.EffectiveProfile, taxCodes)
 	if err != nil {
 		return res, err
 	}
@@ -309,13 +339,13 @@ func (h *handler) mapCustomerOverrideToAPI(ctx context.Context, in billing.Custo
 	return res, nil
 }
 
-func (h *handler) mapCustomerProfileToAPI(ctx context.Context, in billing.Profile) (api.BillingCustomerProfile, error) {
-	profile, err := h.MapProfileToApi(ctx, &in)
+func toAPIBillingCustomerProfile(in billing.Profile, taxCodes map[string]*taxcode.TaxCode) (apiv1models.BillingCustomerProfile, error) {
+	profile, err := toAPIBillingProfile(&in, taxCodes)
 	if err != nil {
-		return api.BillingCustomerProfile{}, err
+		return apiv1models.BillingCustomerProfile{}, err
 	}
 
-	return api.BillingCustomerProfile{
+	return apiv1models.BillingCustomerProfile{
 		Supplier: profile.Supplier,
 		Workflow: profile.Workflow,
 		Apps:     profile.Apps,

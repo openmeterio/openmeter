@@ -4,20 +4,18 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"time"
 
 	"github.com/alpacahq/alpacadecimal"
 	"github.com/samber/lo"
 
-	"github.com/openmeterio/openmeter/api"
+	apiv1models "github.com/openmeterio/openmeter/api/models"
 	"github.com/openmeterio/openmeter/openmeter/billing"
-	"github.com/openmeterio/openmeter/openmeter/billing/models/externalid"
+	billingconvert "github.com/openmeterio/openmeter/openmeter/billing/apiconvert"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	productcataloghttp "github.com/openmeterio/openmeter/openmeter/productcatalog/http"
 	"github.com/openmeterio/openmeter/openmeter/streaming"
 	"github.com/openmeterio/openmeter/pkg/clock"
-	"github.com/openmeterio/openmeter/pkg/convert"
 	"github.com/openmeterio/openmeter/pkg/currencyx"
 	"github.com/openmeterio/openmeter/pkg/framework/commonhttp"
 	"github.com/openmeterio/openmeter/pkg/framework/transport/httptransport"
@@ -31,7 +29,7 @@ var _ InvoiceLineHandler = (*handler)(nil)
 
 type (
 	CreatePendingLineRequest  = billing.CreatePendingInvoiceLinesInput
-	CreatePendingLineResponse = api.InvoicePendingLineCreateResponse
+	CreatePendingLineResponse = apiv1models.InvoicePendingLineCreateResponse
 	CreatePendingLineParams   struct {
 		CustomerID string
 	}
@@ -46,7 +44,7 @@ const (
 func (h *handler) CreatePendingLine() CreatePendingLineHandler {
 	return httptransport.NewHandlerWithArgs(
 		func(ctx context.Context, r *http.Request, params CreatePendingLineParams) (CreatePendingLineRequest, error) {
-			req := api.InvoicePendingLineCreateInput{}
+			req := apiv1models.InvoicePendingLineCreateInput{}
 
 			if err := commonhttp.JSONRequestBodyDecoder(r, &req); err != nil {
 				return CreatePendingLineRequest{}, fmt.Errorf("failed to decode request body: %w", err)
@@ -65,7 +63,7 @@ func (h *handler) CreatePendingLine() CreatePendingLineHandler {
 				}
 			}
 
-			lineEntities, err := slicesx.MapWithErr(req.Lines, func(line api.InvoicePendingLineCreate) (billing.GatheringLine, error) {
+			lineEntities, err := slicesx.MapWithErr(req.Lines, func(line apiv1models.InvoicePendingLineCreate) (billing.GatheringLine, error) {
 				return mapCreateGatheringLineToEntity(line, ns)
 			})
 			if err != nil {
@@ -109,7 +107,12 @@ func (h *handler) CreatePendingLine() CreatePendingLineHandler {
 				return CreatePendingLineResponse{}, fmt.Errorf("failed to get customer override: %w", err)
 			}
 
-			out.Invoice, err = MapGatheringInvoiceToAPI(res.Invoice, mergedProfile.Customer, mergedProfile.EffectiveProfile)
+			taxCodes, err := billingconvert.ResolveWorkflowTaxCodes(ctx, h.taxCodeResolver, request.Customer.Namespace, mergedProfile.EffectiveProfile.WorkflowConfig)
+			if err != nil {
+				return CreatePendingLineResponse{}, err
+			}
+
+			out.Invoice, err = MapGatheringInvoiceToAPI(res.Invoice, mergedProfile.Customer, mergedProfile.EffectiveProfile, taxCodes)
 			if err != nil {
 				return CreatePendingLineResponse{}, fmt.Errorf("failed to map invoice: %w", err)
 			}
@@ -163,7 +166,7 @@ func (h *handler) shouldCreatePendingLinesWithCharges(namespace string) (bool, e
 	return h.featureGate.Enabled(namespace, h.featureGate.Flags.Credits())
 }
 
-func mapCreateLineToEntity(line api.InvoicePendingLineCreate, ns string) (*billing.StandardLine, error) {
+func mapCreateLineToEntity(line apiv1models.InvoicePendingLineCreate, ns string) (*billing.StandardLine, error) {
 	rateCardParsed, err := mapAndValidateInvoiceLineRateCardDeprecatedFields(invoiceLineRateCardItems{
 		RateCard:   line.RateCard,
 		Price:      line.Price,
@@ -202,7 +205,7 @@ func mapCreateLineToEntity(line api.InvoicePendingLineCreate, ns string) (*billi
 	}, nil
 }
 
-func mapCreateGatheringLineToEntity(line api.InvoicePendingLineCreate, ns string) (billing.GatheringLine, error) {
+func mapCreateGatheringLineToEntity(line apiv1models.InvoicePendingLineCreate, ns string) (billing.GatheringLine, error) {
 	rateCardParsed, err := mapAndValidateInvoiceLineRateCardDeprecatedFields(invoiceLineRateCardItems{
 		RateCard:   line.RateCard,
 		Price:      line.Price,
@@ -243,7 +246,7 @@ func mapCreateGatheringLineToEntity(line api.InvoicePendingLineCreate, ns string
 	}, nil
 }
 
-func mapTaxConfigToEntity(tc *api.TaxConfig) *productcatalog.TaxConfig {
+func mapTaxConfigToEntity(tc *apiv1models.TaxConfig) *productcatalog.TaxConfig {
 	if tc == nil {
 		return nil
 	}
@@ -251,371 +254,7 @@ func mapTaxConfigToEntity(tc *api.TaxConfig) *productcatalog.TaxConfig {
 	return lo.ToPtr(productcataloghttp.AsTaxConfig(*tc))
 }
 
-func mapTaxConfigToAPI(to *productcatalog.TaxConfig) *api.TaxConfig {
-	if to == nil {
-		return nil
-	}
-
-	return lo.ToPtr(productcataloghttp.FromTaxConfig(*to))
-}
-
-func mapDetailedLinesToAPI(lines billing.DetailedLines, currency currencyx.FiatCode, invoiceAt time.Time, taxConfig *productcatalog.TaxConfig) (*[]api.InvoiceDetailedLine, error) {
-	mappedLines, err := slicesx.MapWithErr(lines, func(line billing.DetailedLine) (api.InvoiceDetailedLine, error) {
-		return mapDetailedLineToAPI(line, currency, invoiceAt, taxConfig)
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to map detailed lines: %w", err)
-	}
-
-	return lo.ToPtr(mappedLines), nil
-}
-
-func mapDetailedLineToAPI(line billing.DetailedLine, currency currencyx.FiatCode, invoiceAt time.Time, taxConfig *productcatalog.TaxConfig) (api.InvoiceDetailedLine, error) {
-	amountDiscountsAPI, err := mapInvoiceLineAmountDiscountsToAPI(line.AmountDiscounts)
-	if err != nil {
-		return api.InvoiceDetailedLine{}, fmt.Errorf("failed to map amount discounts: %w", err)
-	}
-
-	var discountsAPI *api.InvoiceLineDiscounts
-	if amountDiscountsAPI != nil {
-		discountsAPI = &api.InvoiceLineDiscounts{
-			Amount: amountDiscountsAPI,
-		}
-	}
-
-	return api.InvoiceDetailedLine{
-		Type: api.InvoiceDetailedLineTypeFlatFee,
-		Id:   line.ID,
-
-		CreatedAt: line.CreatedAt,
-		DeletedAt: line.DeletedAt,
-		UpdatedAt: line.UpdatedAt,
-		InvoiceAt: invoiceAt,
-
-		Currency: string(currency),
-		Status:   api.InvoiceLineStatusDetailed,
-
-		Description: line.Description,
-		Name:        line.Name,
-		ManagedBy:   api.InvoiceLineManagedBySystem,
-
-		Invoice: &api.InvoiceReference{
-			Id: line.InvoiceID,
-		},
-
-		Period: api.Period{
-			From: line.ServicePeriod.From,
-			To:   line.ServicePeriod.To,
-		},
-
-		PerUnitAmount: lo.ToPtr(line.PerUnitAmount.String()),
-		Quantity:      lo.ToPtr(line.Quantity.String()),
-		Category:      lo.ToPtr(api.InvoiceDetailedLineCostCategory(line.Category)),
-		TaxConfig:     mapTaxConfigToAPI(taxConfig),
-		PaymentTerm:   lo.ToPtr(api.PricePaymentTerm(line.PaymentTerm)),
-
-		RateCard: &api.InvoiceDetailedLineRateCard{
-			TaxConfig: mapTaxConfigToAPI(taxConfig),
-			Price: &api.FlatPriceWithPaymentTerm{
-				Type:        api.FlatPriceWithPaymentTermTypeFlat,
-				PaymentTerm: lo.ToPtr(api.PricePaymentTerm(line.PaymentTerm)),
-				Amount:      line.PerUnitAmount.String(),
-			},
-			Quantity: lo.ToPtr(line.Quantity.String()),
-		},
-
-		CreditAllocations: mapInvoiceLineCreditsToAPI(line.CreditsApplied),
-		Discounts:         discountsAPI,
-		Totals:            mapTotalsToAPI(line.Totals),
-
-		ExternalIds: mapLineAppExternalIdsToAPI(line.ExternalIDs),
-	}, nil
-}
-
-func mapLineAppExternalIdsToAPI(externalIds externalid.LineExternalIDs) *api.InvoiceLineAppExternalIds {
-	if lo.IsEmpty(externalIds) {
-		return nil
-	}
-
-	return &api.InvoiceLineAppExternalIds{
-		Invoicing: lo.EmptyableToPtr(externalIds.Invoicing),
-	}
-}
-
-func mapInvoiceLineToAPI(line *billing.StandardLine) (api.InvoiceLine, error) {
-	if line.UsageBased == nil {
-		return api.InvoiceLine{}, fmt.Errorf("usage based line details are nil [line=%s]", line.ID)
-	}
-
-	if line.UsageBased.Price == nil {
-		return api.InvoiceLine{}, fmt.Errorf("price is nil [line=%s]", line.ID)
-	}
-
-	price, err := productcataloghttp.FromRateCardUsageBasedPrice(*line.UsageBased.Price)
-	if err != nil {
-		return api.InvoiceLine{}, fmt.Errorf("failed to map price: %w", err)
-	}
-
-	children, err := mapDetailedLinesToAPI(line.DetailedLines, line.Currency, line.InvoiceAt, line.TaxConfig.ToProductCatalog())
-	if err != nil {
-		return api.InvoiceLine{}, fmt.Errorf("failed to map children: %w", err)
-	}
-
-	discountsAPI, err := mapDiscountsToAPI(line.Discounts)
-	if err != nil {
-		return api.InvoiceLine{}, fmt.Errorf("failed to map discounts: %w", err)
-	}
-
-	invoiceLine := api.InvoiceLine{
-		Type: api.InvoiceLineTypeUsageBased,
-		Id:   line.ID,
-
-		CreatedAt: line.CreatedAt,
-		DeletedAt: line.DeletedAt,
-		UpdatedAt: line.UpdatedAt,
-		InvoiceAt: line.InvoiceAt,
-
-		// TODO: deprecation
-		Currency: string(line.Currency),
-		Status:   api.InvoiceLineStatusValid,
-
-		Description: line.Description,
-		Name:        line.Name,
-		ManagedBy:   api.InvoiceLineManagedBy(line.ManagedBy),
-
-		// TODO: deprecation
-		Invoice: &api.InvoiceReference{
-			Id: line.InvoiceID,
-		},
-
-		Metadata: convert.MapToPointer(line.Metadata),
-		Period: api.Period{
-			From: line.Period.From,
-			To:   line.Period.To,
-		},
-
-		TaxConfig: mapTaxConfigToAPI(line.TaxConfig.ToProductCatalog()),
-
-		FeatureKey:                   lo.EmptyableToPtr(line.UsageBased.FeatureKey),
-		MeteredQuantity:              decimalPtrToStringPtrIfNotEqual(line.UsageBased.MeteredQuantity, line.UsageBased.Quantity),
-		Quantity:                     decimalPtrToStringPtr(line.UsageBased.Quantity),
-		PreLinePeriodQuantity:        decimalPtrToStringPtrIgnoringZeroValue(line.UsageBased.PreLinePeriodQuantity),
-		MeteredPreLinePeriodQuantity: decimalPtrToStringPtrIgnoringZeroValue(line.UsageBased.MeteredPreLinePeriodQuantity),
-
-		Price: lo.ToPtr(price),
-
-		RateCard: &api.InvoiceUsageBasedRateCard{
-			TaxConfig:  mapTaxConfigToAPI(line.TaxConfig.ToProductCatalog()),
-			Price:      lo.ToPtr(price),
-			FeatureKey: lo.EmptyableToPtr(line.UsageBased.FeatureKey),
-		},
-
-		CreditAllocations: mapInvoiceLineCreditsToAPI(line.CreditsApplied),
-		Discounts:         discountsAPI,
-		Children:          children,
-		Totals:            mapTotalsToAPI(line.Totals),
-
-		ExternalIds:  mapLineAppExternalIdsToAPI(line.ExternalIDs),
-		Subscription: mapSubscriptionReferencesToAPI(line.Subscription),
-	}
-
-	return invoiceLine, nil
-}
-
-func mapSubscriptionReferencesToAPI(optSub *billing.SubscriptionReference) *api.InvoiceLineSubscriptionReference {
-	if optSub == nil {
-		return nil
-	}
-
-	out := &api.InvoiceLineSubscriptionReference{
-		Item: api.IDResource{
-			Id: optSub.SubscriptionID,
-		},
-		Phase: api.IDResource{
-			Id: optSub.PhaseID,
-		},
-		Subscription: api.IDResource{
-			Id: optSub.ItemID,
-		},
-	}
-
-	out.BillingPeriod = api.Period{
-		From: optSub.BillingPeriod.From,
-		To:   optSub.BillingPeriod.To,
-	}
-
-	return out
-}
-
-func mapInvoiceLineCreditsToAPI(credits billing.CreditsApplied) *[]api.InvoiceLineCreditAllocation {
-	if len(credits) == 0 {
-		return nil
-	}
-
-	out := lo.Map(credits, func(credit billing.CreditApplied, _ int) api.InvoiceLineCreditAllocation {
-		return api.InvoiceLineCreditAllocation{
-			Amount:      credit.Amount.String(),
-			Description: lo.EmptyableToPtr(credit.Description),
-		}
-	})
-
-	return &out
-}
-
-func mapDiscountsToAPI(discounts billing.StandardLineDiscounts) (*api.InvoiceLineDiscounts, error) {
-	if len(discounts.Usage) == 0 {
-		return nil, nil
-	}
-
-	mappedUsageDiscounts, err := mapInvoiceLineUsageDiscountsToAPI(discounts.Usage)
-	if err != nil {
-		return nil, fmt.Errorf("failed to map usage discounts: %w", err)
-	}
-
-	return &api.InvoiceLineDiscounts{
-		Usage: mappedUsageDiscounts,
-	}, nil
-}
-
-func mapInvoiceLineAmountDiscountsToAPI(amountDiscounts billing.AmountLineDiscountsManaged) (*[]api.InvoiceLineAmountDiscount, error) {
-	if len(amountDiscounts) == 0 {
-		return nil, nil
-	}
-
-	mapped, err := slicesx.MapWithErr(amountDiscounts, func(discount billing.AmountLineDiscountManaged) (api.InvoiceLineAmountDiscount, error) {
-		reason, err := mapDiscountReasonToAPI(discount.Reason)
-		if err != nil {
-			return api.InvoiceLineAmountDiscount{}, fmt.Errorf("failed to map discount reason: %w", err)
-		}
-
-		return api.InvoiceLineAmountDiscount{
-			Id:          discount.ID,
-			Amount:      discount.Amount.String(),
-			CreatedAt:   discount.CreatedAt,
-			DeletedAt:   discount.DeletedAt,
-			UpdatedAt:   discount.UpdatedAt,
-			Description: discount.Description,
-			ExternalIds: mapLineAppExternalIdsToAPI(discount.ExternalIDs),
-			Reason:      reason,
-		}, nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to map amount discounts: %w", err)
-	}
-
-	return lo.ToPtr(mapped), nil
-}
-
-func mapInvoiceLineUsageDiscountsToAPI(usageDiscounts billing.UsageLineDiscountsManaged) (*[]api.InvoiceLineUsageDiscount, error) {
-	if len(usageDiscounts) == 0 {
-		return nil, nil
-	}
-
-	mapped, err := slicesx.MapWithErr(usageDiscounts, func(discount billing.UsageLineDiscountManaged) (api.InvoiceLineUsageDiscount, error) {
-		reason, err := mapDiscountReasonToAPI(discount.Reason)
-		if err != nil {
-			return api.InvoiceLineUsageDiscount{}, fmt.Errorf("failed to map discount reason: %w", err)
-		}
-
-		return api.InvoiceLineUsageDiscount{
-			Id:                    discount.ID,
-			Quantity:              discount.Quantity.String(),
-			PreLinePeriodQuantity: decimalPtrToStringPtrIgnoringZeroValue(discount.PreLinePeriodQuantity),
-			CreatedAt:             discount.CreatedAt,
-			DeletedAt:             discount.DeletedAt,
-			UpdatedAt:             discount.UpdatedAt,
-			Description:           discount.Description,
-			ExternalIds:           mapLineAppExternalIdsToAPI(discount.ExternalIDs),
-			Reason:                reason,
-		}, nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to map usage discounts: %w", err)
-	}
-
-	return lo.ToPtr(mapped), nil
-}
-
-func mapDiscountReasonToAPI(reason billing.DiscountReason) (api.BillingDiscountReason, error) {
-	out := api.BillingDiscountReason{}
-	switch reason.Type() {
-	case billing.MaximumSpendDiscountReason:
-		if err := out.FromDiscountReasonMaximumSpend(api.DiscountReasonMaximumSpend{
-			Type: api.DiscountReasonMaximumSpendTypeMaximumSpend,
-		}); err != nil {
-			return out, err
-		}
-	case billing.RatecardPercentageDiscountReason:
-		reason, err := reason.AsRatecardPercentage()
-		if err != nil {
-			return out, err
-		}
-
-		if err := out.FromDiscountReasonRatecardPercentage(api.DiscountReasonRatecardPercentage{
-			Percentage:    reason.Percentage,
-			CorrelationId: lo.EmptyableToPtr(reason.CorrelationID),
-			Type:          api.DiscountReasonRatecardPercentageType(billing.RatecardPercentageDiscountReason),
-		}); err != nil {
-			return out, err
-		}
-	case billing.RatecardUsageDiscountReason:
-		reason, err := reason.AsRatecardUsage()
-		if err != nil {
-			return out, err
-		}
-
-		if err := out.FromDiscountReasonRatecardUsage(api.DiscountReasonRatecardUsage{
-			Quantity:      reason.Quantity.String(),
-			CorrelationId: lo.EmptyableToPtr(reason.CorrelationID),
-			Type:          api.DiscountReasonRatecardUsageType(billing.RatecardUsageDiscountReason),
-		}); err != nil {
-			return out, err
-		}
-	default:
-		return api.BillingDiscountReason{}, fmt.Errorf("unknown discount reason type: %s", reason.Type())
-	}
-
-	return out, nil
-}
-
-func decimalPtrToStringPtr(d *alpacadecimal.Decimal) *string {
-	if d == nil {
-		return nil
-	}
-
-	return lo.ToPtr(d.String())
-}
-
-func decimalPtrToStringPtrIgnoringZeroValue(d *alpacadecimal.Decimal) *string {
-	if d == nil {
-		return nil
-	}
-
-	if d.IsZero() {
-		return nil
-	}
-
-	return lo.ToPtr(d.String())
-}
-
-// decimalPtrToStringPtrIfNotEqual returns a pointer to the string representation of the decimal if it is not equal to the other decimal.
-func decimalPtrToStringPtrIfNotEqual(value *alpacadecimal.Decimal, other *alpacadecimal.Decimal) *string {
-	if value == nil {
-		return nil
-	}
-
-	if other == nil {
-		return lo.ToPtr(value.String())
-	}
-
-	if value.Equal(lo.FromPtr(other)) {
-		return nil
-	}
-
-	return lo.ToPtr(value.String())
-}
-
-func mapSimulationLineToEntity(line api.InvoiceSimulationLine) (*billing.StandardLine, error) {
+func mapSimulationLineToEntity(line apiv1models.InvoiceSimulationLine) (*billing.StandardLine, error) {
 	rateCardParsed, err := mapAndValidateInvoiceLineRateCardDeprecatedFields(invoiceLineRateCardItems{
 		RateCard:   line.RateCard,
 		Price:      line.Price,
@@ -659,6 +298,7 @@ func mapSimulationLineToEntity(line api.InvoiceSimulationLine) (*billing.Standar
 			}),
 			Metadata:  lo.FromPtrOr(line.Metadata, map[string]string{}),
 			ManagedBy: billing.ManuallyManagedLine,
+			Engine:    billing.LineEngineTypeInvoice,
 
 			Period: timeutil.ClosedPeriod{
 				From: line.Period.From.Truncate(streaming.MinimumWindowSizeDuration),
@@ -680,7 +320,7 @@ func mapSimulationLineToEntity(line api.InvoiceSimulationLine) (*billing.Standar
 	}, nil
 }
 
-func standardLineFromInvoiceLineReplaceUpdate(line api.InvoiceLineReplaceUpdate, invoice *billing.StandardInvoice) (*billing.StandardLine, error) {
+func standardLineFromInvoiceLineReplaceUpdate(line apiv1models.InvoiceLineReplaceUpdate, invoice *billing.StandardInvoice) (*billing.StandardLine, error) {
 	rateCardParsed, err := mapAndValidateInvoiceLineRateCardDeprecatedFields(invoiceLineRateCardItems{
 		RateCard:   line.RateCard,
 		Price:      line.Price,
@@ -722,7 +362,7 @@ func standardLineFromInvoiceLineReplaceUpdate(line api.InvoiceLineReplaceUpdate,
 	}, nil
 }
 
-func gatheringLineFromInvoiceLineReplaceUpdate(line api.InvoiceLineReplaceUpdate, invoice *billing.GatheringInvoice) (billing.GatheringLine, error) {
+func gatheringLineFromInvoiceLineReplaceUpdate(line apiv1models.InvoiceLineReplaceUpdate, invoice *billing.GatheringInvoice) (billing.GatheringLine, error) {
 	rateCardParsed, err := mapAndValidateInvoiceLineRateCardDeprecatedFields(invoiceLineRateCardItems{
 		RateCard:   line.RateCard,
 		Price:      line.Price,
@@ -766,7 +406,7 @@ func gatheringLineFromInvoiceLineReplaceUpdate(line api.InvoiceLineReplaceUpdate
 	}, nil
 }
 
-func mergeStandardLineFromInvoiceLineReplaceUpdate(existing *billing.StandardLine, line api.InvoiceLineReplaceUpdate) (*billing.StandardLine, error) {
+func mergeStandardLineFromInvoiceLineReplaceUpdate(existing *billing.StandardLine, line apiv1models.InvoiceLineReplaceUpdate) (*billing.StandardLine, error) {
 	rateCardParsed, err := mapAndValidateInvoiceLineRateCardDeprecatedFields(invoiceLineRateCardItems{
 		RateCard:   line.RateCard,
 		Price:      line.Price,
@@ -779,7 +419,7 @@ func mergeStandardLineFromInvoiceLineReplaceUpdate(existing *billing.StandardLin
 		}
 	}
 
-	existing.Metadata = lo.FromPtrOr(line.Metadata, api.Metadata(existing.Metadata))
+	existing.Metadata = lo.FromPtrOr(line.Metadata, apiv1models.Metadata(existing.Metadata))
 	existing.Name = line.Name
 	existing.Description = line.Description
 
@@ -795,7 +435,7 @@ func mergeStandardLineFromInvoiceLineReplaceUpdate(existing *billing.StandardLin
 	return existing, nil
 }
 
-func mergeGatheringLineFromInvoiceLineReplaceUpdate(existing billing.GatheringLine, line api.InvoiceLineReplaceUpdate) (billing.GatheringLine, error) {
+func mergeGatheringLineFromInvoiceLineReplaceUpdate(existing billing.GatheringLine, line apiv1models.InvoiceLineReplaceUpdate) (billing.GatheringLine, error) {
 	rateCardParsed, err := mapAndValidateInvoiceLineRateCardDeprecatedFields(invoiceLineRateCardItems{
 		RateCard:   line.RateCard,
 		Price:      line.Price,
@@ -814,7 +454,7 @@ func mergeGatheringLineFromInvoiceLineReplaceUpdate(existing billing.GatheringLi
 		}
 	}
 
-	existing.Metadata = lo.FromPtrOr(line.Metadata, api.Metadata(existing.Metadata))
+	existing.Metadata = lo.FromPtrOr(line.Metadata, apiv1models.Metadata(existing.Metadata))
 	existing.Name = line.Name
 	existing.Description = line.Description
 
@@ -830,7 +470,7 @@ func mergeGatheringLineFromInvoiceLineReplaceUpdate(existing billing.GatheringLi
 	return existing, nil
 }
 
-func (h *handler) mergeStandardInvoiceLinesFromAPI(_ context.Context, invoice *billing.StandardInvoice, updatedLines []api.InvoiceLineReplaceUpdate) (billing.StandardInvoiceLines, error) {
+func (h *handler) mergeStandardInvoiceLinesFromAPI(_ context.Context, invoice *billing.StandardInvoice, updatedLines []apiv1models.InvoiceLineReplaceUpdate) (billing.StandardInvoiceLines, error) {
 	linesByID, _ := slicesx.UniqueGroupBy(invoice.Lines.OrEmpty(), func(line *billing.StandardLine) string {
 		return line.ID
 	})
@@ -878,7 +518,7 @@ func (h *handler) mergeStandardInvoiceLinesFromAPI(_ context.Context, invoice *b
 	return billing.NewStandardInvoiceLines(out), nil
 }
 
-func (h *handler) mergeGatheringInvoiceLinesFromAPI(ctx context.Context, invoice *billing.GatheringInvoice, updatedLines []api.InvoiceLineReplaceUpdate) (billing.GatheringInvoiceLines, error) {
+func (h *handler) mergeGatheringInvoiceLinesFromAPI(ctx context.Context, invoice *billing.GatheringInvoice, updatedLines []apiv1models.InvoiceLineReplaceUpdate) (billing.GatheringInvoiceLines, error) {
 	linesByID, _ := slicesx.UniqueGroupBy(invoice.Lines.OrEmpty(), func(line billing.GatheringLine) string {
 		return line.ID
 	})
