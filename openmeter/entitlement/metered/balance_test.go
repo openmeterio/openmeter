@@ -369,6 +369,31 @@ func TestGetEntitlementBalance(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, snap1, afterShadow)
 
+				// A caller-supplied usage calculation can cross every daily reset
+				// without making its result visible to ordinary balance reads.
+				source := connector.(meteredentitlement.PhaseUsageBalanceReader)
+				var phases []timeutil.ClosedPeriod
+				customBalance, err := source.GetEntitlementBalanceWithUsageQuery(ctx, balance.GetBalanceWithUsageQueryInput{
+					OwnerID: owner,
+					At:      queryTime,
+					UsageQuery: func(phase timeutil.ClosedPeriod, _ balance.PhaseUsageReader) (float64, error) {
+						phases = append(phases, phase)
+						return 1, nil
+					},
+				})
+				require.NoError(t, err)
+				require.Len(t, phases, 9)
+				for i, phase := range phases {
+					require.Equal(t, startTime.AddDate(0, 0, i), phase.From)
+					require.Equal(t, startTime.AddDate(0, 0, i+1), phase.To)
+				}
+
+				require.Equal(t, 991.0, customBalance.Balance)
+				require.Zero(t, customBalance.UsageInPeriod)
+				afterCustom, err := deps.balanceSnapshotService.GetLatestValidAt(ctx, owner, queryTime)
+				require.NoError(t, err)
+				require.Equal(t, snap1, afterCustom)
+
 				entBalance, err := connector.GetEntitlementBalance(ctx, models.NamespacedID{Namespace: namespace, ID: entitlement.ID}, queryTime)
 				require.NoError(t, err)
 

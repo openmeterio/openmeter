@@ -58,6 +58,9 @@ An engine run also produces a contiguous burn-down history anchored to its
 starting balance. The anchor is part of the history's meaning: the segments
 alone are not enough to reconstruct balances.
 
+A caller can supply a usage query for individual grant phases. The engine still chooses
+the phase boundaries, applies unit conversion and burns the grants.
+
 ## Resets
 
 A reset closes one usage period and starts another. Active grant balances are
@@ -83,6 +86,9 @@ Balance calculations may save a snapshot at an eligible history breakpoint.
 Snapshots are kept behind a configurable grace window so recent usage remains
 recalculable when events arrive late. A reset saves the balance at the reset
 boundary as part of the reset transaction.
+
+Reads with a caller-supplied phase usage query can resume from saved snapshots.
+Only the canonical usage calculation can write a snapshot for later reads.
 
 `LATEST` balances are not persisted as snapshots because a latest value is not
 reusable cumulative state.

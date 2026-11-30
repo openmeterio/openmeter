@@ -10,6 +10,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/openmeterio/openmeter/openmeter/credit"
+	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/engine"
 	"github.com/openmeterio/openmeter/openmeter/entitlement"
 	"github.com/openmeterio/openmeter/openmeter/meter"
@@ -56,32 +58,60 @@ type BalanceHistoryParams struct {
 }
 
 func (e *connector) GetEntitlementBalance(ctx context.Context, entitlementID models.NamespacedID, at time.Time) (*EntitlementBalance, error) {
+	return e.getEntitlementBalance(ctx, balance.GetBalanceWithUsageQueryInput{OwnerID: entitlementID, At: at})
+}
+
+type phaseUsageSource interface {
+	GetBalanceAtWithUsageQuery(context.Context, balance.GetBalanceWithUsageQueryInput) (engine.RunResult, error)
+}
+
+// PhaseUsageBalanceReader calculates a metered entitlement balance without
+// saving a snapshot. Its owner ID is the entitlement ID.
+type PhaseUsageBalanceReader interface {
+	GetEntitlementBalanceWithUsageQuery(context.Context, balance.GetBalanceWithUsageQueryInput) (*EntitlementBalance, error)
+}
+
+func (e *connector) GetEntitlementBalanceWithUsageQuery(ctx context.Context, input balance.GetBalanceWithUsageQueryInput) (*EntitlementBalance, error) {
+	if err := input.Validate(); err != nil {
+		return nil, err
+	}
+
+	return e.getEntitlementBalance(ctx, input)
+}
+
+func (e *connector) getEntitlementBalance(ctx context.Context, input balance.GetBalanceWithUsageQueryInput) (*EntitlementBalance, error) {
+	entitlementID := input.OwnerID
 	ctx, span := e.tracer.Start(ctx, "meteredentitlement.GetEntitlementBalance", trace.WithAttributes(
 		attribute.String("entitlement_id", entitlementID.ID),
-		attribute.String("at", at.Format(time.RFC3339)),
+		attribute.String("at", input.At.Format(time.RFC3339)),
 	))
 	defer span.End()
 
-	e.logger.DebugContext(ctx, "Getting entitlement balance", "entitlement", entitlementID, "at", at)
+	e.logger.DebugContext(ctx, "Getting entitlement balance", "entitlement", entitlementID, "at", input.At)
 
 	// We round up to closest full minute to include all the partial usage in the last minute of querying
 	// Not that this will never throw us to a different usage period
-	if trunc := at.Truncate(time.Minute); trunc.Before(at) {
-		at = trunc.Add(time.Minute)
+	if trunc := input.At.Truncate(time.Minute); trunc.Before(input.At) {
+		input.At = trunc.Add(time.Minute)
 	}
 
-	nsOwner := models.NamespacedID{
-		Namespace: entitlementID.Namespace,
-		ID:        entitlementID.ID,
-	}
-
-	startOfPeriod, err := e.ownerConnector.GetUsagePeriodStartAt(ctx, nsOwner, at)
+	startOfPeriod, err := e.ownerConnector.GetUsagePeriodStartAt(ctx, entitlementID, input.At)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get current usage period start at: %w", err)
 	}
 
 	// Let's calculate balance since the last snapshot
-	res, err := e.balanceConnector.GetBalanceAt(ctx, nsOwner, at)
+	var res engine.RunResult
+	if source, ok := e.balanceConnector.(phaseUsageSource); input.UsageQuery != nil && ok {
+		res, err = source.GetBalanceAtWithUsageQuery(ctx, input)
+	} else {
+		if input.UsageQuery != nil {
+			ctx = credit.WithoutBalanceSnapshotWrites(ctx)
+		}
+
+		res, err = e.balanceConnector.GetBalanceAt(ctx, entitlementID, input.At)
+	}
+
 	if err != nil {
 		return nil, fmt.Errorf("failed to get balance since snapshot: %w", err)
 	}

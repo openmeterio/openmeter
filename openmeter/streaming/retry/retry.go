@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"time"
 
 	chproto "github.com/ClickHouse/ch-go/proto"
@@ -106,6 +107,28 @@ func (c *Connector) ListSubjects(ctx context.Context, params streaming.ListSubje
 func (c *Connector) ListGroupByValues(ctx context.Context, params streaming.ListGroupByValuesParams) ([]string, error) {
 	return withRetry(ctx, c, func() ([]string, error) {
 		return c.downstreamConnector.ListGroupByValues(ctx, params)
+	})
+}
+
+func (c *Connector) HasMeterEvents(ctx context.Context, namespace string, m meter.Meter, params streaming.QueryParams) (bool, error) {
+	source, ok := c.downstreamConnector.(streaming.MeterEventChecker)
+	if !ok {
+		if m.Aggregation != meter.MeterAggregationCount {
+			return false, errors.ErrUnsupported
+		}
+
+		// A COUNT meter can answer existence from its ordinary query even if
+		// the downstream has no separate raw-event probe.
+		rows, err := c.QueryMeter(ctx, namespace, m, params)
+		if err != nil {
+			return false, err
+		}
+
+		return slices.ContainsFunc(rows, func(row meter.MeterQueryRow) bool { return row.Value > 0 }), nil
+	}
+
+	return withRetry(ctx, c, func() (bool, error) {
+		return source.HasMeterEvents(ctx, namespace, m, params)
 	})
 }
 

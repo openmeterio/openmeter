@@ -49,7 +49,7 @@ func WithoutBalanceSnapshotWrites(ctx context.Context) context.Context {
 }
 
 // GetBalanceSinceSnapshot returns the result of the engine.Run since a given snapshot.
-func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.NamespacedID, snap balance.Snapshot, at time.Time) (engine.RunResult, error) {
+func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.NamespacedID, snap balance.Snapshot, at time.Time, usage balance.PhaseUsageQuery) (engine.RunResult, error) {
 	ctx, span := m.Tracer.Start(ctx, "credit.GetBalanceSinceSnapshot", cTrace.WithOwner(ownerID), trace.WithAttributes(attribute.String("at", at.String())))
 	defer span.End()
 
@@ -83,6 +83,7 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.
 	m.populateBalanceSnapshotWithMissingGrantsActiveAt(&snap, grants, period.From)
 
 	eng, err := m.buildEngineForOwner(ctx, buildEngineForOwnerParams{
+		phaseUsageQuery:       usage,
 		owner:                 owner,
 		queryBounds:           period,
 		inbetweenPeriodStarts: resetTimesInclusive,
@@ -109,7 +110,8 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.
 		return def, fmt.Errorf("failed to remove inactive grants from snapshot: %w", err)
 	}
 
-	if ctx.Value(skipBalanceSnapshotWrite{}) == true {
+	// Only the canonical usage query may advance a snapshot used by other reads.
+	if usage != nil || ctx.Value(skipBalanceSnapshotWrite{}) == true {
 		return result, nil
 	}
 
@@ -136,6 +138,21 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.
 }
 
 func (m *connector) GetBalanceAt(ctx context.Context, ownerID models.NamespacedID, at time.Time) (engine.RunResult, error) {
+	return m.getBalanceAt(ctx, balance.GetBalanceWithUsageQueryInput{OwnerID: ownerID, At: at})
+}
+
+// GetBalanceAtWithUsageQuery can resume from a saved snapshot but never saves a
+// snapshot based on a caller's usage query.
+func (m *connector) GetBalanceAtWithUsageQuery(ctx context.Context, input balance.GetBalanceWithUsageQueryInput) (engine.RunResult, error) {
+	if err := input.Validate(); err != nil {
+		return engine.RunResult{}, err
+	}
+
+	return m.getBalanceAt(ctx, input)
+}
+
+func (m *connector) getBalanceAt(ctx context.Context, input balance.GetBalanceWithUsageQueryInput) (engine.RunResult, error) {
+	ownerID, at := input.OwnerID, input.At
 	ctx, span := m.Tracer.Start(ctx, "credit.GetBalanceAt", cTrace.WithOwner(ownerID), trace.WithAttributes(attribute.String("at", at.String())))
 	defer span.End()
 
@@ -155,7 +172,7 @@ func (m *connector) GetBalanceAt(ctx context.Context, ownerID models.NamespacedI
 		return def, err
 	}
 
-	return m.getBalanceSinceSnapshot(ctx, ownerID, snap, at)
+	return m.getBalanceSinceSnapshot(ctx, ownerID, snap, at, input.UsageQuery)
 }
 
 func (m *connector) GetBalanceForPeriod(ctx context.Context, ownerID models.NamespacedID, period timeutil.ClosedPeriod) (engine.RunResult, error) {

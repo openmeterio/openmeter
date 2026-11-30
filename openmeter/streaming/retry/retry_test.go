@@ -12,7 +12,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/openmeterio/openmeter/openmeter/meter"
 	"github.com/openmeterio/openmeter/openmeter/streaming"
+	streamingtestutils "github.com/openmeterio/openmeter/openmeter/streaming/testutils"
 )
 
 // noopConnector satisfies streaming.Connector for config/constructor tests.
@@ -106,6 +108,27 @@ func TestNewConnector(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 30*time.Second, c.maxDelay)
 	})
+}
+
+func TestHasMeterEventsWithoutRawEventChecker(t *testing.T) {
+	from := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	to := from.Add(time.Hour)
+	source := streamingtestutils.NewMockStreamingConnector(t)
+	source.AddRow("quantity", meter.MeterQueryRow{WindowStart: from, WindowEnd: to, Value: 3})
+	cfg := validConfig()
+	cfg.DownstreamConnector = &noopConnector{Connector: source}
+	connector, err := New(cfg)
+	require.NoError(t, err)
+
+	params := streaming.QueryParams{From: &from, To: &to}
+	definition := meter.Meter{Key: "quantity", Aggregation: meter.MeterAggregationCount}
+	found, err := connector.HasMeterEvents(t.Context(), "ns", definition, params)
+	require.NoError(t, err)
+	require.True(t, found)
+
+	definition.Aggregation = meter.MeterAggregationSum
+	_, err = connector.HasMeterEvents(t.Context(), "ns", definition, params)
+	require.ErrorIs(t, err, errors.ErrUnsupported)
 }
 
 type MockRetryable struct {
