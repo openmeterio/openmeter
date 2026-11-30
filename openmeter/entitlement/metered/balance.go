@@ -283,7 +283,7 @@ func (e *connector) GetEntitlementBalanceHistory(ctx context.Context, entitlemen
 			timestamp time.Time
 		}{
 			balance:   segment.BalanceAtStart.Balance(),
-			overage:   segment.Overage,
+			overage:   segment.OverageAtStart,
 			timestamp: segment.ClosedPeriod.From,
 		})
 	}
