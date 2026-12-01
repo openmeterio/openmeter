@@ -601,6 +601,33 @@ func TestRuleChannelEventTypeFilters(t *testing.T) {
 		require.Equal(t, append([]string{}, expected...), row.EventTypeFilter)
 		require.Equal(t, channel.Disabled, row.Disabled)
 		require.True(t, row.UpdatedAt.Equal(channel.UpdatedAt))
+
+		legacyNames := map[string]notification.EventType{
+			"v1.billing.invoice.created": notification.EventTypeInvoiceCreated,
+			"v1.billing.invoice.updated": notification.EventTypeInvoiceUpdated,
+		}
+		want := make([]notification.EventType, len(expected))
+		for i, stored := range expected {
+			want[i] = legacyNames[stored]
+		}
+
+		got, err := env.service.GetChannel(ctx, notification.GetChannelInput{
+			Namespace: ns,
+			ID:        channel.ID,
+		})
+		require.NoError(t, err)
+
+		require.Equal(t, want, got.EventTypeFilter)
+
+		listed, err := env.service.ListChannels(ctx, notification.ListChannelsInput{
+			Namespaces: []string{ns},
+			Page:       pagination.NewPage(1, 10),
+		})
+		require.NoError(t, err)
+
+		index := slices.IndexFunc(listed.Items, func(item notification.Channel) bool { return item.ID == channel.ID })
+		require.NotEqual(t, -1, index)
+		require.Equal(t, want, listed.Items[index].EventTypeFilter)
 	}
 
 	// Given overlapping assignments, even a disabled Rule contributes its Event type.
@@ -612,8 +639,28 @@ func TestRuleChannelEventTypeFilters(t *testing.T) {
 	const updatedType = "v1.billing.invoice.updated"
 	assertFilter(t, first, createdType, updatedType)
 
+	// Channel references embedded in Rule reads expose the same stored subscriptions.
+	gotRule, err := env.service.GetRule(ctx, notification.GetRuleInput(updated.NamespacedID))
+	require.NoError(t, err)
+
+	require.Len(t, gotRule.Channels, 1)
+	require.Equal(t, []notification.EventType{notification.EventTypeInvoiceCreated, notification.EventTypeInvoiceUpdated}, gotRule.Channels[0].EventTypeFilter)
+
+	listedRules, err := env.service.ListRules(ctx, notification.ListRulesInput{
+		Namespace:       ns,
+		IncludeDisabled: true,
+		Page:            pagination.NewPage(1, 10),
+	})
+	require.NoError(t, err)
+
+	require.Len(t, listedRules.Items, 3)
+	for _, rule := range listedRules.Items {
+		require.Len(t, rule.Channels, 1)
+		require.Equal(t, gotRule.Channels[0].EventTypeFilter, rule.Channels[0].EventTypeFilter)
+	}
+
 	// When moving one Rule, both Channels reflect the remaining assignments.
-	_, err := env.service.UpdateRule(ctx, notification.UpdateRuleInput{
+	_, err = env.service.UpdateRule(ctx, notification.UpdateRuleInput{
 		NamespacedID: moved.NamespacedID,
 		Name:         moved.Name,
 		Type:         moved.Type,

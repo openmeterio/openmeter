@@ -55,6 +55,11 @@ distinct canonical Event types of its non-deleted Rules, including disabled
 Rules. Removing the last assignment leaves an empty filter and preserves the
 Channel's enabled state. Ordinary Channel updates preserve the filter.
 
+Channel reads expose the stored filter through `Channel.EventTypeFilter`, including
+Channels embedded in Rule reads. The adapter maps versioned storage names to legacy
+Event type names and preserves unset versus explicitly empty filters. Create and
+update inputs do not accept this field; V1 Rule assignments still maintain it.
+
 Deploy this writer everywhere before backfilling historical Channels. Before
 activating V4 routing, review and disable enabled legacy Channels with no
 assignments: V4 interprets an empty filter as catch-all. Svix continues to use
