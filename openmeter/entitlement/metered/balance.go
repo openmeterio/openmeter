@@ -294,9 +294,11 @@ func (e *connector) GetEntitlementBalanceHistory(ctx context.Context, entitlemen
 				if err != nil {
 					return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("failed to query meter: %w", err)
 				}
+
 				if len(rows) > 1 {
 					return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("expected at most 1 row, got %d", len(rows))
 				}
+
 				if len(rows) == 1 {
 					usageSinceSegmentStart = owner.ConvertUsage(rows[0].Value)
 				}
@@ -313,6 +315,7 @@ func (e *connector) GetEntitlementBalanceHistory(ctx context.Context, entitlemen
 				overage -= covered
 			}
 		}
+
 		windows = append(windows, EntitlementBalanceHistoryWindow{
 			From:           row.WindowStart.In(&params.WindowTimeZone),
 			To:             row.WindowEnd.In(&params.WindowTimeZone),
