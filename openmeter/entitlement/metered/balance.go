@@ -3,7 +3,6 @@ package meteredentitlement
 import (
 	"context"
 	"fmt"
-	"math"
 	"time"
 
 	"github.com/samber/lo"
@@ -263,108 +262,65 @@ func (e *connector) GetEntitlementBalanceHistory(ctx context.Context, entitlemen
 		return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("failed to get balance history: %w", err)
 	}
 
-	// convert history segments to list of point-in-time balances
 	segments := historyRes.History.Segments()
-
 	if len(segments) == 0 {
 		return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("returned history is empty")
 	}
 
-	// We'll use these balances to continuously deduct usage from
-	timestampedBalances := make([]struct {
-		balance   float64
-		overage   float64
-		timestamp time.Time
-	}, 0, len(segments))
-	for _, segment := range segments {
-		timestampedBalances = append(timestampedBalances, struct {
-			balance   float64
-			overage   float64
-			timestamp time.Time
-		}{
-			balance:   segment.BalanceAtStart.Balance(),
-			overage:   segment.Overage,
-			timestamp: segment.ClosedPeriod.From,
-		})
-	}
-
-	// 3. and then we merge the two
-
-	// we'll create a window for each row (same windowsize)
 	windows := make([]EntitlementBalanceHistoryWindow, 0, len(allRows))
-	visited := make(map[int]bool)
-
+	previousSegment := -1
+	var segmentBalance, usageSinceSegmentStart float64
 	for _, row := range allRows {
-		// Lets find the last timestamped balance that was no later than the row
-		tsBalance, idx, ok := slicesx.Last(timestampedBalances, func(tsb struct {
-			balance   float64
-			overage   float64
-			timestamp time.Time
-		},
-		) bool {
-			return tsb.timestamp.Before(row.WindowStart) || tsb.timestamp.Equal(row.WindowStart)
+		segment, idx, ok := slicesx.Last(segments, func(segment engine.GrantBurnDownHistorySegment) bool {
+			return !segment.From.After(row.WindowStart)
 		})
 		if !ok {
 			return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("no balance found for time %s", row.WindowStart.Format(time.RFC3339))
 		}
 
-		// If this is the first time we're using this `tsBalance`, we need to account for the usage between it's time and the row's time
-		if !visited[idx] {
-			// We need to query the usage between the two timestamps
-			params := getBaseQuery()
-			params.From = &tsBalance.timestamp
-			params.To = &row.WindowStart
-			params.WindowSize = nil
-			params.WindowTimeZone = nil
+		if idx != previousSegment {
+			segmentBalance = segment.BalanceAtStart.Balance()
+			usageSinceSegmentStart = 0
+			previousSegment = idx
 
-			rows, err := e.queryMeter(ctx, owner.NamespacedID.Namespace, owner.Meter, params)
-			if err != nil {
-				return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("failed to query meter: %w", err)
+			// A grant or reset can start a segment partway through the previous window.
+			if segment.From.Before(row.WindowStart) {
+				query := getBaseQuery()
+				query.From = &segment.From
+				query.To = &row.WindowStart
+				query.WindowSize = nil
+				query.WindowTimeZone = nil
+				rows, err := e.queryMeter(ctx, owner.Namespace, owner.Meter, query)
+				if err != nil {
+					return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("failed to query meter: %w", err)
+				}
+				if len(rows) > 1 {
+					return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("expected at most 1 row, got %d", len(rows))
+				}
+				if len(rows) == 1 {
+					usageSinceSegmentStart = owner.ConvertUsage(rows[0].Value)
+				}
 			}
-
-			var usage float64
-
-			// We should have 1 row if there is usage data
-			if len(rows) == 1 {
-				usage = owner.ConvertUsage(rows[0].Value)
-			} else if len(rows) > 1 {
-				return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("expected at most 1 row, got %d", len(rows))
-			}
-
-			// deduct balance and increase overage if needed
-
-			balanceAtEnd := math.Max(0, tsBalance.balance-usage)
-			deductedUsage := tsBalance.balance - balanceAtEnd
-			overage := usage - deductedUsage + tsBalance.overage
-
-			// update
-			tsBalance.balance = balanceAtEnd
-			tsBalance.overage = overage
 		}
 
-		// Let's mark this balance as visited
-		visited[idx] = true
-
-		window := EntitlementBalanceHistoryWindow{
+		balance, overage := segmentBalance, segment.OverageAtStart
+		if row.WindowStart.After(segment.From) {
+			// The engine burns carried overage together with usage in the segment.
+			overage += usageSinceSegmentStart
+			if balance > 0 {
+				covered := min(balance, overage)
+				balance -= covered
+				overage -= covered
+			}
+		}
+		windows = append(windows, EntitlementBalanceHistoryWindow{
 			From:           row.WindowStart.In(&params.WindowTimeZone),
 			To:             row.WindowEnd.In(&params.WindowTimeZone),
 			UsageInPeriod:  row.Value,
-			BalanceAtStart: tsBalance.balance,
-			OverageAtStart: tsBalance.overage,
-		}
-		windows = append(windows, window)
-
-		// FIXME: clean up these calculations
-		// deduct balance and increase overage if needed
-		usage := row.Value
-
-		balanceAtEnd := math.Max(0, tsBalance.balance-usage)
-		deductedUsage := tsBalance.balance - balanceAtEnd
-		overage := usage - deductedUsage + tsBalance.overage
-
-		// update
-		tsBalance.balance = balanceAtEnd
-		tsBalance.overage = overage
+			BalanceAtStart: balance,
+			OverageAtStart: overage,
+		})
+		usageSinceSegmentStart += row.Value
 	}
 
 	return windows, historyRes.History, nil
