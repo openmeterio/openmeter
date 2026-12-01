@@ -632,8 +632,17 @@ func TestRuleChannelEventTypeFilters(t *testing.T) {
 
 	// Given overlapping assignments, even a disabled Rule contributes its Event type.
 	updated := createRule(notification.EventTypeInvoiceUpdated, false)
+	require.Len(t, updated.Channels, 1)
+	require.Equal(t, []notification.EventType{notification.EventTypeInvoiceUpdated}, updated.Channels[0].EventTypeFilter)
+
 	moved := createRule(notification.EventTypeInvoiceCreated, false)
+	sharedFilter := []notification.EventType{notification.EventTypeInvoiceCreated, notification.EventTypeInvoiceUpdated}
+	require.Len(t, moved.Channels, 1)
+	require.Equal(t, sharedFilter, moved.Channels[0].EventTypeFilter)
+
 	remaining := createRule(notification.EventTypeInvoiceCreated, true)
+	require.Len(t, remaining.Channels, 1)
+	require.Equal(t, sharedFilter, remaining.Channels[0].EventTypeFilter)
 
 	const createdType = "v1.billing.invoice.created"
 	const updatedType = "v1.billing.invoice.updated"
@@ -660,7 +669,7 @@ func TestRuleChannelEventTypeFilters(t *testing.T) {
 	}
 
 	// When moving one Rule, both Channels reflect the remaining assignments.
-	_, err = env.service.UpdateRule(ctx, notification.UpdateRuleInput{
+	movedResult, err := env.service.UpdateRule(ctx, notification.UpdateRuleInput{
 		NamespacedID: moved.NamespacedID,
 		Name:         moved.Name,
 		Type:         moved.Type,
@@ -669,8 +678,28 @@ func TestRuleChannelEventTypeFilters(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	require.Len(t, movedResult.Channels, 1)
+	require.Equal(t, second.ID, movedResult.Channels[0].ID)
+	require.Equal(t, []notification.EventType{notification.EventTypeInvoiceCreated}, movedResult.Channels[0].EventTypeFilter)
+	require.Equal(t, moved.Revision+1, movedResult.Revision)
+
 	assertFilter(t, first, createdType, updatedType)
 	assertFilter(t, second, createdType)
+
+	// An update without reassignment also returns the complete shared subscriptions.
+	unchangedResult, err := env.service.UpdateRule(ctx, notification.UpdateRuleInput{
+		NamespacedID: remaining.NamespacedID,
+		Name:         remaining.Name,
+		Type:         remaining.Type,
+		Config:       remaining.Config,
+		Channels:     []string{first.ID},
+		Disabled:     remaining.Disabled,
+	})
+	require.NoError(t, err)
+
+	require.Len(t, unchangedResult.Channels, 1)
+	require.Equal(t, sharedFilter, unchangedResult.Channels[0].EventTypeFilter)
+	require.Equal(t, remaining.Revision+1, unchangedResult.Revision)
 
 	rollback := errors.New("rollback requested")
 	err = transaction.RunWithNoValue(ctx, env.adapter, func(ctx context.Context) error {

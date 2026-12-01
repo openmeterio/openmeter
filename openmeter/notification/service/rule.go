@@ -143,7 +143,8 @@ func (s Service) CreateRule(ctx context.Context, params notification.CreateRuleI
 			return nil, err
 		}
 
-		return rule, nil
+		// The Channels loaded during creation predate the subscription refresh.
+		return s.adapter.GetRule(ctx, notification.GetRuleInput(rule.NamespacedID))
 	}
 
 	return transaction.Run(ctx, s.adapter, fn)
@@ -285,7 +286,8 @@ func (s Service) UpdateRule(ctx context.Context, params notification.UpdateRuleI
 				return nil, err
 			}
 
-			return updated, nil
+			// Return the refreshed subscriptions, including other Rules on shared Channels.
+			return s.adapter.GetRule(ctx, notification.GetRuleInput(updated.NamespacedID))
 		}
 
 		// We can return early ff there is no change in the list of channels assigned to rule.
