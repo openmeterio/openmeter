@@ -1040,6 +1040,7 @@ func TestGetEntitlementHistory(t *testing.T) {
 					assert.True(t, at.Equal(windows[i].From))
 					assert.Equal(t, want, opening{windows[i].BalanceAtStart, windows[i].OverageAtStart}, "window at hour %d", i)
 				}
+
 				point, err := connector.GetEntitlementBalance(ctx, owner, windows[2].From)
 				require.NoError(t, err)
 				assert.Equal(t, tc.want[2], opening{point.Balance, point.Overage})
