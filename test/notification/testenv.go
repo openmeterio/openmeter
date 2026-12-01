@@ -202,21 +202,6 @@ func NewTestEnv(t *testing.T, namespace string) (TestEnv, error) {
 		return nil, fmt.Errorf("failed to initialize notification lock client: %w", err)
 	}
 
-	eventHandler, err := eventhandler.New(eventhandler.Config{
-		Repository: adapter,
-		Webhook:    webhook,
-		Logger:     logger,
-		Tracer:     tracer,
-		LockClient: lockClient,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to initialize notification event handler: %w", err)
-	}
-
-	go func() {
-		_ = eventHandler.Start()
-	}()
-
 	featureResolver, err := featureresolver.New(featureConnector)
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize notification feature resolver: %w", err)
@@ -232,6 +217,21 @@ func NewTestEnv(t *testing.T, namespace string) (TestEnv, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	eventHandler, err := eventhandler.New(eventhandler.Config{
+		Service:    service,
+		Webhook:    webhook,
+		Logger:     logger,
+		Tracer:     tracer,
+		LockClient: lockClient,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to initialize notification event handler: %w", err)
+	}
+
+	go func() {
+		_ = eventHandler.Start()
+	}()
 
 	closerFunc := func() error {
 		var errs error

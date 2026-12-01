@@ -68,7 +68,7 @@ func NewNotificationEventHandler(
 	config config.NotificationConfiguration,
 	logger *slog.Logger,
 	tracer trace.Tracer,
-	adapter notification.Repository,
+	service notification.Service,
 	webhook notificationwebhook.Handler,
 	driver *pgdriver.Driver,
 ) (notification.EventHandler, error) {
@@ -85,7 +85,7 @@ func NewNotificationEventHandler(
 	}
 
 	eventHandler, err := eventhandler.New(eventhandler.Config{
-		Repository:        adapter,
+		Service:           service,
 		Webhook:           webhook,
 		Logger:            logger,
 		Tracer:            tracer,
