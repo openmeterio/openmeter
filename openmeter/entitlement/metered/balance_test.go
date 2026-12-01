@@ -961,6 +961,95 @@ func TestGetEntitlementHistory(t *testing.T) {
 	feat, err := deps.featureRepo.CreateFeature(t.Context(), exampleFeature)
 	require.NoError(t, err)
 
+	t.Run("window opening overage", func(t *testing.T) {
+		type opening struct{ balance, overage float64 }
+		for _, tc := range []struct {
+			name        string
+			grantAt     time.Duration
+			amount      float64
+			firstUsage  float64
+			secondUsage float64
+			want        [3]opening
+		}{
+			{
+				name:        "overage accrues within a segment",
+				amount:      200,
+				firstUsage:  210,
+				secondUsage: 35,
+				want:        [3]opening{{200, 0}, {0, 10}, {0, 45}},
+			},
+			{
+				name:        "grant covers overage on a window boundary",
+				grantAt:     time.Hour,
+				amount:      100,
+				firstUsage:  30,
+				secondUsage: 10,
+				want:        [3]opening{{0, 0}, {100, 30}, {60, 0}},
+			},
+			{
+				name:        "grant covers overage between window boundaries",
+				grantAt:     90 * time.Minute,
+				amount:      100,
+				firstUsage:  30,
+				secondUsage: 10,
+				want:        [3]opening{{0, 0}, {0, 30}, {60, 0}},
+			},
+			{
+				name:       "grant covers overage without new usage",
+				grantAt:    90 * time.Minute,
+				amount:     100,
+				firstUsage: 30,
+				want:       [3]opening{{0, 0}, {0, 30}, {70, 0}},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				// Given one grant and usage that can exceed the available balance.
+				ctx := t.Context()
+				start := getAnchor(t)
+				deps.streamingConnector.Reset()
+				name := testutils.NameGenerator.Generate()
+				customer := createCustomerAndSubject(t, deps.subjectService, deps.customerService, namespace, name.Key, name.Name)
+				input := getEntitlement(t, feat, customer.GetUsageAttribution())
+				input.MeasureUsageFrom = &start
+				ent, err := deps.entitlementRepo.CreateEntitlement(ctx, input)
+				require.NoError(t, err)
+				owner := models.NamespacedID{Namespace: namespace, ID: ent.ID}
+				_, err = deps.creditConnector.CreateGrant(ctx, owner, credit.CreateGrantInput{
+					Amount:      tc.amount,
+					EffectiveAt: start.Add(tc.grantAt),
+				})
+				require.NoError(t, err)
+				deps.streamingConnector.AddSimpleEvent(meterSlug, tc.firstUsage, start.Add(15*time.Minute))
+				if tc.secondUsage != 0 {
+					deps.streamingConnector.AddSimpleEvent(meterSlug, tc.secondUsage, start.Add(105*time.Minute))
+				}
+
+				// When reading the hourly history, include an empty hour after the last event.
+				windows, history, err := connector.GetEntitlementBalanceHistory(ctx, owner, meteredentitlement.BalanceHistoryParams{
+					From:           &start,
+					To:             lo.ToPtr(start.Add(3 * time.Hour)),
+					WindowSize:     meteredentitlement.WindowSizeHour,
+					WindowTimeZone: *time.UTC,
+				})
+				require.NoError(t, err)
+
+				// Then each window reports the opening balance and any overage carried into it.
+				require.Len(t, windows, len(tc.want))
+				for i, want := range tc.want {
+					at := start.Add(time.Duration(i) * time.Hour)
+					assert.True(t, at.Equal(windows[i].From))
+					assert.Equal(t, want, opening{windows[i].BalanceAtStart, windows[i].OverageAtStart}, "window at hour %d", i)
+				}
+				point, err := connector.GetEntitlementBalance(ctx, owner, windows[2].From)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want[2], opening{point.Balance, point.Overage})
+				segments := history.Segments()
+				require.NotEmpty(t, segments)
+				assert.Equal(t, tc.want[2].overage, segments[len(segments)-1].Overage)
+			})
+		}
+	})
+
 	tt := []struct {
 		name string
 		run  func(t *testing.T, connector meteredentitlement.Connector, deps *dependencies)
