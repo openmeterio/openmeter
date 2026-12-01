@@ -29,6 +29,7 @@ func TestCreateAppStripeInputValidateBindsSecretsToApp(t *testing.T) {
 			appID,
 			"api-key-secret-id",
 			APIKeySecretKey,
+			secretentity.InitialSecretGeneration,
 		),
 		MaskedAPIKey:    "****",
 		StripeWebhookID: "we_123",
@@ -36,6 +37,7 @@ func TestCreateAppStripeInputValidateBindsSecretsToApp(t *testing.T) {
 			appID,
 			"webhook-secret-id",
 			WebhookSecretKey,
+			secretentity.InitialSecretGeneration,
 		),
 		WebhookSchemaVersion: 1,
 	}
@@ -76,6 +78,7 @@ func TestCreateAppStripeInputValidateBindsSecretsToApp(t *testing.T) {
 					app.AppID{Namespace: appID.Namespace, ID: "another-app-id"},
 					input.APIKey.ID,
 					input.APIKey.Key,
+					input.APIKey.Generation,
 				)
 			},
 			wantErr: true,
@@ -94,6 +97,7 @@ func TestCreateAppStripeInputValidateBindsSecretsToApp(t *testing.T) {
 					app.AppID{Namespace: appID.Namespace, ID: "another-app-id"},
 					input.WebhookSecret.ID,
 					input.WebhookSecret.Key,
+					input.WebhookSecret.Generation,
 				)
 			},
 			wantErr: true,

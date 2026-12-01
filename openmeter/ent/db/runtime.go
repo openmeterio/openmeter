@@ -396,20 +396,26 @@ func init() {
 	appstripeDescAPIKey := appstripeFields[2].Descriptor()
 	// appstripe.APIKeyValidator is a validator for the "api_key" field. It is called by the builders before save.
 	appstripe.APIKeyValidator = appstripeDescAPIKey.Validators[0].(func(string) error)
+	// appstripeDescAPIKeyGeneration is the schema descriptor for api_key_generation field.
+	appstripeDescAPIKeyGeneration := appstripeFields[3].Descriptor()
+	// appstripe.DefaultAPIKeyGeneration holds the default value on creation for the api_key_generation field.
+	appstripe.DefaultAPIKeyGeneration = appstripeDescAPIKeyGeneration.Default.(int)
+	// appstripe.APIKeyGenerationValidator is a validator for the "api_key_generation" field. It is called by the builders before save.
+	appstripe.APIKeyGenerationValidator = appstripeDescAPIKeyGeneration.Validators[0].(func(int) error)
 	// appstripeDescMaskedAPIKey is the schema descriptor for masked_api_key field.
-	appstripeDescMaskedAPIKey := appstripeFields[3].Descriptor()
+	appstripeDescMaskedAPIKey := appstripeFields[4].Descriptor()
 	// appstripe.MaskedAPIKeyValidator is a validator for the "masked_api_key" field. It is called by the builders before save.
 	appstripe.MaskedAPIKeyValidator = appstripeDescMaskedAPIKey.Validators[0].(func(string) error)
 	// appstripeDescStripeWebhookID is the schema descriptor for stripe_webhook_id field.
-	appstripeDescStripeWebhookID := appstripeFields[4].Descriptor()
+	appstripeDescStripeWebhookID := appstripeFields[5].Descriptor()
 	// appstripe.StripeWebhookIDValidator is a validator for the "stripe_webhook_id" field. It is called by the builders before save.
 	appstripe.StripeWebhookIDValidator = appstripeDescStripeWebhookID.Validators[0].(func(string) error)
 	// appstripeDescWebhookSecret is the schema descriptor for webhook_secret field.
-	appstripeDescWebhookSecret := appstripeFields[5].Descriptor()
+	appstripeDescWebhookSecret := appstripeFields[6].Descriptor()
 	// appstripe.WebhookSecretValidator is a validator for the "webhook_secret" field. It is called by the builders before save.
 	appstripe.WebhookSecretValidator = appstripeDescWebhookSecret.Validators[0].(func(string) error)
 	// appstripeDescWebhookSchemaVersion is the schema descriptor for webhook_schema_version field.
-	appstripeDescWebhookSchemaVersion := appstripeFields[6].Descriptor()
+	appstripeDescWebhookSchemaVersion := appstripeFields[7].Descriptor()
 	// appstripe.DefaultWebhookSchemaVersion holds the default value on creation for the webhook_schema_version field.
 	appstripe.DefaultWebhookSchemaVersion = appstripeDescWebhookSchemaVersion.Default.(int)
 	// appstripe.WebhookSchemaVersionValidator is a validator for the "webhook_schema_version" field. It is called by the builders before save.
