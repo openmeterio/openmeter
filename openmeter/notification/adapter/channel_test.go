@@ -975,6 +975,7 @@ func TestChannelEventTypeFilterPreservation(t *testing.T) {
 	tests := []struct {
 		name   string
 		filter []string
+		want   []notification.EventType
 	}{
 		{
 			name: "unset filter",
@@ -982,10 +983,12 @@ func TestChannelEventTypeFilterPreservation(t *testing.T) {
 		{
 			name:   "empty filter",
 			filter: []string{},
+			want:   []notification.EventType{},
 		},
 		{
 			name:   "populated filter",
 			filter: []string{"v1.billing.invoice.created", "v1.billing.invoice.updated"},
+			want:   []notification.EventType{notification.EventTypeInvoiceCreated, notification.EventTypeInvoiceUpdated},
 		},
 	}
 
@@ -1012,6 +1015,24 @@ func TestChannelEventTypeFilterPreservation(t *testing.T) {
 
 			require.NoError(t, update.Exec(t.Context()))
 
+			// when: reading through the adapter, the stored subscriptions use legacy names
+			got, err := env.adapter.GetChannel(t.Context(), notification.GetChannelInput{
+				Namespace: channel.Namespace,
+				ID:        channel.ID,
+			})
+			require.NoError(t, err)
+
+			require.Equal(t, tt.want, got.EventTypeFilter)
+
+			listed, err := env.adapter.ListChannels(t.Context(), notification.ListChannelsInput{
+				Namespaces: []string{channel.Namespace},
+				Page:       pagination.NewPage(1, 10),
+			})
+			require.NoError(t, err)
+
+			require.Len(t, listed.Items, 1)
+			require.Equal(t, tt.want, listed.Items[0].EventTypeFilter)
+
 			// when: existing adapter code updates the channel's desired state
 			config := channel.Config
 			config.WebHook.URL = "https://example.com/updated"
@@ -1031,6 +1052,7 @@ func TestChannelEventTypeFilterPreservation(t *testing.T) {
 			assert.Equal(t, "updated", updated.Name)
 			assert.True(t, updated.Disabled)
 			assert.Equal(t, config, updated.Config)
+			assert.Equal(t, tt.want, updated.EventTypeFilter)
 
 			entity, err := env.db.NotificationChannel.Get(t.Context(), channel.ID)
 			require.NoError(t, err)
@@ -1054,6 +1076,67 @@ func TestChannelEventTypeFilterPreservation(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.JSONEq(t, string(expected), stored.String)
+		})
+	}
+}
+
+func TestChannelEventTypeFilterMapping(t *testing.T) {
+	tests := []struct {
+		name   string
+		stored []string
+		want   []notification.EventType
+	}{
+		{
+			name: "unset filter",
+		},
+		{
+			name:   "empty filter",
+			stored: []string{},
+			want:   []notification.EventType{},
+		},
+		{
+			name: "canonical event types",
+			stored: []string{
+				"v1.entitlement.balance_threshold.triggered",
+				"v1.entitlement.usage_period.reset",
+				"v1.billing.invoice.created",
+				"v1.billing.invoice.updated",
+			},
+			want: []notification.EventType{
+				notification.EventTypeBalanceThreshold,
+				notification.EventTypeEntitlementReset,
+				notification.EventTypeInvoiceCreated,
+				notification.EventTypeInvoiceUpdated,
+			},
+		},
+		{
+			name:   "legacy event types",
+			stored: []string{"entitlements.balance.threshold", "entitlements.reset", "invoice.created", "invoice.updated"},
+			want: []notification.EventType{
+				notification.EventTypeBalanceThreshold,
+				notification.EventTypeEntitlementReset,
+				notification.EventTypeInvoiceCreated,
+				notification.EventTypeInvoiceUpdated,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given a stored filter, mapping must preserve absence and explicit emptiness.
+			row := entdb.NotificationChannel{
+				Type:            notification.ChannelTypeWebhook,
+				Config:          json.RawMessage(`{"url":"https://example.com/hook"}`),
+				EventTypeFilter: tt.stored,
+			}
+
+			// When the row is exposed to V1, only its representation changes.
+			channel, err := ChannelFromDBEntity(row)
+			require.NoError(t, err)
+
+			// Then legacy names are returned and the stored representation is untouched.
+			require.Equal(t, tt.want, channel.EventTypeFilter)
+			require.Equal(t, tt.stored, row.EventTypeFilter)
 		})
 	}
 }

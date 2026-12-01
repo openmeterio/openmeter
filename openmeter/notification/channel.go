@@ -73,6 +73,9 @@ type Channel struct {
 	Disabled bool `json:"disabled"`
 	// Config stores the actual Channel configuration specific to the Type.
 	Config ChannelConfig `json:"config"`
+	// EventTypeFilter contains the stored subscriptions using legacy Event type names.
+	// An empty filter accepts no Events.
+	EventTypeFilter []EventType `json:"eventTypeFilter,omitempty"`
 }
 
 var _ models.Validator = (*ChannelConfigMeta)(nil)
