@@ -7307,6 +7307,10 @@ type NotificationChannelWebhook struct {
 	// Disabled Whether the channel is disabled or not.
 	Disabled *bool `json:"disabled,omitempty"`
 
+	// EventTypeFilter Event types subscribed to by this channel, using legacy names.
+	// An empty list means no events are forwarded.
+	EventTypeFilter *[]NotificationEventType `json:"eventTypeFilter,omitempty"`
+
 	// Id Identifies the notification channel.
 	Id string `json:"id"`
 

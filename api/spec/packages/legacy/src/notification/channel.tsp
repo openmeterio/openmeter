@@ -72,6 +72,13 @@ model NotificationChannelCommon<T extends NotificationChannelType> {
   disabled?: boolean = false;
 
   /**
+   * Event types subscribed to by this channel, using legacy names.
+   * An empty list means no events are forwarded.
+   */
+  @visibility(Lifecycle.Read)
+  eventTypeFilter?: NotificationEventType[];
+
+  /**
    * Set of key-value pairs managed by the system. Cannot be modified by user.
    */
   @visibility(Lifecycle.Read)
