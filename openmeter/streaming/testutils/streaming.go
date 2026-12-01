@@ -300,6 +300,7 @@ func (m *MockStreamingConnector) aggregateEvents(mm meter.Meter, params streamin
 			if (eventWindowStart.After(row.WindowStart) || eventWindowStart.Equal(row.WindowStart)) &&
 				(eventWindowEnd.Before(row.WindowEnd) || eventWindowEnd.Equal(row.WindowEnd)) {
 				hasEvents = true
+				// TODO: Add support for more aggregation types
 				switch mm.Aggregation {
 				case meter.MeterAggregationLatest:
 					// Note: events are already sorted by time ASC when they are registered
@@ -315,6 +316,7 @@ func (m *MockStreamingConnector) aggregateEvents(mm meter.Meter, params streamin
 			}
 		}
 
+		// Clickhouse doesn't return tumpled result rows if there are no rows (events) in the tumpled period
 		if hasEvents {
 			row.Value = value
 			row.ValueDecimal = alpacadecimal.NewFromFloat(value)
