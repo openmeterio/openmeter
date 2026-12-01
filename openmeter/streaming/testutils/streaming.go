@@ -326,9 +326,11 @@ func (m *MockStreamingConnector) aggregateEvents(mm meter.Meter, params streamin
 		})
 	}
 
-	for i := range rows {
-		row := &rows[i]
+	observed := rows[:0]
+	for _, row := range rows {
 		var value float64
+		var hasEvents bool
+		distinct := make(map[float64]struct{})
 
 		effectiveWindowSize := lo.FromPtrOr(params.WindowSize, streaming.MinimumWindowSize)
 
@@ -351,27 +353,29 @@ func (m *MockStreamingConnector) aggregateEvents(mm meter.Meter, params streamin
 
 			if (eventWindowStart.After(row.WindowStart) || eventWindowStart.Equal(row.WindowStart)) &&
 				(eventWindowEnd.Before(row.WindowEnd) || eventWindowEnd.Equal(row.WindowEnd)) {
-				// TODO: Add support for more aggregation types
+				hasEvents = true
 				switch mm.Aggregation {
 				case meter.MeterAggregationLatest:
 					// Note: events are already sorted by time ASC when they are registered
 					value = event.Value
+				case meter.MeterAggregationUniqueCount:
+					distinct[event.Value] = struct{}{}
+					value = float64(len(distinct))
+				case meter.MeterAggregationCount:
+					value++
 				default:
 					value += event.Value
 				}
 			}
 		}
 
-		rows[i].Value = value
+		if hasEvents {
+			row.Value = value
+			observed = append(observed, row)
+		}
 	}
 
-	// Clickhouse doesn't return tumpled result rows if there are no rows (events) in the tumpled period
-	// To simulate this for the SUM behavior, we simply filter out rows that have 0 value
-	rows = lo.Filter(rows, func(row meter.MeterQueryRow, _ int) bool {
-		return row.Value != 0
-	})
-
-	return rows, nil
+	return observed, nil
 }
 
 func (m *MockStreamingConnector) ListSubjects(ctx context.Context, params streaming.ListSubjectsParams) ([]string, error) {
