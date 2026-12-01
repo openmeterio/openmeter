@@ -720,6 +720,51 @@ func (s *LineTaxConfigTestSuite) TestInvoicingAppTaxCodeRestampedInDraftAndFroze
 	s.Equal("", s.readStandardLine(invoiceID, afterDraftLineID).BilledTaxCode(app.AppTypeSandbox))
 }
 
+// TestInvoicingAppTaxCodeFrozenWhenMappedDuringManualApproval checks that a mapping added while
+// the invoice waits in draft.manual_approval_needed does not reach the line when the invoice is
+// approved without an edit: approval never recalculates the draft.
+func (s *LineTaxConfigTestSuite) TestInvoicingAppTaxCodeFrozenWhenMappedDuringManualApproval() {
+	ctx := s.T().Context()
+	namespace := s.GetUniqueNamespace("ns-line-tax-app-code-manual-approval")
+	now := time.Now().Truncate(time.Microsecond).In(time.UTC)
+
+	// given: a draft waiting for manual approval, with a line stamped empty
+	sandboxApp := s.InstallSandboxApp(s.T(), namespace)
+	s.ProvisionBillingProfile(ctx, namespace, sandboxApp.GetID(), WithBillingProfileEditFn(func(profile *billing.CreateProfileInput) {
+		profile.WorkflowConfig.Invoicing.AutoAdvance = false
+		profile.WorkflowConfig.Invoicing.DraftPeriod = lo.Must(datetime.ISODurationString("PT0S").Parse())
+	}))
+	cust := s.CreateTestCustomer(namespace, "test")
+	stripeOnly := s.TaxCodeEnv.GetOrCreateByAppMapping(s.T(), namespace, app.AppTypeStripe, "txcd_10000000")
+
+	s.createPendingLines(namespace, cust, now, map[string]*productcatalog.TaxCodeConfig{
+		"line": {TaxCodeID: stripeOnly.ID},
+	})
+
+	invoices, err := s.BillingService.InvoicePendingLines(ctx, billing.InvoicePendingLinesInput{
+		Customer: cust.GetID(),
+		AsOf:     &now,
+	})
+	s.Require().NoError(err)
+	s.Require().Len(invoices, 1)
+	s.Require().Equal(billing.StandardInvoiceStatusDraftManualApprovalNeeded, invoices[0].Status)
+
+	invoiceID := invoices[0].GetInvoiceID()
+	lineID := linesByName(invoices[0])["line"].ID
+	s.requireInvoicingAppTaxCode(invoiceID, lineID, lo.ToPtr(""))
+
+	// when: a sandbox mapping is added while waiting, then the invoice is approved without an edit
+	s.addSandboxMapping(stripeOnly, "sandbox-late")
+
+	approved, err := s.BillingService.ApproveInvoice(ctx, invoiceID)
+	s.Require().NoError(err)
+	s.Require().Equal(billing.StandardInvoiceStatusPaid, approved.Status)
+
+	// then: the line keeps the stamp from the last draft calculation
+	s.requireInvoicingAppTaxCode(invoiceID, lineID, lo.ToPtr(""))
+	s.Equal("", s.readStandardLine(invoiceID, lineID).BilledTaxCode(app.AppTypeSandbox))
+}
+
 // addSandboxMapping adds a sandbox app mapping to a Tax Code; mappings can only be added.
 func (s *LineTaxConfigTestSuite) addSandboxMapping(tc taxcode.TaxCode, code string) {
 	s.T().Helper()
