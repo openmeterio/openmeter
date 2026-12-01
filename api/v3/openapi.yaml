@@ -10758,6 +10758,12 @@ components:
         An invoice was created. The payload is the invoice as it was created.
 
         Legacy name: `invoice.created`.
+    BillingInvoiceCreatedV1RuleConfig:
+      type: object
+      additionalProperties: false
+      description: |-
+        Rule configuration of `v1.billing.invoice.created`. Invoice Rules have no
+        type-specific settings.
     BillingInvoiceCustomer:
       type: object
       required:
@@ -11699,6 +11705,12 @@ components:
         An invoice was updated. The payload is the invoice after the update.
 
         Legacy name: `invoice.updated`.
+    BillingInvoiceUpdatedV1RuleConfig:
+      type: object
+      additionalProperties: false
+      description: |-
+        Rule configuration of `v1.billing.invoice.updated`. Invoice Rules have no
+        type-specific settings.
     BillingInvoiceUsageQuantityDetail:
       type: object
       required:
@@ -20875,6 +20887,27 @@ components:
         value, and the threshold that was crossed.
 
         Legacy name: `entitlements.balance.threshold`.
+    EntitlementBalanceThresholdTriggeredV1RuleConfig:
+      type: object
+      required:
+        - thresholds
+      properties:
+        thresholds:
+          type: array
+          items:
+            $ref: '#/components/schemas/BillingNotificationBalanceThreshold'
+          minItems: 1
+          maxItems: 10
+          description: The thresholds that generate an event when crossed.
+        features:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeatureReference'
+          description: |-
+            The features the rule applies to. When omitted, the rule applies to every
+            feature.
+      additionalProperties: false
+      description: Rule configuration of `v1.entitlement.balance_threshold.triggered`.
     EntitlementFeatureAccess:
       type: object
       required:
@@ -21007,6 +21040,18 @@ components:
         entitlement, its feature, subject, customer and value.
 
         Legacy name: `entitlements.reset`.
+    EntitlementUsagePeriodResetV1RuleConfig:
+      type: object
+      properties:
+        features:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeatureReference'
+          description: |-
+            The features the rule applies to. When omitted, the rule applies to every
+            feature.
+      additionalProperties: false
+      description: Rule configuration of `v1.entitlement.usage_period.reset`.
     ExternalResourceKey:
       type: string
       minLength: 1

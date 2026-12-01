@@ -853,7 +853,8 @@ func initializeApplication(ctx context.Context, conf config.Configuration) (Appl
 		cleanup()
 		return Application{}, nil, err
 	}
-	eventRegistry, err := common.NewNotificationEventRegistry(logger)
+	v9 := common.NewNotificationRuleConfigValidators(featureResolver)
+	eventRegistry, err := common.NewNotificationEventRegistry(logger, v9)
 	if err != nil {
 		cleanup10()
 		cleanup9()
@@ -903,7 +904,7 @@ func initializeApplication(ctx context.Context, conf config.Configuration) (Appl
 	namespaceDecoder := common.NewStaticNamespaceDecoder(namespaceConfiguration)
 	ffxConfigContextMiddleware := common.NewFFXConfigContextMiddleware(subscriptionConfiguration, namespaceDecoder, logger)
 	postAuthMiddlewares := common.NewPostAuthMiddlewares(ffxConfigContextMiddleware)
-	v9, err := common.NewSubjectCustomerHook(subjectService, customerService, logger, tracer)
+	v10, err := common.NewSubjectCustomerHook(subjectService, customerService, logger, tracer)
 	if err != nil {
 		cleanup10()
 		cleanup9()
@@ -1044,7 +1045,7 @@ func initializeApplication(ctx context.Context, conf config.Configuration) (Appl
 		PostAuthMiddlewares:              postAuthMiddlewares,
 		Secret:                           secretserviceService,
 		SubjectService:                   subjectService,
-		SubjectCustomerHook:              v9,
+		SubjectCustomerHook:              v10,
 		Subscription:                     subscriptionServiceWithWorkflow,
 		StreamingConnector:               connector,
 		TaxCodeNamespaceHandler:          taxcodeNamespaceHandler,

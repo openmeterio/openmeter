@@ -67,6 +67,15 @@ snapshot semantics.
 
 ## Value events
 
+Notification Rule validators for balance thresholds and usage-period resets
+validate their Feature filters through product catalog after the Event Registry
+checks the JSON schema. V3 filters contain Feature IDs; validation does not
+rewrite configuration. Domain validation requires active Features; schema-only
+validation of historical Rule snapshots does not consult current Feature state.
+Live Rule validation also decodes the generated configuration type: threshold
+numbers outside the `float64` range are rejected before Feature lookups, even
+though the released JSON schema accepts them.
+
 Entitlement value reads calculate the value at the requested time. Separately,
 the balance worker recalculates values when usage or entitlement state changes
 and publishes value events for notifications and downstream consumers.

@@ -6498,6 +6498,10 @@ type BillingInvoiceCreatedV1Payload struct {
 	Workflow BillingNotificationEventV1InvoiceWorkflowSettings `json:"workflow"`
 }
 
+// BillingInvoiceCreatedV1RuleConfig Rule configuration of `v1.billing.invoice.created`. Invoice Rules have no
+// type-specific settings.
+type BillingInvoiceCreatedV1RuleConfig = map[string]interface{}
+
 // BillingInvoiceCustomer Snapshot of the customer's information at the time the invoice was issued.
 type BillingInvoiceCustomer struct {
 	// BillingAddress The billing address of the customer. Used for tax and invoicing.
@@ -7023,6 +7027,10 @@ type BillingInvoiceUpdatedV1Payload struct {
 	// options.
 	Workflow BillingNotificationEventV1InvoiceWorkflowSettings `json:"workflow"`
 }
+
+// BillingInvoiceUpdatedV1RuleConfig Rule configuration of `v1.billing.invoice.updated`. Invoice Rules have no
+// type-specific settings.
+type BillingInvoiceUpdatedV1RuleConfig = map[string]interface{}
 
 // BillingInvoiceUsageQuantityDetail Usage quantity details on an invoice line item when UnitConfig is in effect.
 //
@@ -12466,6 +12474,16 @@ type EntitlementBalanceThresholdTriggeredV1Payload struct {
 	Value BillingNotificationEventV1EntitlementValue `json:"value"`
 }
 
+// EntitlementBalanceThresholdTriggeredV1RuleConfig Rule configuration of `v1.entitlement.balance_threshold.triggered`.
+type EntitlementBalanceThresholdTriggeredV1RuleConfig struct {
+	// Features The features the rule applies to. When omitted, the rule applies to every
+	// feature.
+	Features *[]FeatureReference `json:"features,omitempty"`
+
+	// Thresholds The thresholds that generate an event when crossed.
+	Thresholds []BillingNotificationBalanceThreshold `json:"thresholds"`
+}
+
 // EntitlementFeatureAccess Access status for a single feature.
 type EntitlementFeatureAccess struct {
 	// HasAccess Whether the customer currently has access to the feature.
@@ -12531,6 +12549,13 @@ type EntitlementUsagePeriodResetV1Payload struct {
 
 	// Value Entitlement Value.
 	Value BillingNotificationEventV1EntitlementValue `json:"value"`
+}
+
+// EntitlementUsagePeriodResetV1RuleConfig Rule configuration of `v1.entitlement.usage_period.reset`.
+type EntitlementUsagePeriodResetV1RuleConfig struct {
+	// Features The features the rule applies to. When omitted, the rule applies to every
+	// feature.
+	Features *[]FeatureReference `json:"features,omitempty"`
 }
 
 // ExternalResourceKey ExternalResourceKey is a unique string that is used to identify a resource in an

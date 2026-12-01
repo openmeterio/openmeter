@@ -3,7 +3,7 @@
 // Run after `tsp compile --config tspconfig.yaml`, which emits the JSON
 // Schemas, definitions.gen.go and manifest.json. The payload and Rule
 // configuration Go types come from api/v3/models instead, because the v3 API
-// references them.
+// exposes payloads and @eventType retains their Rule models in OpenAPI.
 import { cpSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
