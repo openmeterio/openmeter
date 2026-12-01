@@ -28,6 +28,8 @@ const (
 	FieldStripeLivemode = "stripe_livemode"
 	// FieldAPIKey holds the string denoting the api_key field in the database.
 	FieldAPIKey = "api_key"
+	// FieldAPIKeyGeneration holds the string denoting the api_key_generation field in the database.
+	FieldAPIKeyGeneration = "api_key_generation"
 	// FieldMaskedAPIKey holds the string denoting the masked_api_key field in the database.
 	FieldMaskedAPIKey = "masked_api_key"
 	// FieldStripeWebhookID holds the string denoting the stripe_webhook_id field in the database.
@@ -68,6 +70,7 @@ var Columns = []string{
 	FieldStripeAccountID,
 	FieldStripeLivemode,
 	FieldAPIKey,
+	FieldAPIKeyGeneration,
 	FieldMaskedAPIKey,
 	FieldStripeWebhookID,
 	FieldWebhookSecret,
@@ -95,6 +98,10 @@ var (
 	UpdateDefaultUpdatedAt func() time.Time
 	// APIKeyValidator is a validator for the "api_key" field. It is called by the builders before save.
 	APIKeyValidator func(string) error
+	// DefaultAPIKeyGeneration holds the default value on creation for the "api_key_generation" field.
+	DefaultAPIKeyGeneration int
+	// APIKeyGenerationValidator is a validator for the "api_key_generation" field. It is called by the builders before save.
+	APIKeyGenerationValidator func(int) error
 	// MaskedAPIKeyValidator is a validator for the "masked_api_key" field. It is called by the builders before save.
 	MaskedAPIKeyValidator func(string) error
 	// StripeWebhookIDValidator is a validator for the "stripe_webhook_id" field. It is called by the builders before save.
@@ -150,6 +157,11 @@ func ByStripeLivemode(opts ...sql.OrderTermOption) OrderOption {
 // ByAPIKey orders the results by the api_key field.
 func ByAPIKey(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAPIKey, opts...).ToFunc()
+}
+
+// ByAPIKeyGeneration orders the results by the api_key_generation field.
+func ByAPIKeyGeneration(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAPIKeyGeneration, opts...).ToFunc()
 }
 
 // ByMaskedAPIKey orders the results by the masked_api_key field.

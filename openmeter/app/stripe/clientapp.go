@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	stripeclient "github.com/openmeterio/openmeter/openmeter/app/stripe/client"
-	secretentity "github.com/openmeterio/openmeter/openmeter/secret/entity"
 )
 
 // getStripeClient gets the Stripe client for the app
@@ -19,7 +18,7 @@ func (a appOperations) getStripeClient(ctx context.Context, logOperation string,
 	}
 
 	// Get Stripe API Key
-	apiKeySecret, err := a.SecretService.GetAppSecret(ctx, secretentity.NewSecretID(a.GetID(), stripeAppData.APIKey.ID, APIKeySecretKey))
+	apiKeySecret, err := a.SecretService.GetAppSecret(ctx, stripeAppData.APIKey)
 	if err != nil {
 		return AppData{}, nil, fmt.Errorf("failed to get stripe api key secret: %w", err)
 	}

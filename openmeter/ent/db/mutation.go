@@ -7564,6 +7564,8 @@ type AppStripeMutation struct {
 	stripe_account_id         *string
 	stripe_livemode           *bool
 	api_key                   *string
+	api_key_generation        *int
+	addapi_key_generation     *int
 	masked_api_key            *string
 	stripe_webhook_id         *string
 	webhook_secret            *string
@@ -7962,6 +7964,62 @@ func (m *AppStripeMutation) ResetAPIKey() {
 	delete(m.clearedFields, appstripe.FieldAPIKey)
 }
 
+// SetAPIKeyGeneration sets the "api_key_generation" field.
+func (m *AppStripeMutation) SetAPIKeyGeneration(i int) {
+	m.api_key_generation = &i
+	m.addapi_key_generation = nil
+}
+
+// APIKeyGeneration returns the value of the "api_key_generation" field in the mutation.
+func (m *AppStripeMutation) APIKeyGeneration() (r int, exists bool) {
+	v := m.api_key_generation
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAPIKeyGeneration returns the old "api_key_generation" field's value of the AppStripe entity.
+// If the AppStripe object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AppStripeMutation) OldAPIKeyGeneration(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAPIKeyGeneration is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAPIKeyGeneration requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAPIKeyGeneration: %w", err)
+	}
+	return oldValue.APIKeyGeneration, nil
+}
+
+// AddAPIKeyGeneration adds i to the "api_key_generation" field.
+func (m *AppStripeMutation) AddAPIKeyGeneration(i int) {
+	if m.addapi_key_generation != nil {
+		*m.addapi_key_generation += i
+	} else {
+		m.addapi_key_generation = &i
+	}
+}
+
+// AddedAPIKeyGeneration returns the value that was added to the "api_key_generation" field in this mutation.
+func (m *AppStripeMutation) AddedAPIKeyGeneration() (r int, exists bool) {
+	v := m.addapi_key_generation
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAPIKeyGeneration resets all changes to the "api_key_generation" field.
+func (m *AppStripeMutation) ResetAPIKeyGeneration() {
+	m.api_key_generation = nil
+	m.addapi_key_generation = nil
+}
+
 // SetMaskedAPIKey sets the "masked_api_key" field.
 func (m *AppStripeMutation) SetMaskedAPIKey(s string) {
 	m.masked_api_key = &s
@@ -8266,7 +8324,7 @@ func (m *AppStripeMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AppStripeMutation) Fields() []string {
-	fields := make([]string, 0, 11)
+	fields := make([]string, 0, 12)
 	if m.namespace != nil {
 		fields = append(fields, appstripe.FieldNamespace)
 	}
@@ -8287,6 +8345,9 @@ func (m *AppStripeMutation) Fields() []string {
 	}
 	if m.api_key != nil {
 		fields = append(fields, appstripe.FieldAPIKey)
+	}
+	if m.api_key_generation != nil {
+		fields = append(fields, appstripe.FieldAPIKeyGeneration)
 	}
 	if m.masked_api_key != nil {
 		fields = append(fields, appstripe.FieldMaskedAPIKey)
@@ -8322,6 +8383,8 @@ func (m *AppStripeMutation) Field(name string) (ent.Value, bool) {
 		return m.StripeLivemode()
 	case appstripe.FieldAPIKey:
 		return m.APIKey()
+	case appstripe.FieldAPIKeyGeneration:
+		return m.APIKeyGeneration()
 	case appstripe.FieldMaskedAPIKey:
 		return m.MaskedAPIKey()
 	case appstripe.FieldStripeWebhookID:
@@ -8353,6 +8416,8 @@ func (m *AppStripeMutation) OldField(ctx context.Context, name string) (ent.Valu
 		return m.OldStripeLivemode(ctx)
 	case appstripe.FieldAPIKey:
 		return m.OldAPIKey(ctx)
+	case appstripe.FieldAPIKeyGeneration:
+		return m.OldAPIKeyGeneration(ctx)
 	case appstripe.FieldMaskedAPIKey:
 		return m.OldMaskedAPIKey(ctx)
 	case appstripe.FieldStripeWebhookID:
@@ -8419,6 +8484,13 @@ func (m *AppStripeMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetAPIKey(v)
 		return nil
+	case appstripe.FieldAPIKeyGeneration:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAPIKeyGeneration(v)
+		return nil
 	case appstripe.FieldMaskedAPIKey:
 		v, ok := value.(string)
 		if !ok {
@@ -8455,6 +8527,9 @@ func (m *AppStripeMutation) SetField(name string, value ent.Value) error {
 // this mutation.
 func (m *AppStripeMutation) AddedFields() []string {
 	var fields []string
+	if m.addapi_key_generation != nil {
+		fields = append(fields, appstripe.FieldAPIKeyGeneration)
+	}
 	if m.addwebhook_schema_version != nil {
 		fields = append(fields, appstripe.FieldWebhookSchemaVersion)
 	}
@@ -8466,6 +8541,8 @@ func (m *AppStripeMutation) AddedFields() []string {
 // was not set, or was not defined in the schema.
 func (m *AppStripeMutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
+	case appstripe.FieldAPIKeyGeneration:
+		return m.AddedAPIKeyGeneration()
 	case appstripe.FieldWebhookSchemaVersion:
 		return m.AddedWebhookSchemaVersion()
 	}
@@ -8477,6 +8554,13 @@ func (m *AppStripeMutation) AddedField(name string) (ent.Value, bool) {
 // type.
 func (m *AppStripeMutation) AddField(name string, value ent.Value) error {
 	switch name {
+	case appstripe.FieldAPIKeyGeneration:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAPIKeyGeneration(v)
+		return nil
 	case appstripe.FieldWebhookSchemaVersion:
 		v, ok := value.(int)
 		if !ok {
@@ -8552,6 +8636,9 @@ func (m *AppStripeMutation) ResetField(name string) error {
 		return nil
 	case appstripe.FieldAPIKey:
 		m.ResetAPIKey()
+		return nil
+	case appstripe.FieldAPIKeyGeneration:
+		m.ResetAPIKeyGeneration()
 		return nil
 	case appstripe.FieldMaskedAPIKey:
 		m.ResetMaskedAPIKey()
