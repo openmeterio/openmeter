@@ -79,116 +79,70 @@ func (u *usageQuerier) QueryUsage(ctx context.Context, ownerID models.Namespaced
 		return 0.0, err
 	}
 
-	params := owner.DefaultQueryParams
-
-	// Let's query the meter based on the aggregation
+	var rawUsage float64
 	switch owner.Meter.Aggregation {
 	case meter.MeterAggregationUniqueCount:
-		periodStart, err := u.GetUsagePeriodStartAt(ctx, ownerID, period.From)
-		if err != nil {
-			return 0.0, err
-		}
-
-		// To get the UNIQUE_COUNT value between `from` and `to` we need to:
-		// 1. Query between the period start and `to` to get the unique count at `to`
-		// 2. Query between the period start and `from` to get the unique count at `from`
-		// 3. Subtract the two values
-		params.From = &periodStart
-		params.To = &period.To
-
-		var (
-			valueTo   = 0.0
-			valueFrom = 0.0
-		)
-
-		if !periodStart.Equal(period.To) {
-			rows, err := u.StreamingConnector.QueryMeter(ctx, ownerID.Namespace, owner.Meter, params)
-			if err != nil {
-				return 0.0, fmt.Errorf("failed to query meter %s: %w", owner.Meter.Key, err)
-			}
-
-			valueTo, err = u.getValueFromRows(rows)
-			if err != nil {
-				return 0.0, err
-			}
-		}
-
-		params.To = &period.From
-
-		// If the two times are different we need to query the value at `from`
-		if !params.From.Equal(*params.To) && !periodStart.Equal(period.From) {
-			rows, err := u.StreamingConnector.QueryMeter(ctx, ownerID.Namespace, owner.Meter, params)
-			if err != nil {
-				return 0.0, fmt.Errorf("failed to query meter %s: %w", owner.Meter.Key, err)
-			}
-
-			valueFrom, err = u.getValueFromRows(rows)
-			if err != nil {
-				return 0.0, err
-			}
-		}
-
-		// Let's do an accurate subsctraction
-		vTo := alpacadecimal.NewFromFloat(valueTo)
-		vFrom := alpacadecimal.NewFromFloat(valueFrom)
-
-		return owner.ConvertUsage(vTo.Sub(vFrom).InexactFloat64()), nil
-
-	// For other aggregation types we can simply query the meter
+		rawUsage, err = u.queryUniqueCount(ctx, ownerID, owner, period)
 	case meter.MeterAggregationSum, meter.MeterAggregationCount, meter.MeterAggregationLatest:
-		// If the two times are the same we can return 0.0 as there's no usage
 		if period.From.Equal(period.To) {
-			return 0.0, nil
+			return 0, nil
 		}
 
-		usage, err := u.queryPhase(ctx, ownerID.Namespace, owner, period)
-		if err != nil {
-			return 0.0, err
-		}
-
-		// Convert raw metered usage into the entitlement's billing unit (OM-400).
-		// Identity when the owner has no UnitConfig. Both the engine's usage source
-		// and the snapshot service's backfill querier route through here, so converted
-		// and raw usage can never be mixed for a given owner.
-		return owner.ConvertUsage(usage), nil
+		rawUsage, err = u.queryPhase(ctx, ownerID.Namespace, owner, period)
 	default:
-		return 0.0, fmt.Errorf("unsupported aggregation %s", owner.Meter.Aggregation)
+		return 0, fmt.Errorf("unsupported aggregation %s", owner.Meter.Aggregation)
 	}
+
+	if err != nil {
+		return 0, err
+	}
+
+	// Grant calculations and snapshot backfills both consume the owner's billing unit.
+	return owner.ConvertUsage(rawUsage), nil
+}
+
+// Compare cumulative distinct counts so a value already seen in an earlier
+// grant phase contributes no new usage in this one.
+func (u *usageQuerier) queryUniqueCount(ctx context.Context, ownerID models.NamespacedID, owner grant.Owner, period timeutil.ClosedPeriod) (float64, error) {
+	start, err := u.GetUsagePeriodStartAt(ctx, ownerID, period.From)
+	if err != nil {
+		return 0, err
+	}
+
+	countThrough := func(at time.Time) (float64, error) {
+		if start.Equal(at) {
+			return 0, nil
+		}
+
+		value, _, err := u.readMeter(ctx, ownerID.Namespace, owner, timeutil.ClosedPeriod{From: start, To: at})
+
+		return value, err
+	}
+
+	endCount, err := countThrough(period.To)
+	if err != nil {
+		return 0, err
+	}
+
+	startCount, err := countThrough(period.From)
+	if err != nil {
+		return 0, err
+	}
+
+	delta := alpacadecimal.NewFromFloat(endCount).Sub(alpacadecimal.NewFromFloat(startCount))
+
+	return delta.InexactFloat64(), nil
 }
 
 func (u *usageQuerier) queryPhase(ctx context.Context, namespace string, owner grant.Owner, period timeutil.ClosedPeriod) (float64, error) {
-	read := func(p timeutil.ClosedPeriod) (float64, bool, error) {
-		query := owner.DefaultQueryParams
-		query.From, query.To = &p.From, &p.To
-		rows, err := u.StreamingConnector.QueryMeter(ctx, namespace, owner.Meter, query)
-		if err != nil {
-			return 0, false, fmt.Errorf("failed to query meter %s: %w", owner.Meter.Key, err)
-		}
-
-		value, err := u.getValueFromRows(rows)
-		empty := len(rows) == 0 || (owner.Meter.Aggregation == meter.MeterAggregationCount && value == 0)
-
-		return value, empty, err
+	read := func(window timeutil.ClosedPeriod) (float64, bool, error) {
+		return u.readMeter(ctx, namespace, owner, window)
 	}
 
+	// LATEST needs the last value across the whole phase.
 	if u.PhaseUsageQuery != nil && owner.Meter.Aggregation != meter.MeterAggregationLatest {
-		reader := PhaseUsageReader{Value: read}
-		if source, ok := u.StreamingConnector.(streaming.MeterEventChecker); ok {
-			reader.HasEvents = func(p timeutil.ClosedPeriod) (bool, error) {
-				query := owner.DefaultQueryParams
-				query.From, query.To = &p.From, &p.To
-
-				return source.HasMeterEvents(ctx, namespace, owner.Meter, query)
-			}
-		} else if owner.Meter.Aggregation == meter.MeterAggregationCount {
-			reader.HasEvents = func(p timeutil.ClosedPeriod) (bool, error) {
-				count, _, err := read(p)
-				return count != 0, err
-			}
-		}
-
-		if reader.HasEvents != nil {
-			return u.PhaseUsageQuery(period, reader)
+		if hasEvents := u.phaseEventCheck(ctx, namespace, owner); hasEvents != nil {
+			return u.PhaseUsageQuery(period, PhaseUsageReader{Value: read, HasEvents: hasEvents})
 		}
 	}
 
@@ -197,15 +151,51 @@ func (u *usageQuerier) queryPhase(ctx context.Context, namespace string, owner g
 	return value, err
 }
 
-func (u *usageQuerier) getValueFromRows(rows []meter.MeterQueryRow) (float64, error) {
-	// We expect only one row
-	if len(rows) > 1 {
-		return 0.0, fmt.Errorf("expected 1 row, got %d", len(rows))
+// Prefer matching raw events. A count can also establish emptiness, but positive
+// and negative SUM inputs can cancel even when the interval contains events.
+func (u *usageQuerier) phaseEventCheck(ctx context.Context, namespace string, owner grant.Owner) func(timeutil.ClosedPeriod) (bool, error) {
+	if source, ok := u.StreamingConnector.(streaming.MeterEventChecker); ok {
+		return func(period timeutil.ClosedPeriod) (bool, error) {
+			return source.HasMeterEvents(ctx, namespace, owner.Meter, meterQueryParams(owner, period))
+		}
 	}
 
-	if len(rows) == 0 {
-		return 0.0, nil
+	if owner.Meter.Aggregation == meter.MeterAggregationCount {
+		return func(period timeutil.ClosedPeriod) (bool, error) {
+			count, _, err := u.readMeter(ctx, namespace, owner, period)
+			return count != 0, err
+		}
 	}
 
-	return rows[0].Value, nil
+	return nil
+}
+
+func (u *usageQuerier) readMeter(ctx context.Context, namespace string, owner grant.Owner, period timeutil.ClosedPeriod) (value float64, empty bool, err error) {
+	rows, err := u.StreamingConnector.QueryMeter(ctx, namespace, owner.Meter, meterQueryParams(owner, period))
+	if err != nil {
+		return 0, false, fmt.Errorf("failed to query meter %s: %w", owner.Meter.Key, err)
+	}
+
+	value, err = singleMeterValue(rows)
+	empty = len(rows) == 0 || (owner.Meter.Aggregation == meter.MeterAggregationCount && value == 0)
+
+	return value, empty, err
+}
+
+func singleMeterValue(rows []meter.MeterQueryRow) (float64, error) {
+	switch len(rows) {
+	case 0:
+		return 0, nil
+	case 1:
+		return rows[0].Value, nil
+	default:
+		return 0, fmt.Errorf("expected 1 row, got %d", len(rows))
+	}
+}
+
+func meterQueryParams(owner grant.Owner, period timeutil.ClosedPeriod) streaming.QueryParams {
+	params := owner.DefaultQueryParams
+	params.From, params.To = &period.From, &period.To
+
+	return params
 }
