@@ -171,6 +171,12 @@ The adapter reads either stored spelling as uppercase.
 Event and delivery filters match both spellings, including the poller's check
 for an active destination whose next attempt is due.
 
+The reconciler uses the V1 service for all Notification resource operations,
+including Event discovery, delivery-status updates, and disabling Channels.
+Channel-disable updates also synchronize the provider through the service; if
+that synchronization fails, the Channel update rolls back while the delivery
+can still be marked failed.
+
 Delivery attempts are raw JSON in Ent and typed at the adapter boundary. Stored
 arrays retain uppercase states and legacy response fields, including durations
 in nanoseconds. Reads do not rewrite SQL NULL, JSON null, or empty arrays; an

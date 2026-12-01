@@ -868,7 +868,7 @@ func initializeApplication(ctx context.Context, conf config.Configuration) (Appl
 		cleanup()
 		return Application{}, nil, err
 	}
-	eventHandler, err := common.NewNotificationEventHandler(notificationConfiguration, logger, tracer, notificationRepository, webhookHandler, driver)
+	eventHandler, err := common.NewNotificationEventHandler(notificationConfiguration, logger, tracer, notificationService, webhookHandler, driver)
 	if err != nil {
 		cleanup10()
 		cleanup9()
