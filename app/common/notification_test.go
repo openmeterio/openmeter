@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -21,6 +22,79 @@ import (
 type notificationFeatureResolver struct {
 	productcatalog.FeatureResolver
 	batch func(context.Context, string, ...string) (map[string]*feature.Feature, error)
+}
+
+func TestNotificationRuleConfigThresholdNumbers(t *testing.T) {
+	tests := []struct {
+		name      string
+		value     string
+		features  string
+		wantError bool
+	}{
+		{
+			name:  "ordinary threshold",
+			value: "10",
+		},
+		{
+			name:  "largest finite float64",
+			value: "1.7976931348623157e308",
+		},
+		{
+			name:      "positive overflow",
+			value:     "1e309",
+			wantError: true,
+		},
+		{
+			name:      "negative overflow",
+			value:     "-1e309",
+			wantError: true,
+		},
+		{
+			name:      "overflow fails before feature lookup",
+			value:     "1e309",
+			features:  `,"features":[{"id":"01G65Z755AFWAKHE12NY0CQ9FH"}]`,
+			wantError: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given a JSON number accepted by the released schema, without live lookups.
+			calls := 0
+			resolver := notificationFeatureResolver{batch: func(context.Context, string, ...string) (map[string]*feature.Feature, error) {
+				calls++
+
+				return nil, errors.New("unexpected feature lookup")
+			}}
+			registry, err := common.NewNotificationEventRegistry(testutils.NewDiscardLogger(t), common.NewNotificationRuleConfigValidators(resolver))
+			require.NoError(t, err)
+
+			eventType := definitions.EntitlementBalanceThresholdTriggeredV1EventType
+			validateSchema, err := registry.RuleConfigSchemaValidator(eventType)
+			require.NoError(t, err)
+
+			config := json.RawMessage(fmt.Sprintf(`{"thresholds":[{"type":"usage_value","value":%s}]%s}`, tt.value, tt.features))
+			before := string(config)
+			require.NoError(t, validateSchema(t.Context(), "namespace", config))
+
+			validate, err := registry.RuleConfigValidator(eventType)
+			require.NoError(t, err)
+
+			// When validating a live Rule, its generated type must represent the threshold.
+			err = validate(t.Context(), "namespace", config)
+
+			// Then overflow is a validation error, not a Feature lookup or payload rewrite.
+			if tt.wantError {
+				require.ErrorContains(t, err, "invalid balance threshold rule config")
+				require.True(t, models.IsGenericValidationError(err))
+			} else {
+				require.NoError(t, err)
+			}
+
+			require.Zero(t, calls)
+			require.Equal(t, before, string(config))
+		})
+	}
 }
 
 func (r notificationFeatureResolver) BatchResolve(ctx context.Context, namespace string, identifiers ...string) (map[string]*feature.Feature, error) {

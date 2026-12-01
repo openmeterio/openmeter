@@ -4,6 +4,8 @@
 requested namespace using one `FeatureResolver.BatchResolve` call. It validates
 IDs and keys without hydrating or changing the supplied references. Missing or
 archived Features are validation errors; lookup failures retain their causes.
+The resolver deduplicates identifiers and paginates bounded input batches so large
+filters do not exceed database query parameter limits.
 
 Plan default billing cadences use the explicit allowlist in `ErrPlanBillingCadenceAllowedValues`. Rate-card validation requires a billing cadence of at least 24 hours. `P1D` and `PT24H` both meet that minimum; they remain distinct periods across daylight-saving changes. A flat-fee rate card may omit its cadence for a one-time charge.
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/samber/lo"
 
@@ -117,31 +118,42 @@ func (r *resolver) BatchResolve(ctx context.Context, namespace string, idsOrKeys
 		return nil, nil
 	}
 
-	features, err := pagination.CollectAll(ctx, pagination.NewPaginator(func(ctx context.Context, page pagination.Page) (pagination.Result[feature.Feature], error) {
-		return r.service.ListFeatures(ctx, feature.ListFeaturesParams{
-			IDsOrKeys:       idsOrKeys,
-			Namespace:       namespace,
-			IncludeArchived: false,
-			Page:            page,
-		})
-	}), min(len(idsOrKeys), 100))
-	if err != nil {
-		return nil, fmt.Errorf("failed to fetch features: %w", err)
-	}
-
+	idsOrKeys = lo.Uniq(idsOrKeys)
 	result := lo.SliceToMap(idsOrKeys, func(item string) (string, *feature.Feature) {
 		return item, nil
 	})
 
-	for idx := range features {
-		f := features[idx]
+	// Each identifier is bound twice (ID and key). Bound the input as well as
+	// the result pages to stay below PostgreSQL's bind-parameter limit.
+	const batchSize = 1000
 
-		if _, ok := result[f.ID]; ok {
-			result[f.ID] = &f
+	for batch := range slices.Chunk(idsOrKeys, batchSize) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 
-		if _, ok := result[f.Key]; ok {
-			result[f.Key] = &f
+		features, err := pagination.CollectAll(ctx, pagination.NewPaginator(func(ctx context.Context, page pagination.Page) (pagination.Result[feature.Feature], error) {
+			return r.service.ListFeatures(ctx, feature.ListFeaturesParams{
+				IDsOrKeys:       batch,
+				Namespace:       namespace,
+				IncludeArchived: false,
+				Page:            page,
+			})
+		}), min(len(batch), 100))
+		if err != nil {
+			return nil, fmt.Errorf("failed to fetch features: %w", err)
+		}
+
+		for idx := range features {
+			f := features[idx]
+
+			if _, ok := result[f.ID]; ok {
+				result[f.ID] = &f
+			}
+
+			if _, ok := result[f.Key]; ok {
+				result[f.Key] = &f
+			}
 		}
 	}
 
