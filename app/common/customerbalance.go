@@ -65,6 +65,7 @@ func NewCustomerBalanceService(
 		AccountResolver:   accountResolver,
 		FBO:               fboService,
 		ChargesService:    billingRegistry.Charges.Service,
+		FlatFeeService:    billingRegistry.Charges.FlatFeeService,
 		UsageBasedService: billingRegistry.Charges.UsageBasedService,
 		Currencies:        currencyService,
 		Ledger:            historicalLedger,

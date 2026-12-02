@@ -45,6 +45,7 @@ type ChargeAdapter interface {
 	DeleteCharge(ctx context.Context, charge Charge) error
 	GetByIDs(ctx context.Context, input GetByIDsInput) ([]Charge, error)
 	GetByID(ctx context.Context, input GetByIDInput) (Charge, error)
+	ListByCustomer(ctx context.Context, input ListByCustomerInput) ([]Charge, error)
 }
 
 type CreateIntentAdapterInput struct {

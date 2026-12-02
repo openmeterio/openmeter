@@ -773,6 +773,7 @@ func (s *CustomCurrencyLedgerIntegrationTestSuite) requireCustomCurrencyLedgerOu
 		AccountResolver:   s.LedgerDeps.ResolversService,
 		FBO:               fbotestutils.NewService(s.T(), s.LedgerDeps, ledgerbreakage.NewNoopService()),
 		ChargesService:    s.Charges,
+		FlatFeeService:    s.FlatFeeService,
 		UsageBasedService: s.UsageBasedService,
 		Currencies:        s.CurrencyService,
 		Ledger:            s.LedgerDeps.HistoricalLedger,

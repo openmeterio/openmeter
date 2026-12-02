@@ -394,3 +394,25 @@ func (s noListChargesService) GetByIDs(ctx context.Context, input charges.GetByI
 func (s noListChargesService) ListCharges(context.Context, charges.ListChargesInput) (pagination.Result[charges.Charge], error) {
 	return pagination.Result[charges.Charge]{}, errors.New("ListCharges must not be called")
 }
+
+// liveBalanceTypesBlockedChargeService rejects charges search queries for the
+// types that feed live balance impacts. Pending credit-purchase grants still
+// go through ListCharges, so only the flat-fee and usage-based shapes are
+// blocked.
+type liveBalanceTypesBlockedChargeService struct {
+	ChargesService chargesService
+}
+
+func (s liveBalanceTypesBlockedChargeService) GetByIDs(ctx context.Context, input charges.GetByIDsInput) (charges.Charges, error) {
+	return s.ChargesService.GetByIDs(ctx, input)
+}
+
+func (s liveBalanceTypesBlockedChargeService) ListCharges(ctx context.Context, input charges.ListChargesInput) (pagination.Result[charges.Charge], error) {
+	for _, chargeType := range input.ChargeTypes {
+		if chargeType == chargemeta.ChargeTypeFlatFee || chargeType == chargemeta.ChargeTypeUsageBased {
+			return pagination.Result[charges.Charge]{}, errors.New("live balance candidates must not scan the charges search view")
+		}
+	}
+
+	return s.ChargesService.ListCharges(ctx, input)
+}

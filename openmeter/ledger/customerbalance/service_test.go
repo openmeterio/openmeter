@@ -1061,3 +1061,34 @@ func TestGetBalancePendingGrantFeatureFilter(t *testing.T) {
 		})
 	}
 }
+
+func TestGetBalanceLiveImpactsBypassChargesSearchView(t *testing.T) {
+	env := newTestEnv(t)
+
+	env.addUsage(30, clock.Now().Add(-30*time.Minute))
+	env.bookFBOBalance(t, alpacadecimal.NewFromInt(100))
+	env.fundOpenReceivable(t, alpacadecimal.NewFromInt(100))
+	env.createFlatFeeCharge(t, alpacadecimal.NewFromInt(30), productcatalog.CreditOnlySettlementMode, env.sp())
+	env.createUsageBasedCharge(t, alpacadecimal.NewFromInt(1), productcatalog.CreditOnlySettlementMode, env.sp())
+
+	// Live balance candidates must come from the per-type charge tables: a
+	// balance read should not COUNT and SELECT the charges_search_v1s union
+	// view for every page of candidates.
+	env.Service.ChargesService = liveBalanceTypesBlockedChargeService{ChargesService: env.Service.ChargesService}
+
+	balance, err := env.Service.GetBalance(t.Context(), GetBalanceServiceInput{
+		CustomerID:    env.CustomerID,
+		Currency:      env.CurrencyReference(),
+		FeatureFilter: AllFeatureFilter(),
+	})
+	require.NoError(t, err)
+	require.Equal(t, float64(100), balance.Booked().InexactFloat64())
+	require.Equal(t, float64(40), balance.Live().InexactFloat64())
+
+	_, err = env.Service.GetBalanceCurrencies(t.Context(), GetBalanceCurrenciesInput{
+		CustomerID:    env.CustomerID,
+		Currencies:    CurrencyFilter{},
+		FeatureFilter: AllFeatureFilter(),
+	})
+	require.NoError(t, err)
+}
