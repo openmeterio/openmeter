@@ -764,7 +764,7 @@ func (s *LineTaxConfigTestSuite) TestInvoicingAppTaxCodeFrozenWhenMappedDuringMa
 
 	// then: the line keeps the stamp from the last draft calculation
 	s.requireInvoicingAppTaxCode(invoiceID, lineID, lo.ToPtr(""))
-	s.Equal("", s.readStandardLine(invoiceID, lineID).BilledTaxCode(app.AppTypeSandbox))
+	s.Equal("", s.readStandardLine(invoiceID, lineID).BilledTaxCode())
 }
 
 // addSandboxMapping adds a sandbox app mapping to a Tax Code; mappings can only be added.
