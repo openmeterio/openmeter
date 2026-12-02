@@ -145,6 +145,15 @@ type Charge struct {
 	Expands      Expands         `json:"expands"`
 }
 
+type ChargeV2 struct {
+	ChargeBase
+
+	Realizations        RealizationRunV2s  `json:"realizations"`
+	RevenueRecognitions RecognizedRevenues `json:"revenueRecognitions"`
+
+	Expands Expands `json:"expands"`
+}
+
 type Charges []Charge
 
 func (c Charge) GetStatus() Status {
