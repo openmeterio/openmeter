@@ -237,6 +237,15 @@ same Event: omission selects all, while an explicitly empty selection is invalid
 Event persistence does not load Rules or create delivery statuses. Stored payloads
 remain opaque JSON, and optional snapshots retain evaluated Rule configuration
 independently of live Rules. V4 stores canonical versioned Event types.
+Reads convert historical invoice and entitlement envelopes to bare, snake_case
+snapshots through the internal Event payload mapper. Conversion preserves exact
+numbers and user-owned map keys without loading live resources or rewriting the
+stored row. Legacy invoice snapshots are assumed to contain the API Invoice
+representation; V4 does not parse or validate the envelope version. The V1
+reader retains its existing version check. Bare payloads and other Event types or
+versions remain unchanged; historical content is not revalidated against the current Registry. Keep this
+compatibility reader until retention and the supported rollback window eliminate
+legacy payloads. No payload-format marker or payload backfill is required.
 The compatibility backports and data backfills remain a separate effort tracked
 at the end of [the design document](../../../NotificationV3.md).
 

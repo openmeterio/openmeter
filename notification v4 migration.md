@@ -107,13 +107,16 @@ Keep these follow-up workstreams separate:
 
 Decision: avoid bulk rewriting historical Event payloads. Keep dual-format reads
 in both V1 and V4 adapters while canonical writers and retention eliminate the
-legacy format. This decision is agreed; the following implementation remains pending.
+legacy format. Dual-format reads are implemented locally; retention remains pending.
+
+Format detection stays in the internal payload mapper. Do not add a format-marker
+column or a classification backfill; retained legacy rows are converted on read.
 
 - [x] Remove the Event payload backfill from #5639, including its migration-specific
   preflight and tests; regenerate migration checksums and update rollout docs.
   Pushed to #5639 in `0b7941a53`. Adapter compatibility tests are retained.
   Other backfills remain in scope.
-- [ ] Verify both adapters read legacy envelopes and canonical bare payloads.
+- [x] Verify both adapters read legacy envelopes and canonical bare payloads locally.
   Convert legacy data from stored snapshots only, without updating rows on read
   or consulting live domain state. Cover malformed envelopes, exact numbers,
   and user-owned metadata keys. All new writes must use the canonical format.

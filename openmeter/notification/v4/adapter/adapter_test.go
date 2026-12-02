@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/ent/db/notificationrule"
 	"github.com/openmeterio/openmeter/openmeter/notification"
 	legacyadapter "github.com/openmeterio/openmeter/openmeter/notification/adapter"
+	"github.com/openmeterio/openmeter/openmeter/notification/internal/eventpayload"
 	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	notificationadapter "github.com/openmeterio/openmeter/openmeter/notification/v4/adapter"
 	"github.com/openmeterio/openmeter/openmeter/testutils"
@@ -854,6 +856,186 @@ func TestAdapter(t *testing.T) {
 			// An Event ID never grants access from another namespace.
 			_, err := adapter.GetEvent(t.Context(), v4.GetEventInput{NamespacedID: models.NamespacedID{Namespace: ulid.Make().String(), ID: first.ID}})
 			require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+		})
+
+		t.Run("HistoricalPayloads", func(t *testing.T) {
+			fixturesJSON, err := os.ReadFile("../../../../api/v3/handlers/notification/events/testdata/legacy_payloads.json")
+			require.NoError(t, err)
+
+			var fixtures map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(fixturesJSON, &fixtures))
+
+			cases := []struct {
+				name      string
+				eventType v4.EventType
+				legacy    notification.EventType
+				prefix    string
+				field     string
+			}{
+				{
+					name: "InvoiceCreated", eventType: v4.EventType{Name: "billing.invoice.created", Version: 1},
+					legacy: notification.EventTypeInvoiceCreated, prefix: "invoice_", field: "invoice",
+				},
+				{
+					name: "InvoiceUpdated", eventType: v4.EventType{Name: "billing.invoice.updated", Version: 1},
+					legacy: notification.EventTypeInvoiceUpdated, prefix: "invoice_", field: "invoice",
+				},
+				{
+					name: "BalanceThreshold", eventType: v4.EventType{Name: "entitlement.balance_threshold.triggered", Version: 1},
+					legacy: notification.EventTypeBalanceThreshold, prefix: "balance_threshold_", field: "balanceThreshold",
+				},
+				{
+					name: "EntitlementReset", eventType: v4.EventType{Name: "entitlement.usage_period.reset", Version: 1},
+					legacy: notification.EventTypeEntitlementReset, prefix: "entitlement_reset_", field: "entitlementReset",
+				},
+			}
+
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					for name, raw := range fixtures {
+						if !strings.HasPrefix(name, tc.prefix) {
+							continue
+						}
+
+						t.Run(name, func(t *testing.T) {
+							// Given the same snapshot in the historical and current writer formats.
+							envelope, err := json.Marshal(map[string]any{
+								"type": tc.legacy, "version": notification.EventPayloadVersionCurrent, tc.field: raw,
+							})
+							require.NoError(t, err)
+
+							var typed notification.EventPayload
+							require.NoError(t, json.Unmarshal(envelope, &typed))
+
+							// The old writer serialized the typed envelope, so use that exact
+							// representation rather than extra fields in the API fixtures.
+							envelope, err = json.Marshal(typed)
+							require.NoError(t, err)
+
+							canonical, err := eventpayload.ToDBRawMessage(typed)
+							require.NoError(t, err)
+
+							formats := []struct {
+								name    string
+								payload json.RawMessage
+							}{
+								{name: "LegacyEnvelope", payload: envelope},
+								{name: "Canonical", payload: canonical},
+							}
+
+							for _, format := range formats {
+								t.Run(format.name, func(t *testing.T) {
+									// No Rule edge exists: reads must use only the captured snapshot.
+									namespace := ulid.Make().String()
+									stored, err := client.NotificationEvent.Create().
+										SetNamespace(namespace).SetType(tc.eventType.String()).SetPayload(format.payload).
+										SetCreatedAt(time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC)).
+										SetAnnotations(models.Annotations{"source": "historical"}).
+										SetProviderData(map[string]string{"svix.message_id": "historical-message"}).Save(t.Context())
+									require.NoError(t, err)
+
+									before, err := client.NotificationEvent.Get(t.Context(), stored.ID)
+									require.NoError(t, err)
+
+									// When either read operation retrieves the stored Event.
+									actual, err := adapter.GetEvent(t.Context(), v4.GetEventInput{
+										NamespacedID: models.NamespacedID{Namespace: namespace, ID: stored.ID},
+									})
+									require.NoError(t, err)
+
+									listed, err := adapter.ListEvents(t.Context(), v4.ListEventsInput{ListInput: v4.ListInput{Namespace: namespace}})
+									require.NoError(t, err)
+									require.Len(t, listed.Items, 1)
+
+									// Then both return canonical content with the original identity and metadata.
+									require.Equal(t, decodeJSONWithNumbers(t, canonical), decodeJSONWithNumbers(t, actual.Payload))
+									require.Equal(t, *actual, listed.Items[0])
+									require.Equal(t, stored.ID, actual.ID)
+									require.Equal(t, namespace, actual.Namespace)
+									require.Equal(t, tc.eventType, actual.EventType)
+									require.Equal(t, before.CreatedAt.UTC(), actual.CreatedAt)
+									require.Equal(t, before.Annotations, actual.Annotations)
+									require.Equal(t, before.ProviderData, actual.ProviderData)
+									require.Nil(t, actual.RuleSnapshot)
+
+									after, err := client.NotificationEvent.Get(t.Context(), stored.ID)
+									require.NoError(t, err)
+									require.Equal(t, before.Payload, after.Payload)
+									require.Equal(t, before.CreatedAt, after.CreatedAt)
+									require.Equal(t, before.Annotations, after.Annotations)
+									require.Equal(t, before.ProviderData, after.ProviderData)
+									require.Equal(t, before.RuleID, after.RuleID)
+									require.Equal(t, before.RuleSnapshot, after.RuleSnapshot)
+								})
+							}
+						})
+					}
+				})
+			}
+		})
+
+		t.Run("LegacyPayloadPrecision", func(t *testing.T) {
+			// Given a historical snapshot with numbers that float64 cannot preserve.
+			namespace := ulid.Make().String()
+			payload := json.RawMessage(`{"type":"invoice.created","version":1,"invoice":{"id":"historical","largeNumber":9007199254740993,"preciseNumber":0.1234567890123456789,"metadata":{"User_Key":"kept"}}}`)
+			stored, err := client.NotificationEvent.Create().SetNamespace(namespace).
+				SetType(eventType.String()).SetPayload(payload).Save(t.Context())
+			require.NoError(t, err)
+
+			// When Get and List convert the payload from PostgreSQL JSONB.
+			actual, err := adapter.GetEvent(t.Context(), v4.GetEventInput{NamespacedID: models.NamespacedID{Namespace: namespace, ID: stored.ID}})
+			require.NoError(t, err)
+
+			listed, err := adapter.ListEvents(t.Context(), v4.ListEventsInput{ListInput: v4.ListInput{Namespace: namespace}})
+			require.NoError(t, err)
+			require.Len(t, listed.Items, 1)
+
+			// Then unknown snapshot fields and exact numbers survive both paths.
+			expected := decodeJSONWithNumbers(t, json.RawMessage(`{"id":"historical","large_number":9007199254740993,"precise_number":0.1234567890123456789,"metadata":{"User_Key":"kept"}}`))
+			require.Equal(t, expected, decodeJSONWithNumbers(t, actual.Payload))
+			require.Equal(t, expected, decodeJSONWithNumbers(t, listed.Items[0].Payload))
+		})
+
+		t.Run("MalformedLegacyPayload", func(t *testing.T) {
+			cases := []struct {
+				name    string
+				payload string
+				message string
+			}{
+				{
+					name: "MissingSnapshot", payload: `{"type":"invoice.created","version":1}`,
+					message: "invoice must be an object",
+				},
+				{
+					name: "MismatchedType", payload: `{"type":"invoice.updated","version":1,"invoice":{}}`,
+					message: "invalid stored event payload type",
+				},
+				{
+					name: "NullSnapshot", payload: `{"type":"invoice.created","version":1,"invoice":null}`,
+					message: "invoice must be an object",
+				},
+			}
+
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					// Given malformed persisted content with a recognized legacy discriminator.
+					namespace := ulid.Make().String()
+					stored, err := client.NotificationEvent.Create().SetNamespace(namespace).
+						SetType(eventType.String()).SetPayload(json.RawMessage(tc.payload)).Save(t.Context())
+					require.NoError(t, err)
+
+					// When Get or List maps the row, then both reject it with resource context.
+					_, err = adapter.GetEvent(t.Context(), v4.GetEventInput{NamespacedID: models.NamespacedID{Namespace: namespace, ID: stored.ID}})
+					require.ErrorContains(t, err, tc.message)
+					require.ErrorContains(t, err, "namespace="+namespace)
+					require.ErrorContains(t, err, "id="+stored.ID)
+
+					_, err = adapter.ListEvents(t.Context(), v4.ListEventsInput{ListInput: v4.ListInput{Namespace: namespace}})
+					require.ErrorContains(t, err, tc.message)
+					require.ErrorContains(t, err, "namespace="+namespace)
+					require.ErrorContains(t, err, "id="+stored.ID)
+				})
+			}
 		})
 
 		t.Run("CanonicalSharedRow", func(t *testing.T) {
@@ -2269,4 +2451,17 @@ func TestAdapterEmptyDestinations(t *testing.T) {
 			}))
 		})
 	}
+}
+
+// decodeJSONWithNumbers keeps structural comparisons sensitive to numeric precision.
+func decodeJSONWithNumbers(t *testing.T, data json.RawMessage) any {
+	t.Helper()
+
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+
+	var result any
+	require.NoError(t, decoder.Decode(&result))
+
+	return result
 }

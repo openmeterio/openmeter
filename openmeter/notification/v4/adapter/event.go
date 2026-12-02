@@ -13,6 +13,7 @@ import (
 
 	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
 	eventdb "github.com/openmeterio/openmeter/openmeter/ent/db/notificationevent"
+	"github.com/openmeterio/openmeter/openmeter/notification/internal/eventpayload"
 	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	"github.com/openmeterio/openmeter/pkg/filter"
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
@@ -151,8 +152,12 @@ func FromDBNotificationEvent(entity *entdb.NotificationEvent) (*v4.Event, error)
 		return nil, fmt.Errorf("invalid stored event type [namespace=%s id=%s]: %w", entity.Namespace, entity.ID, err)
 	}
 
-	if !json.Valid(entity.Payload) {
-		return nil, fmt.Errorf("invalid stored event payload [namespace=%s id=%s]: expected valid JSON", entity.Namespace, entity.ID)
+	payload, err := eventpayload.FromDBEventPayload(eventpayload.FromDBEventPayloadInput{
+		EventType: eventType.String(),
+		Payload:   entity.Payload,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("invalid stored event payload [namespace=%s id=%s]: %w", entity.Namespace, entity.ID, err)
 	}
 
 	var snapshot *v4.RuleSnapshot
@@ -198,7 +203,7 @@ func FromDBNotificationEvent(entity *entdb.NotificationEvent) (*v4.Event, error)
 		NamespacedID: models.NamespacedID{Namespace: entity.Namespace, ID: entity.ID},
 		EventType:    eventType,
 		CreatedAt:    entity.CreatedAt.UTC(),
-		Payload:      bytes.Clone(entity.Payload),
+		Payload:      payload,
 		Annotations:  annotations,
 		RuleSnapshot: snapshot,
 		ProviderData: maps.Clone(entity.ProviderData),
