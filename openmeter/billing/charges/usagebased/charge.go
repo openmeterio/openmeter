@@ -154,6 +154,34 @@ type ChargeV2 struct {
 	Expands Expands `json:"expands"`
 }
 
+func (c ChargeV2) Validate() error {
+	var errs []error
+
+	if err := c.ChargeBase.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("charge base: %w", err))
+	}
+
+	settlementMode := c.Intent.GetSettlementMode()
+
+	for idx, run := range c.Realizations {
+		if run.SettlementMode() != settlementMode {
+			errs = append(errs, fmt.Errorf("realizations[%d]: settlement mode %s does not match the charge's %s", idx, run.SettlementMode(), settlementMode))
+		}
+	}
+
+	for idx, revenue := range c.RevenueRecognitions {
+		if revenue.SettlementMode() != settlementMode {
+			errs = append(errs, fmt.Errorf("revenue recognitions[%d]: settlement mode %s does not match the charge's %s", idx, revenue.SettlementMode(), settlementMode))
+		}
+	}
+
+	if err := c.Expands.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("expands: %w", err))
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
 type Charges []Charge
 
 func (c Charge) GetStatus() Status {
