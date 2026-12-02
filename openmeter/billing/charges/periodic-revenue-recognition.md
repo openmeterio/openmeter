@@ -31,6 +31,12 @@ Every legacy run splits into one communicated usage and one recognized revenue
 record with the same `ServicePeriodTo`. The points below must be settled for
 that split to be lossless.
 
+Both records are union types tagged by the charge's settlement mode. The
+credit-then-invoice variants hold the invoice line, payment, issuance state,
+invoiced usage, and fiat overage credits. The credit-only variants hold only
+the shared fields, and a credit-only communicated usage is always a
+`final_realization`.
+
 ### Open for step one
 
 - **Voided history.** A legacy run is ignored by rating and by the customer
@@ -53,18 +59,17 @@ that split to be lossless.
   are allocated once at invoice finalization against the gross fiat amount and
   are excluded from earnings recognition. Should both live on the communicated
   usage?
-- **`InitialType`** is dropped. Nothing reads it beyond persistence. Is losing
-  it acceptable?
-- **`Type`** becomes a plain string. Does it keep the legacy values and the
-  voided check?
 - **Mutable window.** A run is created at invoice creation and re-rated in
   place at collection completion. In step one, is the recognized revenue
   record updated in place together with its communicated usage?
 - **Cancel paths.** Line deletion, shrink, extending a mutable final run, and
   credit-only override changes correct the credits and soft-delete the run. In
   step one, is the recognized revenue record soft-deleted with it?
-- **Credit-only charges** have no invoice. Do they keep a line-less
-  communicated usage plus its recognized revenue record, or only the latter?
+- **Line and invoice IDs** are required on a credit-then-invoice communicated
+  usage, but the run columns are nullable and set to null when the invoice or
+  line row is deleted. Can a stored run have lost them?
+- **Settlement mode consistency.** Nothing checks yet that a charge's records
+  use the variant of the charge's own settlement mode.
 - **Customer balance** sums `CreditsAllocated` over non-voided runs. It has to
   read recognized revenue records instead.
 
