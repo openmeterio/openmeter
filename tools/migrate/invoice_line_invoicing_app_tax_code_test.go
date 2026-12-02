@@ -9,8 +9,8 @@ import (
 )
 
 const (
-	invoiceLineTaxCodeStampPreviousVersion = 20261124154809
-	invoiceLineTaxCodeStampVersion         = 20261125224333
+	invoiceLineTaxCodeStampPreviousVersion = 20261201094405
+	invoiceLineTaxCodeStampVersion         = 20261202095936
 )
 
 func TestInvoiceLineTaxCodeStampMigration(t *testing.T) {
