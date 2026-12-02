@@ -11,7 +11,6 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	productcataloghttp "github.com/openmeterio/openmeter/openmeter/productcatalog/http"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/convert"
 	"github.com/openmeterio/openmeter/pkg/slicesx"
 	"github.com/openmeterio/openmeter/pkg/timeutil"
@@ -20,7 +19,7 @@ import (
 // MapGatheringInvoiceToAPI maps a gathering invoice, showing the profile's workflow. taxCodes
 // must hold the profile's default Tax Code and every Tax Code the lines' tax configs reference
 // (see ResolveInvoiceTaxCodes) for their stripe.code to show.
-func MapGatheringInvoiceToAPI(invoice billing.GatheringInvoice, customer *customer.Customer, profile billing.Profile, taxCodes map[string]*taxcode.TaxCode) (apiv1models.Invoice, error) {
+func MapGatheringInvoiceToAPI(invoice billing.GatheringInvoice, customer *customer.Customer, profile billing.Profile, taxCodes productcatalog.TaxCodesByID) (apiv1models.Invoice, error) {
 	var err error
 
 	invoiceCustomer := billing.InvoiceCustomer{

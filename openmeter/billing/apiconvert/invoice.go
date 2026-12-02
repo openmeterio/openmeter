@@ -11,7 +11,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/externalid"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/pkg/convert"
 	"github.com/openmeterio/openmeter/pkg/slicesx"
 	"github.com/openmeterio/openmeter/pkg/timeutil"
@@ -23,7 +23,7 @@ import (
 // with instead; invoicingAppType tells which invoices those are ("" when unknown, which maps
 // like a non-Stripe invoice). Gathering invoices always map like that: their lines are never
 // stamped, so the preview shows the current mapping.
-func ToAPIStandardInvoice(invoice billing.StandardInvoice, taxCodes map[string]*taxcode.TaxCode, invoicingAppType app.AppType) (apiv1models.Invoice, error) {
+func ToAPIStandardInvoice(invoice billing.StandardInvoice, taxCodes productcatalog.TaxCodesByID, invoicingAppType app.AppType) (apiv1models.Invoice, error) {
 	var apps *apiv1models.BillingProfileAppsOrReference
 	var err error
 	collectionAt := invoice.CollectionAt
@@ -140,7 +140,7 @@ func ToAPIStandardInvoice(invoice billing.StandardInvoice, taxCodes map[string]*
 // ToAPIEventInvoice maps an invoice event to the v1 invoice shape notifications carry. The event
 // has no Stripe code for the invoice default; taxCodes (see ResolveInvoiceTaxCodes) supplies it
 // and the lines' stripe.code.
-func ToAPIEventInvoice(event billing.EventStandardInvoice, taxCodes map[string]*taxcode.TaxCode) (apiv1models.Invoice, error) {
+func ToAPIEventInvoice(event billing.EventStandardInvoice, taxCodes productcatalog.TaxCodesByID) (apiv1models.Invoice, error) {
 	// Only the apps captured in the event belong in the notification snapshot.
 	event.Invoice.Workflow.Apps = nil
 

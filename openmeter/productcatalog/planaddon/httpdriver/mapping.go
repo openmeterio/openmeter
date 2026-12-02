@@ -6,16 +6,16 @@ import (
 	"github.com/samber/lo"
 
 	apiv1models "github.com/openmeterio/openmeter/api/models"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	addonhttp "github.com/openmeterio/openmeter/openmeter/productcatalog/addon/httpdriver"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/http"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/planaddon"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
 // FromPlanAddon maps a plan add-on assignment to its v1 shape. taxCodes must hold every Tax Code
 // referenced by the add-on's rate cards: a missing entry is an error.
-func FromPlanAddon(a planaddon.PlanAddon, taxCodes map[string]*taxcode.TaxCode) (apiv1models.PlanAddon, error) {
+func FromPlanAddon(a planaddon.PlanAddon, taxCodes productcatalog.TaxCodesByID) (apiv1models.PlanAddon, error) {
 	validationIssues, _ := a.AsProductCatalogPlanAddon().ValidationErrors()
 
 	apiAddon, err := addonhttp.FromAddon(a.Addon, taxCodes)

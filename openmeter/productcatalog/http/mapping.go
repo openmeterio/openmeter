@@ -13,14 +13,13 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/entitlement"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	catalogconvert "github.com/openmeterio/openmeter/openmeter/productcatalog/apiconvert"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/datetime"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
 // FromRateCard maps a rate card to its v1 shape. taxCodes must hold every Tax Code the rate cards
 // reference (see RateCards.TaxCodeIDs): a missing entry silently drops stripe.code from the output.
-func FromRateCard(r productcatalog.RateCard, taxCodes map[string]*taxcode.TaxCode) (apiv1models.RateCard, error) {
+func FromRateCard(r productcatalog.RateCard, taxCodes productcatalog.TaxCodesByID) (apiv1models.RateCard, error) {
 	var err error
 
 	resp := apiv1models.RateCard{}
@@ -137,7 +136,7 @@ func FromTaxConfig(c productcatalog.TaxConfig) apiv1models.TaxConfig {
 // ToAPITaxConfig maps a Tax Code reference to the v1 shape. The stripe.code comes from the
 // referenced Tax Code's current Stripe mapping, not the one the record was created with.
 // taxCodes must contain every referenced Tax Code.
-func ToAPITaxConfig(cfg productcatalog.TaxCodeConfig, taxCodes map[string]*taxcode.TaxCode) (apiv1models.TaxConfig, error) {
+func ToAPITaxConfig(cfg productcatalog.TaxCodeConfig, taxCodes productcatalog.TaxCodesByID) (apiv1models.TaxConfig, error) {
 	out := apiv1models.TaxConfig{
 		Behavior:  (*apiv1models.TaxBehavior)(cfg.Clone().Behavior),
 		TaxCodeId: lo.EmptyableToPtr(cfg.TaxCodeID),

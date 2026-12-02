@@ -13,7 +13,6 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	productcataloghttp "github.com/openmeterio/openmeter/openmeter/productcatalog/http"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
@@ -148,7 +147,7 @@ func mapAlignmentToAPI(c billing.CollectionConfig) (*apiv1models.BillingWorkflow
 
 // ToAPIBillingWorkflow maps a workflow config. taxCodes must hold its default Tax Code (see
 // ResolveWorkflowTaxCodes) for the default's stripe.code to show.
-func ToAPIBillingWorkflow(c billing.WorkflowConfig, taxCodes map[string]*taxcode.TaxCode) (apiv1models.BillingWorkflow, error) {
+func ToAPIBillingWorkflow(c billing.WorkflowConfig, taxCodes productcatalog.TaxCodesByID) (apiv1models.BillingWorkflow, error) {
 	apiAlignment, err := mapAlignmentToAPI(c.Collection)
 	if err != nil {
 		return apiv1models.BillingWorkflow{}, fmt.Errorf("failed to map alignment to API: %w", err)
@@ -187,7 +186,7 @@ func ToAPIBillingWorkflow(c billing.WorkflowConfig, taxCodes map[string]*taxcode
 
 // ResolveWorkflowTaxCodes looks up, in one batch, the Tax Codes referenced by the workflows'
 // default tax configs, so v1 responses can show their stripe.code.
-func ResolveWorkflowTaxCodes(ctx context.Context, resolver productcatalog.TaxCodeResolver, namespace string, workflows ...billing.WorkflowConfig) (map[string]*taxcode.TaxCode, error) {
+func ResolveWorkflowTaxCodes(ctx context.Context, resolver productcatalog.TaxCodeResolver, namespace string, workflows ...billing.WorkflowConfig) (productcatalog.TaxCodesByID, error) {
 	ids := lo.Uniq(lo.FilterMap(workflows, func(wf billing.WorkflowConfig, _ int) (string, bool) {
 		id := wf.Invoicing.DefaultTaxCodeID()
 		return id, id != ""
@@ -266,7 +265,7 @@ func resolveTaxCodesByIDs(ctx context.Context, resolver productcatalog.TaxCodeRe
 
 // toAPIDefaultTaxConfig renders a workflow's default tax config in the v1 shape; stripe.code
 // comes from the referenced Tax Code's current mapping.
-func toAPIDefaultTaxConfig(cfg *productcatalog.TaxCodeConfig, taxCodes map[string]*taxcode.TaxCode) (*apiv1models.TaxConfig, error) {
+func toAPIDefaultTaxConfig(cfg *productcatalog.TaxCodeConfig, taxCodes productcatalog.TaxCodesByID) (*apiv1models.TaxConfig, error) {
 	if cfg == nil {
 		return nil, nil
 	}

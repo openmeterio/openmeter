@@ -116,7 +116,7 @@ func eventTestFirstLine(t *testing.T, invoice any) map[string]any {
 }
 
 func TestEventStandardInvoiceLegacyTaxOverrides(t *testing.T) {
-	taxCodes := map[string]*taxcode.TaxCode{eventTestTaxCodeID: eventTestTaxCode(true)}
+	taxCodes := productcatalog.TaxCodesByID{eventTestTaxCodeID: eventTestTaxCode(true)}
 
 	t.Run("a line referencing a Tax Code that is not loaded is a validation error", func(t *testing.T) {
 		// given: a standard line whose Tax Code is missing from the loaded Tax Codes
@@ -178,7 +178,7 @@ func TestEventStandardInvoiceLegacyTaxOverrides(t *testing.T) {
 
 	t.Run("tax code without Stripe mapping has no stripe key", func(t *testing.T) {
 		// given: a Tax Code with no Stripe app mapping
-		noStripe := map[string]*taxcode.TaxCode{eventTestTaxCodeID: eventTestTaxCode(false)}
+		noStripe := productcatalog.TaxCodesByID{eventTestTaxCodeID: eventTestTaxCode(false)}
 
 		// when
 		event, err := NewStandardInvoiceCreatedEvent(eventTestStandardInvoice(eventTestTaxConfig()), noStripe)
@@ -203,7 +203,7 @@ func TestEventStandardInvoiceLegacyTaxOverrides(t *testing.T) {
 	t.Run("missing tax code fails the constructor", func(t *testing.T) {
 		// given: a line referencing a Tax Code that was not loaded
 		// when
-		_, err := NewStandardInvoiceCreatedEvent(eventTestStandardInvoice(eventTestTaxConfig()), map[string]*taxcode.TaxCode{})
+		_, err := NewStandardInvoiceCreatedEvent(eventTestStandardInvoice(eventTestTaxConfig()), productcatalog.TaxCodesByID{})
 
 		// then
 		require.ErrorContains(t, err, eventTestTaxCodeID)
@@ -227,7 +227,7 @@ func TestEventStandardInvoiceLegacyTaxOverrides(t *testing.T) {
 }
 
 func TestEventGatheringInvoiceLegacyTaxOverrides(t *testing.T) {
-	taxCodes := map[string]*taxcode.TaxCode{eventTestTaxCodeID: eventTestTaxCode(true)}
+	taxCodes := productcatalog.TaxCodesByID{eventTestTaxCodeID: eventTestTaxCode(true)}
 
 	t.Run("gathering lines carry stripe but no tax_code", func(t *testing.T) {
 		// given: a gathering line referencing a Tax Code with a Stripe mapping
@@ -276,7 +276,7 @@ func TestEventGatheringInvoiceLegacyTaxOverrides(t *testing.T) {
 }
 
 func TestEventStandardInvoiceReencode(t *testing.T) {
-	taxCodes := map[string]*taxcode.TaxCode{eventTestTaxCodeID: eventTestTaxCode(true)}
+	taxCodes := productcatalog.TaxCodesByID{eventTestTaxCodeID: eventTestTaxCode(true)}
 
 	t.Run("a decoded created event encodes to the same JSON and keeps the stamp", func(t *testing.T) {
 		// given: a created event with a stamped line referencing a Tax Code

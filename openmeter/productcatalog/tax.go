@@ -208,7 +208,7 @@ func (c TaxCodeConfig) ToTaxConfig() TaxConfig {
 // ToLegacyTaxConfig renders the reference in the legacy v1 shape, taking stripe.code from the
 // referenced Tax Code's current Stripe mapping. stripe.code is left out when the Tax Code isn't in
 // taxCodes or has no Stripe mapping. Only for code that still has to speak the legacy shape.
-func (c TaxCodeConfig) ToLegacyTaxConfig(taxCodes map[string]*taxcode.TaxCode) TaxConfig {
+func (c TaxCodeConfig) ToLegacyTaxConfig(taxCodes TaxCodesByID) TaxConfig {
 	out := c.ToTaxConfig()
 
 	if tc := taxCodes[c.TaxCodeID]; tc != nil && c.TaxCodeID != "" {

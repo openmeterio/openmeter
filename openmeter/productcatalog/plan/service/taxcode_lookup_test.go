@@ -36,7 +36,7 @@ func (r failingTaxCodeResolver) BatchResolve(context.Context, string, ...string)
 		return nil, r.err
 	}
 
-	return map[string]*taxcode.TaxCode{}, nil
+	return productcatalog.TaxCodesByID{}, nil
 }
 
 func (r failingTaxCodeResolver) WithNamespace(string) productcatalog.NamespacedTaxCodeResolver {

@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
@@ -19,7 +18,7 @@ import (
 type CountingTaxCodeResolver struct {
 	productcatalog.TransactionalTaxCodeResolver
 
-	TaxCodes map[string]*taxcode.TaxCode
+	TaxCodes productcatalog.TaxCodesByID
 	Calls    [][]string
 }
 

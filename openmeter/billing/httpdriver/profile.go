@@ -14,7 +14,6 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing"
 	billingconvert "github.com/openmeterio/openmeter/openmeter/billing/apiconvert"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/convert"
 	"github.com/openmeterio/openmeter/pkg/datetime"
 	"github.com/openmeterio/openmeter/pkg/defaultx"
@@ -538,7 +537,7 @@ func (h *handler) mapProfileWithTaxCodesToAPI(ctx context.Context, p *billing.Pr
 	return toAPIBillingProfile(p, taxCodes)
 }
 
-func toAPIBillingProfile(p *billing.Profile, taxCodes map[string]*taxcode.TaxCode) (apiv1models.BillingProfile, error) {
+func toAPIBillingProfile(p *billing.Profile, taxCodes productcatalog.TaxCodesByID) (apiv1models.BillingProfile, error) {
 	if p == nil {
 		return apiv1models.BillingProfile{}, errors.New("profile is nil")
 	}
