@@ -39,8 +39,8 @@ nor registers Event types. Nil or empty `EventTypes` on creation means catch-all
 within the application. On update, an omitted pointer preserves filtering;
 a pointer to a nil or empty slice selects catch-all. The provider honors
 `Disabled` independently of filtering; an omitted update pointer preserves it.
-Notification must supply an effective disabled state when a nonempty user filter
-resolves to no types, without changing the user's desired disabled state.
+Notification supplies the stored resolved Event types; no pattern resolution
+occurs in the service or provider.
 Updates clear filters using explicit `eventTypes: null` (Svix rejects `[]` on
 PATCH) and also clear legacy Rule-ID channel filters in the same request.
 Unrelated updates leave both routing filters unchanged.

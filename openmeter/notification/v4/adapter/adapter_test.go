@@ -1,0 +1,2272 @@
+package adapter_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/oklog/ulid/v2"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
+	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
+	eventdb "github.com/openmeterio/openmeter/openmeter/ent/db/notificationevent"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/notificationrule"
+	"github.com/openmeterio/openmeter/openmeter/notification"
+	legacyadapter "github.com/openmeterio/openmeter/openmeter/notification/adapter"
+	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
+	notificationadapter "github.com/openmeterio/openmeter/openmeter/notification/v4/adapter"
+	"github.com/openmeterio/openmeter/openmeter/testutils"
+	"github.com/openmeterio/openmeter/pkg/clock"
+	"github.com/openmeterio/openmeter/pkg/filter"
+	"github.com/openmeterio/openmeter/pkg/framework/transaction"
+	"github.com/openmeterio/openmeter/pkg/models"
+)
+
+func TestAdapter(t *testing.T) {
+	testDB := testutils.InitPostgresDB(t, testutils.PostgresDBStateEntMigrated)
+	client := testDB.EntDriver.Client()
+	t.Cleanup(func() {
+		require.NoError(t, client.Close())
+
+		testDB.Close(t)
+	})
+
+	recorder := tracetest.NewSpanRecorder()
+	tracerProvider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	t.Cleanup(func() { require.NoError(t, tracerProvider.Shutdown(context.WithoutCancel(t.Context()))) })
+
+	adapter, err := notificationadapter.New(notificationadapter.Config{
+		Client: client,
+		Logger: testutils.NewDiscardLogger(t),
+		Tracer: tracerProvider.Tracer("notification-adapter-test"),
+	})
+	require.NoError(t, err)
+
+	t.Run("SharedResources", func(t *testing.T) {
+		// Given legacy resources and V4 resources in the same namespace.
+		legacy, err := legacyadapter.New(legacyadapter.Config{Client: client, Logger: testutils.NewDiscardLogger(t)})
+		require.NoError(t, err)
+
+		namespace := ulid.Make().String()
+		legacyChannel, err := legacy.CreateChannel(t.Context(), notification.CreateChannelInput{
+			NamespacedModel: models.NamespacedModel{Namespace: namespace}, Name: "legacy", Type: notification.ChannelTypeWebhook,
+			Config: notification.ChannelConfig{
+				ChannelConfigMeta: notification.ChannelConfigMeta{Type: notification.ChannelTypeWebhook},
+				WebHook: notification.WebHookChannelConfig{
+					URL:           "https://example.com/legacy",
+					CustomHeaders: map[string]string{"X-Test": "legacy"},
+					SigningSecret: "whsec_" + base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", 32))),
+				},
+			},
+		})
+		require.NoError(t, err)
+
+		legacyRule, err := legacy.CreateRule(t.Context(), notification.CreateRuleInput{
+			NamespacedModel: models.NamespacedModel{Namespace: namespace}, Name: "legacy", Type: notification.EventTypeBalanceThreshold,
+			Channels: []string{legacyChannel.ID},
+			Config: notification.RuleConfig{
+				RuleConfigMeta:   notification.RuleConfigMeta{Type: notification.EventTypeBalanceThreshold},
+				BalanceThreshold: &notification.BalanceThresholdRuleConfig{Thresholds: []notification.BalanceThreshold{{Type: notification.BalanceThresholdTypeUsagePercentage, Value: 50}}},
+			},
+		})
+		require.NoError(t, err)
+
+		legacyEvent, err := legacy.CreateEvent(t.Context(), notification.CreateEventInput{
+			NamespacedModel: models.NamespacedModel{Namespace: namespace}, Type: legacyRule.Type, RuleID: legacyRule.ID,
+			Payload: notification.EventPayload{
+				EventPayloadMeta: notification.EventPayloadMeta{Type: legacyRule.Type, Version: notification.EventPayloadVersionCurrent},
+				BalanceThreshold: &notification.BalanceThresholdPayload{},
+			},
+		})
+		require.NoError(t, err)
+
+		channel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
+			Namespace: namespace, Name: "current", Type: v4.ChannelTypeWebhook, Config: v4.WebhookConfig{URL: "https://example.com/current"},
+		})
+		require.NoError(t, err)
+
+		currentChannel := channel.(*v4.WebhookChannel)
+		event, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.Event, error) {
+			return adapter.CreateEvent(ctx, v4.CreateEventInput{
+				Namespace: namespace, EventType: v4.EventType{Name: "custom.created", Version: 1}, Payload: json.RawMessage(`{}`),
+			})
+		})
+		require.NoError(t, err)
+
+		// When either adapter lists Channels, then both writers share the same rows.
+		legacyChannels, err := legacy.ListChannels(t.Context(), notification.ListChannelsInput{Namespaces: []string{namespace}})
+		require.NoError(t, err)
+		require.Len(t, legacyChannels.Items, 2)
+		require.ElementsMatch(t, []string{legacyChannel.ID, currentChannel.ID}, []string{legacyChannels.Items[0].ID, legacyChannels.Items[1].ID})
+
+		channels, err := adapter.ListChannels(t.Context(), v4.ListChannelsInput{ListInput: v4.ListInput{Namespace: namespace}})
+		require.NoError(t, err)
+		require.Len(t, channels.Items, 2)
+		require.ElementsMatch(t, []string{legacyChannel.ID, currentChannel.ID}, []string{channels.Items[0].(*v4.WebhookChannel).ID, channels.Items[1].(*v4.WebhookChannel).ID})
+
+		legacyEvents, err := legacy.ListEvents(t.Context(), notification.ListEventsInput{Namespaces: []string{namespace}, ID: &filter.FilterULID{Eq: new(legacyEvent.ID)}})
+		require.NoError(t, err)
+		require.Len(t, legacyEvents.Items, 1)
+		require.Equal(t, legacyEvent.ID, legacyEvents.Items[0].ID)
+
+		events, err := adapter.ListEvents(t.Context(), v4.ListEventsInput{ListInput: v4.ListInput{Namespace: namespace}})
+		require.NoError(t, err)
+		require.Len(t, events.Items, 2)
+		require.ElementsMatch(t, []string{event.ID, legacyEvent.ID}, []string{events.Items[0].ID, events.Items[1].ID})
+
+		// Then both adapters read each other's Channels.
+		sharedLegacy, err := adapter.GetChannel(t.Context(), v4.GetChannelInput{NamespacedID: legacyChannel.NamespacedID})
+		require.NoError(t, err)
+		require.Equal(t, v4.WebhookConfig(legacyChannel.Config.WebHook), sharedLegacy.(*v4.WebhookChannel).Config)
+
+		sharedCurrent, err := legacy.GetChannel(t.Context(), notification.GetChannelInput(currentChannel.NamespacedID))
+		require.NoError(t, err)
+		require.Equal(t, currentChannel.Config.URL, sharedCurrent.Config.WebHook.URL)
+
+		t.Run("UpdateSharedChannel", func(t *testing.T) {
+			// Given a V1-created Channel with reconciliation state and Rule assignments.
+			nextAt := time.Now().UTC().Truncate(time.Microsecond)
+			_, err := client.NotificationChannel.UpdateOneID(legacyChannel.ID).
+				SetGeneration(7).
+				SetReconcileStatus(notification.ChannelReconcileStatusInSync).
+				SetReconcileNextAt(nextAt).
+				Save(t.Context())
+			require.NoError(t, err)
+
+			// When V4 updates desired state, then V1 sees the same config and identity.
+			_, err = transaction.Run(t.Context(), adapter, func(ctx context.Context) (v4.Channel, error) {
+				return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{
+					NamespacedID: legacyChannel.NamespacedID,
+					Name:         new("shared"),
+					Config:       v4.WebhookConfigUpdate{URL: new("https://example.com/shared")},
+				})
+			})
+			require.NoError(t, err)
+
+			actual, err := legacy.GetChannel(t.Context(), notification.GetChannelInput(legacyChannel.NamespacedID))
+			require.NoError(t, err)
+			require.Equal(t, "shared", actual.Name)
+			require.Equal(t, "https://example.com/shared", actual.Config.WebHook.URL)
+			require.Equal(t, legacyChannel.Config.WebHook.CustomHeaders, actual.Config.WebHook.CustomHeaders)
+			require.Equal(t, legacyChannel.Config.WebHook.SigningSecret, actual.Config.WebHook.SigningSecret)
+
+			stored, err := client.NotificationChannel.Get(t.Context(), legacyChannel.ID)
+			require.NoError(t, err)
+			require.Equal(t, 7, stored.Generation)
+			require.Equal(t, notification.ChannelReconcileStatusInSync, stored.ReconcileStatus)
+			require.NotNil(t, stored.ReconcileNextAt)
+			require.Equal(t, nextAt, stored.ReconcileNextAt.UTC())
+
+			assigned, err := stored.QueryRules().Only(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, legacyRule.ID, assigned.ID)
+		})
+
+		sharedEvent, err := adapter.GetEvent(t.Context(), v4.GetEventInput{NamespacedID: legacyEvent.NamespacedID})
+		require.NoError(t, err)
+		require.Equal(t, legacyEvent.ID, sharedEvent.ID)
+		require.Nil(t, sharedEvent.RuleSnapshot)
+
+		t.Run("SharedRuleRelationships", func(t *testing.T) {
+			// Given a V1 Rule with a Channel assignment and an existing Event.
+			annotations := models.Annotations{"test": true}
+			require.NoError(t, client.NotificationRule.UpdateOneID(legacyRule.ID).SetAnnotations(annotations).Exec(t.Context()))
+
+			// When V4 updates and deletes the Rule, then both historical relationships survive.
+			updated, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.Rule, error) {
+				return adapter.UpdateRule(ctx, v4.UpdateRuleInput{NamespacedID: legacyRule.NamespacedID, Name: new("shared rule")})
+			})
+			require.NoError(t, err)
+			require.Equal(t, 2, updated.Revision)
+			require.Equal(t, annotations, updated.Annotations)
+
+			err = transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+				return adapter.DeleteRule(ctx, v4.DeleteRuleInput{NamespacedID: legacyRule.NamespacedID})
+			})
+			require.NoError(t, err)
+
+			stored, err := client.NotificationRule.Get(t.Context(), legacyRule.ID)
+			require.NoError(t, err)
+			require.NotNil(t, stored.DeletedAt)
+			require.Equal(t, updated.Revision, stored.Revision)
+			require.Equal(t, annotations, stored.Annotations)
+
+			assigned, err := stored.QueryChannels().Only(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, legacyChannel.ID, assigned.ID)
+
+			historical, err := stored.QueryEvents().Only(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, legacyEvent.ID, historical.ID)
+		})
+
+		t.Run("DeliveryStorage", func(t *testing.T) {
+			// Given a V1-created destination in shared storage.
+			identity := v4.GetEventDeliveryStatusInput{Namespace: namespace, EventID: legacyEvent.ID, ChannelID: legacyChannel.ID}
+			status, err := adapter.GetEventDeliveryStatus(t.Context(), identity)
+			require.NoError(t, err)
+			require.Equal(t, v4.EventDeliveryStatusStatePending, status.State)
+			require.Equal(t, 1, status.DispatchGeneration)
+
+			t.Run("LegacyAttemptsAndScheduling", func(t *testing.T) {
+				// When V1 records an attempt, V4 must preserve its response and normalize only the attempt state.
+				at := time.Now().UTC().Truncate(time.Microsecond)
+				nextAt := at.Add(time.Minute)
+				attempt := notification.EventDeliveryAttempt{
+					State: notification.EventDeliveryStatusStateFailed, Timestamp: at,
+					Response: notification.EventDeliveryAttemptResponse{
+						StatusCode: new(503), Body: "retry later", Duration: 123456789 * time.Nanosecond, URL: new("https://example.com/legacy"),
+					},
+				}
+				_, err := legacy.UpdateEventDeliveryStatus(t.Context(), notification.UpdateEventDeliveryStatusInput{
+					NamespacedID: status.NamespacedID, State: notification.EventDeliveryStatusStateSending,
+					Reason: "retrying", Attempts: []notification.EventDeliveryAttempt{attempt}, NextAttempt: &nextAt,
+					Annotations: models.Annotations{"legacy": true},
+				})
+				require.NoError(t, err)
+
+				data := map[string]string{"svix.message_id": "existing-message"}
+				before, err := client.NotificationEventDeliveryStatus.UpdateOneID(status.ID).
+					SetDispatchGeneration(7).SetDispatchQueuedAt(at).SetProviderData(data).Save(t.Context())
+				require.NoError(t, err)
+
+				actual, err := adapter.GetEventDeliveryStatus(t.Context(), identity)
+				require.NoError(t, err)
+				require.Equal(t, status.ID, actual.ID)
+				require.Equal(t, before.CreatedAt.UTC(), actual.CreatedAt)
+				require.Equal(t, before.UpdatedAt.UTC(), actual.UpdatedAt)
+				require.Equal(t, v4.EventDeliveryStatusStateSending, actual.State)
+				require.Equal(t, data, actual.ProviderData)
+				require.Len(t, actual.Attempts, 1)
+				require.Equal(t, v4.EventDeliveryStatusStateFailed, actual.Attempts[0].State)
+				require.Equal(t, at, actual.Attempts[0].Timestamp)
+				require.JSONEq(t, `{"status_code":503,"body":"retry later","duration":123456789,"url":"https://example.com/legacy"}`, string(actual.Attempts[0].Response))
+
+				// Then a V4 partial update leaves scheduling and the existing JSON untouched.
+				_, err = transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.EventDeliveryStatus, error) {
+					return adapter.UpdateEventDeliveryStatus(ctx, v4.UpdateEventDeliveryStatusInput{NamespacedID: status.NamespacedID, Reason: new("observed")})
+				})
+				require.NoError(t, err)
+
+				after, err := client.NotificationEventDeliveryStatus.Get(t.Context(), status.ID)
+				require.NoError(t, err)
+				require.Equal(t, before.Attempts, after.Attempts)
+				require.Equal(t, before.DispatchQueuedAt, after.DispatchQueuedAt)
+				require.Equal(t, before.NextAttemptAt, after.NextAttemptAt)
+				require.Equal(t, before.DispatchGeneration, after.DispatchGeneration)
+				require.Equal(t, before.ProviderData, after.ProviderData)
+				require.Equal(t, before.Annotations, after.Annotations)
+
+				// When V4 replaces attempts, V1 can still read the shared envelope and known response fields.
+				actual.Attempts[0].ProviderData = map[string]string{"svix.attempt_id": "attempt-1"}
+				updated, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.EventDeliveryStatus, error) {
+					return adapter.UpdateEventDeliveryStatus(ctx, v4.UpdateEventDeliveryStatusInput{NamespacedID: status.NamespacedID, Attempts: &actual.Attempts})
+				})
+				require.NoError(t, err)
+				require.Equal(t, actual.Attempts[0].ProviderData, updated.Attempts[0].ProviderData)
+				require.JSONEq(t, string(actual.Attempts[0].Response), string(updated.Attempts[0].Response))
+
+				compatible, err := legacy.GetEventDeliveryStatus(t.Context(), notification.GetEventDeliveryStatusInput{NamespacedID: status.NamespacedID})
+				require.NoError(t, err)
+				require.Equal(t, []notification.EventDeliveryAttempt{attempt}, compatible.Attempts)
+				require.Equal(t, nextAt, *compatible.NextAttempt)
+
+				stored, err := client.NotificationEventDeliveryStatus.Get(t.Context(), status.ID)
+				require.NoError(t, err)
+				require.JSONEq(t, fmt.Sprintf(`[{"state":"FAILED","timestamp":%q,"response":%s,"provider_data":{"svix.attempt_id":"attempt-1"}}]`, at.Format(time.RFC3339Nano), actual.Attempts[0].Response), string(stored.Attempts))
+			})
+
+			t.Run("V4DestinationsVisibleToV1", func(t *testing.T) {
+				// Given an existing Event, when V4 adds an explicit destination, then V1's Event expansion sees the join.
+				err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+					return adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusesInput{
+						Namespace: namespace, EventID: legacyEvent.ID, ChannelIDs: []string{currentChannel.ID},
+						State: v4.EventDeliveryStatusStatePending, DispatchGeneration: 1,
+					})
+				})
+				require.NoError(t, err)
+
+				created, err := adapter.GetEventDeliveryStatus(t.Context(), v4.GetEventDeliveryStatusInput{Namespace: namespace, EventID: legacyEvent.ID, ChannelID: currentChannel.ID})
+				require.NoError(t, err)
+
+				expanded, err := legacy.GetEvent(t.Context(), notification.GetEventInput{Namespace: namespace, ID: legacyEvent.ID, Expand: &notification.EventExpand{DeliveryStatus: true}})
+				require.NoError(t, err)
+				require.Len(t, expanded.DeliveryStatus, 2)
+				require.ElementsMatch(t, []string{status.ID, created.ID}, []string{expanded.DeliveryStatus[0].ID, expanded.DeliveryStatus[1].ID})
+
+				filtered, err := legacy.ListEvents(t.Context(), notification.ListEventsInput{
+					Namespaces: []string{namespace}, ID: &filter.FilterULID{Eq: new(legacyEvent.ID)},
+					DeliveryStatus: &filter.FilterString{Eq: new("pending")},
+				})
+				require.NoError(t, err)
+				require.Len(t, filtered.Items, 1)
+				require.Equal(t, legacyEvent.ID, filtered.Items[0].ID)
+			})
+
+			t.Run("ExistingV1DestinationConflicts", func(t *testing.T) {
+				// When V4 repeats a V1-created pair, then the shared unique index prevents a second delivery.
+				err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+					return adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusesInput{
+						Namespace: namespace, EventID: legacyEvent.ID, ChannelIDs: []string{legacyChannel.ID},
+						State: v4.EventDeliveryStatusStatePending, DispatchGeneration: 1,
+					})
+				})
+				require.ErrorAs(t, err, new(*models.GenericConflictError))
+
+				actual, err := adapter.GetEventDeliveryStatus(t.Context(), identity)
+				require.NoError(t, err)
+				require.Equal(t, status.ID, actual.ID)
+				require.Equal(t, v4.EventDeliveryStatusStateSending, actual.State)
+				require.Equal(t, 7, actual.DispatchGeneration)
+			})
+		})
+	})
+
+	t.Run("Delivery", func(t *testing.T) {
+		// Given an Event and explicit destinations created through the V4 adapters.
+		namespace := ulid.Make().String()
+		event, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.Event, error) {
+			return adapter.CreateEvent(ctx, v4.CreateEventInput{
+				Namespace: namespace, EventType: v4.EventType{Name: "invoice.created", Version: 1}, Payload: json.RawMessage(`{}`),
+			})
+		})
+		require.NoError(t, err)
+
+		channels := make([]*v4.WebhookChannel, 0, 3)
+		for range 3 {
+			channel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
+				Namespace: namespace, Name: "delivery", Type: v4.ChannelTypeWebhook, Config: v4.WebhookConfig{URL: "https://example.com/webhook"},
+			})
+			require.NoError(t, err)
+
+			channels = append(channels, channel.(*v4.WebhookChannel))
+		}
+
+		create := v4.CreateEventDeliveryStatusesInput{
+			Namespace: namespace, EventID: event.ID, ChannelIDs: []string{channels[0].ID, channels[1].ID},
+			State: v4.EventDeliveryStatusStateSending, DispatchGeneration: 7,
+		}
+
+		identity := v4.GetEventDeliveryStatusInput{Namespace: namespace, EventID: event.ID, ChannelID: channels[0].ID}
+
+		t.Run("Create", func(t *testing.T) {
+			// When destinations are persisted, then the supplied state and generation are retained.
+			require.NoError(t, transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+				return adapter.CreateEventDeliveryStatuses(ctx, create)
+			}))
+
+			status, err := adapter.GetEventDeliveryStatus(t.Context(), identity)
+			require.NoError(t, err)
+			require.NotEmpty(t, status.ID)
+			require.Equal(t, event.ID, status.EventID)
+			require.Equal(t, channels[0].ID, status.ChannelID)
+			require.Equal(t, create.State, status.State)
+			require.Equal(t, create.DispatchGeneration, status.DispatchGeneration)
+			require.False(t, status.CreatedAt.IsZero())
+			require.False(t, status.UpdatedAt.IsZero())
+
+			joined, err := client.NotificationEvent.Query().Where(eventdb.ID(event.ID)).QueryDeliveryStatuses().IDs(t.Context())
+			require.NoError(t, err)
+			require.Len(t, joined, len(create.ChannelIDs))
+			require.Contains(t, joined, status.ID)
+
+			t.Run("DuplicateRollsBackBatch", func(t *testing.T) {
+				// Given one new and one existing pair, when inserted together, then neither existing state nor the set changes.
+				input := create
+				input.ChannelIDs = []string{channels[2].ID, channels[0].ID}
+				err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+					return adapter.CreateEventDeliveryStatuses(ctx, input)
+				})
+				require.ErrorAs(t, err, new(*models.GenericConflictError))
+
+				_, err = adapter.GetEventDeliveryStatus(t.Context(), v4.GetEventDeliveryStatusInput{Namespace: namespace, EventID: event.ID, ChannelID: channels[2].ID})
+				require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+
+				unchanged, err := adapter.GetEventDeliveryStatus(t.Context(), identity)
+				require.NoError(t, err)
+				require.Equal(t, status, unchanged)
+
+				after, err := client.NotificationEvent.Query().Where(eventdb.ID(event.ID)).QueryDeliveryStatuses().IDs(t.Context())
+				require.NoError(t, err)
+				require.ElementsMatch(t, joined, after)
+			})
+
+			t.Run("JoinRollback", func(t *testing.T) {
+				// Given an existing Event, when destination creation is rolled back, its legacy join must also disappear.
+				abort := errors.New("abort destination creation")
+				input := create
+				input.ChannelIDs = []string{channels[2].ID}
+				err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+					if err := adapter.CreateEventDeliveryStatuses(ctx, input); err != nil {
+						return err
+					}
+
+					return abort
+				})
+				require.ErrorIs(t, err, abort)
+
+				after, err := client.NotificationEvent.Query().Where(eventdb.ID(event.ID)).QueryDeliveryStatuses().IDs(t.Context())
+				require.NoError(t, err)
+				require.ElementsMatch(t, joined, after)
+
+				_, err = adapter.GetEventDeliveryStatus(t.Context(), v4.GetEventDeliveryStatusInput{Namespace: namespace, EventID: event.ID, ChannelID: channels[2].ID})
+				require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+			})
+
+			t.Run("Update", func(t *testing.T) {
+				// Given provider observations, when supplied, then their opaque response and provider data round-trip.
+				attempts := []v4.EventDeliveryAttempt{{
+					State: v4.EventDeliveryStatusStateSuccess, Timestamp: time.Now().UTC().Truncate(time.Microsecond),
+					Response: json.RawMessage(`{"custom":{"code":204,"sequence":9007199254740993},"truncated":false}`), ProviderData: map[string]string{"svix.attempt_id": "attempt"},
+				}}
+				data := map[string]string{"svix.message_id": "message", "other.key": "value"}
+				annotations := models.Annotations{"test": true}
+				update := v4.UpdateEventDeliveryStatusInput{
+					NamespacedID: status.NamespacedID, State: new(v4.EventDeliveryStatusStateSuccess), Reason: new("delivered"),
+					Attempts: &attempts, ProviderData: &data, Annotations: &annotations,
+				}
+
+				updated, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.EventDeliveryStatus, error) {
+					return adapter.UpdateEventDeliveryStatus(ctx, update)
+				})
+				require.NoError(t, err)
+				require.Equal(t, create.DispatchGeneration, updated.DispatchGeneration)
+				require.Equal(t, *update.State, updated.State)
+				require.Equal(t, "delivered", updated.Reason)
+				require.Equal(t, data, updated.ProviderData)
+				require.Equal(t, annotations, updated.Annotations)
+				require.Len(t, updated.Attempts, 1)
+				require.Equal(t, attempts[0].Timestamp, updated.Attempts[0].Timestamp)
+				require.Equal(t, attempts[0].ProviderData, updated.Attempts[0].ProviderData)
+				require.JSONEq(t, string(attempts[0].Response), string(updated.Attempts[0].Response))
+
+				var response map[string]any
+				decoder := json.NewDecoder(bytes.NewReader(updated.Attempts[0].Response))
+				decoder.UseNumber()
+				require.NoError(t, decoder.Decode(&response))
+				require.Equal(t, json.Number("9007199254740993"), response["custom"].(map[string]any)["sequence"])
+
+				fetched, err := adapter.GetEventDeliveryStatus(t.Context(), identity)
+				require.NoError(t, err)
+				require.Equal(t, updated, fetched)
+
+				t.Run("PreserveOmittedFields", func(t *testing.T) {
+					// When only generation is supplied, then the adapter stores that exact value without touching history.
+					actual, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.EventDeliveryStatus, error) {
+						return adapter.UpdateEventDeliveryStatus(ctx, v4.UpdateEventDeliveryStatusInput{NamespacedID: status.NamespacedID, DispatchGeneration: new(9)})
+					})
+					require.NoError(t, err)
+
+					expected := *updated
+					expected.DispatchGeneration = 9
+					expected.UpdatedAt = actual.UpdatedAt
+					require.Equal(t, &expected, actual)
+				})
+
+				t.Run("ReplaceCollections", func(t *testing.T) {
+					// When new collections are supplied, then old keys and attempts are replaced rather than merged.
+					actual, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.EventDeliveryStatus, error) {
+						return adapter.UpdateEventDeliveryStatus(ctx, v4.UpdateEventDeliveryStatusInput{
+							NamespacedID: status.NamespacedID, Attempts: &[]v4.EventDeliveryAttempt{{State: v4.EventDeliveryStatusStateFailed, Timestamp: attempts[0].Timestamp}},
+							ProviderData: &map[string]string{"svix.message_id": "replacement"}, Annotations: &models.Annotations{"replacement": true},
+						})
+					})
+					require.NoError(t, err)
+					require.Len(t, actual.Attempts, 1)
+					require.Equal(t, v4.EventDeliveryStatusStateFailed, actual.Attempts[0].State)
+					require.Equal(t, map[string]string{"svix.message_id": "replacement"}, actual.ProviderData)
+					require.Equal(t, models.Annotations{"replacement": true}, actual.Annotations)
+				})
+
+				for _, empty := range []bool{false, true} {
+					name := "NilCollections"
+					if empty {
+						name = "EmptyCollections"
+					}
+
+					t.Run(name, func(t *testing.T) {
+						// Given nonempty collections, when explicitly cleared, then all omitted scalar fields survive.
+						_, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.EventDeliveryStatus, error) {
+							return adapter.UpdateEventDeliveryStatus(ctx, update)
+						})
+						require.NoError(t, err)
+
+						clearInput := v4.UpdateEventDeliveryStatusInput{
+							NamespacedID: status.NamespacedID, Reason: new(""), Attempts: new([]v4.EventDeliveryAttempt),
+							ProviderData: new(map[string]string), Annotations: new(models.Annotations),
+						}
+
+						if empty {
+							clearInput.Attempts = &[]v4.EventDeliveryAttempt{}
+							clearInput.ProviderData = &map[string]string{}
+							clearInput.Annotations = &models.Annotations{}
+						}
+
+						actual, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.EventDeliveryStatus, error) {
+							return adapter.UpdateEventDeliveryStatus(ctx, clearInput)
+						})
+						require.NoError(t, err)
+						require.Empty(t, actual.Reason)
+						require.Empty(t, actual.Attempts)
+						require.Empty(t, actual.ProviderData)
+						require.Empty(t, actual.Annotations)
+						require.Equal(t, v4.EventDeliveryStatusStateSuccess, actual.State)
+					})
+				}
+			})
+
+			t.Run("ReadAndUpdateIsolation", func(t *testing.T) {
+				// Given foreign or missing identities, when read or updated, then no stored destination is exposed or changed.
+				for name, id := range map[string]models.NamespacedID{
+					"ForeignNamespace": {Namespace: ulid.Make().String(), ID: status.ID},
+					"MissingID":        {Namespace: namespace, ID: ulid.Make().String()},
+				} {
+					t.Run(name, func(t *testing.T) {
+						_, err := adapter.UpdateEventDeliveryStatus(t.Context(), v4.UpdateEventDeliveryStatusInput{NamespacedID: id, Reason: new("no change")})
+						require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+					})
+				}
+
+				for name, input := range map[string]v4.GetEventDeliveryStatusInput{
+					"ForeignNamespace": {Namespace: ulid.Make().String(), EventID: event.ID, ChannelID: channels[0].ID},
+					"MissingPair":      {Namespace: namespace, EventID: event.ID, ChannelID: channels[2].ID},
+				} {
+					t.Run(name, func(t *testing.T) {
+						_, err := adapter.GetEventDeliveryStatus(t.Context(), input)
+						require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+					})
+				}
+			})
+
+			t.Run("RollbackAndLocking", func(t *testing.T) {
+				// Given an existing delivery, when the caller rolls back, then its update is undone.
+				before, err := adapter.GetEventDeliveryStatus(t.Context(), identity)
+				require.NoError(t, err)
+
+				abort := errors.New("abort delivery update")
+				err = transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+					_, err := adapter.UpdateEventDeliveryStatus(ctx, v4.UpdateEventDeliveryStatusInput{NamespacedID: status.NamespacedID, Reason: new("rollback")})
+					require.NoError(t, err)
+
+					return abort
+				})
+				require.ErrorIs(t, err, abort)
+
+				after, err := adapter.GetEventDeliveryStatus(t.Context(), identity)
+				require.NoError(t, err)
+				require.Equal(t, before, after)
+
+				// When a second updater competes for the row, then it waits for the caller's transaction.
+				err = transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+					_, err := adapter.UpdateEventDeliveryStatus(ctx, v4.UpdateEventDeliveryStatusInput{NamespacedID: status.NamespacedID, Reason: new("locked")})
+					require.NoError(t, err)
+
+					competing, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+					defer cancel()
+					_, err = transaction.Run(competing, adapter, func(ctx context.Context) (*v4.EventDeliveryStatus, error) {
+						return adapter.UpdateEventDeliveryStatus(ctx, v4.UpdateEventDeliveryStatusInput{NamespacedID: status.NamespacedID, DispatchGeneration: new(10)})
+					})
+					require.Error(t, err)
+					require.ErrorIs(t, competing.Err(), context.DeadlineExceeded)
+
+					return nil
+				})
+				require.NoError(t, err)
+
+				updated, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.EventDeliveryStatus, error) {
+					return adapter.UpdateEventDeliveryStatus(ctx, v4.UpdateEventDeliveryStatusInput{NamespacedID: status.NamespacedID, DispatchGeneration: new(10)})
+				})
+				require.NoError(t, err)
+				require.Equal(t, "locked", updated.Reason)
+				require.EqualValues(t, 10, updated.DispatchGeneration)
+			})
+
+			t.Run("List", func(t *testing.T) {
+				// Given two persisted destinations, when filters combine, then only the matching status remains.
+				result, err := adapter.ListEventDeliveryStatuses(t.Context(), v4.ListEventDeliveryStatusesInput{
+					ListInput: v4.ListInput{Namespace: namespace}, EventID: &filter.FilterULID{Eq: new(event.ID)},
+					ChannelID: &filter.FilterULID{Eq: new(channels[1].ID)}, State: &filter.FilterString{Eq: new("sending")},
+				})
+				require.NoError(t, err)
+				require.Len(t, result.Items, 1)
+				require.Equal(t, channels[1].ID, result.Items[0].ChannelID)
+
+				unknown, err := adapter.ListEventDeliveryStatuses(t.Context(), v4.ListEventDeliveryStatusesInput{ListInput: v4.ListInput{Namespace: namespace}, State: &filter.FilterString{Eq: new("unknown")}})
+				require.NoError(t, err)
+				require.Empty(t, unknown.Items)
+
+				foreign, err := adapter.ListEventDeliveryStatuses(t.Context(), v4.ListEventDeliveryStatusesInput{ListInput: v4.ListInput{Namespace: ulid.Make().String()}})
+				require.NoError(t, err)
+				require.Empty(t, foreign.Items)
+
+				// When paging, then each destination appears once without a cursor loop.
+				input := v4.ListEventDeliveryStatusesInput{ListInput: v4.ListInput{Namespace: namespace, Limit: new(1)}}
+				seen := make(map[string]bool)
+				for range 4 {
+					page, err := adapter.ListEventDeliveryStatuses(t.Context(), input)
+					require.NoError(t, err)
+
+					for _, item := range page.Items {
+						require.False(t, seen[item.ID])
+
+						seen[item.ID] = true
+					}
+
+					if page.NextCursor == nil {
+						break
+					}
+
+					input.Cursor = page.NextCursor
+				}
+
+				require.Len(t, seen, 2)
+			})
+
+			t.Run("TracingAndCancellation", func(t *testing.T) {
+				// Given a caller span, when operations execute, then each operation is traced with the same parent.
+				ctx, parent := tracerProvider.Tracer("test").Start(t.Context(), "delivery caller")
+				defer parent.End()
+				start := len(recorder.Ended())
+				noop := create
+				noop.ChannelIDs = nil
+				require.NoError(t, adapter.CreateEventDeliveryStatuses(ctx, noop))
+
+				_, err := adapter.GetEventDeliveryStatus(ctx, identity)
+				require.NoError(t, err)
+
+				_, err = adapter.ListEventDeliveryStatuses(ctx, v4.ListEventDeliveryStatusesInput{ListInput: v4.ListInput{Namespace: namespace}})
+				require.NoError(t, err)
+
+				_, err = transaction.Run(ctx, adapter, func(ctx context.Context) (*v4.EventDeliveryStatus, error) {
+					return adapter.UpdateEventDeliveryStatus(ctx, v4.UpdateEventDeliveryStatusInput{NamespacedID: status.NamespacedID, Reason: new("traced")})
+				})
+				require.NoError(t, err)
+
+				spans := recorder.Ended()[start:]
+				require.Len(t, spans, 4)
+
+				names := make(map[string]bool)
+				for _, span := range spans {
+					require.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID())
+
+					names[span.Name()] = true
+				}
+
+				require.Len(t, names, 4)
+
+				// Given a canceled caller, then database operations preserve the cancellation cause.
+				canceled, cancel := context.WithCancel(t.Context())
+				cancel()
+				calls := map[string]func() error{
+					"Create": func() error { return adapter.CreateEventDeliveryStatuses(canceled, create) },
+					"Get":    func() error { _, err := adapter.GetEventDeliveryStatus(canceled, identity); return err },
+					"List": func() error {
+						_, err := adapter.ListEventDeliveryStatuses(canceled, v4.ListEventDeliveryStatusesInput{ListInput: v4.ListInput{Namespace: namespace}})
+						return err
+					},
+					"Update": func() error {
+						_, err := adapter.UpdateEventDeliveryStatus(canceled, v4.UpdateEventDeliveryStatusInput{NamespacedID: status.NamespacedID, Reason: new("canceled")})
+						return err
+					},
+				}
+
+				for name, call := range calls {
+					t.Run(name, func(t *testing.T) { require.ErrorIs(t, call(), context.Canceled) })
+				}
+			})
+
+			t.Run("DeletedChannelHistory", func(t *testing.T) {
+				// When a Channel is soft-deleted, then its existing delivery remains readable.
+				require.NoError(t, transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+					return adapter.DeleteChannel(ctx, v4.DeleteChannelInput{NamespacedID: channels[0].NamespacedID})
+				}))
+
+				actual, err := adapter.GetEventDeliveryStatus(t.Context(), identity)
+				require.NoError(t, err)
+				require.Equal(t, status.ID, actual.ID)
+			})
+		})
+
+		t.Run("EmptyAttemptStorage", func(t *testing.T) {
+			// Given the shared column's three empty forms, reads and unrelated writes must preserve their stored form.
+			identity := v4.GetEventDeliveryStatusInput{Namespace: namespace, EventID: event.ID, ChannelID: channels[1].ID}
+			status, err := adapter.GetEventDeliveryStatus(t.Context(), identity)
+			require.NoError(t, err)
+
+			cases := map[string]json.RawMessage{
+				"SQLNull":    nil,
+				"JSONNull":   json.RawMessage(`null`),
+				"EmptyArray": json.RawMessage(`[]`),
+			}
+			for name, attempts := range cases {
+				t.Run(name, func(t *testing.T) {
+					update := client.NotificationEventDeliveryStatus.UpdateOneID(status.ID)
+					if attempts == nil {
+						update.ClearAttempts()
+					} else {
+						update.SetAttempts(attempts)
+					}
+
+					before, err := update.Save(t.Context())
+					require.NoError(t, err)
+
+					actual, err := adapter.GetEventDeliveryStatus(t.Context(), identity)
+					require.NoError(t, err)
+					require.Empty(t, actual.Attempts)
+
+					_, err = transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.EventDeliveryStatus, error) {
+						return adapter.UpdateEventDeliveryStatus(ctx, v4.UpdateEventDeliveryStatusInput{NamespacedID: status.NamespacedID, Reason: new(name)})
+					})
+					require.NoError(t, err)
+
+					after, err := client.NotificationEventDeliveryStatus.Get(t.Context(), status.ID)
+					require.NoError(t, err)
+					require.Equal(t, before.Attempts, after.Attempts)
+				})
+			}
+		})
+
+		t.Run("MissingAndForeignReferences", func(t *testing.T) {
+			// Given valid IDs in another namespace, when used as destinations, then no partial batch is persisted.
+			foreignNamespace := ulid.Make().String()
+			foreign, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
+				Namespace: foreignNamespace, Name: "foreign", Type: v4.ChannelTypeWebhook, Config: v4.WebhookConfig{URL: "https://example.com/foreign"},
+			})
+			require.NoError(t, err)
+
+			cases := map[string]v4.CreateEventDeliveryStatusesInput{
+				"MissingEvent":   {Namespace: namespace, EventID: ulid.Make().String(), ChannelIDs: []string{channels[2].ID}, State: "pending", DispatchGeneration: 1},
+				"ForeignEvent":   {Namespace: foreignNamespace, EventID: event.ID, ChannelIDs: []string{foreign.(*v4.WebhookChannel).ID}, State: "pending", DispatchGeneration: 1},
+				"MissingChannel": {Namespace: namespace, EventID: event.ID, ChannelIDs: []string{channels[2].ID, ulid.Make().String()}, State: "pending", DispatchGeneration: 1},
+				"ForeignChannel": {Namespace: namespace, EventID: event.ID, ChannelIDs: []string{channels[2].ID, foreign.(*v4.WebhookChannel).ID}, State: "pending", DispatchGeneration: 1},
+			}
+
+			for name, input := range cases {
+				t.Run(name, func(t *testing.T) {
+					err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error { return adapter.CreateEventDeliveryStatuses(ctx, input) })
+					require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+
+					_, err = adapter.GetEventDeliveryStatus(t.Context(), v4.GetEventDeliveryStatusInput{Namespace: namespace, EventID: event.ID, ChannelID: channels[2].ID})
+					require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+				})
+			}
+		})
+
+		t.Run("EventTransactionRollback", func(t *testing.T) {
+			// Given an Event and destinations in one transaction, when the caller aborts, then all writes roll back.
+			abort := errors.New("abort event creation")
+			var created *v4.Event
+			err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+				var err error
+				created, err = adapter.CreateEvent(ctx, v4.CreateEventInput{Namespace: namespace, EventType: event.EventType, Payload: json.RawMessage(`{}`)})
+				if err != nil {
+					return err
+				}
+
+				if err := adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusesInput{Namespace: namespace, EventID: created.ID, ChannelIDs: []string{channels[2].ID}, State: "pending", DispatchGeneration: 1}); err != nil {
+					return err
+				}
+
+				return abort
+			})
+			require.ErrorIs(t, err, abort)
+
+			_, err = adapter.GetEvent(t.Context(), v4.GetEventInput{NamespacedID: created.NamespacedID})
+			require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+
+			statuses, err := adapter.ListEventDeliveryStatuses(t.Context(), v4.ListEventDeliveryStatusesInput{ListInput: v4.ListInput{Namespace: namespace}, EventID: &filter.FilterULID{Eq: new(created.ID)}})
+			require.NoError(t, err)
+			require.Empty(t, statuses.Items)
+		})
+	})
+
+	t.Run("Event", func(t *testing.T) {
+		eventType := v4.EventType{Name: "billing.invoice.created", Version: 1}
+		createEvent := func(t *testing.T, input v4.CreateEventInput) *v4.Event {
+			t.Helper()
+
+			event, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.Event, error) {
+				return adapter.CreateEvent(ctx, input)
+			})
+			require.NoError(t, err)
+
+			return event
+		}
+
+		t.Run("Create", func(t *testing.T) {
+			// Given a system Event with opaque content and producer annotations.
+			input := v4.CreateEventInput{
+				Namespace: ulid.Make().String(), EventType: eventType,
+				Payload:     json.RawMessage(`{"invoice_id":"invoice-1","amount":123}`),
+				Annotations: models.Annotations{"source": "test"},
+			}
+
+			// When persisted, then it needs neither a Rule nor a delivery destination.
+			created := createEvent(t, input)
+			require.NotEmpty(t, created.ID)
+			require.False(t, created.CreatedAt.IsZero())
+			require.Equal(t, input.EventType, created.EventType)
+			require.JSONEq(t, string(input.Payload), string(created.Payload))
+			require.Equal(t, input.Annotations, created.Annotations)
+			require.Nil(t, created.RuleSnapshot)
+
+			stored, err := client.NotificationEvent.Get(t.Context(), created.ID)
+			require.NoError(t, err)
+
+			statuses, err := stored.QueryDeliveryStatuses().Count(t.Context())
+			require.NoError(t, err)
+			require.Zero(t, statuses)
+
+			require.Empty(t, stored.RuleID)
+
+			t.Run("GetWithProviderData", func(t *testing.T) {
+				// Given provider state, when read, then payload and annotations remain intact.
+				data := map[string]string{"svix.message_id": "msg_test"}
+				_, err := client.NotificationEvent.UpdateOneID(created.ID).SetProviderData(data).Save(t.Context())
+				require.NoError(t, err)
+
+				actual, err := adapter.GetEvent(t.Context(), v4.GetEventInput{NamespacedID: created.NamespacedID})
+				require.NoError(t, err)
+				require.Equal(t, data, actual.ProviderData)
+				require.JSONEq(t, string(created.Payload), string(actual.Payload))
+				require.Equal(t, created.Annotations, actual.Annotations)
+			})
+		})
+
+		t.Run("RepeatedCreates", func(t *testing.T) {
+			// Given identical producer input, each adapter call persists a distinct Event.
+			input := v4.CreateEventInput{Namespace: ulid.Make().String(), EventType: eventType, Payload: json.RawMessage(`{}`)}
+			first := createEvent(t, input)
+			second := createEvent(t, input)
+			require.NotEqual(t, first.ID, second.ID)
+
+			// An Event ID never grants access from another namespace.
+			_, err := adapter.GetEvent(t.Context(), v4.GetEventInput{NamespacedID: models.NamespacedID{Namespace: ulid.Make().String(), ID: first.ID}})
+			require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+		})
+
+		t.Run("CanonicalSharedRow", func(t *testing.T) {
+			// Given a migrated canonical snapshot with its nullable legacy Rule relationship retained.
+			legacy, err := legacyadapter.New(legacyadapter.Config{Client: client, Logger: testutils.NewDiscardLogger(t)})
+			require.NoError(t, err)
+
+			rule, err := legacy.CreateRule(t.Context(), notification.CreateRuleInput{
+				NamespacedModel: models.NamespacedModel{Namespace: ulid.Make().String()},
+				Name:            "historical invoice", Type: notification.EventTypeInvoiceCreated,
+				Config: notification.RuleConfig{RuleConfigMeta: notification.RuleConfigMeta{Type: notification.EventTypeInvoiceCreated}, Invoice: &notification.InvoiceRuleConfig{}},
+			})
+			require.NoError(t, err)
+
+			payload := json.RawMessage(`{"id":"invoice-1","type":"standard","currency":"USD","metadata":{"producer_key":"kept"}}`)
+			providerData := map[string]string{"svix.message_id": "historical-message"}
+			stored, err := client.NotificationEvent.Create().
+				SetNamespace(rule.Namespace).SetType(eventType.String()).SetRuleID(rule.ID).
+				SetPayload(payload).SetProviderData(providerData).Save(t.Context())
+			require.NoError(t, err)
+
+			// When either reader loads the shared row, then V4 preserves the snapshot without deriving current Rule state.
+			actual, err := adapter.GetEvent(t.Context(), v4.GetEventInput{NamespacedID: models.NamespacedID{Namespace: stored.Namespace, ID: stored.ID}})
+			require.NoError(t, err)
+			require.JSONEq(t, string(payload), string(actual.Payload))
+			require.Equal(t, stored.CreatedAt.UTC(), actual.CreatedAt)
+			require.Equal(t, providerData, actual.ProviderData)
+			require.Nil(t, actual.RuleSnapshot)
+
+			compatible, err := legacy.GetEvent(t.Context(), notification.GetEventInput{Namespace: stored.Namespace, ID: stored.ID})
+			require.NoError(t, err)
+			require.Equal(t, stored.ID, compatible.ID)
+
+			after, err := client.NotificationEvent.Get(t.Context(), stored.ID)
+			require.NoError(t, err)
+			require.JSONEq(t, string(payload), string(after.Payload))
+			require.Equal(t, rule.ID, after.RuleID)
+		})
+
+		t.Run("SnapshotSurvivesRuleChanges", func(t *testing.T) {
+			// Given an evaluated Rule, when it later changes and is deleted, then the Event retains its original snapshot.
+			rule, err := adapter.CreateRule(t.Context(), v4.CreateRuleInput{Namespace: ulid.Make().String(), Name: "original", EventType: eventType, Config: json.RawMessage(`{"threshold":10}`)})
+			require.NoError(t, err)
+
+			snapshot := &v4.RuleSnapshot{NamespacedID: rule.NamespacedID, Name: rule.Name, EventType: rule.EventType, Revision: rule.Revision, Configuration: rule.Config}
+			created := createEvent(t, v4.CreateEventInput{Namespace: rule.Namespace, EventType: eventType, Payload: json.RawMessage(`{}`), RuleSnapshot: snapshot})
+			_, err = transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.Rule, error) {
+				return adapter.UpdateRule(ctx, v4.UpdateRuleInput{NamespacedID: rule.NamespacedID, Config: new(json.RawMessage(`{"threshold":20}`))})
+			})
+			require.NoError(t, err)
+			require.NoError(t, transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+				return adapter.DeleteRule(ctx, v4.DeleteRuleInput{NamespacedID: rule.NamespacedID})
+			}))
+
+			actual, err := adapter.GetEvent(t.Context(), v4.GetEventInput{NamespacedID: created.NamespacedID})
+			require.NoError(t, err)
+			require.NotNil(t, actual.RuleSnapshot)
+			require.Equal(t, snapshot.Name, actual.RuleSnapshot.Name)
+			require.Equal(t, snapshot.Revision, actual.RuleSnapshot.Revision)
+			require.JSONEq(t, string(snapshot.Configuration), string(actual.RuleSnapshot.Configuration))
+		})
+
+		t.Run("List", func(t *testing.T) {
+			// Given tied creation timestamps, when paginated and filtered, then every matching Event appears once.
+			now := time.Now().UTC().Truncate(time.Second)
+			clock.FreezeTime(now)
+			defer clock.UnFreeze()
+
+			input := v4.CreateEventInput{Namespace: ulid.Make().String(), EventType: eventType, Payload: json.RawMessage(`{}`)}
+			ids := make([]string, 0, 3)
+			for range 3 {
+				ids = append(ids, createEvent(t, input).ID)
+			}
+
+			other := input
+			other.EventType.Version = 2
+			createEvent(t, other)
+			other.Namespace = ulid.Make().String()
+			other.EventType = eventType
+			createEvent(t, other)
+
+			query := v4.ListEventsInput{ListInput: v4.ListInput{Namespace: input.Namespace, Limit: new(1)}, EventType: &filter.FilterString{Eq: new(eventType.String())}, CreatedAt: &filter.FilterTime{And: new([]filter.FilterTime{{Gte: new(now)}, {Lte: new(now)}})}}
+			var actualIDs []string
+			for range 4 {
+				page, err := adapter.ListEvents(t.Context(), query)
+				require.NoError(t, err)
+
+				for _, event := range page.Items {
+					actualIDs = append(actualIDs, event.ID)
+				}
+
+				if page.NextCursor == nil {
+					break
+				}
+
+				query.Cursor = page.NextCursor
+			}
+
+			require.ElementsMatch(t, ids, actualIDs)
+
+			query.Cursor = nil
+			query.EventType = &filter.FilterString{Eq: new("v1.unknown.type")}
+			page, err := adapter.ListEvents(t.Context(), query)
+			require.NoError(t, err)
+			require.Empty(t, page.Items)
+
+			query.EventType = &filter.FilterString{}
+			query.CreatedAt = &filter.FilterTime{Gt: new(now)}
+			page, err = adapter.ListEvents(t.Context(), query)
+			require.NoError(t, err)
+			require.Empty(t, page.Items)
+		})
+
+		t.Run("OuterTransactionRollback", func(t *testing.T) {
+			// Given a caller transaction, when subsequent work fails, then the Event rolls back.
+			input := v4.CreateEventInput{Namespace: ulid.Make().String(), EventType: eventType, Payload: json.RawMessage(`{}`)}
+			failure := errors.New("later operation failed")
+			err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+				if _, err := adapter.CreateEvent(ctx, input); err != nil {
+					return err
+				}
+
+				return failure
+			})
+			require.ErrorIs(t, err, failure)
+
+			count, err := client.NotificationEvent.Query().Where(eventdb.Namespace(input.Namespace)).Count(t.Context())
+			require.NoError(t, err)
+			require.Zero(t, count)
+		})
+
+		t.Run("Tracing", func(t *testing.T) {
+			// Given a caller span, when every Event operation runs, then all three spans preserve it.
+			ctx, parent := tracerProvider.Tracer("test").Start(t.Context(), "event-caller")
+			defer parent.End()
+			start := len(recorder.Ended())
+			input := v4.CreateEventInput{Namespace: ulid.Make().String(), EventType: eventType, Payload: json.RawMessage(`{}`)}
+			created, err := transaction.Run(ctx, adapter, func(ctx context.Context) (*v4.Event, error) { return adapter.CreateEvent(ctx, input) })
+			require.NoError(t, err)
+
+			_, err = adapter.GetEvent(ctx, v4.GetEventInput{NamespacedID: created.NamespacedID})
+			require.NoError(t, err)
+
+			_, err = adapter.ListEvents(ctx, v4.ListEventsInput{ListInput: v4.ListInput{Namespace: input.Namespace}})
+			require.NoError(t, err)
+			spans := recorder.Ended()[start:]
+			require.Len(t, spans, 3)
+
+			var names []string
+			for _, span := range spans {
+				names = append(names, span.Name())
+				require.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID())
+				require.Equal(t, codes.Ok, span.Status().Code)
+			}
+
+			require.ElementsMatch(t, []string{"notification.adapter.create_event", "notification.adapter.get_event", "notification.adapter.list_events"}, names)
+		})
+
+		t.Run("Cancellation", func(t *testing.T) {
+			// Given a canceled caller, when operations reach PostgreSQL, then cancellation is preserved.
+			input := v4.CreateEventInput{Namespace: ulid.Make().String(), EventType: eventType, Payload: json.RawMessage(`{}`)}
+			created := createEvent(t, input)
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+
+			_, err := adapter.CreateEvent(ctx, input)
+			require.ErrorIs(t, err, context.Canceled)
+
+			_, err = adapter.GetEvent(ctx, v4.GetEventInput{NamespacedID: created.NamespacedID})
+			require.ErrorIs(t, err, context.Canceled)
+
+			_, err = adapter.ListEvents(ctx, v4.ListEventsInput{ListInput: v4.ListInput{Namespace: input.Namespace}})
+			require.ErrorIs(t, err, context.Canceled)
+		})
+	})
+
+	t.Run("Channel", func(t *testing.T) {
+		t.Run("Create", func(t *testing.T) {
+			// Given a webhook Channel with configuration and user metadata.
+			input := v4.CreateChannelInput{
+				Namespace:       ulid.Make().String(),
+				Type:            v4.ChannelTypeWebhook,
+				Name:            "billing",
+				Metadata:        models.Metadata{"team": "billing"},
+				EventTypeFilter: v4.EventTypeFilter{"v1.billing.invoice.created", "v1.billing.invoice.updated"},
+				Config: v4.WebhookConfig{
+					URL:           "https://example.com/webhook",
+					CustomHeaders: map[string]string{"X-Test": "original"},
+					SigningSecret: "whsec_" + base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", 32))),
+				},
+			}
+
+			// When it is created through the adapter.
+			result, err := adapter.CreateChannel(t.Context(), input)
+			require.NoError(t, err)
+
+			created := result.(*v4.WebhookChannel)
+			identity := v4.GetChannelInput{NamespacedID: created.NamespacedID}
+
+			// Then desired state uses the V4 configuration encoding.
+			require.NotEmpty(t, created.ID)
+			require.Equal(t, input.Config, created.Config)
+			require.Equal(t, input.EventTypeFilter, created.EventTypeFilter)
+			require.Equal(t, input.Metadata, created.Metadata)
+
+			stored, err := client.NotificationChannel.Get(t.Context(), created.ID)
+			require.NoError(t, err)
+			require.Equal(t, notification.ChannelTypeWebhook, stored.Type)
+
+			configJSON, err := json.Marshal(created.Config)
+			require.NoError(t, err)
+			require.JSONEq(t, string(configJSON), string(stored.Config))
+
+			t.Run("Get", func(t *testing.T) {
+				// Given the stored Channel, when it is read, then its state is unchanged.
+				actual, err := adapter.GetChannel(t.Context(), identity)
+				require.NoError(t, err)
+				require.Equal(t, created, actual)
+			})
+
+			t.Run("Update", func(t *testing.T) {
+				// Given provider-owned state, independent of user configuration.
+				providerData := map[string]string{"svix.endpoint_id": "ep_test"}
+				annotations := models.Annotations{"test": true}
+				_, err := client.NotificationChannel.UpdateOneID(created.ID).
+					SetProviderData(providerData).SetAnnotations(annotations).Save(t.Context())
+				require.NoError(t, err)
+
+				t.Run("PreserveOmittedFields", func(t *testing.T) {
+					// When only the name changes, then config and provider state survive.
+					result, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (v4.Channel, error) {
+						return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{
+							NamespacedID: created.NamespacedID,
+							Name:         new("renamed"),
+						})
+					})
+					require.NoError(t, err)
+
+					updated := result.(*v4.WebhookChannel)
+					require.Equal(t, "renamed", updated.Name)
+					require.Equal(t, created.Config, updated.Config)
+					require.Equal(t, providerData, updated.ProviderData)
+					require.Equal(t, annotations, updated.Annotations)
+					require.Equal(t, created.Metadata, updated.Metadata)
+				})
+
+				t.Run("ReplaceConfiguration", func(t *testing.T) {
+					// When URL is supplied, then full config is saved with omitted headers preserved.
+					result, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (v4.Channel, error) {
+						return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{
+							NamespacedID: created.NamespacedID,
+							Config:       &v4.WebhookConfigUpdate{URL: new("https://example.com/updated")},
+						})
+					})
+					require.NoError(t, err)
+
+					updated := result.(*v4.WebhookChannel)
+					require.Equal(t, "https://example.com/updated", updated.Config.URL)
+					require.Equal(t, created.Config.CustomHeaders, updated.Config.CustomHeaders)
+					require.Equal(t, providerData, updated.ProviderData)
+				})
+
+				t.Run("ClearHeaders", func(t *testing.T) {
+					// Given the current config, when headers clear, then other attributes survive.
+					before, err := adapter.GetChannel(t.Context(), identity)
+					require.NoError(t, err)
+
+					result, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (v4.Channel, error) {
+						return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{
+							NamespacedID: created.NamespacedID,
+							Config:       v4.WebhookConfigUpdate{CustomHeaders: new(map[string]string(nil))},
+						})
+					})
+					require.NoError(t, err)
+
+					updated := result.(*v4.WebhookChannel)
+					require.Empty(t, updated.Config.CustomHeaders)
+					require.Equal(t, before.(*v4.WebhookChannel).Config.URL, updated.Config.URL)
+					require.Equal(t, before.(*v4.WebhookChannel).Config.SigningSecret, updated.Config.SigningSecret)
+				})
+
+				t.Run("ClearCollectionsAndDisable", func(t *testing.T) {
+					// When empty collections and false/true values are explicit, then they replace stored values.
+					result, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (v4.Channel, error) {
+						return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{
+							NamespacedID:    created.NamespacedID,
+							Metadata:        new(models.Metadata{}),
+							EventTypeFilter: new(v4.EventTypeFilter{}),
+							Disabled:        new(true),
+						})
+					})
+					require.NoError(t, err)
+
+					updated := result.(*v4.WebhookChannel)
+					require.Empty(t, updated.Metadata)
+					require.Empty(t, updated.EventTypeFilter)
+					require.True(t, updated.Disabled)
+				})
+
+				t.Run("EmptyUpdate", func(t *testing.T) {
+					// Given the current state, when no fields are supplied, then validation rejects the update without changing it.
+					before, err := adapter.GetChannel(t.Context(), identity)
+					require.NoError(t, err)
+
+					after, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (v4.Channel, error) {
+						return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{
+							NamespacedID: created.NamespacedID,
+							Config:       v4.WebhookConfigUpdate{},
+						})
+					})
+					require.ErrorAs(t, err, new(*models.GenericValidationError))
+					require.Nil(t, after)
+
+					stored, err := adapter.GetChannel(t.Context(), identity)
+					require.NoError(t, err)
+					require.Equal(t, before, stored)
+				})
+			})
+
+			t.Run("Delete", func(t *testing.T) {
+				// Given an existing Channel, when deleted, then identity and state remain readable.
+				before, err := adapter.GetChannel(t.Context(), identity)
+				require.NoError(t, err)
+				require.NoError(t, transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+					return adapter.DeleteChannel(ctx, identity)
+				}))
+
+				t.Run("GetDeleted", func(t *testing.T) {
+					result, err := adapter.GetChannel(t.Context(), identity)
+					require.NoError(t, err)
+
+					deleted := result.(*v4.WebhookChannel)
+					require.NotNil(t, deleted.DeletedAt)
+					require.Equal(t, before.(*v4.WebhookChannel).Config, deleted.Config)
+					require.Equal(t, before.(*v4.WebhookChannel).ProviderData, deleted.ProviderData)
+				})
+
+				t.Run("DeleteAgain", func(t *testing.T) {
+					// When deletion repeats, then even the deletion timestamp stays unchanged.
+					before, err := adapter.GetChannel(t.Context(), identity)
+					require.NoError(t, err)
+					require.NoError(t, transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+						return adapter.DeleteChannel(ctx, identity)
+					}))
+
+					after, err := adapter.GetChannel(t.Context(), identity)
+					require.NoError(t, err)
+					require.Equal(t, before, after)
+				})
+			})
+
+			t.Run("NamespaceIsolation", func(t *testing.T) {
+				// Given another namespace, when addressing this ID, then every operation reports absence.
+				other := models.NamespacedID{Namespace: ulid.Make().String(), ID: created.ID}
+				_, err := adapter.GetChannel(t.Context(), v4.GetChannelInput{NamespacedID: other})
+				require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+
+				_, err = transaction.Run(t.Context(), adapter, func(ctx context.Context) (v4.Channel, error) {
+					return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{NamespacedID: other, Name: new("wrong")})
+				})
+				require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+
+				err = transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+					return adapter.DeleteChannel(ctx, v4.DeleteChannelInput{NamespacedID: other})
+				})
+				require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+			})
+		})
+
+		t.Run("List", func(t *testing.T) {
+			// Given active, disabled, deleted and foreign-namespace Channels.
+			namespace := ulid.Make().String()
+
+			clock.FreezeTime(time.Now().UTC().Truncate(time.Second))
+			defer clock.UnFreeze()
+
+			var channels []*v4.WebhookChannel
+			for i := range 4 {
+				input := v4.CreateChannelInput{
+					Namespace: namespace, Type: v4.ChannelTypeWebhook, Name: "list",
+					Disabled: i == 1,
+					Config:   &v4.WebhookConfig{URL: "https://example.com"},
+				}
+				if i == 3 {
+					input.Namespace = ulid.Make().String()
+				}
+
+				result, err := adapter.CreateChannel(t.Context(), input)
+				require.NoError(t, err)
+
+				channels = append(channels, result.(*v4.WebhookChannel))
+			}
+
+			require.NoError(t, transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+				return adapter.DeleteChannel(ctx, v4.DeleteChannelInput{NamespacedID: channels[2].NamespacedID})
+			}))
+
+			t.Run("Filters", func(t *testing.T) {
+				// When filters combine, then they use V4 type spelling and include only matching namespace rows.
+				result, err := adapter.ListChannels(t.Context(), v4.ListChannelsInput{
+					ListInput: v4.ListInput{Namespace: namespace},
+					Type: &filter.FilterString{And: new([]filter.FilterString{
+						{Like: new("web%")}, {Ne: new("unknown")},
+					})},
+					Disabled: &filter.FilterBoolean{Eq: new(false)},
+					Deleted:  &filter.FilterBoolean{Eq: new(false)},
+				})
+				require.NoError(t, err)
+				require.Len(t, result.Items, 1)
+				require.Equal(t, channels[0].ID, result.Items[0].(*v4.WebhookChannel).ID)
+
+				deleted, err := adapter.ListChannels(t.Context(), v4.ListChannelsInput{
+					ListInput: v4.ListInput{Namespace: namespace},
+					Deleted:   &filter.FilterBoolean{Eq: new(true)},
+				})
+				require.NoError(t, err)
+				require.Len(t, deleted.Items, 1)
+				require.Equal(t, channels[2].ID, deleted.Items[0].(*v4.WebhookChannel).ID)
+
+				unknown, err := adapter.ListChannels(t.Context(), v4.ListChannelsInput{
+					ListInput: v4.ListInput{Namespace: namespace},
+					Type:      &filter.FilterString{Eq: new("WEBHOOK")},
+				})
+				require.NoError(t, err)
+				require.Empty(t, unknown.Items)
+			})
+
+			t.Run("Pagination", func(t *testing.T) {
+				// Given equal creation timestamps, when paging, then ID breaks ties without duplicates.
+				input := v4.ListChannelsInput{ListInput: v4.ListInput{Namespace: namespace, Limit: new(1)}}
+				seen := make(map[string]bool)
+				for range 4 {
+					page, err := adapter.ListChannels(t.Context(), input)
+					require.NoError(t, err)
+
+					if len(page.Items) == 0 {
+						require.Nil(t, page.NextCursor)
+
+						break
+					}
+
+					require.Len(t, page.Items, 1)
+
+					id := page.Items[0].(*v4.WebhookChannel).ID
+					require.False(t, seen[id])
+
+					seen[id] = true
+					require.NotNil(t, page.NextCursor)
+
+					input.Cursor = page.NextCursor
+				}
+
+				require.Len(t, seen, 3)
+			})
+		})
+
+		t.Run("TransactionRollback", func(t *testing.T) {
+			// Given an outer service transaction, when it fails, then adapter writes roll back with it.
+			rollbackErr := errors.New("rollback service operation")
+			var identity v4.GetChannelInput
+			err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+				result, err := adapter.CreateChannel(ctx, v4.CreateChannelInput{
+					Namespace: ulid.Make().String(), Type: v4.ChannelTypeWebhook, Name: "rollback",
+					Config: v4.WebhookConfig{URL: "https://example.com"},
+				})
+				require.NoError(t, err)
+
+				identity.NamespacedID = result.(*v4.WebhookChannel).NamespacedID
+				_, err = adapter.GetChannel(ctx, identity)
+				require.NoError(t, err)
+
+				return rollbackErr
+			})
+			require.ErrorIs(t, err, rollbackErr)
+
+			_, err = adapter.GetChannel(t.Context(), identity)
+			require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+		})
+
+		t.Run("ConcurrentConfigurationUpdates", func(t *testing.T) {
+			// Given a transaction holding the Channel lock after changing its URL.
+			result, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
+				Namespace: ulid.Make().String(), Type: v4.ChannelTypeWebhook, Name: "concurrent",
+				Config: v4.WebhookConfig{URL: "https://example.com"},
+			})
+			require.NoError(t, err)
+
+			channel := result.(*v4.WebhookChannel)
+
+			err = transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+				_, err := transaction.Run(ctx, adapter, func(ctx context.Context) (v4.Channel, error) {
+					return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{
+						NamespacedID: channel.NamespacedID,
+						Config:       v4.WebhookConfigUpdate{URL: new("https://example.com/locked")},
+					})
+				})
+				require.NoError(t, err)
+
+				// When another transaction tries to merge headers, then its read waits for the lock.
+				competingCtx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+				defer cancel()
+				_, err = transaction.Run(competingCtx, adapter, func(ctx context.Context) (v4.Channel, error) {
+					return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{
+						NamespacedID: channel.NamespacedID,
+						Config:       v4.WebhookConfigUpdate{CustomHeaders: new(map[string]string{"X-Concurrent": "yes"})},
+					})
+				})
+				require.Error(t, err)
+				require.ErrorIs(t, competingCtx.Err(), context.DeadlineExceeded)
+
+				return nil
+			})
+			require.NoError(t, err)
+
+			// When retried after commit, then the full config contains both updates.
+			result, err = transaction.Run(t.Context(), adapter, func(ctx context.Context) (v4.Channel, error) {
+				return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{
+					NamespacedID: channel.NamespacedID,
+					Config:       v4.WebhookConfigUpdate{CustomHeaders: new(map[string]string{"X-Concurrent": "yes"})},
+				})
+			})
+			require.NoError(t, err)
+
+			updated := result.(*v4.WebhookChannel)
+			require.Equal(t, "https://example.com/locked", updated.Config.URL)
+			require.Equal(t, map[string]string{"X-Concurrent": "yes"}, updated.Config.CustomHeaders)
+		})
+	})
+
+	t.Run("Rule", func(t *testing.T) {
+		t.Run("Create", func(t *testing.T) {
+			// Given a domain-defined event type and opaque configuration.
+			input := v4.CreateRuleInput{
+				Namespace: ulid.Make().String(), Name: "threshold",
+				EventType: v4.EventType{Name: "custom.balance.triggered", Version: 3},
+				Config:    json.RawMessage(`{"threshold":42,"features":["requests"]}`),
+				Metadata:  models.Metadata{"owner": "billing"},
+			}
+
+			// When created, then it has revision 1 and no Channel assignments.
+			created, err := adapter.CreateRule(t.Context(), input)
+			require.NoError(t, err)
+			require.EqualValues(t, 1, created.Revision)
+			require.Equal(t, input.EventType, created.EventType)
+			require.JSONEq(t, string(input.Config), string(created.Config))
+			require.Equal(t, input.Metadata, created.Metadata)
+
+			stored, err := client.NotificationRule.Query().Where(notificationrule.ID(created.ID)).Only(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, input.EventType.String(), stored.Type)
+
+			identity := v4.GetRuleInput{NamespacedID: created.NamespacedID}
+
+			t.Run("Get", func(t *testing.T) {
+				actual, err := adapter.GetRule(t.Context(), identity)
+				require.NoError(t, err)
+				require.JSONEq(t, string(created.Config), string(actual.Config))
+
+				// JSONB normalizes formatting; all other fields must round-trip exactly.
+				expected := *created
+				expected.Config = actual.Config
+				require.Equal(t, &expected, actual)
+			})
+
+			t.Run("Update", func(t *testing.T) {
+				t.Run("PreserveOmittedFields", func(t *testing.T) {
+					// Given stored annotations, when only the name changes, then config and annotations survive.
+					annotations := models.Annotations{"test": true}
+					require.NoError(t, client.NotificationRule.UpdateOneID(created.ID).SetAnnotations(annotations).Exec(t.Context()))
+
+					before, err := adapter.GetRule(t.Context(), identity)
+					require.NoError(t, err)
+
+					updated, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.Rule, error) {
+						return adapter.UpdateRule(ctx, v4.UpdateRuleInput{NamespacedID: created.NamespacedID, Name: new("renamed")})
+					})
+					require.NoError(t, err)
+					require.Equal(t, before.Revision+1, updated.Revision)
+					require.Equal(t, "renamed", updated.Name)
+					require.Equal(t, before.EventType, updated.EventType)
+					require.JSONEq(t, string(before.Config), string(updated.Config))
+					require.Equal(t, annotations, updated.Annotations)
+					require.Equal(t, before.Metadata, updated.Metadata)
+				})
+
+				t.Run("ReplaceConfigurationAndClearMetadata", func(t *testing.T) {
+					// When supplied config replaces the previous object, then omitted JSON keys disappear.
+					before, err := adapter.GetRule(t.Context(), identity)
+					require.NoError(t, err)
+
+					updated, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.Rule, error) {
+						return adapter.UpdateRule(ctx, v4.UpdateRuleInput{
+							NamespacedID: created.NamespacedID,
+							Config:       new(json.RawMessage(`{"threshold":9}`)),
+							Metadata:     new(models.Metadata{}), Disabled: new(false),
+						})
+					})
+					require.NoError(t, err)
+					require.Equal(t, before.Revision+1, updated.Revision)
+					require.JSONEq(t, `{"threshold":9}`, string(updated.Config))
+					require.Empty(t, updated.Metadata)
+					require.False(t, updated.Disabled)
+				})
+
+				t.Run("RejectEmptyUpdate", func(t *testing.T) {
+					// When no fields are supplied, then validation rejects the request without advancing revision.
+					before, err := adapter.GetRule(t.Context(), identity)
+					require.NoError(t, err)
+
+					result, err := adapter.UpdateRule(t.Context(), v4.UpdateRuleInput{NamespacedID: created.NamespacedID})
+					require.ErrorAs(t, err, new(*models.GenericValidationError))
+					require.Nil(t, result)
+
+					after, err := adapter.GetRule(t.Context(), identity)
+					require.NoError(t, err)
+					require.Equal(t, before, after)
+				})
+			})
+
+			t.Run("NamespaceIsolation", func(t *testing.T) {
+				// Given another namespace, when accessing this ID, then each operation reports absence.
+				other := models.NamespacedID{Namespace: ulid.Make().String(), ID: created.ID}
+				_, err := adapter.GetRule(t.Context(), v4.GetRuleInput{NamespacedID: other})
+				require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+
+				_, err = transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.Rule, error) {
+					return adapter.UpdateRule(ctx, v4.UpdateRuleInput{NamespacedID: other, Name: new("wrong")})
+				})
+				require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+
+				err = transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+					return adapter.DeleteRule(ctx, v4.DeleteRuleInput{NamespacedID: other})
+				})
+				require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+			})
+
+			t.Run("Delete", func(t *testing.T) {
+				// When deleted, then config and revision remain available and deletion is idempotent.
+				before, err := adapter.GetRule(t.Context(), identity)
+				require.NoError(t, err)
+				require.NoError(t, transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+					return adapter.DeleteRule(ctx, identity)
+				}))
+
+				deleted, err := adapter.GetRule(t.Context(), identity)
+				require.NoError(t, err)
+				require.NotNil(t, deleted.DeletedAt)
+				require.Equal(t, before.Revision, deleted.Revision)
+				require.Equal(t, before.Config, deleted.Config)
+
+				t.Run("DeleteAgain", func(t *testing.T) {
+					require.NoError(t, transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+						return adapter.DeleteRule(ctx, identity)
+					}))
+
+					again, err := adapter.GetRule(t.Context(), identity)
+					require.NoError(t, err)
+					require.Equal(t, deleted, again)
+				})
+			})
+		})
+
+		t.Run("List", func(t *testing.T) {
+			// Given same-time Rules across event versions, states and namespaces.
+			clock.FreezeTime(time.Now().UTC().Truncate(time.Second))
+			defer clock.UnFreeze()
+
+			namespace := ulid.Make().String()
+			var rules []*v4.Rule
+			for i := range 4 {
+				input := v4.CreateRuleInput{
+					Namespace: namespace, Name: "list", EventType: v4.EventType{Name: "balance.triggered", Version: 1},
+					Config: json.RawMessage(`{}`), Disabled: i == 1,
+				}
+
+				if i == 2 {
+					input.EventType.Version = 2
+				}
+
+				if i == 3 {
+					input.Namespace = ulid.Make().String()
+				}
+
+				rule, err := adapter.CreateRule(t.Context(), input)
+				require.NoError(t, err)
+
+				rules = append(rules, rule)
+			}
+
+			require.NoError(t, transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+				return adapter.DeleteRule(ctx, v4.DeleteRuleInput{NamespacedID: rules[2].NamespacedID})
+			}))
+
+			t.Run("Filters", func(t *testing.T) {
+				// When version, disabled and deleted filters combine, then only matching rows are returned.
+				result, err := adapter.ListRules(t.Context(), v4.ListRulesInput{
+					ListInput: v4.ListInput{Namespace: namespace},
+					EventType: &filter.FilterString{And: new([]filter.FilterString{
+						{Eq: new("v1.balance.triggered")}, {In: &[]string{"v1.balance.triggered", "v1.invoice.created"}},
+					})},
+					Disabled: &filter.FilterBoolean{Eq: new(false)},
+					Deleted:  &filter.FilterBoolean{Eq: new(false)},
+				})
+				require.NoError(t, err)
+				require.Len(t, result.Items, 1)
+				require.Equal(t, rules[0].ID, result.Items[0].ID)
+
+				deleted, err := adapter.ListRules(t.Context(), v4.ListRulesInput{
+					ListInput: v4.ListInput{Namespace: namespace}, Deleted: &filter.FilterBoolean{Eq: new(true)},
+				})
+				require.NoError(t, err)
+				require.Len(t, deleted.Items, 1)
+				require.Equal(t, rules[2].ID, deleted.Items[0].ID)
+
+				unknown, err := adapter.ListRules(t.Context(), v4.ListRulesInput{
+					ListInput: v4.ListInput{Namespace: namespace}, EventType: &filter.FilterString{Eq: new("v99.other.event")},
+				})
+				require.NoError(t, err)
+				require.Empty(t, unknown.Items)
+			})
+
+			t.Run("Pagination", func(t *testing.T) {
+				// When paging tied timestamps, then ID ordering gives every Rule once, including deleted Rules.
+				input := v4.ListRulesInput{ListInput: v4.ListInput{Namespace: namespace, Limit: new(1)}}
+				seen := make(map[string]bool)
+				for range 4 {
+					page, err := adapter.ListRules(t.Context(), input)
+					require.NoError(t, err)
+
+					if len(page.Items) == 0 {
+						require.Nil(t, page.NextCursor)
+
+						break
+					}
+
+					require.Len(t, page.Items, 1)
+					require.False(t, seen[page.Items[0].ID])
+
+					seen[page.Items[0].ID] = true
+					require.NotNil(t, page.NextCursor)
+
+					input.Cursor = page.NextCursor
+				}
+
+				require.Len(t, seen, 3)
+			})
+		})
+
+		t.Run("TransactionRollback", func(t *testing.T) {
+			// Given an existing Rule, when the service rolls back, then configuration and revision both revert.
+			created, err := adapter.CreateRule(t.Context(), v4.CreateRuleInput{
+				Namespace: ulid.Make().String(), Name: "rollback", EventType: v4.EventType{Name: "balance.triggered", Version: 1},
+				Config: json.RawMessage(`{}`),
+			})
+			require.NoError(t, err)
+
+			rollbackErr := errors.New("rollback rule update")
+			err = transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+				updated, err := adapter.UpdateRule(ctx, v4.UpdateRuleInput{NamespacedID: created.NamespacedID, Config: new(json.RawMessage(`{"new":true}`))})
+				require.NoError(t, err)
+				require.EqualValues(t, 2, updated.Revision)
+
+				return rollbackErr
+			})
+			require.ErrorIs(t, err, rollbackErr)
+
+			stored, err := adapter.GetRule(t.Context(), v4.GetRuleInput{NamespacedID: created.NamespacedID})
+			require.NoError(t, err)
+			require.Equal(t, created, stored)
+		})
+
+		t.Run("ConcurrentUpdates", func(t *testing.T) {
+			// Given an uncommitted update, when another updater arrives, then its row read waits.
+			created, err := adapter.CreateRule(t.Context(), v4.CreateRuleInput{
+				Namespace: ulid.Make().String(), Name: "concurrent", EventType: v4.EventType{Name: "balance.triggered", Version: 1}, Config: json.RawMessage(`{}`),
+			})
+			require.NoError(t, err)
+
+			err = transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+				updated, err := adapter.UpdateRule(ctx, v4.UpdateRuleInput{NamespacedID: created.NamespacedID, Name: new("locked")})
+				require.NoError(t, err)
+				require.EqualValues(t, 2, updated.Revision)
+
+				competing, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+				defer cancel()
+				_, err = transaction.Run(competing, adapter, func(ctx context.Context) (*v4.Rule, error) {
+					return adapter.UpdateRule(ctx, v4.UpdateRuleInput{NamespacedID: created.NamespacedID, Disabled: new(true)})
+				})
+				require.Error(t, err)
+				require.ErrorIs(t, competing.Err(), context.DeadlineExceeded)
+
+				return nil
+			})
+			require.NoError(t, err)
+
+			// When retried after commit, then the next revision retains the first writer's changes.
+			updated, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.Rule, error) {
+				return adapter.UpdateRule(ctx, v4.UpdateRuleInput{NamespacedID: created.NamespacedID, Disabled: new(true)})
+			})
+			require.NoError(t, err)
+			require.EqualValues(t, 3, updated.Revision)
+			require.Equal(t, "locked", updated.Name)
+			require.True(t, updated.Disabled)
+		})
+
+		t.Run("RevisionLimit", func(t *testing.T) {
+			for _, initial := range []int{math.MaxInt32 - 1, math.MaxInt32} {
+				t.Run(fmt.Sprint(initial), func(t *testing.T) {
+					// given: a Rule at the final valid revisions
+					created, err := adapter.CreateRule(t.Context(), v4.CreateRuleInput{
+						Namespace: ulid.Make().String(), Name: "limit", EventType: v4.EventType{Name: "invoice.created", Version: 1}, Config: json.RawMessage(`{}`),
+					})
+					require.NoError(t, err)
+
+					err = client.NotificationRule.UpdateOneID(created.ID).SetRevision(initial).Exec(t.Context())
+					require.NoError(t, err)
+
+					// when: an update tries to advance the revision
+					_, err = transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.Rule, error) {
+						return adapter.UpdateRule(ctx, v4.UpdateRuleInput{NamespacedID: created.NamespacedID, Name: new("updated")})
+					})
+					if initial == math.MaxInt32 {
+						require.Error(t, err)
+					} else {
+						require.NoError(t, err)
+					}
+
+					// then: overflow preserves the Rule and the final valid increment succeeds
+					stored, err := adapter.GetRule(t.Context(), v4.GetRuleInput{NamespacedID: created.NamespacedID})
+					require.NoError(t, err)
+
+					require.Equal(t, math.MaxInt32, stored.Revision)
+
+					if initial == math.MaxInt32 {
+						require.Equal(t, created.Name, stored.Name)
+					} else {
+						require.Equal(t, "updated", stored.Name)
+					}
+				})
+			}
+		})
+
+		t.Run("FeatureReferenceCompatibility", func(t *testing.T) {
+			legacy, err := legacyadapter.New(legacyadapter.Config{Client: client, Logger: testutils.NewDiscardLogger(t)})
+			require.NoError(t, err)
+
+			featureID := ulid.Make().String()
+			cases := []struct {
+				eventType v4.EventType
+				config    json.RawMessage
+				want      notification.RuleConfig
+			}{
+				{
+					eventType: v4.EventType{Name: "entitlement.usage_period.reset", Version: 1},
+					config:    json.RawMessage(fmt.Sprintf(`{"features":[{"id":%q}]}`, featureID)),
+					want: notification.RuleConfig{
+						RuleConfigMeta:   notification.RuleConfigMeta{Type: notification.EventTypeEntitlementReset},
+						EntitlementReset: &notification.EntitlementResetRuleConfig{Features: []string{featureID}},
+					},
+				},
+				{
+					eventType: v4.EventType{Name: "entitlement.balance_threshold.triggered", Version: 1},
+					config:    json.RawMessage(fmt.Sprintf(`{"features":[{"id":%q}],"thresholds":[{"type":"usage_percentage","value":50}]}`, featureID)),
+					want: notification.RuleConfig{
+						RuleConfigMeta: notification.RuleConfigMeta{Type: notification.EventTypeBalanceThreshold},
+						BalanceThreshold: &notification.BalanceThresholdRuleConfig{
+							Features:   []string{featureID},
+							Thresholds: []notification.BalanceThreshold{{Type: notification.BalanceThresholdTypeUsagePercentage, Value: 50}},
+						},
+					},
+				},
+			}
+
+			for _, tc := range cases {
+				t.Run(tc.eventType.Name, func(t *testing.T) {
+					// Given feature-reference objects written through V4 into the shared table.
+					created, err := adapter.CreateRule(t.Context(), v4.CreateRuleInput{
+						Namespace: ulid.Make().String(), Name: "feature references", EventType: tc.eventType, Config: tc.config,
+					})
+					require.NoError(t, err)
+
+					// When V1 reads the Rule, then it exposes IDs without rewriting the stored objects.
+					legacyInput := notification.GetRuleInput{Namespace: created.Namespace, ID: created.ID}
+					actual, err := legacy.GetRule(t.Context(), legacyInput)
+					require.NoError(t, err)
+					require.Equal(t, tc.want, actual.Config)
+
+					stored, err := client.NotificationRule.Get(t.Context(), created.ID)
+					require.NoError(t, err)
+					require.JSONEq(t, string(tc.config), string(stored.Config))
+
+					t.Run("Update", func(t *testing.T) {
+						// When V4 writes a replacement object config, then V1 still returns its ID-based representation.
+						updated, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.Rule, error) {
+							return adapter.UpdateRule(ctx, v4.UpdateRuleInput{
+								NamespacedID: created.NamespacedID, Name: new("updated feature references"), Config: new(tc.config),
+							})
+						})
+						require.NoError(t, err)
+						require.Equal(t, 2, updated.Revision)
+
+						actual, err := legacy.GetRule(t.Context(), legacyInput)
+						require.NoError(t, err)
+						require.Equal(t, updated.Name, actual.Name)
+						require.Equal(t, tc.want, actual.Config)
+
+						current, err := adapter.GetRule(t.Context(), v4.GetRuleInput{NamespacedID: created.NamespacedID})
+						require.NoError(t, err)
+						require.JSONEq(t, string(tc.config), string(current.Config))
+					})
+				})
+			}
+		})
+
+		t.Run("SharedPersistence", func(t *testing.T) {
+			legacy, err := legacyadapter.New(legacyadapter.Config{Client: client, Logger: testutils.NewDiscardLogger(t)})
+			require.NoError(t, err)
+
+			featureID := ulid.Make().String()
+
+			// V1 writes canonical feature-reference objects. V4 persistence must
+			// preserve these configs without interpreting them.
+			cases := []struct {
+				config notification.RuleConfig
+				stored string
+			}{
+				{
+					config: notification.RuleConfig{
+						RuleConfigMeta: notification.RuleConfigMeta{Type: notification.EventTypeBalanceThreshold},
+						BalanceThreshold: &notification.BalanceThresholdRuleConfig{
+							Features:   []string{featureID},
+							Thresholds: []notification.BalanceThreshold{{Type: notification.BalanceThresholdTypeUsagePercentage, Value: 50}},
+						},
+					},
+					stored: fmt.Sprintf(`{"features":[{"id":%q}],"thresholds":[{"type":"usage_percentage","value":50}]}`, featureID),
+				},
+				{
+					config: notification.RuleConfig{
+						RuleConfigMeta:   notification.RuleConfigMeta{Type: notification.EventTypeEntitlementReset},
+						EntitlementReset: &notification.EntitlementResetRuleConfig{Features: []string{featureID}},
+					},
+					stored: fmt.Sprintf(`{"features":[{"id":%q}]}`, featureID),
+				},
+				{
+					config: notification.RuleConfig{
+						RuleConfigMeta: notification.RuleConfigMeta{Type: notification.EventTypeInvoiceCreated},
+						Invoice:        &notification.InvoiceRuleConfig{},
+					},
+					stored: `{}`,
+				},
+				{
+					config: notification.RuleConfig{
+						RuleConfigMeta: notification.RuleConfigMeta{Type: notification.EventTypeInvoiceUpdated},
+						Invoice:        &notification.InvoiceRuleConfig{},
+					},
+					stored: `{}`,
+				},
+			}
+
+			for _, tc := range cases {
+				t.Run(string(tc.config.Type), func(t *testing.T) {
+					// Given a Rule created by V1, when V4 reads it, then identity, config and revision are shared.
+					created, err := legacy.CreateRule(t.Context(), notification.CreateRuleInput{
+						NamespacedModel: models.NamespacedModel{Namespace: ulid.Make().String()},
+						Name:            "legacy", Type: tc.config.Type, Config: tc.config,
+					})
+					require.NoError(t, err)
+
+					stored, err := client.NotificationRule.Get(t.Context(), created.ID)
+					require.NoError(t, err)
+					require.JSONEq(t, tc.stored, string(stored.Config))
+
+					eventType, err := v4.ParseEventType(stored.Type)
+					require.NoError(t, err)
+
+					identity := v4.GetRuleInput{NamespacedID: created.NamespacedID}
+					shared, err := adapter.GetRule(t.Context(), identity)
+					require.NoError(t, err)
+					require.Equal(t, created.NamespacedID, shared.NamespacedID)
+					require.Equal(t, eventType, shared.EventType)
+					require.Equal(t, 1, shared.Revision)
+					require.JSONEq(t, tc.stored, string(shared.Config))
+
+					// When V4 creates a Rule of the same known type, then V1 can read it too.
+					current, err := adapter.CreateRule(t.Context(), v4.CreateRuleInput{
+						Namespace: created.Namespace, Name: "current", EventType: eventType, Config: json.RawMessage(tc.stored),
+					})
+					require.NoError(t, err)
+
+					fetched, err := legacy.GetRule(t.Context(), notification.GetRuleInput{Namespace: current.Namespace, ID: current.ID})
+					require.NoError(t, err)
+					require.Equal(t, current.NamespacedID, fetched.NamespacedID)
+					require.Equal(t, tc.config, fetched.Config)
+					require.Empty(t, fetched.Channels)
+
+					// Then filtered lists from both adapters include both writers' rows.
+					legacyRules, err := legacy.ListRules(t.Context(), notification.ListRulesInput{
+						Namespace: created.Namespace, IncludeDisabled: true,
+						Type: &filter.FilterString{Eq: new(string(tc.config.Type))},
+					})
+					require.NoError(t, err)
+					require.Len(t, legacyRules.Items, 2)
+					require.ElementsMatch(t, []string{created.ID, current.ID}, []string{legacyRules.Items[0].ID, legacyRules.Items[1].ID})
+
+					currentRules, err := adapter.ListRules(t.Context(), v4.ListRulesInput{
+						ListInput: v4.ListInput{Namespace: created.Namespace},
+						EventType: &filter.FilterString{Eq: new(eventType.String())},
+					})
+					require.NoError(t, err)
+					require.Len(t, currentRules.Items, 2)
+					require.ElementsMatch(t, []string{created.ID, current.ID}, []string{currentRules.Items[0].ID, currentRules.Items[1].ID})
+
+					t.Run("InterleavedUpdates", func(t *testing.T) {
+						// When V1 and V4 update the same row, then each writer advances the shared revision once.
+						_, err := legacy.UpdateRule(t.Context(), notification.UpdateRuleInput{
+							NamespacedID: created.NamespacedID, Name: "legacy updated", Config: tc.config, Disabled: true,
+						})
+						require.NoError(t, err)
+
+						before, err := adapter.GetRule(t.Context(), identity)
+						require.NoError(t, err)
+						require.Equal(t, 2, before.Revision)
+						require.True(t, before.Disabled)
+
+						updated, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.Rule, error) {
+							return adapter.UpdateRule(ctx, v4.UpdateRuleInput{
+								NamespacedID: created.NamespacedID, Name: new("v4 updated"),
+								Config: new(json.RawMessage(tc.stored)), Disabled: new(false),
+							})
+						})
+						require.NoError(t, err)
+						require.Equal(t, 3, updated.Revision)
+						require.Equal(t, eventType, updated.EventType)
+
+						actual, err := legacy.GetRule(t.Context(), notification.GetRuleInput{Namespace: created.Namespace, ID: created.ID})
+						require.NoError(t, err)
+						require.Equal(t, "v4 updated", actual.Name)
+						require.Equal(t, tc.config, actual.Config)
+						require.False(t, actual.Disabled)
+					})
+
+					t.Run("DeletedReads", func(t *testing.T) {
+						// When V4 soft-deletes a shared Rule, then both readers return its deletion timestamp and config.
+						before, err := adapter.GetRule(t.Context(), identity)
+						require.NoError(t, err)
+
+						err = transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+							return adapter.DeleteRule(ctx, identity)
+						})
+						require.NoError(t, err)
+
+						deleted, err := adapter.GetRule(t.Context(), identity)
+						require.NoError(t, err)
+						require.NotNil(t, deleted.DeletedAt)
+						require.Equal(t, before.Revision, deleted.Revision)
+						require.JSONEq(t, string(before.Config), string(deleted.Config))
+
+						actual, err := legacy.GetRule(t.Context(), notification.GetRuleInput{Namespace: created.Namespace, ID: created.ID})
+						require.NoError(t, err)
+						require.Equal(t, deleted.DeletedAt, actual.DeletedAt)
+						require.Equal(t, tc.config, actual.Config)
+					})
+				})
+			}
+		})
+
+		t.Run("Tracing", func(t *testing.T) {
+			// Given a caller span, when the lifecycle runs, then every Rule operation is traced.
+			ctx, parent := tracerProvider.Tracer("test").Start(t.Context(), "rule caller")
+			defer parent.End()
+			start := len(recorder.Ended())
+			created, err := adapter.CreateRule(ctx, v4.CreateRuleInput{
+				Namespace: ulid.Make().String(), Name: "tracing", EventType: v4.EventType{Name: "balance.triggered", Version: 1}, Config: json.RawMessage(`{}`),
+			})
+			require.NoError(t, err)
+
+			identity := v4.GetRuleInput{NamespacedID: created.NamespacedID}
+			_, err = adapter.GetRule(ctx, identity)
+			require.NoError(t, err)
+
+			_, err = transaction.Run(ctx, adapter, func(ctx context.Context) (*v4.Rule, error) {
+				return adapter.UpdateRule(ctx, v4.UpdateRuleInput{NamespacedID: created.NamespacedID, Name: new("traced")})
+			})
+			require.NoError(t, err)
+
+			_, err = adapter.ListRules(ctx, v4.ListRulesInput{ListInput: v4.ListInput{Namespace: created.Namespace}})
+			require.NoError(t, err)
+			require.NoError(t, transaction.RunWithNoValue(ctx, adapter, func(ctx context.Context) error { return adapter.DeleteRule(ctx, identity) }))
+
+			spans := recorder.Ended()[start:]
+			require.Len(t, spans, 5)
+
+			names := make(map[string]bool)
+			for _, span := range spans {
+				names[span.Name()] = true
+				require.Equal(t, codes.Ok, span.Status().Code)
+				require.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID())
+			}
+
+			for _, name := range []string{"create_rule", "get_rule", "update_rule", "delete_rule", "list_rules"} {
+				require.True(t, names["notification.adapter."+name])
+			}
+		})
+	})
+
+	t.Run("Tracing", func(t *testing.T) {
+		// Given a fresh tracing scope, when each operation runs, then all spans
+		// retain the caller's trace and report successful completion.
+		ctx, parent := tracerProvider.Tracer("test").Start(t.Context(), "caller")
+		defer parent.End()
+		start := len(recorder.Ended())
+
+		result, err := adapter.CreateChannel(ctx, v4.CreateChannelInput{
+			Namespace: ulid.Make().String(), Type: v4.ChannelTypeWebhook, Name: "tracing",
+			Config: v4.WebhookConfig{URL: "https://example.com"},
+		})
+		require.NoError(t, err)
+
+		channel := result.(*v4.WebhookChannel)
+		identity := v4.GetChannelInput{NamespacedID: channel.NamespacedID}
+
+		_, err = adapter.GetChannel(ctx, identity)
+		require.NoError(t, err)
+
+		_, err = transaction.Run(ctx, adapter, func(ctx context.Context) (v4.Channel, error) {
+			return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{NamespacedID: channel.NamespacedID, Name: new("traced")})
+		})
+		require.NoError(t, err)
+
+		_, err = adapter.ListChannels(ctx, v4.ListChannelsInput{ListInput: v4.ListInput{Namespace: channel.Namespace}})
+		require.NoError(t, err)
+		require.NoError(t, transaction.RunWithNoValue(ctx, adapter, func(ctx context.Context) error {
+			return adapter.DeleteChannel(ctx, identity)
+		}))
+
+		spans := recorder.Ended()[start:]
+		require.Len(t, spans, 5)
+
+		names := make(map[string]bool)
+
+		for _, span := range spans {
+			names[span.Name()] = true
+			require.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID())
+			require.Equal(t, codes.Ok, span.Status().Code)
+		}
+
+		require.True(t, names["notification.adapter.create_channel"])
+		require.True(t, names["notification.adapter.get_channel"])
+		require.True(t, names["notification.adapter.update_channel"])
+		require.True(t, names["notification.adapter.delete_channel"])
+		require.True(t, names["notification.adapter.list_channels"])
+	})
+}
+
+func TestAdapterValidation(t *testing.T) {
+	// Given an unconfigured Ent client, validation must fail before any database operation.
+	recorder := tracetest.NewSpanRecorder()
+	tracerProvider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	t.Cleanup(func() { require.NoError(t, tracerProvider.Shutdown(context.WithoutCancel(t.Context()))) })
+
+	adapter, err := notificationadapter.New(notificationadapter.Config{
+		Client: entdb.NewClient(),
+		Logger: testutils.NewDiscardLogger(t),
+		Tracer: tracerProvider.Tracer("notification-validation-test"),
+	})
+	require.NoError(t, err)
+
+	t.Run("Create", func(t *testing.T) {
+		_, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{})
+		require.ErrorAs(t, err, new(*models.GenericValidationError))
+	})
+
+	t.Run("Get", func(t *testing.T) {
+		_, err := adapter.GetChannel(t.Context(), v4.GetChannelInput{})
+		require.ErrorAs(t, err, new(*models.GenericValidationError))
+	})
+
+	t.Run("Update", func(t *testing.T) {
+		_, err := adapter.UpdateChannel(t.Context(), v4.UpdateChannelInput{})
+		require.ErrorAs(t, err, new(*models.GenericValidationError))
+	})
+
+	t.Run("EmptyUpdate", func(t *testing.T) {
+		identity := models.NamespacedID{Namespace: ulid.Make().String(), ID: ulid.Make().String()}
+		_, err := adapter.UpdateChannel(t.Context(), v4.UpdateChannelInput{NamespacedID: identity})
+		require.ErrorAs(t, err, new(*models.GenericValidationError))
+		require.ErrorContains(t, err, "at least one channel update field")
+
+		t.Run("EmptyConfig", func(t *testing.T) {
+			_, err := adapter.UpdateChannel(t.Context(), v4.UpdateChannelInput{
+				NamespacedID: identity, Config: &v4.WebhookConfigUpdate{},
+			})
+			require.ErrorAs(t, err, new(*models.GenericValidationError))
+			require.ErrorContains(t, err, "at least one channel update field")
+		})
+	})
+
+	t.Run("Delete", func(t *testing.T) {
+		err := adapter.DeleteChannel(t.Context(), v4.DeleteChannelInput{})
+		require.ErrorAs(t, err, new(*models.GenericValidationError))
+	})
+
+	t.Run("List", func(t *testing.T) {
+		_, err := adapter.ListChannels(t.Context(), v4.ListChannelsInput{})
+		require.ErrorAs(t, err, new(*models.GenericValidationError))
+	})
+
+	t.Run("Rule", func(t *testing.T) {
+		// Given an unconfigured database, invalid inputs must fail before transaction binding.
+		t.Run("Create", func(t *testing.T) {
+			_, err := adapter.CreateRule(t.Context(), v4.CreateRuleInput{})
+			require.ErrorAs(t, err, new(*models.GenericValidationError))
+		})
+
+		t.Run("Get", func(t *testing.T) {
+			_, err := adapter.GetRule(t.Context(), v4.GetRuleInput{})
+			require.ErrorAs(t, err, new(*models.GenericValidationError))
+		})
+
+		t.Run("EmptyUpdate", func(t *testing.T) {
+			_, err := adapter.UpdateRule(t.Context(), v4.UpdateRuleInput{NamespacedID: models.NamespacedID{Namespace: ulid.Make().String(), ID: ulid.Make().String()}})
+			require.ErrorAs(t, err, new(*models.GenericValidationError))
+			require.ErrorContains(t, err, "at least one rule update field")
+		})
+
+		t.Run("Delete", func(t *testing.T) {
+			err := adapter.DeleteRule(t.Context(), v4.DeleteRuleInput{})
+			require.ErrorAs(t, err, new(*models.GenericValidationError))
+		})
+
+		t.Run("List", func(t *testing.T) {
+			_, err := adapter.ListRules(t.Context(), v4.ListRulesInput{})
+			require.ErrorAs(t, err, new(*models.GenericValidationError))
+		})
+	})
+
+	t.Run("Event", func(t *testing.T) {
+		// Given no usable database, when inputs are invalid, then each operation fails in validation.
+		valid := v4.CreateEventInput{Namespace: ulid.Make().String(), EventType: v4.EventType{Name: "invoice.created", Version: 1}, Payload: json.RawMessage(`{}`)}
+		cases := map[string]func() error{
+			"Create": func() error { _, err := adapter.CreateEvent(t.Context(), v4.CreateEventInput{}); return err },
+			"Get":    func() error { _, err := adapter.GetEvent(t.Context(), v4.GetEventInput{}); return err },
+			"List":   func() error { _, err := adapter.ListEvents(t.Context(), v4.ListEventsInput{}); return err },
+			"ListFilter": func() error {
+				_, err := adapter.ListEvents(t.Context(), v4.ListEventsInput{ListInput: v4.ListInput{Namespace: valid.Namespace}, EventType: &filter.FilterString{Eq: new("x"), Ne: new("y")}})
+				return err
+			},
+		}
+
+		for name, call := range cases {
+			t.Run(name, func(t *testing.T) {
+				require.ErrorAs(t, call(), new(*models.GenericValidationError))
+			})
+		}
+	})
+
+	t.Run("Delivery", func(t *testing.T) {
+		// Given no usable database, invalid input fails inside its operation span before persistence.
+		id := models.NamespacedID{Namespace: ulid.Make().String(), ID: ulid.Make().String()}
+		cases := map[string]func() error{
+			"Create": func() error {
+				return adapter.CreateEventDeliveryStatuses(t.Context(), v4.CreateEventDeliveryStatusesInput{})
+			},
+			"Get": func() error {
+				_, err := adapter.GetEventDeliveryStatus(t.Context(), v4.GetEventDeliveryStatusInput{})
+				return err
+			},
+			"List": func() error {
+				_, err := adapter.ListEventDeliveryStatuses(t.Context(), v4.ListEventDeliveryStatusesInput{})
+				return err
+			},
+			"Update": func() error {
+				_, err := adapter.UpdateEventDeliveryStatus(t.Context(), v4.UpdateEventDeliveryStatusInput{})
+				return err
+			},
+			"EmptyUpdate": func() error {
+				_, err := adapter.UpdateEventDeliveryStatus(t.Context(), v4.UpdateEventDeliveryStatusInput{NamespacedID: id})
+				return err
+			},
+			"InvalidAttempt": func() error {
+				_, err := adapter.UpdateEventDeliveryStatus(t.Context(), v4.UpdateEventDeliveryStatusInput{NamespacedID: id, Attempts: &[]v4.EventDeliveryAttempt{{State: "unknown"}}})
+				return err
+			},
+			"InvalidFilter": func() error {
+				_, err := adapter.ListEventDeliveryStatuses(t.Context(), v4.ListEventDeliveryStatusesInput{ListInput: v4.ListInput{Namespace: id.Namespace}, State: &filter.FilterString{Eq: new("pending"), Ne: new("failed")}})
+				return err
+			},
+		}
+		for name, call := range cases {
+			t.Run(name, func(t *testing.T) { require.ErrorAs(t, call(), new(*models.GenericValidationError)) })
+		}
+	})
+
+	// Then validation failures are recorded in their operation spans.
+	spans := recorder.Ended()
+	require.NotEmpty(t, spans)
+
+	for _, span := range spans {
+		assert.Equal(t, codes.Error, span.Status().Code)
+	}
+}
+
+func TestFromDBNotificationEvent(t *testing.T) {
+	// Given malformed persisted content, when mapped, then errors describe the stored field.
+	cases := map[string]struct {
+		entity  *entdb.NotificationEvent
+		message string
+	}{
+		"Nil":                   {message: "nil entity"},
+		"LegacyType":            {entity: &entdb.NotificationEvent{Type: string(notification.EventTypeInvoiceCreated), Payload: json.RawMessage(`{}`)}, message: "invalid stored event type"},
+		"InvalidPayload":        {entity: &entdb.NotificationEvent{Type: "v1.invoice.created", Payload: json.RawMessage(`{`)}, message: "invalid stored event payload"},
+		"InvalidSnapshotJSON":   {entity: &entdb.NotificationEvent{Type: "v1.invoice.created", Payload: json.RawMessage(`{}`), RuleSnapshot: json.RawMessage(`{`)}, message: "invalid stored rule snapshot"},
+		"InvalidSnapshot":       {entity: &entdb.NotificationEvent{Type: "v1.invoice.created", Payload: json.RawMessage(`{}`), RuleSnapshot: json.RawMessage(`{}`)}, message: "invalid stored rule snapshot"},
+		"DifferentSnapshotType": {entity: &entdb.NotificationEvent{Type: "v1.invoice.created", Payload: json.RawMessage(`{}`), RuleSnapshot: json.RawMessage(`{"Name":"rule","Revision":1,"EventType":{"Name":"invoice.updated","Version":1},"Configuration":{}}`)}, message: "event type mismatch"},
+	}
+
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			actual, err := notificationadapter.FromDBNotificationEvent(test.entity)
+			require.Nil(t, actual)
+			require.ErrorContains(t, err, test.message)
+		})
+	}
+
+	t.Run("IndependentCopies", func(t *testing.T) {
+		// Given valid stored state, when callers mutate the mapped fields, then the entity is unchanged.
+		entity := &entdb.NotificationEvent{
+			Namespace: "namespace", ID: "event", Type: "v1.invoice.created", Payload: json.RawMessage(`{"a":1}`),
+			Annotations: models.Annotations{"key": "value"}, ProviderData: map[string]string{"svix.message_id": "original"},
+			CreatedAt: time.Now().In(time.FixedZone("test", 3600)),
+		}
+
+		actual, err := notificationadapter.FromDBNotificationEvent(entity)
+		require.NoError(t, err)
+		require.Equal(t, time.UTC, actual.CreatedAt.Location())
+
+		actual.Payload[0] = '['
+		actual.Annotations["key"] = "changed"
+		actual.ProviderData["svix.message_id"] = "changed"
+		require.JSONEq(t, `{"a":1}`, string(entity.Payload))
+		require.Equal(t, "value", entity.Annotations["key"])
+		require.Equal(t, "original", entity.ProviderData["svix.message_id"])
+	})
+}
+
+func TestFromDBNotificationEventDeliveryStatus(t *testing.T) {
+	// Given malformed persisted fields, when mapped, then structural errors are reported.
+	cases := map[string]struct {
+		entity  *entdb.NotificationEventDeliveryStatus
+		message string
+	}{
+		"Nil":                {message: "nil entity"},
+		"State":              {entity: &entdb.NotificationEventDeliveryStatus{State: "PENDING", DispatchGeneration: 1}, message: "invalid stored delivery state"},
+		"Generation":         {entity: &entdb.NotificationEventDeliveryStatus{State: "pending"}, message: "invalid stored dispatch generation"},
+		"NegativeGeneration": {entity: &entdb.NotificationEventDeliveryStatus{State: "pending", DispatchGeneration: -1}, message: "invalid stored dispatch generation"},
+		"OverflowGeneration": {entity: &entdb.NotificationEventDeliveryStatus{State: "pending", DispatchGeneration: math.MaxInt32 + 1}, message: "invalid stored dispatch generation"},
+		"AttemptsJSON":       {entity: &entdb.NotificationEventDeliveryStatus{State: "pending", DispatchGeneration: 1, Attempts: json.RawMessage(`{`)}, message: "invalid stored delivery attempts"},
+		"AttemptsObject":     {entity: &entdb.NotificationEventDeliveryStatus{State: "pending", DispatchGeneration: 1, Attempts: json.RawMessage(`{}`)}, message: "invalid stored delivery attempts"},
+		"AttemptFields":      {entity: &entdb.NotificationEventDeliveryStatus{State: "pending", DispatchGeneration: 1, Attempts: json.RawMessage(`[{"State":"success"}]`)}, message: "invalid stored delivery attempts[0]"},
+	}
+
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			actual, err := notificationadapter.FromDBNotificationEventDeliveryStatus(test.entity)
+			require.Nil(t, actual)
+			require.ErrorContains(t, err, test.message)
+		})
+	}
+
+	t.Run("IndependentCopiesAndOpaqueResponses", func(t *testing.T) {
+		// Given provider-specific JSON and local timestamps, when mapped, then callers own their copies and times use UTC.
+		at := time.Date(2026, time.October, 28, 10, 0, 0, 0, time.FixedZone("test", 3600))
+		attempts := json.RawMessage(fmt.Sprintf(`[{"state":"failed","timestamp":%q,"response":{"unknown":[1,{"nested":true}]},"provider_data":{"svix.attempt_id":"original"}}]`, at.Format(time.RFC3339Nano)))
+
+		entity := &entdb.NotificationEventDeliveryStatus{
+			Namespace: "namespace", ID: "status", EventID: "event", ChannelID: "channel", State: "pending", DispatchGeneration: 3,
+			CreatedAt: at, UpdatedAt: at, Attempts: attempts, ProviderData: map[string]string{"svix.key": "original"}, Annotations: models.Annotations{"key": "original"},
+		}
+
+		actual, err := notificationadapter.FromDBNotificationEventDeliveryStatus(entity)
+		require.NoError(t, err)
+		require.Equal(t, time.UTC, actual.CreatedAt.Location())
+		require.Equal(t, time.UTC, actual.UpdatedAt.Location())
+		require.Equal(t, at.UTC(), actual.Attempts[0].Timestamp)
+		require.Equal(t, time.UTC, actual.Attempts[0].Timestamp.Location())
+		require.JSONEq(t, `{"unknown":[1,{"nested":true}]}`, string(actual.Attempts[0].Response))
+
+		actual.Attempts[0].Response[0] = '['
+		actual.Attempts[0].ProviderData["svix.attempt_id"] = "changed"
+		actual.ProviderData["svix.key"] = "changed"
+		actual.Annotations["key"] = "changed"
+		require.Equal(t, "original", entity.ProviderData["svix.key"])
+		require.Equal(t, "original", entity.Annotations["key"])
+
+		again, err := notificationadapter.FromDBNotificationEventDeliveryStatus(entity)
+		require.NoError(t, err)
+		require.JSONEq(t, `{"unknown":[1,{"nested":true}]}`, string(again.Attempts[0].Response))
+		require.Equal(t, "original", again.Attempts[0].ProviderData["svix.attempt_id"])
+	})
+}
+
+func TestAdapterEmptyDestinations(t *testing.T) {
+	// Given no database connection, an empty destination set performs no resource lookup or write.
+	adapter, err := notificationadapter.New(notificationadapter.Config{
+		Client: entdb.NewClient(), Logger: testutils.NewDiscardLogger(t), Tracer: sdktrace.NewTracerProvider().Tracer("empty-destinations"),
+	})
+	require.NoError(t, err)
+
+	for name, channels := range map[string][]string{"Nil": nil, "Empty": {}} {
+		t.Run(name, func(t *testing.T) {
+			require.NoError(t, adapter.CreateEventDeliveryStatuses(t.Context(), v4.CreateEventDeliveryStatusesInput{
+				Namespace: ulid.Make().String(), EventID: ulid.Make().String(), ChannelIDs: channels, State: v4.EventDeliveryStatusStatePending, DispatchGeneration: 1,
+			}))
+		})
+	}
+}

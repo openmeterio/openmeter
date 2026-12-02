@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -16,10 +17,9 @@ import (
 // must be safe for concurrent use, honor context deadlines, and make mutations
 // idempotent. Notification owns persistence and reconciliation scheduling.
 //
-// ProviderData maps contain internal operational metadata. Each key must use the
-// owning Provider's prefix, such as "svix.message_id". Results replace that
-// Provider's complete subset; Notification preserves other Providers' keys.
-// Values must not contain secrets.
+// ProviderData maps contain operational metadata, never secrets. Keys must use
+// the owning provider's prefix, such as "svix.message_id". Results replace that
+// provider's complete subset; Notification preserves other providers' keys.
 type Provider[C v4.ChannelConfig, U v4.ChannelConfigUpdate] interface {
 	// RoutingMode describes how destinations are selected for initial sends,
 	// not targeted resends. It is fixed for the lifetime of the provider instance.
@@ -391,7 +391,7 @@ type GetEventDestination struct {
 	EventDeliveryStatusProviderData map[string]string
 	// DispatchGeneration is 1 for initial dispatch and increments only on an
 	// explicit resend, never for automatic retries or Provider attempts.
-	DispatchGeneration uint64
+	DispatchGeneration int
 }
 
 type ResendEventInput struct {
@@ -467,8 +467,8 @@ func (i GetEventInput) Validate() error {
 
 		seen[destination.ChannelID] = struct{}{}
 
-		if destination.DispatchGeneration == 0 {
-			errs = append(errs, fmt.Errorf("destinations[%d]: dispatch generation must be positive", idx))
+		if destination.DispatchGeneration < 1 || destination.DispatchGeneration > math.MaxInt32 {
+			errs = append(errs, fmt.Errorf("destinations[%d]: dispatch generation must be positive and at most 2147483647", idx))
 		}
 	}
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 
 	webhooksecret "github.com/openmeterio/openmeter/openmeter/notification/webhook/secret"
@@ -42,6 +43,25 @@ func (w WebhookConfig) Validate() error {
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+// WithUpdate returns independently owned configuration with only supplied fields changed.
+// Service validation and adapter persistence share this merge to prevent different interpretations of a patch.
+func (w WebhookConfig) WithUpdate(update WebhookConfigUpdate) WebhookConfig {
+	w.CustomHeaders = maps.Clone(w.CustomHeaders)
+	if update.URL != nil {
+		w.URL = *update.URL
+	}
+
+	if update.SigningSecret != nil {
+		w.SigningSecret = *update.SigningSecret
+	}
+
+	if update.CustomHeaders != nil {
+		w.CustomHeaders = maps.Clone(*update.CustomHeaders)
+	}
+
+	return w
 }
 
 func (WebhookConfig) isInternal() {}
@@ -113,6 +133,11 @@ func (w WebhookConfigUpdate) Validate() error {
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+// IsEmpty distinguishes omitted attributes from explicit clearing values.
+func (w WebhookConfigUpdate) IsEmpty() bool {
+	return w.URL == nil && w.CustomHeaders == nil && w.SigningSecret == nil
 }
 
 func (WebhookConfigUpdate) isChannelConfigUpdate() {}
