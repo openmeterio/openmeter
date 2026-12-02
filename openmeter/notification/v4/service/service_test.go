@@ -1625,11 +1625,12 @@ func TestCreateEventService(t *testing.T) {
 			{name: "exact", filter: v4.EventTypeFilter{"v1.invoice.created"}, matches: true},
 			{name: "resolved set", filter: v4.EventTypeFilter{"v1.invoice.created", "v1.invoice.updated"}, matches: true},
 			{name: "multiple resolved subsystems", filter: v4.EventTypeFilter{"v1.invoice.created", "v1.subscription.started"}, matches: true},
-			{name: "catch all", matches: true},
+			{name: "nil filter"},
+			{name: "empty filter", filter: v4.EventTypeFilter{}},
 			{name: "other operation", filter: v4.EventTypeFilter{"v1.invoice.updated"}},
 			{name: "other version", filter: v4.EventTypeFilter{"v2.invoice.created"}},
-			{name: "disabled", disabled: true},
-			{name: "deleted", deleted: true},
+			{name: "disabled", filter: v4.EventTypeFilter{"v1.invoice.created"}, disabled: true},
+			{name: "deleted", filter: v4.EventTypeFilter{"v1.invoice.created"}, deleted: true},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -1666,7 +1667,7 @@ func TestCreateEventService(t *testing.T) {
 		require.ElementsMatch(t, expectedIDs, actualIDs)
 
 		// When routing changes, a new Event uses current Channels without changing earlier destinations.
-		_, err = service.CreateChannel(t.Context(), v4.CreateChannelInput{Namespace: namespace, Name: "late", Type: v4.ChannelTypeWebhook, Config: v4.WebhookConfig{URL: "https://example.com"}})
+		_, err = service.CreateChannel(t.Context(), v4.CreateChannelInput{Namespace: namespace, Name: "late", Type: v4.ChannelTypeWebhook, EventTypeFilter: v4.EventTypeFilter{"v1.invoice.created"}, Config: v4.WebhookConfig{URL: "https://example.com"}})
 		require.NoError(t, err)
 
 		again, err := service.CreateEvent(t.Context(), input)
@@ -1685,11 +1686,83 @@ func TestCreateEventService(t *testing.T) {
 		require.Len(t, latest.Items, len(expectedIDs)+1)
 	})
 
+	t.Run("ClearAndRestoreFilter", func(t *testing.T) {
+		// Given a subscribed Channel and an Event whose destinations are already captured.
+		namespace := ulid.Make().String()
+		selected := v4.EventTypeFilter{eventType.String()}
+		channel, err := service.CreateChannel(t.Context(), v4.CreateChannelInput{
+			Namespace: namespace, Name: "subscription", Type: v4.ChannelTypeWebhook,
+			EventTypeFilter: selected, Config: v4.WebhookConfig{URL: "https://example.com"},
+		})
+		require.NoError(t, err)
+
+		input := v4.CreateEventInput{Namespace: namespace, EventType: eventType, Payload: json.RawMessage(`{}`)}
+		original, err := service.CreateEvent(t.Context(), input)
+		require.NoError(t, err)
+
+		originalDeliveries, err := adapter.ListEventDeliveryStatuses(t.Context(), v4.ListEventDeliveryStatusesInput{
+			ListInput: v4.ListInput{Namespace: namespace},
+			EventID:   &filter.FilterULID{FilterString: filter.FilterString{Eq: new(original.ID)}},
+		})
+		require.NoError(t, err)
+		require.Len(t, originalDeliveries.Items, 1)
+
+		cases := []struct {
+			name       string
+			initial    v4.EventTypeFilter
+			filter     v4.EventTypeFilter
+			deliveries int
+		}{
+			{name: "NilFilter", initial: selected},
+			{name: "EmptyFilter", initial: selected, filter: v4.EventTypeFilter{}},
+			{name: "Restored", filter: selected, deliveries: 1},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				// Establish the starting filter independently of earlier cases.
+				_, err := service.UpdateChannel(t.Context(), v4.UpdateChannelInput{
+					NamespacedID: channel.(*v4.WebhookChannel).NamespacedID, EventTypeFilter: &tc.initial,
+				})
+				require.NoError(t, err)
+
+				// When the filter is replaced, routing for the next Event uses that exact set.
+				updated, err := service.UpdateChannel(t.Context(), v4.UpdateChannelInput{
+					NamespacedID: channel.(*v4.WebhookChannel).NamespacedID, EventTypeFilter: &tc.filter,
+				})
+				require.NoError(t, err)
+				require.False(t, updated.(*v4.WebhookChannel).Disabled)
+
+				event, err := service.CreateEvent(t.Context(), input)
+				require.NoError(t, err)
+
+				// Then even an Event without destinations is persisted and readable.
+				stored, err := service.GetEvent(t.Context(), v4.GetEventInput{NamespacedID: event.NamespacedID})
+				require.NoError(t, err)
+				require.Equal(t, event.ID, stored.ID)
+
+				deliveries, err := adapter.ListEventDeliveryStatuses(t.Context(), v4.ListEventDeliveryStatusesInput{
+					ListInput: v4.ListInput{Namespace: namespace},
+					EventID:   &filter.FilterULID{FilterString: filter.FilterString{Eq: new(event.ID)}},
+				})
+				require.NoError(t, err)
+				require.Len(t, deliveries.Items, tc.deliveries)
+
+				unchanged, err := adapter.ListEventDeliveryStatuses(t.Context(), v4.ListEventDeliveryStatusesInput{
+					ListInput: v4.ListInput{Namespace: namespace},
+					EventID:   &filter.FilterULID{FilterString: filter.FilterString{Eq: new(original.ID)}},
+				})
+				require.NoError(t, err)
+				require.Equal(t, originalDeliveries, unchanged)
+			})
+		}
+	})
+
 	t.Run("MoreThanOnePage", func(t *testing.T) {
 		// Given more than the service page size, when routing, then no destination is truncated.
 		namespace := ulid.Make().String()
 		for i := range 101 {
-			_, err := service.CreateChannel(t.Context(), v4.CreateChannelInput{Namespace: namespace, Name: fmt.Sprintf("channel-%d", i), Type: v4.ChannelTypeWebhook, Config: v4.WebhookConfig{URL: "https://example.com"}})
+			_, err := service.CreateChannel(t.Context(), v4.CreateChannelInput{Namespace: namespace, Name: fmt.Sprintf("channel-%d", i), Type: v4.ChannelTypeWebhook, EventTypeFilter: v4.EventTypeFilter{"v1.invoice.created"}, Config: v4.WebhookConfig{URL: "https://example.com"}})
 			require.NoError(t, err)
 		}
 
@@ -1720,7 +1793,7 @@ func TestCreateEventService(t *testing.T) {
 		// Given an Event already delivered to an eligible Channel.
 		input := v4.CreateEventInput{Namespace: ulid.Make().String(), EventType: eventType, Payload: json.RawMessage(`{}`)}
 		channel, err := service.CreateChannel(t.Context(), v4.CreateChannelInput{
-			Namespace: input.Namespace, Name: "destination", Type: v4.ChannelTypeWebhook, Config: v4.WebhookConfig{URL: "https://example.com"},
+			Namespace: input.Namespace, Name: "destination", Type: v4.ChannelTypeWebhook, EventTypeFilter: v4.EventTypeFilter{"v1.invoice.created"}, Config: v4.WebhookConfig{URL: "https://example.com"},
 		})
 		require.NoError(t, err)
 
@@ -1819,7 +1892,7 @@ func TestCreateEventService(t *testing.T) {
 	t.Run("Rollback", func(t *testing.T) {
 		// Given a failure after delivery insertion, all aggregate writes and wakeups must roll back.
 		input := v4.CreateEventInput{Namespace: ulid.Make().String(), EventType: eventType, Payload: json.RawMessage(`{}`)}
-		_, err := service.CreateChannel(t.Context(), v4.CreateChannelInput{Namespace: input.Namespace, Name: "channel", Type: v4.ChannelTypeWebhook, Config: v4.WebhookConfig{URL: "https://example.com"}})
+		_, err := service.CreateChannel(t.Context(), v4.CreateChannelInput{Namespace: input.Namespace, Name: "channel", Type: v4.ChannelTypeWebhook, EventTypeFilter: v4.EventTypeFilter{"v1.invoice.created"}, Config: v4.WebhookConfig{URL: "https://example.com"}})
 		require.NoError(t, err)
 
 		failingConfig := config
@@ -1993,7 +2066,7 @@ func TestResendEventService(t *testing.T) {
 		namespace := ulid.Make().String()
 		var result fixture
 		for idx := range states {
-			channel, err := service.CreateChannel(t.Context(), v4.CreateChannelInput{Namespace: namespace, Type: v4.ChannelTypeWebhook, Name: fmt.Sprintf("channel-%d", idx), Config: v4.WebhookConfig{URL: "https://example.com"}})
+			channel, err := service.CreateChannel(t.Context(), v4.CreateChannelInput{Namespace: namespace, Type: v4.ChannelTypeWebhook, Name: fmt.Sprintf("channel-%d", idx), EventTypeFilter: v4.EventTypeFilter{"v1.invoice.created"}, Config: v4.WebhookConfig{URL: "https://example.com"}})
 			require.NoError(t, err)
 
 			result.channels = append(result.channels, channel.(*v4.WebhookChannel))

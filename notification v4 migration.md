@@ -77,7 +77,7 @@ snapshots continue using schema-only validation.
   legacy join; duplicate destinations produce a conflict without partial writes.
 - Concurrent updates/resends obey locking, Rule revision and dispatch generation
   bounds; failed operations preserve state and do not publish committed-change events.
-- Deleted-resource reads, exact Event-type filters, catch-all Channels, pagination,
+- Deleted-resource reads, exact Event-type filters, Channels with no subscriptions, pagination,
   and omitted-versus-explicitly-cleared updates retain their agreed semantics.
 
 Run the V4 adapter/service suites and affected V1 adapter/service/consumer suites
@@ -98,7 +98,7 @@ Keep these follow-up workstreams separate:
   sync-state updates, and ownership of pending work.
 - Svix resource adoption and routing cutover, including enabled legacy Channels
   with no assignments. The current backfill preserves their enabled state;
-  review/disable them explicitly before V4 catch-all routing is activated.
+  converge their endpoints to `__null_channel` before V4 routing is activated.
 - API/version bridges, domain evaluation workers, and webhook-envelope compatibility.
 - Mandatory retention cleanup and legacy payload retirement, tracked below.
   Attempt-history normalization into a separate table remains a deferred question.
@@ -162,7 +162,7 @@ This section records the original, pre-backport comparison. The current consolid
 | `provider_data` | Absent; some provider identifiers are annotations | Optional JSONB `map[string]string`. Adopt existing Svix identifiers using explicit key mappings and remote verification. Keep user metadata and system annotations separate. |
 | Rule assignments | `notification_channel_rules` join table | Retain during transition and rollback. Replace routing and compatibility reads with Event-type matching before retiring this relation. |
 
-An empty filter means **catch-all**, including future Event types. It does not mean “no subscriptions.” A legacy Channel with no attached Rules must therefore be migrated as disabled, as agreed in the design, and recorded for operator review. Do not silently turn it into an enabled catch-all. Preserve existing soft-deleted state; do not recreate deleted endpoints.
+An empty filter means **no forwarding**, including future Event types. A legacy Channel with no attached Rules keeps its disabled state and empty subscriptions; Svix represents these with `channels: ["__null_channel"]` and unset Event-type filtering. Preserve existing soft-deleted state; do not recreate deleted endpoints.
 
 Example configuration conversion:
 
@@ -251,7 +251,7 @@ The generated Ent code, migration SQL, and schema checks must move together. Ret
 
 Preserve existing query indexes until their consumers migrate. Plan unique-index creation against actual table sizes and lock budgets. Run data backfills in bounded, restartable batches with progress and exception counts; coordinate concurrent writes so an older backfill snapshot cannot overwrite newer config or provider state. Do not trigger resource lifecycle events or provider mutations merely because a row's storage representation changed.
 
-The [HTTP mappings](openmeter/notification/httpdriver/mapping.go) must continue to produce V1 response shapes and enum values. Keep existing pagination, filter behavior, error mappings, and payload conversions where promised. New internal exact-type filters need translation from legacy type names. Future wildcard HTTP support must resolve before service calls and must never convert an unmatched pattern into an empty catch-all Channel filter.
+The [HTTP mappings](openmeter/notification/httpdriver/mapping.go) must continue to produce V1 response shapes and enum values. Keep existing pagination, filter behavior, error mappings, and payload conversions where promised. New internal exact-type filters need translation from legacy type names. Future wildcard HTTP support must resolve before service calls and must preserve no-forwarding behavior when resolution yields an empty set.
 
 Define how V1 handles types and system Events its response models cannot represent, including direct GET as well as list. Do not allow one unsupported record to make a whole list fail. V4 no longer carries a live Rule ID on Events, whereas V1 reads and filters use it; retaining nullable `rule_id` during compatibility is necessary but not sufficient without an explicit read/write bridge.
 
@@ -259,7 +259,7 @@ Define how V1 handles types and system Events its response models cannot represe
 
 - [Channel service](openmeter/notification/service/channel.go): preserve filters/provider data on all updates; convert config without losing omitted fields; retain signing secrets on adoption; support deleted-resource reads. Remove the Rule-reference deletion restriction only when routing no longer depends on it.
 - [Rule service](openmeter/notification/service/rule.go): update revision atomically, validate the merged state, and check the returned revision before commit. Preserve immutable Event type and deleted reads. Integrate Registry validation where required once its implementation is available; do not add a permissive production fallback.
-- Before routing cutover, continue maintaining the old assignments and provider routing while projecting their canonical Event types into Channel filters. After cutover, V1 Rule writes **add** the type to selected Channels; unassigning or deleting a Rule does not remove the type. Rule reads derive matching Channels, including catch-all Channels. Only Channel updates remove subscriptions.
+- Before routing cutover, continue maintaining the old assignments and provider routing while projecting their canonical Event types into Channel filters. After cutover, V1 Rule writes **add** the type to selected Channels; unassigning or deleting a Rule does not remove the type. Rule reads derive matching Channels. Only Channel updates remove subscriptions.
 - Keep transaction coordination and resource-change publishing in the service. Publish wakeups after the outer commit; a failed publish leaves durable work for recovery polling. The current synchronous provider calls must be removed or gated when asynchronous Channel reconciliation becomes authoritative.
 
 There is an intentional semantic change: two Rules with the same Event type can now deliver to the same subscribed Channel even if only one was previously assigned. Preserve V1 wire compatibility, but do not describe the routing transition as behavior-identical. Report this expansion during migration review.
@@ -320,10 +320,10 @@ The [V4 Svix Channel update](openmeter/notification/v4/provider/svix/channel.go)
 Current mapping: Notification Channel → Svix endpoint; Notification Rule → entry in endpoint `channels`. Target: endpoint Event-type filters with canonical types; initial sends use native Svix fan-out, not explicit endpoint IDs.
 
 1. Register the canonical Svix Event types and prepare Channel filter projections. The V4 provider does not register Event types itself; assign that responsibility in application composition/Registry integration.
-2. Compare old Rule destinations against projected Event-type destinations. Explain expected broadening and reject accidental catch-all, disabled-state, or missing-endpoint differences.
+2. Compare old Rule destinations against projected Event-type destinations. Explain expected broadening and reject unexpected routing, disabled-state, or missing-endpoint differences.
 3. Determine a safe cutover cohort. Prove mixed old/new routing with the deployed Svix version before allowing per-Channel migration; otherwise coordinate the whole affected application or wider provider scope.
 4. Fence Event creation/routing decisions and new submissions for that cohort, or queue work without fixing incompatible destinations. Drain or explicitly handle existing pending/in-flight/resending work. Events whose destinations were captured before the switch need a defined legacy completion path; do not silently add destinations to them.
-5. Replace endpoint Rule-ID channels with canonical Event-type filters and read back the managed state. Catch-all uses cleared filters, never a placeholder Rule ID. Resume only once all relevant endpoints converge; native fan-out cannot honor a local destination list when remote filters differ.
+5. Replace endpoint Rule-ID channels with canonical Event-type filters and read back the managed state. Empty subscriptions use `__null_channel` with unset Event-type filtering; nonempty subscriptions clear that sentinel atomically. Resume only once all relevant endpoints converge; native fan-out cannot honor a local destination list when remote filters differ.
 6. Enable Event-type destination selection and canonical submission together. Keep recovery polling and a repair checkpoint until all resources are verified.
 
 Webhook wire compatibility is a separate release decision: [legacy delivery](openmeter/notification/eventhandler/webhook.go) uses HTTP API payload mappers; [V4 delivery](openmeter/notification/v4/provider/svix/eventmapping.go) sends `{id, event_type, created_at, payload, annotations, rule_snapshot?}`. Reusing an endpoint does not make these envelopes compatible. Agree a compatibility renderer or explicit customer cutover before switching its messages. Historical targeted resends must continue to use the original provider message/payload.
@@ -349,7 +349,7 @@ Rollback before cutover restores the compatible release and old authoritative ro
 
 Migration tests should start from real legacy-format fixtures and cover all four Event types, old/new hash forms, deleted resources, disabled/unassigned Channels, duplicate alias owners, duplicate delivery pairs, broken join relations, and in-flight/resending work. Verify stable IDs/timestamps, JSON numeric precision, secret/header preservation, resumable backfill, transaction rollback, and legacy join visibility.
 
-Run the current service/adapter/consumer regression suites against the shared schema alongside V4 PostgreSQL BDD tests with `-race`. Add live Svix cases for existing endpoint adoption, both routing modes, catch-all, filters cleared on update, unchanged webhook contracts, accepted-message recovery, missing remote history, and resend after an ambiguous response. Verify publication failure still leaves recoverable work and that two worker paths cannot dispatch it independently.
+Run the current service/adapter/consumer regression suites against the shared schema alongside V4 PostgreSQL BDD tests with `-race`. Add live Svix cases for existing endpoint adoption, both routing modes, empty subscriptions, filters cleared and restored on update, unchanged webhook contracts, accepted-message recovery, missing remote history, and resend after an ambiguous response. Verify publication failure still leaves recoverable work and that two worker paths cannot dispatch it independently.
 
 The following decisions are needed before implementation/cutover, not new defaults established by this document:
 

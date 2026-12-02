@@ -285,7 +285,7 @@ type UpdateChannelInput struct {
 	Metadata *models.Metadata
 	Disabled *bool
 
-	// A supplied filter replaces the current filter; an empty filter selects catch-all.
+	// A supplied filter replaces the current filter; an empty filter stops forwarding.
 	EventTypeFilter *EventTypeFilter
 
 	// Nil preserves configuration. Supplied updates contain independently optional fields.

@@ -215,25 +215,24 @@ Channels in V3.
 A Channel owns an immutable Provider type, provider-specific configuration,
 disabled/deleted state, and optional `event_type_filter`:
 
-- absent, `null`, or empty: accept every Event type in the namespace;
+- absent, `null`, or empty: forward no Events;
 - populated: accept only the listed canonical, versioned Event types.
 
 For example, `["v1.billing.invoice.created", "v1.billing.invoice.updated"]`
-selects those two types. Matching is exact and case-sensitive. Use the Channel's
-disabled state to stop delivery, not an empty filter.
+selects those two types. Matching is exact and case-sensitive. An empty filter
+stops forwarding without changing the Channel's disabled state.
 
 Every service operation accepting Event types expects resolved identities.
 Channels store the supplied set, and Providers receive that same concrete set.
 Services, adapters, and reconcilers do not expand patterns or add newly registered
-types to a populated filter. Empty filters retain native catch-all routing,
-including future types. Exact identities need not be registered on the current
-replica merely to validate their syntax or query persisted resources.
+types to a populated filter. Empty filters forward nothing, including future
+types. Exact identities need not be registered on the current replica merely to
+validate their syntax or query persisted resources.
 
 Wildcard support may be added at the HTTP boundary later. Such requests must be
 resolved before calling the service; the patterns themselves are never persisted.
-A nonempty pattern that resolves to no types must not be passed as an empty
-Channel filter, because that would enable catch-all routing. That HTTP behavior
-remains part of the future wildcard feature.
+An empty resolved set must not broaden routing. That HTTP behavior remains
+part of the future wildcard feature.
 
 ### Event creation and routing
 
@@ -840,8 +839,8 @@ Event type from any Channel filter.
 
 A Channel response contains desired user state and read-only reconciliation
 status. ProviderData and write-only configuration values are not returned.
-An omitted, `null`, or empty `event_type_filter` accepts every Event type in the
-namespace; a populated array matches only the listed exact, versioned identities.
+An omitted, `null`, or empty `event_type_filter` forwards no Events; a populated
+array matches only the listed exact, versioned identities.
 `disabled: true` stops delivery regardless of the filter.
 
 #### List Channels
@@ -997,7 +996,7 @@ ID that never existed returns `404 Not Found`.
 
 `PUT` replaces all mutable desired state. `type` is immutable and must match the
 stored Channel. Omitting `event_type_filter` sets it to `null` and therefore
-accepts all Event types in the namespace; an explicit `[]` has the same meaning.
+forwards no Events; an explicit `[]` has the same meaning.
 
 ```http
 PUT /api/v3/openmeter/notification/channels/01J2KN9H6RX8Y5W7D4N3C2B1ZE
@@ -1501,7 +1500,9 @@ Creation requires complete configuration. Namespace and Channel updates apply
 only supplied fields, including individual configuration attributes. Nil pointers
 preserve existing values; provided maps and slices replace the complete collection.
 A pointer to nil/empty metadata or headers clears them; a pointer to nil/empty
-Event types selects catch-all. Creation still treats nil/empty types as catch-all.
+Event types stops forwarding. Creation also treats nil/empty types as no forwarding.
+Svix uses `channels: ["__null_channel"]` with unset Event-type filtering; setting
+concrete types clears that sentinel in the same provider update.
 Names and URLs cannot be explicitly empty; supplied signing secrets must be valid
 and nonempty. Empty updates verify existence without mutation. ProviderData is
 operational context, not user-editable remote state.
@@ -1752,7 +1753,7 @@ Svix projection changes as follows:
 | --- | --- | --- |
 | Channel | Endpoint | Endpoint |
 | Rule assigned to Channel | Rule ID in Endpoint `Channels` | No Provider representation |
-| Channel Event-type filter | Indirect Rule IDs | Concrete types in Endpoint `FilterTypes`, or no filter for catch-all |
+| Channel Event-type filter | Indirect Rule IDs | Concrete types in Endpoint `FilterTypes`; empty subscriptions use `__null_channel` |
 | Event | Message filtered by Rule ID | Message with canonical Event type |
 
 The Svix adapter synchronizes Endpoint `FilterTypes`, submits one message using
@@ -1795,8 +1796,8 @@ how existing Rule Events reach Channels.
 - Add optional Channel filters, provider configuration JSONB, desired/observed
   generations, status, and ProviderData without switching routing.
 - Backfill each Channel with the union of attached Rules' Event types, including
-  disabled Rules. Channels with no Rules must remain inactive during migration:
-  backfill them as disabled, not as enabled Channels with an empty catch-all filter.
+  disabled Rules. Channels with no Rules retain empty filters and forward nothing.
+  Preserve their disabled state; Svix uses the no-forwarding sentinel.
 - Persist the supplied concrete types. Dual-read and compare old Rule
   assignments with new filters while old routing remains authoritative.
 - Make V1 Rule writes additively update filters and V1 Channel writes preserve
@@ -1950,14 +1951,14 @@ the eventual shared schema, not an immediate alteration of legacy storage.
 ### Channels and provider routing
 
 - [ ] Backfill Channel Event-type filters from associated Rules, including
-  disabled Rules. Preserve disabled/deleted state; Channels without Rules must
-  not become enabled catch-all subscriptions accidentally.
+  disabled Rules. Preserve disabled/deleted state; Channels without Rules retain
+  empty filters and use the no-forwarding sentinel on Svix.
 - [ ] Backport V1 Channel writes to preserve the new filters and provider data.
   Maintain full stored configuration when applying partial updates, including
   secrets, headers, and explicit empty/false values.
 - [ ] Backport V1 Rule-to-Channel compatibility: Rule writes add their Event
   type to selected Channel filters; removing a Rule association does not remove
-  that type. Rule reads derive Channels from matching or catch-all filters once
+  that type. Rule reads derive Channels from matching filters once
   the routing transition is active.
 - [ ] Preserve Channel soft deletion and retrieval of deleted Channels by ID.
 - [ ] Backfill existing provider identifiers without recreating applications,

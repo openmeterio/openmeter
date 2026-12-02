@@ -77,7 +77,7 @@ func TestServiceInputValidation(t *testing.T) {
 			wantErrors: []string{"namespace", "channel type"},
 		},
 		{
-			name: "create catch-all channel",
+			name: "create channel without subscriptions",
 			input: v4.CreateChannelInput{
 				Namespace: id.Namespace, Type: v4.ChannelTypeWebhook, Name: "Webhook", Config: config,
 			},
@@ -349,8 +349,8 @@ func TestEventTypeFilterValidate(t *testing.T) {
 		filter  v4.EventTypeFilter
 		invalid bool
 	}{
-		{name: "catch-all nil"},
-		{name: "catch-all empty", filter: v4.EventTypeFilter{}},
+		{name: "nil filter"},
+		{name: "empty filter", filter: v4.EventTypeFilter{}},
 		{name: "resource event", filter: v4.EventTypeFilter{"v1.invoice.created"}},
 		{name: "subsystem event", filter: v4.EventTypeFilter{"v2.billing.invoice.created"}},
 		{name: "future type wildcard", filter: v4.EventTypeFilter{"v3.future_resource.*"}, invalid: true},
@@ -610,7 +610,8 @@ func TestEventTypeFilterMatches(t *testing.T) {
 		filter  v4.EventTypeFilter
 		matches bool
 	}{
-		{name: "catch all", matches: true},
+		{name: "nil filter"},
+		{name: "empty filter", filter: v4.EventTypeFilter{}},
 		{name: "resolved set", filter: v4.EventTypeFilter{"v1.invoice.updated", "v1.invoice.created"}, matches: true},
 		{name: "different type", filter: v4.EventTypeFilter{"v1.invoice.updated"}},
 		{name: "different version", filter: v4.EventTypeFilter{"v2.invoice.created"}},

@@ -52,7 +52,7 @@ type channel[C ChannelConfig] struct {
 }
 
 // EventTypeFilter contains resolved, canonical versioned Event types.
-// An empty filter accepts every Event type, including types registered later.
+// An empty filter does not select any Events.
 type EventTypeFilter []string
 
 var _ models.Validator = (*EventTypeFilter)(nil)
@@ -70,11 +70,6 @@ func (f EventTypeFilter) Validate() error {
 }
 
 // Matches applies routing filters to a canonical versioned Event type.
-// Empty filters also accept types registered after the Channel was created.
 func (f EventTypeFilter) Matches(eventType EventType) bool {
-	if len(f) == 0 {
-		return true
-	}
-
 	return slices.Contains(f, eventType.String())
 }

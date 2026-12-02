@@ -199,13 +199,12 @@ share a name: `v4.GetEventInput` identifies a stored Event, while
 Channel service inputs use interface-valued configuration. Creation requires a
 configuration; updates preserve omitted fields and validate supplied fields.
 Typed-nil configurations are rejected. A supplied empty Event-type filter
-means catch-all, including future types. A populated filter accepts only resolved,
-canonical versioned Event types. Matching is exact; validation does not require
+means no forwarding; Events still persist when no Channel matches. A populated
+filter accepts only resolved, canonical versioned Event types. Matching is exact; validation does not require
 those identities to be registered on the current replica. Optional future HTTP
 wildcard support must resolve types before calling the service. Patterns are
 never persisted, and newly registered types do not extend a populated filter.
-An HTTP resolver must not turn an unmatched pattern into an empty Channel filter,
-because that means catch-all.
+An empty resolved set remains a no-forwarding filter; it never broadens routing.
 
 Rules have opaque JSON configuration and no Channel assignments. Their Event
 type is fixed; updates can change configuration, name, metadata, and disabled
@@ -351,7 +350,8 @@ transaction for update and delete operations so row locks cover their writes.
 
 V4 routing must remain disabled until the schema migration backfills event-type
 filters and provider identifiers and updates provider routing. Unset filters
-are catch-all and must not silently replace existing Rule-based routing.
+forward nothing. Svix represents them with the `__null_channel` sentinel while
+preserving the Channel's disabled state.
 
 The Rule adapter uses the shared `notification_rules` table for canonical
 versioned types, opaque JSON configuration and a revision starting at 1. Updates
