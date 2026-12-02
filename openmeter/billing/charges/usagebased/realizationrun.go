@@ -314,6 +314,105 @@ type RealizationRun struct {
 	DetailedLines mo.Option[DetailedLines] `json:"detailedLines,omitzero"`
 }
 
+type CommunicatedUsageID models.NamespacedID
+
+func (i CommunicatedUsageID) Validate() error {
+	return models.NamespacedID(i).Validate()
+}
+
+type RecognizedRevenueID models.NamespacedID
+
+func (i RecognizedRevenueID) Validate() error {
+	return models.NamespacedID(i).Validate()
+}
+
+type RealizationRunV2s []RealizationRunV2
+
+// RealizationRunV2 is the communicated usage
+type RealizationRunV2 struct {
+	ID CommunicatedUsageID
+	models.ManagedModel
+	FeatureID string `json:"featureId"`
+
+	// TBD: credits only maybe union type
+	LineID    *string `json:"lineId,omitempty"`
+	InvoiceID *string `json:"invoiceId,omitempty"`
+
+	Type        RealizationRunType `json:"type"`
+	InitialType RealizationRunType `json:"initialType"`
+
+	Payment *payment.Invoiced `json:"payment"`
+
+	// ServicePeriodTo is the end of the service period for the realization run.
+	ServicePeriodTo          time.Time `json:"servicePeriodTo"` // goes to common btw
+	PriorCommunicatedUsageID *CommunicatedUsageID
+
+	IncludesRecognizedRevenueFrom []RecognizedRevenueID // ref recognized revenue
+
+	// Totals includes credit allocations and excludes taxes.
+	Totals totals.DeltaTotals `json:"totals"`
+
+	// DetailedLines excludes taxes. Credit-then-invoice runs include credit
+	// allocations, while credits-only runs retain their gross rated details.
+	DetailedLines mo.Option[DetailedLines] `json:"detailedLines,omitzero"`
+
+	NoFiatTransactionRequired bool `json:"noFiatTransactionRequired"`
+	// Immutable means the backing invoice crossed the external issuance boundary.
+	Immutable bool `json:"immutable"`
+	// FiatOverageCreditAllocationCompleted distinguishes a successful
+	// zero-allocation result from pending allocation.
+	FiatOverageCreditAllocationCompleted bool `json:"fiatOverageCreditAllocationCompleted"`
+	// DetailedLinesIncludeCreditAllocations describes if credit allocation is applied to the detailed lines.
+	// Credits-only: always false
+	// Credit-then-invoice:
+	// - true, for all runs (even when 0 credits were allocated)
+	// - legacy runs have false, as previously we didn't store credit allocations on detailed lines
+	DetailedLinesIncludeCreditAllocations bool `json:"detailedLinesIncludeCreditAllocations"`
+}
+
+type RecognizedRevenues []RecognizedRevenue
+
+func (rrs RecognizedRevenues) Validate() error {
+	errs := lo.Map(rrs, func(r RecognizedRevenue, _ int) error {
+		return r.Validate()
+	})
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+type RecognizedRevenue struct {
+	ID RecognizedRevenueID
+	models.ManagedModel
+	FeatureID string `json:"featureId"`
+
+	// Realizations
+	CreditsAllocated              creditrealization.Realizations `json:"creditsAllocated"`
+	FiatOverageCreditRealizations creditrealization.Realizations `json:"fiatOverageCreditRealizations"`
+
+	InvoiceUsage *invoicedusage.AccruedUsage `json:"invoicedUsage"`
+
+	// DetailedLines excludes taxes. Credit-then-invoice runs include credit
+	// allocations, while credits-only runs retain their gross rated details.
+	DetailedLines     mo.Option[DetailedLines] `json:"detailedLines,omitzero"`
+	RecognizedRevenue totals.DeltaTotals       `json:"totals"` // maybe ommit (as delta rating needs the detailed liens)
+
+	ServicePeriodTo          time.Time `json:"servicePeriodTo"`
+	PriorRecognizedRevenueID *RecognizedRevenueID
+
+	StoredAtLT time.Time `json:"storedAtLT"`
+	// MeteredQuantity is the metered quantity for time IN [intent.servicePeriod.from, servicePeriodTo) capped by stored_at < StoredAtLT.
+	// Warning: this raw value can be negative. Rating clamps negative cumulative
+	// quantities to zero before deriving billable usage.
+	MeteredQuantity alpacadecimal.Decimal `json:"meteredQuantity"`
+}
+
+func (r RecognizedRevenue) Validate() error {
+	var errs []error
+
+	// TODO
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
 func (r RealizationRun) Validate() error {
 	var errs []error
 
