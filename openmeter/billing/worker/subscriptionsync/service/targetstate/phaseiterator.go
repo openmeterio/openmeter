@@ -374,13 +374,6 @@ func (it *PhaseIterator) generateForAlignedItemVersion(ctx context.Context, item
 	})
 }
 
-type generatedVersionPeriodItem struct {
-	period    timeutil.ClosedPeriod
-	invoiceAt time.Time
-	index     int
-	item      SubscriptionItemWithPeriods
-}
-
 func (it *PhaseIterator) generateForAlignedItemVersionPeriod(ctx context.Context, logger *slog.Logger, item subscription.SubscriptionItemView, version int, periodIdx int, at time.Time) (SubscriptionItemWithPeriods, error) {
 	span := tracex.Start[SubscriptionItemWithPeriods](ctx, it.tracer, "billing.worker.subscription.phaseiterator.generateForAlignedItemVersionPeriod", trace.WithAttributes(
 		attribute.Int("periodIdx", periodIdx),
@@ -473,12 +466,22 @@ func (it *PhaseIterator) truncateItemsIfNeeded(in []SubscriptionItemWithPeriods)
 	// We need to sanitize the output to compensate for the 1second resolution of meters
 	for _, item := range in {
 		isFlatPrice := item.Spec.RateCard.AsMeta().Price != nil && item.Spec.RateCard.AsMeta().Price.Type() == productcatalog.FlatPriceType
+		isRecurring := item.Spec.RateCard.GetBillingCadence() != nil
+		hadNonEmptyServicePeriodBeforeTruncation := !item.ServicePeriod.IsEmpty()
 
 		// We truncate the service period to the meter resolution
 		item.ServicePeriod = item.ServicePeriod.Truncate(streaming.MinimumWindowSizeDuration)
 
 		// We only allow empty service periods for flat prices.
 		if item.ServicePeriod.IsEmpty() && !isFlatPrice {
+			continue
+		}
+
+		// A recurring fee that started and ended inside the same second (say its price was
+		// changed right after it was added) served none of its period, so there is nothing
+		// to bill. Keeping it would bill the full price, because an empty service period is
+		// never prorated. One-time fees and fees that were instants to begin with stay.
+		if item.ServicePeriod.IsEmpty() && isRecurring && hadNonEmptyServicePeriodBeforeTruncation {
 			continue
 		}
 
