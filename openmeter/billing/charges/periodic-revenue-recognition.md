@@ -37,20 +37,36 @@ invoiced usage, and fiat overage credits. The credit-only variants hold only
 the shared fields, and a credit-only communicated usage is always a
 `final_realization`.
 
+### Decided for step one
+
+- **Source of truth.** The communicated usage owns the totals and detailed
+  lines. Its total must equal the sum of the totals of the recognized revenue
+  records it includes. Recognized revenue records are snapshots inside a
+  realization period, detailed enough to rebuild the communicated usage's
+  total or detailed lines.
+- **Pair link.** A communicated usage lists the recognized revenue records it
+  includes. A recognized revenue record optionally stores the communicated
+  usage it belongs to.
+- **Current run.** The charge state tracks only the current communicated
+  usage, which leads to its recognized revenue records.
+- **Settlement mode.** Charge validation rejects a record whose variant differs
+  from the charge's settlement mode.
+
 ### Open for step one
 
 - **Voided history.** A legacy run is ignored by rating and by the customer
   balance when it is deleted or marked `invalid_due_to_unsupported_credit_note`.
-  `RecognizedRevenue` has no such state. How does a voided run's record stay
-  out of the "already billed" set and the credit sums?
+  `RecognizedRevenue` has no such state, so a voided run's record would still
+  count in the "already billed" set and the credit sums. This stays open until
+  credit notes are supported. The planned fix is a state on recognized revenue.
 - **`DetailedLinesIncludeCreditAllocations`** exists only on the communicated
   usage. Delta rating strips credits from already-booked lines, which will be
   the recognized revenue lines. Does the flag move, or exist on both?
 - **`StoredAtLT` and `MeteredQuantity`** exist only on recognized revenue. The
   invoice line's collection-period end, its metered quantity, and the API
-  realization quantity read them from the run today. Is "every communicated
-  usage has a recognized revenue record ending at the same `ServicePeriodTo`"
-  an invariant, including zero-overage runs whose line is omitted?
+  realization quantity read them from the run today. The pair link makes them
+  reachable, but nothing enforces yet that every communicated usage has a
+  recognized revenue record ending at the same `ServicePeriodTo`.
 - **`InvoiceUsage`** sits on recognized revenue, but it is booked once per
   invoice line at issuance and checked against the line total. Does it stay
   there in step one?
@@ -67,9 +83,10 @@ the shared fields, and a credit-only communicated usage is always a
   step one, is the recognized revenue record soft-deleted with it?
 - **Line and invoice IDs** are required on a credit-then-invoice communicated
   usage, but the run columns are nullable and set to null when the invoice or
-  line row is deleted. Can a stored run have lost them?
-- **Settlement mode consistency.** Nothing checks yet that a charge's records
-  use the variant of the charge's own settlement mode.
+  line row is deleted. Can a stored run have lost them? If so, they become
+  nullable again.
+- **`CorrectsRunID`** on detailed lines references a legacy run. It is expected
+  to become the communicated usage ID.
 - **Customer balance** sums `CreditsAllocated` over non-voided runs. It has to
   read recognized revenue records instead.
 
@@ -89,9 +106,10 @@ the shared fields, and a credit-only communicated usage is always a
 - **Who allocates credits?** Earlier notes said a recognition run allocates
   nothing and only stores point-in-time data. `RecognizedRevenue` carries
   `CreditsAllocated`, fiat overage credits, and `InvoiceUsage`.
-- **The equality rule.** Is the communicated usage total the sum of its
-  recognized revenue records, or rated independently and compared? Independent
-  rating fails whenever a late event lands between the two snapshots.
+- **The equality rule.** The totals must match (see step one). Is the
+  communicated usage total built from its recognized revenue records, or rated
+  on its own and compared? Rating on its own fails whenever a late event lands
+  between the two snapshots.
 - **Currency of the equality rule.** A custom-currency invoice line is in fiat
   while recognized revenue is in the charge currency. Fiat conversion rounds
   per run and keeps no cross-run remainder, so converting per record drifts
