@@ -715,6 +715,9 @@ type RecognizedRevenueBase struct {
 
 	ServicePeriodTo          time.Time `json:"servicePeriodTo"`
 	PriorRecognizedRevenueID *RecognizedRevenueID
+	// CommunicatedUsageID is the communicated usage that includes this record.
+	// It is nil while no communicated usage has reported the record yet.
+	CommunicatedUsageID *CommunicatedUsageID
 
 	StoredAtLT time.Time `json:"storedAtLT"`
 	// MeteredQuantity is the metered quantity for time IN [intent.servicePeriod.from, servicePeriodTo) capped by stored_at < StoredAtLT.
@@ -767,6 +770,16 @@ func (r RecognizedRevenueBase) Validate() error {
 
 		if *r.PriorRecognizedRevenueID == r.ID {
 			errs = append(errs, fmt.Errorf("prior recognized revenue id cannot reference the recognized revenue itself"))
+		}
+	}
+
+	if r.CommunicatedUsageID != nil {
+		if err := r.CommunicatedUsageID.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("communicated usage id: %w", err))
+		}
+
+		if r.CommunicatedUsageID.Namespace != r.ID.Namespace {
+			errs = append(errs, fmt.Errorf("communicated usage namespace must match recognized revenue namespace"))
 		}
 	}
 
