@@ -77,7 +77,7 @@ func (r *resolver) BatchResolve(ctx context.Context, namespace string, ids ...st
 	}
 
 	if len(ids) == 0 {
-		return map[string]*taxcode.TaxCode{}, nil
+		return productcatalog.TaxCodesByID{}, nil
 	}
 
 	taxCodes, err := pagination.CollectAll(ctx, pagination.NewPaginator(func(ctx context.Context, page pagination.Page) (pagination.Result[taxcode.TaxCode], error) {
@@ -92,7 +92,7 @@ func (r *resolver) BatchResolve(ctx context.Context, namespace string, ids ...st
 		return nil, fmt.Errorf("failed to fetch tax codes: %w", err)
 	}
 
-	result := make(map[string]*taxcode.TaxCode, len(taxCodes))
+	result := make(productcatalog.TaxCodesByID, len(taxCodes))
 	for idx := range taxCodes {
 		result[taxCodes[idx].ID] = &taxCodes[idx]
 	}

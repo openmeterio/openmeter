@@ -10,7 +10,6 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/app"
 	"github.com/openmeterio/openmeter/openmeter/billing"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/datetime"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
@@ -41,9 +40,9 @@ var (
 	// goverter:autoMap BaseProfile
 	// goverter:map BaseProfile.Metadata Labels
 	// goverter:map BaseProfile.WorkflowConfig Workflow
-	ToAPIBillingProfile func(profile billing.Profile, taxCodes TaxCodes) (apiv3models.BillingProfile, error)
+	ToAPIBillingProfile func(profile billing.Profile, taxCodes productcatalog.TaxCodesByID) (apiv3models.BillingProfile, error)
 	// goverter:context taxCodes
-	ToAPIBillingProfiles func(profiles []billing.Profile, taxCodes TaxCodes) ([]apiv3models.BillingProfile, error)
+	ToAPIBillingProfiles func(profiles []billing.Profile, taxCodes productcatalog.TaxCodesByID) ([]apiv3models.BillingProfile, error)
 	// goverter:context namespace
 	// goverter:map Namespace | NamespaceFromContext
 	// goverter:map Labels Metadata | ConvertLabelsToMetadata
@@ -74,10 +73,6 @@ var (
 	// goverter:map Stripe Stripe
 	FromAPIBillingTaxConfig func(config *apiv3models.BillingTaxConfig) (*productcatalog.TaxConfig, error)
 )
-
-// TaxCodes are the Tax Codes the rendered profiles' default tax configs reference, keyed by ID.
-// Responses take the deprecated stripe / external_invoicing codes from their Stripe mapping.
-type TaxCodes map[string]*taxcode.TaxCode
 
 var (
 	ConvertMetadataToLabels = labels.FromMetadata[billing.Metadata]
@@ -204,9 +199,11 @@ func FromAPIBillingParty(party apiv3models.BillingParty) billing.SupplierContact
 	return supplier
 }
 
-// ToAPIBillingWorkflow converts billing.WorkflowConfig to API BillingWorkflow
+// ToAPIBillingWorkflow converts billing.WorkflowConfig to API BillingWorkflow. taxCodes holds
+// the Tax Codes the default tax config references; the deprecated stripe / external_invoicing
+// codes come from their Stripe mapping.
 // goverter:context taxCodes
-func ToAPIBillingWorkflow(config billing.WorkflowConfig, taxCodes TaxCodes) (apiv3models.BillingWorkflow, error) {
+func ToAPIBillingWorkflow(config billing.WorkflowConfig, taxCodes productcatalog.TaxCodesByID) (apiv3models.BillingWorkflow, error) {
 	workflow := apiv3models.BillingWorkflow{}
 
 	// Collection settings

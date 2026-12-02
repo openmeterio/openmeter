@@ -42,7 +42,7 @@ func TestMapEventInvoiceToAPIDefaultTaxConfig(t *testing.T) {
 		Lines: billing.NewStandardInvoiceLines([]*billing.StandardLine{
 			newEventInvoiceLineWithTaxCode("01JLINE0000000000000000000A", taxCode),
 		}),
-	}, map[string]*taxcode.TaxCode{taxCode.ID: taxCode})
+	}, productcatalog.TaxCodesByID{taxCode.ID: taxCode})
 	require.NoError(t, err)
 
 	t.Run("the event carries the tax code ID but no Stripe code", func(t *testing.T) {
@@ -56,7 +56,7 @@ func TestMapEventInvoiceToAPIDefaultTaxConfig(t *testing.T) {
 	})
 
 	t.Run("the notification payload shows the Stripe code from the tax code", func(t *testing.T) {
-		apiInvoice, err := MapEventInvoiceToAPI(invoice, map[string]*taxcode.TaxCode{taxCode.ID: taxCode})
+		apiInvoice, err := MapEventInvoiceToAPI(invoice, productcatalog.TaxCodesByID{taxCode.ID: taxCode})
 		require.NoError(t, err)
 		require.NotNil(t, apiInvoice.Workflow.Workflow.Invoicing)
 		require.Equal(t, &apiv1models.TaxConfig{

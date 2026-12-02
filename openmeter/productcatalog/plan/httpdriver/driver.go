@@ -9,7 +9,6 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/namespace/namespacedriver"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/plan"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/framework/commonhttp"
 	"github.com/openmeterio/openmeter/pkg/framework/transport/httptransport"
 )
@@ -63,7 +62,7 @@ func New(
 
 // taxCodesForPlans looks up, in one batch, the Tax Codes referenced by the plans' rate cards, so
 // v1 responses can show their stripe.code.
-func (h *handler) taxCodesForPlans(ctx context.Context, namespace string, plans ...plan.Plan) (map[string]*taxcode.TaxCode, error) {
+func (h *handler) taxCodesForPlans(ctx context.Context, namespace string, plans ...plan.Plan) (productcatalog.TaxCodesByID, error) {
 	var rateCards productcatalog.RateCards
 
 	for _, p := range plans {

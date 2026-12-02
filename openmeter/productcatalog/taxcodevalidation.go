@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
@@ -37,7 +36,7 @@ func ValidateRateCardTaxCodes(ctx context.Context, resolver TaxCodeResolver, nam
 // BatchResolve result: a missing ID is not found, a soft-deleted one is rejected unless allowed.
 // Shared by the single-call and per-phase validators so both report the same issues with the same
 // rate-card-key-prefixed field.
-func checkRateCardTaxCodes(rateCards RateCards, taxCodes map[string]*taxcode.TaxCode, allowDeleted []string) error {
+func checkRateCardTaxCodes(rateCards RateCards, taxCodes TaxCodesByID, allowDeleted []string) error {
 	var errs []error
 
 	for _, rc := range rateCards {

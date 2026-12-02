@@ -119,7 +119,7 @@ func TestTaxCodeConfigToLegacyTaxConfig(t *testing.T) {
 		AppMappings:  taxcode.TaxCodeAppMappings{{AppType: app.AppTypeStripe, TaxCode: "txcd_10000000"}},
 	}
 	unmapped := &taxcode.TaxCode{NamespacedID: models.NamespacedID{Namespace: "ns", ID: "tc-unmapped"}}
-	taxCodes := map[string]*taxcode.TaxCode{mapped.ID: mapped, unmapped.ID: unmapped}
+	taxCodes := TaxCodesByID{mapped.ID: mapped, unmapped.ID: unmapped}
 
 	tests := []struct {
 		name string

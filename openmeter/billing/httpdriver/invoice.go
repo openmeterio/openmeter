@@ -16,7 +16,6 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	customerhttpdriver "github.com/openmeterio/openmeter/openmeter/customer/httpdriver"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/currencyx"
 	"github.com/openmeterio/openmeter/pkg/datetime"
 	"github.com/openmeterio/openmeter/pkg/filter"
@@ -846,7 +845,7 @@ func (h *handler) mapInvoicesToAPI(ctx context.Context, namespace string, invoic
 	return out, nil
 }
 
-func (h *handler) taxCodesForStandardInvoices(ctx context.Context, namespace string, invoices ...billing.StandardInvoice) (map[string]*taxcode.TaxCode, error) {
+func (h *handler) taxCodesForStandardInvoices(ctx context.Context, namespace string, invoices ...billing.StandardInvoice) (productcatalog.TaxCodesByID, error) {
 	workflows := make([]billing.WorkflowConfig, 0, len(invoices))
 	lines := make([]*billing.StandardLine, 0, len(invoices))
 
@@ -874,14 +873,14 @@ func (h *handler) mapStandardInvoiceWithTaxCodesToAPI(ctx context.Context, invoi
 // MapStandardInvoiceToAPI maps a standard invoice. taxCodes must hold the invoice's default Tax
 // Code and every Tax Code its lines' tax configs reference (see ResolveInvoiceTaxCodes) for
 // their stripe.code to show.
-func MapStandardInvoiceToAPI(invoice billing.StandardInvoice, taxCodes map[string]*taxcode.TaxCode) (apiv1models.Invoice, error) {
+func MapStandardInvoiceToAPI(invoice billing.StandardInvoice, taxCodes productcatalog.TaxCodesByID) (apiv1models.Invoice, error) {
 	return billingconvert.ToAPIStandardInvoice(invoice, taxCodes, invoice.Workflow.InvoicingAppType())
 }
 
 // MapEventInvoiceToAPI maps an invoice event to the v1 invoice shape notifications carry. The event
 // has no Stripe code for the invoice default; taxCodes (see ResolveInvoiceTaxCodes) supplies it
 // and the lines' stripe.code.
-func MapEventInvoiceToAPI(event billing.EventStandardInvoice, taxCodes map[string]*taxcode.TaxCode) (apiv1models.Invoice, error) {
+func MapEventInvoiceToAPI(event billing.EventStandardInvoice, taxCodes productcatalog.TaxCodesByID) (apiv1models.Invoice, error) {
 	return billingconvert.ToAPIEventInvoice(event, taxCodes)
 }
 

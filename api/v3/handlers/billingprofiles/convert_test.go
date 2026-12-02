@@ -66,7 +66,7 @@ func TestToAPIBillingWorkflowDefaultTaxConfig(t *testing.T) {
 
 	t.Run("deprecated provider codes come from the tax code's Stripe mapping", func(t *testing.T) {
 		// when: it's rendered with the tax code resolved
-		workflow, err := ToAPIBillingWorkflow(config, TaxCodes{taxCode.ID: taxCode})
+		workflow, err := ToAPIBillingWorkflow(config, productcatalog.TaxCodesByID{taxCode.ID: taxCode})
 		require.NoError(t, err)
 		require.NotNil(t, workflow.Tax)
 

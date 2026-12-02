@@ -136,7 +136,7 @@ func TestFromAPITaxConfig(t *testing.T) {
 func TestToAPITaxConfig(t *testing.T) {
 	const id = "01JTAXC0DE0000000000000000"
 
-	taxCodes := map[string]*taxcode.TaxCode{
+	taxCodes := productcatalog.TaxCodesByID{
 		id: {
 			NamespacedID: models.NamespacedID{Namespace: "ns", ID: id},
 			AppMappings:  taxcode.TaxCodeAppMappings{{AppType: app.AppTypeStripe, TaxCode: "txcd_10000000"}},
@@ -146,7 +146,7 @@ func TestToAPITaxConfig(t *testing.T) {
 	tests := []struct {
 		name     string
 		cfg      productcatalog.TaxCodeConfig
-		taxCodes map[string]*taxcode.TaxCode
+		taxCodes productcatalog.TaxCodesByID
 		want     apiv1models.TaxConfig
 		wantErr  bool
 	}{
@@ -168,7 +168,7 @@ func TestToAPITaxConfig(t *testing.T) {
 		{
 			name: "tax code without stripe mapping",
 			cfg:  productcatalog.TaxCodeConfig{TaxCodeID: id},
-			taxCodes: map[string]*taxcode.TaxCode{
+			taxCodes: productcatalog.TaxCodesByID{
 				id: {NamespacedID: models.NamespacedID{Namespace: "ns", ID: id}},
 			},
 			want: apiv1models.TaxConfig{TaxCodeId: lo.ToPtr(id)},

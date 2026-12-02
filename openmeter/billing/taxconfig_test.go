@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
@@ -20,7 +19,7 @@ import (
 type stubTaxCodeResolver struct {
 	productcatalog.TransactionalTaxCodeResolver
 
-	taxCodes map[string]*taxcode.TaxCode
+	taxCodes productcatalog.TaxCodesByID
 	err      error
 	calls    int
 }
@@ -45,7 +44,7 @@ func TestValidateTaxCodeID(t *testing.T) {
 		missingID = "01JTAXCODE00000000000000002"
 	)
 
-	resolver := &stubTaxCodeResolver{taxCodes: map[string]*taxcode.TaxCode{
+	resolver := &stubTaxCodeResolver{taxCodes: productcatalog.TaxCodesByID{
 		liveID: {NamespacedID: models.NamespacedID{Namespace: namespace, ID: liveID}},
 		deletedID: {
 			NamespacedID: models.NamespacedID{Namespace: namespace, ID: deletedID},
@@ -98,7 +97,7 @@ func TestValidateRequestTaxCodeIDsSkipsEmptyIDs(t *testing.T) {
 		missingID = "01JTAXCODE00000000000000002"
 	)
 
-	resolver := &stubTaxCodeResolver{taxCodes: map[string]*taxcode.TaxCode{
+	resolver := &stubTaxCodeResolver{taxCodes: productcatalog.TaxCodesByID{
 		liveID: {NamespacedID: models.NamespacedID{Namespace: namespace, ID: liveID}},
 	}}
 
