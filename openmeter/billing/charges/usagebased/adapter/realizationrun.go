@@ -13,20 +13,20 @@ import (
 
 var _ usagebased.RealizationRunAdapter = (*adapter)(nil)
 
-func (a *adapter) CreateRealizationRun(ctx context.Context, chargeID meta.ChargeID, input usagebased.CreateRealizationRunAdapterInput) (usagebased.RealizationRunBase, error) {
+func (a *adapter) CreateRealizationRun(ctx context.Context, chargeID meta.ChargeID, input usagebased.CreateRealizationRunAdapterInput) (usagebased.RealizationRunRow, error) {
 	if err := chargeID.Validate(); err != nil {
-		return usagebased.RealizationRunBase{}, err
+		return usagebased.RealizationRunRow{}, err
 	}
 
 	if err := input.Validate(); err != nil {
-		return usagebased.RealizationRunBase{}, err
+		return usagebased.RealizationRunRow{}, err
 	}
 
 	if input.PriorRunID != nil && input.PriorRunID.Namespace != chargeID.Namespace {
-		return usagebased.RealizationRunBase{}, fmt.Errorf("prior run namespace must match charge namespace")
+		return usagebased.RealizationRunRow{}, fmt.Errorf("prior run namespace must match charge namespace")
 	}
 
-	return entutils.TransactingRepo(ctx, a, func(ctx context.Context, tx *adapter) (usagebased.RealizationRunBase, error) {
+	return entutils.TransactingRepo(ctx, a, func(ctx context.Context, tx *adapter) (usagebased.RealizationRunRow, error) {
 		create := tx.db.ChargeUsageBasedRuns.Create().
 			SetNamespace(chargeID.Namespace).
 			SetChargeID(chargeID.ID).
@@ -50,21 +50,21 @@ func (a *adapter) CreateRealizationRun(ctx context.Context, chargeID meta.Charge
 
 		dbRun, err := create.Save(ctx)
 		if err != nil {
-			return usagebased.RealizationRunBase{}, err
+			return usagebased.RealizationRunRow{}, err
 		}
 
 		return fromDBRunBase(dbRun)
 	})
 }
 
-func (a *adapter) UpdateRealizationRun(ctx context.Context, input usagebased.UpdateRealizationRunInput) (usagebased.RealizationRunBase, error) {
+func (a *adapter) UpdateRealizationRun(ctx context.Context, input usagebased.UpdateRealizationRunInput) (usagebased.RealizationRunRow, error) {
 	input = input.Normalized()
 
 	if err := input.Validate(); err != nil {
-		return usagebased.RealizationRunBase{}, err
+		return usagebased.RealizationRunRow{}, err
 	}
 
-	return entutils.TransactingRepo(ctx, a, func(ctx context.Context, tx *adapter) (usagebased.RealizationRunBase, error) {
+	return entutils.TransactingRepo(ctx, a, func(ctx context.Context, tx *adapter) (usagebased.RealizationRunRow, error) {
 		update := tx.db.ChargeUsageBasedRuns.UpdateOneID(input.ID.ID).
 			Where(dbchargeusagebasedruns.NamespaceEQ(input.ID.Namespace))
 
@@ -106,7 +106,7 @@ func (a *adapter) UpdateRealizationRun(ctx context.Context, input usagebased.Upd
 
 		dbRun, err := update.Save(ctx)
 		if err != nil {
-			return usagebased.RealizationRunBase{}, err
+			return usagebased.RealizationRunRow{}, err
 		}
 
 		return fromDBRunBase(dbRun)

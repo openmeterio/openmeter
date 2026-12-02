@@ -109,8 +109,8 @@ func (i UpdateChargeValidationIssuesInput) Validate() error {
 }
 
 type RealizationRunAdapter interface {
-	CreateRealizationRun(ctx context.Context, chargeID meta.ChargeID, input CreateRealizationRunAdapterInput) (RealizationRunBase, error)
-	UpdateRealizationRun(ctx context.Context, input UpdateRealizationRunInput) (RealizationRunBase, error)
+	CreateRealizationRun(ctx context.Context, chargeID meta.ChargeID, input CreateRealizationRunAdapterInput) (RealizationRunRow, error)
+	UpdateRealizationRun(ctx context.Context, input UpdateRealizationRunInput) (RealizationRunRow, error)
 	UpsertRunDetailedLines(ctx context.Context, input UpsertRunDetailedLinesInput) error
 	FetchDetailedLines(ctx context.Context, charge Charge) (Charge, error)
 }

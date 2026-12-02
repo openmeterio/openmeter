@@ -112,14 +112,14 @@ func (s *service) GetDetailedRatingForUsage(ctx context.Context, in GetDetailedR
 			return false
 		}
 
-		return run.ServicePeriodTo.Before(in.ServicePeriodTo)
+		return run.GetBase().ServicePeriodTo.Before(in.ServicePeriodTo)
 	})
 
 	switch charge.State.RatingEngine {
 	case usagebased.RatingEngineDelta:
 		alreadyBilledDetailedLines := make(usagebased.DetailedLines, 0, len(eligibleRealizations))
 		for _, realization := range eligibleRealizations {
-			alreadyBilledDetailedLines = append(alreadyBilledDetailedLines, realization.DetailedLines.OrEmpty()...)
+			alreadyBilledDetailedLines = append(alreadyBilledDetailedLines, realization.GetBase().DetailedLines.OrEmpty()...)
 		}
 
 		out, err := s.deltaRater.Rate(ctx, delta.Input{
@@ -167,7 +167,7 @@ func (s *service) ensureDetailedLinesLoadedForRating(ctx context.Context, charge
 			return true
 		}
 
-		return !run.ServicePeriodTo.Before(servicePeriodTo) || run.DetailedLines.IsPresent()
+		return !run.GetBase().ServicePeriodTo.Before(servicePeriodTo) || run.GetBase().DetailedLines.IsPresent()
 	}) {
 		expandedCharge, err := s.detailedLinesFetcher.FetchDetailedLines(ctx, charge)
 		if err != nil {
@@ -187,7 +187,7 @@ func (s *service) ensureDetailedLinesLoadedForRating(ctx context.Context, charge
 		// Extra safety: the fetcher contract should return all prior-run detailed
 		// lines, but rating must not proceed with incomplete prior runs as we will overcharge
 		// customers.
-		if run.ServicePeriodTo.Before(servicePeriodTo) && !run.DetailedLines.IsPresent() {
+		if run.GetBase().ServicePeriodTo.Before(servicePeriodTo) && !run.GetBase().DetailedLines.IsPresent() {
 			return usagebased.Charge{}, fmt.Errorf("prior runs[%d]: detailed lines must be expanded", idx)
 		}
 	}
@@ -198,8 +198,8 @@ func (s *service) ensureDetailedLinesLoadedForRating(ctx context.Context, charge
 func currentBillingPeriod(currentRunServicePeriod timeutil.ClosedPeriod, eligibleRealizations usagebased.RealizationRuns) timeutil.ClosedPeriod {
 	currentBillingPeriod := currentRunServicePeriod
 	for _, realization := range eligibleRealizations {
-		if realization.ServicePeriodTo.After(currentBillingPeriod.From) {
-			currentBillingPeriod.From = realization.ServicePeriodTo
+		if realization.GetBase().ServicePeriodTo.After(currentBillingPeriod.From) {
+			currentBillingPeriod.From = realization.GetBase().ServicePeriodTo
 		}
 	}
 
@@ -217,7 +217,7 @@ type ratePeriodPreservingDetailsInput struct {
 func (s *service) ratePeriodPreservingDetails(ctx context.Context, in ratePeriodPreservingDetailsInput) (GetDetailedRatingForUsageResult, error) {
 	// Let's sort the eligible realizations by service period to
 	slices.SortStableFunc(in.EligibleRealizations, func(a, b usagebased.RealizationRun) int {
-		return cmp.Compare(a.ServicePeriodTo.UnixNano(), b.ServicePeriodTo.UnixNano())
+		return cmp.Compare(a.GetBase().ServicePeriodTo.UnixNano(), b.GetBase().ServicePeriodTo.UnixNano())
 	})
 
 	servicePeriodFrom := in.Charge.Intent.GetEffectiveServicePeriod().From
@@ -229,7 +229,7 @@ func (s *service) ratePeriodPreservingDetails(ctx context.Context, in ratePeriod
 		// window so period-preserving rating cannot build invalid prior ranges.
 		servicePeriod := timeutil.ClosedPeriod{
 			From: servicePeriodFrom,
-			To:   realization.ServicePeriodTo,
+			To:   realization.GetBase().ServicePeriodTo,
 		}
 
 		// TODO: Later persist prior-period value snapshots for previous runs to avoid re-querying them. This only
@@ -259,7 +259,7 @@ func (s *service) ratePeriodPreservingDetails(ctx context.Context, in ratePeriod
 			// cumulative quantity for proper operation.
 			ServicePeriod: timeutil.ClosedPeriod{
 				From: in.Charge.Intent.GetEffectiveServicePeriod().From,
-				To:   realization.ServicePeriodTo,
+				To:   realization.GetBase().ServicePeriodTo,
 			},
 			StoredAtLT: in.Input.StoredAtLT,
 		})
@@ -268,10 +268,10 @@ func (s *service) ratePeriodPreservingDetails(ctx context.Context, in ratePeriod
 		}
 
 		priorPeriods = append(priorPeriods, periodpreserving.PriorPeriod{
-			RunID:           realization.ID,
+			RunID:           usagebased.RealizationRunID(realization.GetBase().ID),
 			MeteredQuantity: priorPeriodQty,
 			ServicePeriod:   servicePeriod,
-			DetailedLines:   realization.DetailedLines.OrEmpty(),
+			DetailedLines:   realization.GetBase().DetailedLines.OrEmpty(),
 		})
 
 		servicePeriodFrom = servicePeriod.To

@@ -29,7 +29,7 @@ func (a *adapter) FetchDetailedLines(ctx context.Context, charge usagebased.Char
 	}
 
 	runIDs := lo.Map(charge.Realizations, func(run usagebased.RealizationRun, _ int) string {
-		return run.ID.ID
+		return run.GetBase().ID.ID
 	})
 
 	return entutils.TransactingRepo(ctx, a, func(ctx context.Context, tx *adapter) (usagebased.Charge, error) {
@@ -79,56 +79,80 @@ func (a *adapter) FetchDetailedLines(ctx context.Context, charge usagebased.Char
 			linesByRunID[dbLine.RunID] = append(linesByRunID[dbLine.RunID], line)
 		}
 
-		for idx, run := range charge.Realizations {
-			lines := linesByRunID[run.ID.ID]
+		// The loop replaces runs in place, so it iterates over a copy.
+		for _, run := range slices.Clone(charge.Realizations) {
+			runID := run.GetBase().ID.ID
+
+			lines := linesByRunID[runID]
 			slices.SortStableFunc(lines, stddetailedline.Compare[usagebased.DetailedLine])
 
-			metadata, found := detailedLinesMetadataByRunID[run.ID.ID]
+			metadata, found := detailedLinesMetadataByRunID[runID]
 			if !found {
-				charge.Realizations[idx].DetailedLines = mo.None[usagebased.DetailedLines]()
+				if err := charge.SetRunDetailedLines(runID, mo.None[usagebased.DetailedLines]()); err != nil {
+					return usagebased.Charge{}, err
+				}
+
 				continue
 			}
 
-			charge.Realizations[idx].DetailedLinesIncludeCreditAllocations = metadata.IncludeCreditAllocations
+			includeCreditAllocations := metadata.IncludeCreditAllocations
 
 			// Safety measure: only mark detailed lines as expanded when the persisted
 			// run records that detailed lines were written at least once. Treating
 			// unknown detailed lines as an empty set can make
 			// late-event rating overcharge.
-			if !metadata.Present {
-				charge.Realizations[idx].DetailedLines = mo.None[usagebased.DetailedLines]()
-				continue
-			}
+			detailedLines := mo.None[usagebased.DetailedLines]()
 
-			// Previously credit then invoice would not store credit allocations, but due to custom currency support
-			// and consistency's sake, we should now start storing them.
-			//
-			// We are applying the credit allocations to the detailed lines dynamically here, once all data has been
-			// migrated we can get rid of this code.
-			if charge.Intent.GetSettlementMode() == productcatalog.CreditThenInvoiceSettlementMode &&
-				!metadata.IncludeCreditAllocations {
-				creditsApplied, err := run.CreditsAllocated.AsCreditsApplied()
-				if err != nil {
-					return usagebased.Charge{}, fmt.Errorf(
-						"mapping legacy run credit allocations to detailed lines [run_id=%s]: %w",
-						run.ID.ID,
-						err,
-					)
+			if metadata.Present {
+				// Previously credit then invoice would not store credit allocations, but due to custom currency support
+				// and consistency's sake, we should now start storing them.
+				//
+				// We are applying the credit allocations to the detailed lines dynamically here, once all data has been
+				// migrated we can get rid of this code.
+				if charge.Intent.GetSettlementMode() == productcatalog.CreditThenInvoiceSettlementMode &&
+					!metadata.IncludeCreditAllocations {
+					revenues, err := charge.RecognizedRevenuesFor(run)
+					if err != nil {
+						return usagebased.Charge{}, err
+					}
+
+					creditsApplied, err := revenues.CreditsAllocated().AsCreditsApplied()
+					if err != nil {
+						return usagebased.Charge{}, fmt.Errorf(
+							"mapping legacy run credit allocations to detailed lines [run_id=%s]: %w",
+							runID,
+							err,
+						)
+					}
+
+					lines, err = lines.WithCreditsApplied(creditsApplied, charge.Intent.GetCurrency())
+					if err != nil {
+						return usagebased.Charge{}, fmt.Errorf(
+							"applying legacy run credit allocations to detailed lines [run_id=%s]: %w",
+							runID,
+							err,
+						)
+					}
+
+					includeCreditAllocations = true
 				}
 
-				lines, err = lines.WithCreditsApplied(creditsApplied, charge.Intent.GetCurrency())
-				if err != nil {
-					return usagebased.Charge{}, fmt.Errorf(
-						"applying legacy run credit allocations to detailed lines [run_id=%s]: %w",
-						run.ID.ID,
-						err,
-					)
-				}
-
-				charge.Realizations[idx].DetailedLinesIncludeCreditAllocations = true
+				detailedLines = mo.Some(lines)
 			}
 
-			charge.Realizations[idx].DetailedLines = mo.Some(lines)
+			// Only a credit-then-invoice communicated usage tracks whether its
+			// detailed lines include credit allocations.
+			if usage, err := run.AsCreditThenInvoice(); err == nil {
+				usage.DetailedLinesIncludeCreditAllocations = includeCreditAllocations
+
+				if err := charge.Realizations.SetRealizationRun(usagebased.NewRealizationRun(usage)); err != nil {
+					return usagebased.Charge{}, err
+				}
+			}
+
+			if err := charge.SetRunDetailedLines(runID, detailedLines); err != nil {
+				return usagebased.Charge{}, err
+			}
 		}
 
 		return charge, nil

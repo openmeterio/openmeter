@@ -47,19 +47,18 @@ func fromDBWithMeta(entity *entdb.ChargeUsageBased, chargeMeta meta.Charge, expa
 		return usagebased.Charge{}, fmt.Errorf("mapping usage based charge base [id=%s]: %w", entity.ID, err)
 	}
 
-	var realizations usagebased.RealizationRuns
+	charge := usagebased.Charge{
+		ChargeBase: base,
+	}
+
 	if expands.Has(meta.ExpandRealizations) {
-		var err error
-		realizations, err = fromDBRuns(entity)
+		charge.Realizations, charge.RevenueRecognitions, err = fromDBRuns(entity)
 		if err != nil {
 			return usagebased.Charge{}, fmt.Errorf("mapping usage based charge [id=%s]: %w", entity.ID, err)
 		}
 	}
 
-	return usagebased.Charge{
-		ChargeBase:   base,
-		Realizations: realizations,
-	}, nil
+	return charge, nil
 }
 
 func fromDBBaseWithCurrency(entity *entdb.ChargeUsageBased, currency currencies.Currency) (usagebased.ChargeBase, error) {
@@ -127,41 +126,56 @@ func fromDBBase(entity *entdb.ChargeUsageBased, chargeMeta meta.Charge) (usageba
 	}, nil
 }
 
-func fromDBRuns(entity *entdb.ChargeUsageBased) (usagebased.RealizationRuns, error) {
+// fromDBRuns maps every stored run row to the communicated usage and the
+// recognized revenue record it holds.
+func fromDBRuns(entity *entdb.ChargeUsageBased) (usagebased.RealizationRuns, usagebased.RecognizedRevenues, error) {
 	dbRuns, err := entity.Edges.RunsOrErr()
 	if err != nil {
-		return nil, fmt.Errorf("mapping usage based charge [id=%s]: %w", entity.ID, err)
+		return nil, nil, fmt.Errorf("mapping usage based charge [id=%s]: %w", entity.ID, err)
 	}
 
-	runs, err := slicesx.MapWithErr(dbRuns, func(run *entdb.ChargeUsageBasedRuns) (usagebased.RealizationRun, error) {
+	storedRuns, err := slicesx.MapWithErr(dbRuns, func(run *entdb.ChargeUsageBasedRuns) (usagebased.StoredRealizationRun, error) {
 		return fromDBRun(run)
 	})
 	if err != nil {
-		return nil, fmt.Errorf("mapping usage based charge [id=%s]: %w", entity.ID, err)
+		return nil, nil, fmt.Errorf("mapping usage based charge [id=%s]: %w", entity.ID, err)
 	}
 
-	if len(runs) == 0 {
+	if len(storedRuns) == 0 {
 		// Force nil value for easier testing
-		runs = nil
+		return nil, nil, nil
 	}
 
 	// Let's keep the runs sorted by period end.
-	slices.SortStableFunc(runs, func(a, b usagebased.RealizationRun) int {
+	slices.SortStableFunc(storedRuns, func(a, b usagebased.StoredRealizationRun) int {
 		return cmp.Compare(a.ServicePeriodTo.UnixNano(), b.ServicePeriodTo.UnixNano())
 	})
 
-	return runs, nil
+	runs := make(usagebased.RealizationRuns, 0, len(storedRuns))
+	revenues := make(usagebased.RecognizedRevenues, 0, len(storedRuns))
+
+	for _, storedRun := range storedRuns {
+		records, err := storedRun.Records(entity.SettlementMode)
+		if err != nil {
+			return nil, nil, fmt.Errorf("mapping usage based charge [id=%s]: %w", entity.ID, err)
+		}
+
+		runs = append(runs, records.Run)
+		revenues = append(revenues, records.RecognizedRevenue)
+	}
+
+	return runs, revenues, nil
 }
 
-func fromDBRunBase(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.RealizationRunBase, error) {
+func fromDBRunBase(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.RealizationRunRow, error) {
 	if dbRun.SchemaLevel != usagebased.CurrentRealizationRunSchemaLevel {
-		return usagebased.RealizationRunBase{}, fmt.Errorf("unsupported usage-based realization run schema level: %d", dbRun.SchemaLevel)
+		return usagebased.RealizationRunRow{}, fmt.Errorf("unsupported usage-based realization run schema level: %d", dbRun.SchemaLevel)
 	}
 
 	var priorRunID *usagebased.RealizationRunID
 	if dbRun.PriorRunID != nil {
 		if *dbRun.PriorRunID == dbRun.ID {
-			return usagebased.RealizationRunBase{}, fmt.Errorf("usage-based realization run cannot reference itself as prior run [id=%s]", dbRun.ID)
+			return usagebased.RealizationRunRow{}, fmt.Errorf("usage-based realization run cannot reference itself as prior run [id=%s]", dbRun.ID)
 		}
 
 		priorRunID = &usagebased.RealizationRunID{
@@ -170,7 +184,7 @@ func fromDBRunBase(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.RealizationRun
 		}
 	}
 
-	return usagebased.RealizationRunBase{
+	return usagebased.RealizationRunRow{
 		ID: usagebased.RealizationRunID{
 			Namespace: dbRun.Namespace,
 			ID:        dbRun.ID,
@@ -194,29 +208,29 @@ func fromDBRunBase(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.RealizationRun
 	}, nil
 }
 
-func fromDBRun(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.RealizationRun, error) {
+func fromDBRun(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.StoredRealizationRun, error) {
 	base, err := fromDBRunBase(dbRun)
 	if err != nil {
-		return usagebased.RealizationRun{}, err
+		return usagebased.StoredRealizationRun{}, err
 	}
 
-	run := usagebased.RealizationRun{
-		RealizationRunBase: base,
+	run := usagebased.StoredRealizationRun{
+		RealizationRunRow: base,
 	}
 
 	run.CreditsAllocated, err = creditrealization.FromDBRealizationsOrErr(dbRun.Edges.CreditAllocationsOrErr())
 	if err != nil {
-		return usagebased.RealizationRun{}, fmt.Errorf("mapping credit realizations for usage based charge run [id=%s]: %w", dbRun.ID, err)
+		return usagebased.StoredRealizationRun{}, fmt.Errorf("mapping credit realizations for usage based charge run [id=%s]: %w", dbRun.ID, err)
 	}
 
 	run.FiatOverageCreditRealizations, err = creditrealization.FromDBRealizationsOrErr(dbRun.Edges.FiatOverageCreditAllocationsOrErr())
 	if err != nil {
-		return usagebased.RealizationRun{}, fmt.Errorf("mapping fiat overage credit realizations for usage based charge run [id=%s]: %w", dbRun.ID, err)
+		return usagebased.StoredRealizationRun{}, fmt.Errorf("mapping fiat overage credit realizations for usage based charge run [id=%s]: %w", dbRun.ID, err)
 	}
 
 	dbInvoiceUsage, err := dbRun.Edges.InvoicedUsageOrErr()
 	if _, ok := lo.ErrorsAs[*entdb.NotLoadedError](err); ok {
-		return usagebased.RealizationRun{}, fmt.Errorf("invoice usage not loaded for usage based charge run [id=%s]", dbRun.ID)
+		return usagebased.StoredRealizationRun{}, fmt.Errorf("invoice usage not loaded for usage based charge run [id=%s]", dbRun.ID)
 	}
 
 	if dbInvoiceUsage != nil {
@@ -225,7 +239,7 @@ func fromDBRun(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.RealizationRun, er
 
 	dbPayment, err := dbRun.Edges.PaymentOrErr()
 	if _, ok := lo.ErrorsAs[*entdb.NotLoadedError](err); ok {
-		return usagebased.RealizationRun{}, fmt.Errorf("payment not loaded for usage based charge run [id=%s]", dbRun.ID)
+		return usagebased.StoredRealizationRun{}, fmt.Errorf("payment not loaded for usage based charge run [id=%s]", dbRun.ID)
 	}
 
 	if dbPayment != nil {

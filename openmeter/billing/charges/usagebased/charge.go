@@ -8,12 +8,14 @@ import (
 
 	"github.com/alpacahq/alpacadecimal"
 	"github.com/samber/lo"
+	"github.com/samber/mo"
 
 	"github.com/openmeterio/openmeter/openmeter/billing"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/costbasis"
 	billingfeaturemeter "github.com/openmeterio/openmeter/openmeter/billing/featuremeter"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
+	billingrating "github.com/openmeterio/openmeter/openmeter/billing/rating"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
@@ -141,20 +143,17 @@ var _ meta.ChargeAccessor = (*Charge)(nil)
 type Charge struct {
 	ChargeBase
 
+	// Realizations are the communicated usages: what was reported to the
+	// customer, one per realized service period end.
 	Realizations RealizationRuns `json:"realizations"`
-	Expands      Expands         `json:"expands"`
-}
-
-type ChargeV2 struct {
-	ChargeBase
-
-	Realizations        RealizationRunV2s  `json:"realizations"`
+	// RevenueRecognitions are the rated and booked snapshots the communicated
+	// usages report. Every communicated usage includes at least one.
 	RevenueRecognitions RecognizedRevenues `json:"revenueRecognitions"`
 
 	Expands Expands `json:"expands"`
 }
 
-func (c ChargeV2) Validate() error {
+func (c Charge) Validate() error {
 	var errs []error
 
 	if err := c.ChargeBase.Validate(); err != nil {
@@ -202,20 +201,6 @@ func (c Charge) WithBase(base ChargeBase) Charge {
 	return c
 }
 
-func (c Charge) Validate() error {
-	var errs []error
-
-	if err := c.ChargeBase.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("charge base: %w", err))
-	}
-
-	if err := c.Expands.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("expands: %w", err))
-	}
-
-	return models.NewNillableGenericValidationError(errors.Join(errs...))
-}
-
 func (c Charge) GetCurrentRealizationRun() (RealizationRun, error) {
 	if c.State.CurrentRealizationRunID == nil {
 		return RealizationRun{}, fmt.Errorf("no current realization run")
@@ -224,33 +209,269 @@ func (c Charge) GetCurrentRealizationRun() (RealizationRun, error) {
 	return c.Realizations.GetByID(*c.State.CurrentRealizationRunID)
 }
 
+// RecognizedRevenuesFor returns the recognized revenue records a communicated
+// usage includes, oldest first. A communicated usage without any is invalid.
+func (c Charge) RecognizedRevenuesFor(run RealizationRun) (RecognizedRevenues, error) {
+	runBase := run.GetBase()
+
+	if len(runBase.IncludesRecognizedRevenueFrom) == 0 {
+		return nil, fmt.Errorf("realization run %s has no recognized revenue", runBase.ID.ID)
+	}
+
+	revenues := make(RecognizedRevenues, 0, len(runBase.IncludesRecognizedRevenueFrom))
+	for _, revenueID := range runBase.IncludesRecognizedRevenueFrom {
+		revenue, err := c.RevenueRecognitions.GetByID(revenueID.ID)
+		if err != nil {
+			return nil, fmt.Errorf("resolve recognized revenue for realization run %s: %w", runBase.ID.ID, err)
+		}
+
+		revenues = append(revenues, revenue)
+	}
+
+	return revenues, nil
+}
+
+// RecognizedRevenueFor returns the latest recognized revenue record a
+// communicated usage includes. It holds the run's cumulative snapshot, and it
+// is the record the run's credit allocations and accruals are booked on.
+func (c Charge) RecognizedRevenueFor(run RealizationRun) (RecognizedRevenue, error) {
+	revenues, err := c.RecognizedRevenuesFor(run)
+	if err != nil {
+		return RecognizedRevenue{}, err
+	}
+
+	// RecognizedRevenuesFor never returns an empty list.
+	latest, _ := revenues.Latest()
+
+	return latest, nil
+}
+
+// RecognizedRevenuesWithoutVoidedBillingHistory returns the recognized revenue
+// records of the runs that still represent effective billing history.
+//
+// A recognized revenue record has no voided state of its own: a run kept for
+// audit after an unsupported credit note is only marked on the communicated
+// usage. Read recognized revenue through this helper wherever voided runs must
+// not count, or their credits and usage are booked twice.
+func (c Charge) RecognizedRevenuesWithoutVoidedBillingHistory() (RecognizedRevenues, error) {
+	var out RecognizedRevenues
+
+	for _, run := range c.Realizations.WithoutVoidedBillingHistory() {
+		revenues, err := c.RecognizedRevenuesFor(run)
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(out, revenues...)
+	}
+
+	return out, nil
+}
+
+// GetStoredRealizationRun returns a communicated usage joined with its
+// recognized revenue, in the stored form of the run.
+func (c Charge) GetStoredRealizationRun(run RealizationRun) (StoredRealizationRun, error) {
+	revenues, err := c.RecognizedRevenuesFor(run)
+	if err != nil {
+		return StoredRealizationRun{}, err
+	}
+
+	return NewStoredRealizationRun(run, revenues)
+}
+
+// ApplyRealizationRunRow stores the scalar state of a created or updated run
+// row on the communicated usage and the recognized revenue record kept in that
+// row. Child data the row does not hold (credits, payment, invoiced usage,
+// detailed lines) is kept from the existing records.
+func (c *Charge) ApplyRealizationRunRow(row RealizationRunRow) error {
+	stored := StoredRealizationRun{RealizationRunRow: row}
+
+	existingRun, runErr := c.Realizations.GetByID(row.ID.ID)
+	if runErr == nil {
+		stored.DetailedLines = existingRun.GetBase().DetailedLines
+
+		if usage, err := existingRun.AsCreditThenInvoice(); err == nil {
+			stored.Payment = usage.Payment
+		}
+	}
+
+	existingRevenue, revenueErr := c.RevenueRecognitions.GetByID(row.ID.ID)
+	if revenueErr == nil {
+		stored.CreditsAllocated = existingRevenue.GetBase().CreditsAllocated
+
+		if revenue, err := existingRevenue.AsCreditThenInvoice(); err == nil {
+			stored.FiatOverageCreditRealizations = revenue.FiatOverageCreditRealizations
+			stored.InvoiceUsage = revenue.InvoiceUsage
+		}
+	}
+
+	records, err := stored.Records(c.Intent.GetSettlementMode())
+	if err != nil {
+		return err
+	}
+
+	if runErr == nil {
+		if err := c.Realizations.SetRealizationRun(records.Run); err != nil {
+			return err
+		}
+	} else {
+		c.Realizations = append(c.Realizations, records.Run)
+	}
+
+	if revenueErr == nil {
+		return c.RevenueRecognitions.SetRecognizedRevenue(records.RecognizedRevenue)
+	}
+
+	c.RevenueRecognitions = append(c.RevenueRecognitions, records.RecognizedRevenue)
+
+	return nil
+}
+
+// SetRunDetailedLines sets the detailed lines of a run on its communicated
+// usage, which owns them, and mirrors them on the recognized revenue record
+// stored in the same row.
+func (c *Charge) SetRunDetailedLines(runID string, detailedLines mo.Option[DetailedLines]) error {
+	run, err := c.Realizations.GetByID(runID)
+	if err != nil {
+		return err
+	}
+
+	runBase := run.GetBase()
+	runBase.DetailedLines = detailedLines
+
+	if err := c.Realizations.SetRealizationRun(run.WithBase(runBase)); err != nil {
+		return err
+	}
+
+	revenue, err := c.RevenueRecognitions.GetByID(runID)
+	if err != nil {
+		return err
+	}
+
+	revenueBase := revenue.GetBase()
+	revenueBase.DetailedLines = detailedLines
+
+	return c.RevenueRecognitions.SetRecognizedRevenue(revenue.WithBase(revenueBase))
+}
+
+// MapToBillingMeteredQuantity derives the standard invoice line quantities of a
+// run from its own and its predecessor's recognized revenue snapshots.
+func (c Charge) MapToBillingMeteredQuantity(currentRun RealizationRun) (BillingMeteredQuantity, error) {
+	currentBase := currentRun.GetBase()
+
+	currentRevenue, err := c.RecognizedRevenueFor(currentRun)
+	if err != nil {
+		return BillingMeteredQuantity{}, err
+	}
+
+	meteredQuantity := currentRevenue.GetBase().MeteredQuantity
+
+	preLinePeriod := alpacadecimal.Zero
+	if currentBase.PriorCommunicatedUsageID != nil {
+		priorRun, err := c.Realizations.GetByID(currentBase.PriorCommunicatedUsageID.ID)
+		if err != nil {
+			return BillingMeteredQuantity{}, fmt.Errorf("resolve prior realization run %s for run %s: %w", currentBase.PriorCommunicatedUsageID.ID, currentBase.ID.ID, err)
+		}
+
+		priorBase := priorRun.GetBase()
+
+		if priorBase.ID.Namespace != currentBase.ID.Namespace {
+			return BillingMeteredQuantity{}, fmt.Errorf("prior realization run %s namespace does not match run %s namespace", priorBase.ID.ID, currentBase.ID.ID)
+		}
+
+		if priorBase.ID == currentBase.ID {
+			return BillingMeteredQuantity{}, fmt.Errorf("prior realization run cannot reference run %s itself", currentBase.ID.ID)
+		}
+
+		priorRevenue, err := c.RecognizedRevenueFor(priorRun)
+		if err != nil {
+			return BillingMeteredQuantity{}, err
+		}
+
+		// Standard invoice line quantities intentionally use the prior run's
+		// persisted cumulative quantity. That value may have been captured with
+		// an older StoredAtLT than the current run. Period-preserving rating may
+		// still freshly snapshot prior event-time periods with the current
+		// StoredAtLT for correction calculation, but the invoice line's raw
+		// metered fields retain the persisted prior snapshot.
+		preLinePeriod = priorRevenue.GetBase().MeteredQuantity
+	}
+
+	clampedCurrent := alpacadecimal.Max(alpacadecimal.Zero, meteredQuantity)
+	clampedPreLinePeriod := alpacadecimal.Max(alpacadecimal.Zero, preLinePeriod)
+
+	return BillingMeteredQuantity{
+		PreLinePeriod: preLinePeriod,
+		LinePeriod:    meteredQuantity.Sub(preLinePeriod),
+		// The invoice retains the signed meter interval, while its billable quantity
+		// reflects the difference between clamped cumulative snapshots.
+		//
+		// Example:
+		// - PreLinePeriod: -5
+		// - MeteredQuantity: 8
+		// - LinePeriod: 8 - (-5) = 13
+		//
+		// BillableUsage will be:
+		// - Quantity: 8 - 0 = 8
+		// - PreLinePeriodQuantity: 0
+		BillableUsage: billingrating.Usage{
+			Quantity:              clampedCurrent.Sub(clampedPreLinePeriod),
+			PreLinePeriodQuantity: clampedPreLinePeriod,
+		},
+	}, nil
+}
+
+// PriorMeteredQuantity returns the cumulative metered quantity persisted for
+// the given prior run, or zero when there is none.
+func (c Charge) PriorMeteredQuantity(priorRunID *CommunicatedUsageID) (alpacadecimal.Decimal, error) {
+	if priorRunID == nil {
+		return alpacadecimal.Zero, nil
+	}
+
+	priorRun, err := c.Realizations.GetByID(priorRunID.ID)
+	if err != nil {
+		return alpacadecimal.Decimal{}, fmt.Errorf("resolve prior realization run %s: %w", priorRunID.ID, err)
+	}
+
+	priorRevenue, err := c.RecognizedRevenueFor(priorRun)
+	if err != nil {
+		return alpacadecimal.Decimal{}, err
+	}
+
+	return priorRevenue.GetBase().MeteredQuantity, nil
+}
+
 // ServicePeriodFor returns the nominal service period of a realization run.
 // A run starts at its referenced predecessor's persisted end, or at the
 // effective intent's service-period start when it has no predecessor.
 func (c Charge) ServicePeriodFor(currentRun RealizationRun) (timeutil.ClosedPeriod, error) {
-	periodTo := meta.NormalizeTimestamp(currentRun.ServicePeriodTo)
-	if currentRun.PriorRunID == nil {
+	currentBase := currentRun.GetBase()
+
+	periodTo := meta.NormalizeTimestamp(currentBase.ServicePeriodTo)
+	if currentBase.PriorCommunicatedUsageID == nil {
 		return timeutil.ClosedPeriod{
 			From: meta.NormalizeTimestamp(c.Intent.GetEffectiveServicePeriod().From),
 			To:   periodTo,
 		}, nil
 	}
 
-	priorRun, err := c.Realizations.GetByID(currentRun.PriorRunID.ID)
+	priorRun, err := c.Realizations.GetByID(currentBase.PriorCommunicatedUsageID.ID)
 	if err != nil {
-		return timeutil.ClosedPeriod{}, fmt.Errorf("resolve prior realization run %s for run %s: %w", currentRun.PriorRunID.ID, currentRun.ID.ID, err)
+		return timeutil.ClosedPeriod{}, fmt.Errorf("resolve prior realization run %s for run %s: %w", currentBase.PriorCommunicatedUsageID.ID, currentBase.ID.ID, err)
 	}
 
-	if priorRun.ID.Namespace != currentRun.ID.Namespace {
-		return timeutil.ClosedPeriod{}, fmt.Errorf("prior realization run %s namespace does not match run %s namespace", priorRun.ID.ID, currentRun.ID.ID)
+	priorBase := priorRun.GetBase()
+
+	if priorBase.ID.Namespace != currentBase.ID.Namespace {
+		return timeutil.ClosedPeriod{}, fmt.Errorf("prior realization run %s namespace does not match run %s namespace", priorBase.ID.ID, currentBase.ID.ID)
 	}
 
-	if priorRun.ID == currentRun.ID {
-		return timeutil.ClosedPeriod{}, fmt.Errorf("prior realization run cannot reference run %s itself", currentRun.ID.ID)
+	if priorBase.ID == currentBase.ID {
+		return timeutil.ClosedPeriod{}, fmt.Errorf("prior realization run cannot reference run %s itself", currentBase.ID.ID)
 	}
 
 	return timeutil.ClosedPeriod{
-		From: meta.NormalizeTimestamp(priorRun.ServicePeriodTo),
+		From: meta.NormalizeTimestamp(priorBase.ServicePeriodTo),
 		To:   periodTo,
 	}, nil
 }
@@ -268,11 +489,13 @@ func (c Charge) BisectRealizationRunsByTimestamp(at time.Time) (before Realizati
 
 	nonVoidedRuns := c.Realizations.WithoutVoidedBillingHistory()
 	slices.SortStableFunc(nonVoidedRuns, func(a RealizationRun, b RealizationRun) int {
-		if comparison := meta.NormalizeTimestamp(a.ServicePeriodTo).Compare(meta.NormalizeTimestamp(b.ServicePeriodTo)); comparison != 0 {
+		aBase, bBase := a.GetBase(), b.GetBase()
+
+		if comparison := meta.NormalizeTimestamp(aBase.ServicePeriodTo).Compare(meta.NormalizeTimestamp(bBase.ServicePeriodTo)); comparison != 0 {
 			return comparison
 		}
 
-		return a.CreatedAt.Compare(b.CreatedAt)
+		return aBase.CreatedAt.Compare(bBase.CreatedAt)
 	})
 
 	for _, run := range nonVoidedRuns {

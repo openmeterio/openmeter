@@ -237,6 +237,9 @@ func (i OnInvoiceUsageAccruedInput) Validate() error {
 type OnCustomCurrencyOverageAccruedInput struct {
 	Charge Charge         `json:"charge"`
 	Run    RealizationRun `json:"run"`
+	// RecognizedRevenue is the run's recognized revenue record. It holds the
+	// invoiced usage whose ledger transaction a correction reverses.
+	RecognizedRevenue RecognizedRevenue `json:"recognizedRevenue"`
 }
 
 func (i OnCustomCurrencyOverageAccruedInput) CustomCurrency() currencies.Currency {
@@ -256,7 +259,7 @@ func (i OnCustomCurrencyOverageAccruedInput) GetCostBasis() (alpacadecimal.Decim
 }
 
 func (i OnCustomCurrencyOverageAccruedInput) GetCustomCurrencyAmountAccrued() alpacadecimal.Decimal {
-	return i.Run.Totals.Total
+	return i.Run.GetBase().Totals.Total
 }
 
 func (i OnCustomCurrencyOverageAccruedInput) Validate() error {
@@ -268,6 +271,10 @@ func (i OnCustomCurrencyOverageAccruedInput) Validate() error {
 
 	if err := i.Run.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("run: %w", err))
+	}
+
+	if err := i.RecognizedRevenue.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("recognized revenue: %w", err))
 	}
 
 	effectiveIntent := i.Charge.Intent.GetEffectiveIntent()

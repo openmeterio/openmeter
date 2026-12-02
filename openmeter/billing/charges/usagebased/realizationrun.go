@@ -50,6 +50,8 @@ func (t RealizationRunType) IsVoidedBillingHistory() bool {
 	return t == RealizationRunTypeInvalidDueToUnsupportedCreditNote
 }
 
+// RealizationRunID identifies a stored run row. The communicated usage and the
+// recognized revenue record kept in that row share it.
 type RealizationRunID models.NamespacedID
 
 func (i RealizationRunID) Validate() error {
@@ -195,7 +197,9 @@ func (r UpdateRealizationRunInput) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-type RealizationRunBase struct {
+// RealizationRunRow is the scalar state of a stored run row. One row holds the
+// state of a communicated usage and of the recognized revenue it reports.
+type RealizationRunRow struct {
 	ID RealizationRunID
 	models.ManagedModel
 
@@ -231,14 +235,14 @@ type RealizationRunBase struct {
 	DetailedLinesIncludeCreditAllocations bool `json:"detailedLinesIncludeCreditAllocations"`
 }
 
-func (r RealizationRunBase) Normalized() RealizationRunBase {
+func (r RealizationRunRow) Normalized() RealizationRunRow {
 	r.StoredAtLT = meta.NormalizeTimestamp(r.StoredAtLT)
 	r.ServicePeriodTo = meta.NormalizeTimestamp(r.ServicePeriodTo)
 
 	return r
 }
 
-func (r RealizationRunBase) Validate() error {
+func (r RealizationRunRow) Validate() error {
 	var errs []error
 
 	if err := r.ID.Validate(); err != nil {
@@ -302,8 +306,11 @@ func (r RealizationRunBase) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-type RealizationRun struct {
-	RealizationRunBase
+// StoredRealizationRun is a run as the storage layer holds it: one row plus its
+// child rows. The domain splits it into a communicated usage and a recognized
+// revenue record, see Records.
+type StoredRealizationRun struct {
+	RealizationRunRow
 
 	// Realizations
 	CreditsAllocated              creditrealization.Realizations `json:"creditsAllocated"`
@@ -313,6 +320,195 @@ type RealizationRun struct {
 	// DetailedLines excludes taxes. Credit-then-invoice runs include credit
 	// allocations, while credits-only runs retain their gross rated details.
 	DetailedLines mo.Option[DetailedLines] `json:"detailedLines,omitzero"`
+}
+
+func (r StoredRealizationRun) Validate() error {
+	var errs []error
+
+	if err := r.RealizationRunRow.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("realization run: %w", err))
+	}
+
+	if err := r.CreditsAllocated.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("credits allocated: %w", err))
+	}
+
+	if err := r.FiatOverageCreditRealizations.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("fiat overage credit realizations: %w", err))
+	}
+
+	if r.InvoiceUsage != nil {
+		if err := r.InvoiceUsage.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("invoice usage: %w", err))
+		}
+	}
+
+	if r.Payment != nil {
+		if err := r.Payment.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("payment: %w", err))
+		}
+	}
+
+	if r.DetailedLines.IsPresent() {
+		if err := r.DetailedLines.OrEmpty().Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("detailed lines: %w", err))
+		}
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+// RealizationRunRecords are the communicated usage and the recognized revenue
+// record that one stored run maps to.
+type RealizationRunRecords struct {
+	Run               RealizationRun
+	RecognizedRevenue RecognizedRevenue
+}
+
+// Records splits the stored run into its communicated usage and recognized
+// revenue record. Both records share the row's ID and lifecycle timestamps, so
+// deleting the row voids both.
+func (r StoredRealizationRun) Records(settlementMode productcatalog.SettlementMode) (RealizationRunRecords, error) {
+	usageID := CommunicatedUsageID(r.ID)
+	revenueID := RecognizedRevenueID(r.ID)
+
+	usageBase := CommunicatedUsageBase{
+		ID:                            usageID,
+		ManagedModel:                  r.ManagedModel,
+		FeatureID:                     r.FeatureID,
+		Type:                          r.Type,
+		InitialType:                   r.InitialType,
+		ServicePeriodTo:               r.ServicePeriodTo,
+		IncludesRecognizedRevenueFrom: []RecognizedRevenueID{revenueID},
+		Totals:                        r.Totals,
+		DetailedLines:                 r.DetailedLines,
+	}
+
+	revenueBase := RecognizedRevenueBase{
+		ID:                  revenueID,
+		ManagedModel:        r.ManagedModel,
+		FeatureID:           r.FeatureID,
+		CreditsAllocated:    r.CreditsAllocated,
+		DetailedLines:       r.DetailedLines,
+		Totals:              r.Totals,
+		ServicePeriodTo:     r.ServicePeriodTo,
+		CommunicatedUsageID: &usageID,
+		StoredAtLT:          r.StoredAtLT,
+		MeteredQuantity:     r.MeteredQuantity,
+	}
+
+	if r.PriorRunID != nil {
+		usageBase.PriorCommunicatedUsageID = lo.ToPtr(CommunicatedUsageID(*r.PriorRunID))
+		revenueBase.PriorRecognizedRevenueID = lo.ToPtr(RecognizedRevenueID(*r.PriorRunID))
+	}
+
+	switch settlementMode {
+	case productcatalog.CreditThenInvoiceSettlementMode:
+		return RealizationRunRecords{
+			Run: NewRealizationRun(CreditThenInvoiceCommunicatedUsage{
+				CommunicatedUsageBase:                 usageBase,
+				LineID:                                r.LineID,
+				InvoiceID:                             r.InvoiceID,
+				Payment:                               r.Payment,
+				NoFiatTransactionRequired:             r.NoFiatTransactionRequired,
+				Immutable:                             r.Immutable,
+				FiatOverageCreditAllocationCompleted:  r.FiatOverageCreditAllocationCompleted,
+				DetailedLinesIncludeCreditAllocations: r.DetailedLinesIncludeCreditAllocations,
+			}),
+			RecognizedRevenue: NewRecognizedRevenue(CreditThenInvoiceRecognizedRevenue{
+				RecognizedRevenueBase:         revenueBase,
+				FiatOverageCreditRealizations: r.FiatOverageCreditRealizations,
+				InvoiceUsage:                  r.InvoiceUsage,
+			}),
+		}, nil
+	case productcatalog.CreditOnlySettlementMode:
+		// A credit-only record has no place for invoice data, so a stored run
+		// carrying any would lose it here.
+		if r.LineID != nil || r.InvoiceID != nil || r.Payment != nil || r.InvoiceUsage != nil || len(r.FiatOverageCreditRealizations) > 0 {
+			return RealizationRunRecords{}, fmt.Errorf("credit only realization run %s cannot hold invoice data", r.ID.ID)
+		}
+
+		return RealizationRunRecords{
+			Run:               NewRealizationRun(CreditOnlyCommunicatedUsage{CommunicatedUsageBase: usageBase}),
+			RecognizedRevenue: NewRecognizedRevenue(CreditOnlyRecognizedRevenue{RecognizedRevenueBase: revenueBase}),
+		}, nil
+	}
+
+	return RealizationRunRecords{}, fmt.Errorf("invalid settlement mode for realization run %s: %s", r.ID.ID, settlementMode)
+}
+
+// NewStoredRealizationRun joins a communicated usage with the recognized
+// revenue records it includes into the stored form of the run.
+//
+// Storage keeps one recognized revenue record per run today. When a run
+// includes several, the latest one supplies the cumulative snapshot
+// (StoredAtLT, MeteredQuantity, invoiced usage), and the credits of all of
+// them are listed oldest first.
+func NewStoredRealizationRun(run RealizationRun, revenues RecognizedRevenues) (StoredRealizationRun, error) {
+	usageBase := run.GetBase()
+
+	latestRevenue, ok := revenues.Latest()
+	if !ok {
+		return StoredRealizationRun{}, fmt.Errorf("realization run %s has no recognized revenue", usageBase.ID.ID)
+	}
+
+	latestRevenueBase := latestRevenue.GetBase()
+
+	stored := StoredRealizationRun{
+		RealizationRunRow: RealizationRunRow{
+			ID:              RealizationRunID(usageBase.ID),
+			ManagedModel:    usageBase.ManagedModel,
+			FeatureID:       usageBase.FeatureID,
+			Type:            usageBase.Type,
+			InitialType:     usageBase.InitialType,
+			StoredAtLT:      latestRevenueBase.StoredAtLT,
+			ServicePeriodTo: usageBase.ServicePeriodTo,
+			MeteredQuantity: latestRevenueBase.MeteredQuantity,
+			Totals:          usageBase.Totals,
+		},
+		CreditsAllocated: revenues.CreditsAllocated(),
+		DetailedLines:    usageBase.DetailedLines,
+	}
+
+	if usageBase.PriorCommunicatedUsageID != nil {
+		stored.PriorRunID = lo.ToPtr(RealizationRunID(*usageBase.PriorCommunicatedUsageID))
+	}
+
+	switch run.SettlementMode() {
+	case productcatalog.CreditThenInvoiceSettlementMode:
+		usage, err := run.AsCreditThenInvoice()
+		if err != nil {
+			return StoredRealizationRun{}, err
+		}
+
+		stored.LineID = usage.LineID
+		stored.InvoiceID = usage.InvoiceID
+		stored.Payment = usage.Payment
+		stored.NoFiatTransactionRequired = usage.NoFiatTransactionRequired
+		stored.Immutable = usage.Immutable
+		stored.FiatOverageCreditAllocationCompleted = usage.FiatOverageCreditAllocationCompleted
+		stored.DetailedLinesIncludeCreditAllocations = usage.DetailedLinesIncludeCreditAllocations
+
+		latestInvoiced, err := latestRevenue.AsCreditThenInvoice()
+		if err != nil {
+			return StoredRealizationRun{}, err
+		}
+
+		stored.InvoiceUsage = latestInvoiced.InvoiceUsage
+
+		stored.FiatOverageCreditRealizations, err = revenues.FiatOverageCreditRealizations()
+		if err != nil {
+			return StoredRealizationRun{}, err
+		}
+	case productcatalog.CreditOnlySettlementMode:
+		// Credits cover a credit-only run in full, so it never needs a fiat
+		// transaction.
+		stored.NoFiatTransactionRequired = true
+	default:
+		return StoredRealizationRun{}, fmt.Errorf("invalid settlement mode for realization run %s: %s", usageBase.ID.ID, run.SettlementMode())
+	}
+
+	return stored, nil
 }
 
 type CommunicatedUsageID models.NamespacedID
@@ -327,52 +523,39 @@ func (i RecognizedRevenueID) Validate() error {
 	return models.NamespacedID(i).Validate()
 }
 
-type RealizationRunV2s []RealizationRunV2
-
-func (r RealizationRunV2s) Validate() error {
-	var errs []error
-	for idx, run := range r {
-		if err := run.Validate(); err != nil {
-			errs = append(errs, fmt.Errorf("communicated usage[%d]: %w", idx, err))
-		}
-	}
-
-	return models.NewNillableGenericValidationError(errors.Join(errs...))
-}
-
-// RealizationRunV2 is the communicated usage: what the charge reported to the
+// RealizationRun is the communicated usage: what the charge reported to the
 // customer up to a service period end. Its variant follows the charge's
 // settlement mode, because only credit-then-invoice charges have an invoice
 // line to report on.
-type RealizationRunV2 struct {
+type RealizationRun struct {
 	t productcatalog.SettlementMode
 
 	creditThenInvoice *CreditThenInvoiceCommunicatedUsage
 	creditOnly        *CreditOnlyCommunicatedUsage
 }
 
-func NewRealizationRunV2[T CreditThenInvoiceCommunicatedUsage | CreditOnlyCommunicatedUsage](usage T) RealizationRunV2 {
+func NewRealizationRun[T CreditThenInvoiceCommunicatedUsage | CreditOnlyCommunicatedUsage](usage T) RealizationRun {
 	switch v := any(usage).(type) {
 	case CreditThenInvoiceCommunicatedUsage:
-		return RealizationRunV2{
+		return RealizationRun{
 			t:                 productcatalog.CreditThenInvoiceSettlementMode,
 			creditThenInvoice: &v,
 		}
 	case CreditOnlyCommunicatedUsage:
-		return RealizationRunV2{
+		return RealizationRun{
 			t:          productcatalog.CreditOnlySettlementMode,
 			creditOnly: &v,
 		}
 	}
 
-	return RealizationRunV2{}
+	return RealizationRun{}
 }
 
-func (r RealizationRunV2) SettlementMode() productcatalog.SettlementMode {
+func (r RealizationRun) SettlementMode() productcatalog.SettlementMode {
 	return r.t
 }
 
-func (r RealizationRunV2) Validate() error {
+func (r RealizationRun) Validate() error {
 	switch r.t {
 	case productcatalog.CreditThenInvoiceSettlementMode:
 		if r.creditThenInvoice == nil {
@@ -391,7 +574,7 @@ func (r RealizationRunV2) Validate() error {
 	return models.NewGenericValidationError(fmt.Errorf("invalid communicated usage settlement mode: %s", r.t))
 }
 
-func (r RealizationRunV2) AsCreditThenInvoice() (CreditThenInvoiceCommunicatedUsage, error) {
+func (r RealizationRun) AsCreditThenInvoice() (CreditThenInvoiceCommunicatedUsage, error) {
 	if r.t != productcatalog.CreditThenInvoiceSettlementMode {
 		return CreditThenInvoiceCommunicatedUsage{}, fmt.Errorf("communicated usage is not a credit then invoice communicated usage")
 	}
@@ -403,7 +586,7 @@ func (r RealizationRunV2) AsCreditThenInvoice() (CreditThenInvoiceCommunicatedUs
 	return *r.creditThenInvoice, nil
 }
 
-func (r RealizationRunV2) AsCreditOnly() (CreditOnlyCommunicatedUsage, error) {
+func (r RealizationRun) AsCreditOnly() (CreditOnlyCommunicatedUsage, error) {
 	if r.t != productcatalog.CreditOnlySettlementMode {
 		return CreditOnlyCommunicatedUsage{}, fmt.Errorf("communicated usage is not a credit only communicated usage")
 	}
@@ -416,20 +599,44 @@ func (r RealizationRunV2) AsCreditOnly() (CreditOnlyCommunicatedUsage, error) {
 }
 
 // GetBase returns the fields every communicated usage has, so rating history
-// and balance code can read a run without knowing its settlement mode.
-func (r RealizationRunV2) GetBase() (CommunicatedUsageBase, error) {
-	switch r.t {
-	case productcatalog.CreditThenInvoiceSettlementMode:
-		usage, err := r.AsCreditThenInvoice()
-
-		return usage.CommunicatedUsageBase, err
-	case productcatalog.CreditOnlySettlementMode:
-		usage, err := r.AsCreditOnly()
-
-		return usage.CommunicatedUsageBase, err
+// and balance code can read a run without knowing its settlement mode. An
+// uninitialized run yields the zero base; Validate reports that case.
+func (r RealizationRun) GetBase() CommunicatedUsageBase {
+	switch {
+	case r.creditThenInvoice != nil:
+		return r.creditThenInvoice.CommunicatedUsageBase
+	case r.creditOnly != nil:
+		return r.creditOnly.CommunicatedUsageBase
 	}
 
-	return CommunicatedUsageBase{}, fmt.Errorf("invalid communicated usage settlement mode: %s", r.t)
+	return CommunicatedUsageBase{}
+}
+
+// WithBase returns the run with its shared fields replaced, keeping the
+// settlement-mode specific ones.
+func (r RealizationRun) WithBase(base CommunicatedUsageBase) RealizationRun {
+	switch {
+	case r.creditThenInvoice != nil:
+		usage := *r.creditThenInvoice
+		usage.CommunicatedUsageBase = base
+
+		return NewRealizationRun(usage)
+	case r.creditOnly != nil:
+		usage := *r.creditOnly
+		usage.CommunicatedUsageBase = base
+
+		return NewRealizationRun(usage)
+	}
+
+	return r
+}
+
+// IsVoidedBillingHistory reports whether this run must be ignored as billing
+// history. Deleted runs were already cleaned up through billing; unsupported
+// credit-note runs are retained for audit even though the invoice line should
+// have been removed once prorating/credit-note support exists.
+func (r RealizationRun) IsVoidedBillingHistory() bool {
+	return r.GetBase().IsVoidedBillingHistory()
 }
 
 type CommunicatedUsageBase struct {
@@ -441,9 +648,13 @@ type CommunicatedUsageBase struct {
 	InitialType RealizationRunType `json:"initialType"`
 
 	// ServicePeriodTo is the end of the service period for the realization run.
-	ServicePeriodTo          time.Time `json:"servicePeriodTo"`
+	ServicePeriodTo time.Time `json:"servicePeriodTo"`
+	// PriorCommunicatedUsageID identifies the preceding non-voided communicated
+	// usage. It is nil for the first one.
 	PriorCommunicatedUsageID *CommunicatedUsageID
 
+	// IncludesRecognizedRevenueFrom lists the recognized revenue records this
+	// communicated usage reports, oldest first.
 	IncludesRecognizedRevenueFrom []RecognizedRevenueID
 
 	// Totals includes credit allocations and excludes taxes.
@@ -487,15 +698,15 @@ func (u CommunicatedUsageBase) Validate() error {
 
 	if u.PriorCommunicatedUsageID != nil {
 		if err := u.PriorCommunicatedUsageID.Validate(); err != nil {
-			errs = append(errs, fmt.Errorf("prior communicated usage id: %w", err))
+			errs = append(errs, fmt.Errorf("prior run id: %w", err))
 		}
 
 		if u.PriorCommunicatedUsageID.Namespace != u.ID.Namespace {
-			errs = append(errs, fmt.Errorf("prior communicated usage namespace must match communicated usage namespace"))
+			errs = append(errs, fmt.Errorf("prior run namespace must match run namespace"))
 		}
 
 		if *u.PriorCommunicatedUsageID == u.ID {
-			errs = append(errs, fmt.Errorf("prior communicated usage id cannot reference the communicated usage itself"))
+			errs = append(errs, fmt.Errorf("prior run id cannot reference the run itself"))
 		}
 	}
 
@@ -523,19 +734,29 @@ func (u CommunicatedUsageBase) Validate() error {
 }
 
 // IsVoidedBillingHistory reports whether this communicated usage must be
-// ignored as billing history: it was either deleted, or kept for audit after
-// an unsupported credit note.
+// ignored as billing history.
 func (u CommunicatedUsageBase) IsVoidedBillingHistory() bool {
-	return u.Type.IsVoidedBillingHistory() || u.DeletedAt != nil
+	// Unsupported-credit-note runs are kept for audit because the invoice line
+	// could not be deleted without prorating/credit-note support, but future
+	// rating and balance calculations must not count them as billing history.
+	if u.Type.IsVoidedBillingHistory() {
+		return true
+	}
+
+	// Deleted realizations were already cleaned up through billing and no
+	// longer represent invoice or ledger history.
+	return u.DeletedAt != nil
 }
 
-// CreditThenInvoiceCommunicatedUsage is the communicated usage of a credit-then-invoice
-// charge. It always belongs to an invoice line.
+// CreditThenInvoiceCommunicatedUsage is the communicated usage of a
+// credit-then-invoice charge. It belongs to an invoice line.
 type CreditThenInvoiceCommunicatedUsage struct {
 	CommunicatedUsageBase
 
-	LineID    string `json:"lineId"`
-	InvoiceID string `json:"invoiceId"`
+	// LineID and InvoiceID are set when the run is created. They stay pointers
+	// because storage clears them if the invoice or line row is removed.
+	LineID    *string `json:"lineId,omitempty"`
+	InvoiceID *string `json:"invoiceId,omitempty"`
 
 	Payment *payment.Invoiced `json:"payment"`
 
@@ -558,12 +779,12 @@ func (u CreditThenInvoiceCommunicatedUsage) Validate() error {
 		errs = append(errs, err)
 	}
 
-	if u.LineID == "" {
-		errs = append(errs, fmt.Errorf("line id must be set"))
+	if u.LineID != nil && *u.LineID == "" {
+		errs = append(errs, fmt.Errorf("line id must be non-empty"))
 	}
 
-	if u.InvoiceID == "" {
-		errs = append(errs, fmt.Errorf("invoice id must be set"))
+	if u.InvoiceID != nil && *u.InvoiceID == "" {
+		errs = append(errs, fmt.Errorf("invoice id must be non-empty"))
 	}
 
 	if u.Payment != nil {
@@ -596,17 +817,115 @@ func (u CreditOnlyCommunicatedUsage) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-type RecognizedRevenues []RecognizedRevenue
+type RealizationRuns []RealizationRun
 
-func (rrs RecognizedRevenues) Validate() error {
+// WithoutVoidedBillingHistory returns runs that still represent effective
+// invoice or ledger history.
+func (r RealizationRuns) WithoutVoidedBillingHistory() RealizationRuns {
+	return lo.Filter(r, func(run RealizationRun, _ int) bool {
+		return !run.IsVoidedBillingHistory()
+	})
+}
+
+// Latest returns the run with the latest service-period end. Ties are
+// resolved by creation time so callers get the newest run for the same realized
+// boundary. Filtering voided history is a caller decision.
+func (r RealizationRuns) Latest() (RealizationRun, bool) {
+	if len(r) == 0 {
+		return RealizationRun{}, false
+	}
+
+	return lo.MaxBy(r, func(run RealizationRun, latest RealizationRun) bool {
+		runBase, latestBase := run.GetBase(), latest.GetBase()
+
+		if c := meta.NormalizeTimestamp(runBase.ServicePeriodTo).Compare(meta.NormalizeTimestamp(latestBase.ServicePeriodTo)); c != 0 {
+			return c > 0
+		}
+
+		return runBase.CreatedAt.After(latestBase.CreatedAt)
+	}), true
+}
+
+// PriorRunIDForNextRun returns the most recently created run that still
+// represents effective billing history. A nil result identifies the first
+// effective run.
+func (r RealizationRuns) PriorRunIDForNextRun() *RealizationRunID {
+	nonVoidedRuns := r.WithoutVoidedBillingHistory()
+	if len(nonVoidedRuns) == 0 {
+		return nil
+	}
+
+	priorRun := lo.MaxBy(nonVoidedRuns, func(run RealizationRun, latest RealizationRun) bool {
+		runBase, latestBase := run.GetBase(), latest.GetBase()
+
+		if c := runBase.CreatedAt.Compare(latestBase.CreatedAt); c != 0 {
+			return c > 0
+		}
+
+		return runBase.ID.ID > latestBase.ID.ID
+	})
+
+	return lo.ToPtr(RealizationRunID(priorRun.GetBase().ID))
+}
+
+func (r RealizationRuns) Validate() error {
 	var errs []error
-	for idx, revenue := range rrs {
-		if err := revenue.Validate(); err != nil {
-			errs = append(errs, fmt.Errorf("recognized revenue[%d]: %w", idx, err))
+	for idx, realizationRun := range r {
+		if err := realizationRun.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("realization run[%d]: %w", idx, err))
 		}
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+// Sum returns the aggregate totals across non-voided billing history.
+func (r RealizationRuns) Sum() totals.Totals {
+	return totals.Sum(lo.Map(r.WithoutVoidedBillingHistory(), func(run RealizationRun, _ int) totals.Totals {
+		return run.GetBase().Totals.Totals
+	})...)
+}
+
+func (r RealizationRuns) GetByID(id string) (RealizationRun, error) {
+	for _, run := range r {
+		if run.GetBase().ID.ID == id {
+			return run, nil
+		}
+	}
+
+	return RealizationRun{}, fmt.Errorf("realization run not found [id=%s]", id)
+}
+
+func (r RealizationRuns) GetByLineID(lineID string) (RealizationRun, error) {
+	run, found := lo.Find(r, func(run RealizationRun) bool {
+		usage, err := run.AsCreditThenInvoice()
+
+		return err == nil && usage.LineID != nil && *usage.LineID == lineID
+	})
+	if found {
+		return run, nil
+	}
+
+	return RealizationRun{}, fmt.Errorf("realization run not found [line_id=%s]", lineID)
+}
+
+func (r RealizationRuns) Without(id CommunicatedUsageID) RealizationRuns {
+	return lo.Filter(r, func(run RealizationRun, _ int) bool {
+		return run.GetBase().ID != id
+	})
+}
+
+func (r *RealizationRuns) SetRealizationRun(updatedRun RealizationRun) error {
+	updatedID := updatedRun.GetBase().ID.ID
+
+	for idx, realizationRun := range *r {
+		if realizationRun.GetBase().ID.ID == updatedID {
+			(*r)[idx] = updatedRun
+			return nil
+		}
+	}
+
+	return fmt.Errorf("realization run not found [id=%s]", updatedID)
 }
 
 // RecognizedRevenue is what was rated and booked up to a service period end.
@@ -685,20 +1004,36 @@ func (r RecognizedRevenue) AsCreditOnly() (CreditOnlyRecognizedRevenue, error) {
 
 // GetBase returns the fields every recognized revenue record has, so rating
 // history and balance code can read a record without knowing its settlement
-// mode.
-func (r RecognizedRevenue) GetBase() (RecognizedRevenueBase, error) {
-	switch r.t {
-	case productcatalog.CreditThenInvoiceSettlementMode:
-		revenue, err := r.AsCreditThenInvoice()
-
-		return revenue.RecognizedRevenueBase, err
-	case productcatalog.CreditOnlySettlementMode:
-		revenue, err := r.AsCreditOnly()
-
-		return revenue.RecognizedRevenueBase, err
+// mode. An uninitialized record yields the zero base; Validate reports that
+// case.
+func (r RecognizedRevenue) GetBase() RecognizedRevenueBase {
+	switch {
+	case r.creditThenInvoice != nil:
+		return r.creditThenInvoice.RecognizedRevenueBase
+	case r.creditOnly != nil:
+		return r.creditOnly.RecognizedRevenueBase
 	}
 
-	return RecognizedRevenueBase{}, fmt.Errorf("invalid recognized revenue settlement mode: %s", r.t)
+	return RecognizedRevenueBase{}
+}
+
+// WithBase returns the record with its shared fields replaced, keeping the
+// settlement-mode specific ones.
+func (r RecognizedRevenue) WithBase(base RecognizedRevenueBase) RecognizedRevenue {
+	switch {
+	case r.creditThenInvoice != nil:
+		revenue := *r.creditThenInvoice
+		revenue.RecognizedRevenueBase = base
+
+		return NewRecognizedRevenue(revenue)
+	case r.creditOnly != nil:
+		revenue := *r.creditOnly
+		revenue.RecognizedRevenueBase = base
+
+		return NewRecognizedRevenue(revenue)
+	}
+
+	return r
 }
 
 type RecognizedRevenueBase struct {
@@ -711,7 +1046,8 @@ type RecognizedRevenueBase struct {
 	// DetailedLines excludes taxes. Credit-then-invoice runs include credit
 	// allocations, while credits-only runs retain their gross rated details.
 	DetailedLines mo.Option[DetailedLines] `json:"detailedLines,omitzero"`
-	Totals        totals.DeltaTotals       `json:"totals"` // maybe ommit (as delta rating needs the detailed liens)
+	// Totals includes credit allocations and excludes taxes.
+	Totals totals.DeltaTotals `json:"totals"`
 
 	ServicePeriodTo          time.Time `json:"servicePeriodTo"`
 	PriorRecognizedRevenueID *RecognizedRevenueID
@@ -790,8 +1126,8 @@ func (r RecognizedRevenueBase) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-// CreditThenInvoiceRecognizedRevenue is the recognized revenue of a credit-then-invoice
-// charge.
+// CreditThenInvoiceRecognizedRevenue is the recognized revenue of a
+// credit-then-invoice charge.
 type CreditThenInvoiceRecognizedRevenue struct {
 	RecognizedRevenueBase
 
@@ -829,220 +1165,90 @@ func (r CreditOnlyRecognizedRevenue) Validate() error {
 	return r.RecognizedRevenueBase.Validate()
 }
 
-func (r RealizationRun) Validate() error {
+type RecognizedRevenues []RecognizedRevenue
+
+func (r RecognizedRevenues) Validate() error {
 	var errs []error
-
-	if err := r.RealizationRunBase.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("realization run: %w", err))
-	}
-
-	if err := r.CreditsAllocated.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("credits allocated: %w", err))
-	}
-
-	if err := r.FiatOverageCreditRealizations.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("fiat overage credit realizations: %w", err))
-	}
-
-	if r.InvoiceUsage != nil {
-		if err := r.InvoiceUsage.Validate(); err != nil {
-			errs = append(errs, fmt.Errorf("invoice usage: %w", err))
-		}
-	}
-
-	if r.Payment != nil {
-		if err := r.Payment.Validate(); err != nil {
-			errs = append(errs, fmt.Errorf("payment: %w", err))
-		}
-	}
-
-	if r.DetailedLines.IsPresent() {
-		if err := r.DetailedLines.OrEmpty().Validate(); err != nil {
-			errs = append(errs, fmt.Errorf("detailed lines: %w", err))
+	for idx, revenue := range r {
+		if err := revenue.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("recognized revenue[%d]: %w", idx, err))
 		}
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-// IsVoidedBillingHistory reports whether this run must be ignored as billing
-// history. Deleted runs were already cleaned up through billing; unsupported
-// credit-note runs are retained for audit even though the invoice line should
-// have been removed once prorating/credit-note support exists.
-func (r RealizationRun) IsVoidedBillingHistory() bool {
-	// Unsupported-credit-note runs are kept for audit because the invoice line
-	// could not be deleted without prorating/credit-note support, but future
-	// rating and balance calculations must not count them as billing history.
-	if r.Type.IsVoidedBillingHistory() {
-		return true
-	}
-
-	// Deleted realizations were already cleaned up through billing and no
-	// longer represent invoice or ledger history.
-	return r.DeletedAt != nil
-}
-
-type RealizationRuns []RealizationRun
-
-func (r RealizationRuns) MapToBillingMeteredQuantity(currentRun RealizationRun) (BillingMeteredQuantity, error) {
-	preLinePeriod := alpacadecimal.Zero
-	if currentRun.PriorRunID != nil {
-		priorRun, err := r.GetByID(currentRun.PriorRunID.ID)
-		if err != nil {
-			return BillingMeteredQuantity{}, fmt.Errorf("resolve prior realization run %s for run %s: %w", currentRun.PriorRunID.ID, currentRun.ID.ID, err)
-		}
-
-		if priorRun.ID.Namespace != currentRun.ID.Namespace {
-			return BillingMeteredQuantity{}, fmt.Errorf("prior realization run %s namespace does not match run %s namespace", priorRun.ID.ID, currentRun.ID.ID)
-		}
-
-		if priorRun.ID == currentRun.ID {
-			return BillingMeteredQuantity{}, fmt.Errorf("prior realization run cannot reference run %s itself", currentRun.ID.ID)
-		}
-
-		// Standard invoice line quantities intentionally use the prior run's
-		// persisted cumulative quantity. That value may have been captured with
-		// an older StoredAtLT than the current run. Period-preserving rating may
-		// still freshly snapshot prior event-time periods with the current
-		// StoredAtLT for correction calculation, but the invoice line's raw
-		// metered fields retain the persisted prior snapshot.
-		preLinePeriod = priorRun.MeteredQuantity
-	}
-
-	clampedCurrent := alpacadecimal.Max(alpacadecimal.Zero, currentRun.MeteredQuantity)
-	clampedPreLinePeriod := alpacadecimal.Max(alpacadecimal.Zero, preLinePeriod)
-
-	return BillingMeteredQuantity{
-		PreLinePeriod: preLinePeriod,
-		LinePeriod:    currentRun.MeteredQuantity.Sub(preLinePeriod),
-		// The invoice retains the signed meter interval, while its billable quantity
-		// reflects the difference between clamped cumulative snapshots.
-		//
-		// Example:
-		// - PreLinePeriod: -5
-		// - MeteredQuantity: 8
-		// - LinePeriod: 8 - (-5) = 13
-		//
-		// BillableUsage will be:
-		// - Quantity: 8 - 0 = 8
-		// - PreLinePeriodQuantity: 0
-		BillableUsage: billingrating.Usage{
-			Quantity:              clampedCurrent.Sub(clampedPreLinePeriod),
-			PreLinePeriodQuantity: clampedPreLinePeriod,
-		},
-	}, nil
-}
-
-func (r RealizationRuns) PriorMeteredQuantity(priorRunID *RealizationRunID) (alpacadecimal.Decimal, error) {
-	if priorRunID == nil {
-		return alpacadecimal.Zero, nil
-	}
-
-	priorRun, err := r.GetByID(priorRunID.ID)
-	if err != nil {
-		return alpacadecimal.Decimal{}, fmt.Errorf("resolve prior realization run %s: %w", priorRunID.ID, err)
-	}
-
-	return priorRun.MeteredQuantity, nil
-}
-
-// WithoutVoidedBillingHistory returns runs that still represent effective
-// invoice or ledger history.
-func (r RealizationRuns) WithoutVoidedBillingHistory() RealizationRuns {
-	return lo.Filter(r, func(run RealizationRun, _ int) bool {
-		return !run.IsVoidedBillingHistory()
-	})
-}
-
-// Latest returns the run with the latest service-period end. Ties are
-// resolved by creation time so callers get the newest run for the same realized
-// boundary. Filtering voided history is a caller decision.
-func (r RealizationRuns) Latest() (RealizationRun, bool) {
+// Latest returns the record with the latest service-period end, which holds
+// the newest cumulative snapshot. Ties are resolved by creation time.
+func (r RecognizedRevenues) Latest() (RecognizedRevenue, bool) {
 	if len(r) == 0 {
-		return RealizationRun{}, false
+		return RecognizedRevenue{}, false
 	}
 
-	return lo.MaxBy(r, func(run RealizationRun, latest RealizationRun) bool {
-		if c := meta.NormalizeTimestamp(run.ServicePeriodTo).Compare(meta.NormalizeTimestamp(latest.ServicePeriodTo)); c != 0 {
+	return lo.MaxBy(r, func(revenue RecognizedRevenue, latest RecognizedRevenue) bool {
+		revenueBase, latestBase := revenue.GetBase(), latest.GetBase()
+
+		if c := meta.NormalizeTimestamp(revenueBase.ServicePeriodTo).Compare(meta.NormalizeTimestamp(latestBase.ServicePeriodTo)); c != 0 {
 			return c > 0
 		}
 
-		return run.CreatedAt.After(latest.CreatedAt)
+		return revenueBase.CreatedAt.After(latestBase.CreatedAt)
 	}), true
 }
 
-// PriorRunIDForNextRun returns the most recently created run that still
-// represents effective billing history. A nil result identifies the first
-// effective run.
-func (r RealizationRuns) PriorRunIDForNextRun() *RealizationRunID {
-	nonVoidedRuns := r.WithoutVoidedBillingHistory()
-	if len(nonVoidedRuns) == 0 {
-		return nil
+// CreditsAllocated returns the charge-currency credit realizations of every
+// record, in record order.
+func (r RecognizedRevenues) CreditsAllocated() creditrealization.Realizations {
+	var out creditrealization.Realizations
+	for _, revenue := range r {
+		out = append(out, revenue.GetBase().CreditsAllocated...)
 	}
 
-	priorRun := lo.MaxBy(nonVoidedRuns, func(run RealizationRun, latest RealizationRun) bool {
-		if c := run.CreatedAt.Compare(latest.CreatedAt); c != 0 {
-			return c > 0
-		}
-
-		return run.ID.ID > latest.ID.ID
-	})
-
-	return lo.ToPtr(priorRun.ID)
+	return out
 }
 
-func (r RealizationRuns) Validate() error {
-	var errs []error
-	for idx, realizationRun := range r {
-		if err := realizationRun.Validate(); err != nil {
-			errs = append(errs, fmt.Errorf("realization run[%d]: %w", idx, err))
+// FiatOverageCreditRealizations returns the settlement-fiat credit
+// realizations of every record, in record order. Only credit-then-invoice
+// records have them.
+func (r RecognizedRevenues) FiatOverageCreditRealizations() (creditrealization.Realizations, error) {
+	var out creditrealization.Realizations
+	for _, revenue := range r {
+		invoiced, err := revenue.AsCreditThenInvoice()
+		if err != nil {
+			return nil, err
 		}
+
+		out = append(out, invoiced.FiatOverageCreditRealizations...)
 	}
 
-	return models.NewNillableGenericValidationError(errors.Join(errs...))
+	return out, nil
 }
 
-// Sum returns the aggregate totals across non-voided billing history.
-func (r RealizationRuns) Sum() totals.Totals {
-	return totals.Sum(lo.Map(r.WithoutVoidedBillingHistory(), func(run RealizationRun, _ int) totals.Totals {
-		return run.Totals.Totals
-	})...)
-}
-
-func (r RealizationRuns) GetByID(id string) (RealizationRun, error) {
-	for _, run := range r {
-		if run.ID.ID == id {
-			return run, nil
+func (r RecognizedRevenues) GetByID(id string) (RecognizedRevenue, error) {
+	for _, revenue := range r {
+		if revenue.GetBase().ID.ID == id {
+			return revenue, nil
 		}
 	}
 
-	return RealizationRun{}, fmt.Errorf("realization run not found [id=%s]", id)
+	return RecognizedRevenue{}, fmt.Errorf("recognized revenue not found [id=%s]", id)
 }
 
-func (r RealizationRuns) GetByLineID(lineID string) (RealizationRun, error) {
-	run, found := lo.Find(r, func(run RealizationRun) bool {
-		return run.LineID != nil && *run.LineID == lineID
-	})
-	if found {
-		return run, nil
-	}
-
-	return RealizationRun{}, fmt.Errorf("realization run not found [line_id=%s]", lineID)
-}
-
-func (r RealizationRuns) Without(id RealizationRunID) RealizationRuns {
-	return lo.Filter(r, func(run RealizationRun, _ int) bool {
-		return run.ID != id
+func (r RecognizedRevenues) Without(id RecognizedRevenueID) RecognizedRevenues {
+	return lo.Filter(r, func(revenue RecognizedRevenue, _ int) bool {
+		return revenue.GetBase().ID != id
 	})
 }
 
-func (r *RealizationRuns) SetRealizationRun(updatedRun RealizationRun) error {
-	for idx, realizationRun := range *r {
-		if realizationRun.ID.ID == updatedRun.ID.ID {
-			(*r)[idx] = updatedRun
+func (r *RecognizedRevenues) SetRecognizedRevenue(updatedRevenue RecognizedRevenue) error {
+	updatedID := updatedRevenue.GetBase().ID.ID
+
+	for idx, revenue := range *r {
+		if revenue.GetBase().ID.ID == updatedID {
+			(*r)[idx] = updatedRevenue
 			return nil
 		}
 	}
 
-	return fmt.Errorf("realization run not found [id=%s]", updatedRun.ID.ID)
+	return fmt.Errorf("recognized revenue not found [id=%s]", updatedID)
 }
