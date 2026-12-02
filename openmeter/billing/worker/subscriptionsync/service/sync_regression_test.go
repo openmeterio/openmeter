@@ -2,6 +2,7 @@ package service
 
 import (
 	"maps"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/plan"
 	productcatalogsubscription "github.com/openmeterio/openmeter/openmeter/productcatalog/subscription"
 	"github.com/openmeterio/openmeter/openmeter/subscription"
+	"github.com/openmeterio/openmeter/openmeter/subscription/patch"
 	subscriptionrepo "github.com/openmeterio/openmeter/openmeter/subscription/repo"
 	subscriptionworkflow "github.com/openmeterio/openmeter/openmeter/subscription/workflow"
 	"github.com/openmeterio/openmeter/pkg/clock"
@@ -805,4 +807,167 @@ func (s *CreditThenInvoiceTestSuite) TestChargeReplacementRejectsPaidFlatFeeWith
 		s.Require().Len(allInvoices.Items, 1)
 		s.Equal(invoiceID.ID, allInvoices.Items[0].ID)
 	})
+}
+
+type sameSecondPriceChangeRegressionInput struct {
+	syncBetweenEdits bool
+}
+
+// Production regression: sync provisioned the charges of a newly added fee, the price
+// changed 534ms later, and every following sync failed trying to shrink the first charge
+// to a zero-length period.
+func (s *CreditThenInvoiceTestSuite) TestFlatFeePriceChangeInTheSecondItWasAddedAfterSync() {
+	s.testFlatFeePriceChangeInTheSecondItWasAdded(sameSecondPriceChangeRegressionInput{syncBetweenEdits: true})
+}
+
+// Without a sync between the two edits nothing failed, but the superseded price got a
+// zero-length charge that billed its full, unprorated amount.
+func (s *CreditThenInvoiceTestSuite) TestFlatFeePriceChangeInTheSecondItWasAddedBeforeSync() {
+	s.testFlatFeePriceChangeInTheSecondItWasAdded(sameSecondPriceChangeRegressionInput{})
+}
+
+// A flat fee is added to a running subscription and its price is changed inside the same
+// second. Billing periods only have second precision, so the first version of the fee has
+// a zero-length service period.
+func (s *CreditThenInvoiceTestSuite) testFlatFeePriceChangeInTheSecondItWasAdded(input sameSecondPriceChangeRegressionInput) {
+	ctx := s.T().Context()
+	start := s.mustParseTime("2024-01-01T00:00:00Z")
+	clock.FreezeTime(start)
+	defer clock.UnFreeze()
+
+	const phaseKey = "service"
+	const itemKey = "seats"
+	billingCadence := datetime.MustParseDuration(s.T(), "P1M")
+
+	// given: a subscription whose seats fee was added mid-second, with or without its charges provisioned.
+	view := s.createSubscriptionFromPlan(plan.CreatePlanInput{
+		NamespacedModel: models.NamespacedModel{Namespace: s.Namespace},
+		Plan: productcatalog.Plan{
+			PlanMeta: productcatalog.PlanMeta{
+				Name:           "Seats",
+				Key:            "seats",
+				Version:        1,
+				Currency:       currencies.NewCurrencyReference(currencyx.Code(currency.USD)),
+				SettlementMode: productcatalog.CreditThenInvoiceSettlementMode,
+				BillingCadence: billingCadence,
+				ProRatingConfig: productcatalog.ProRatingConfig{
+					Enabled: true,
+					Mode:    productcatalog.ProRatingModeProratePrices,
+				},
+			},
+			Phases: []productcatalog.Phase{{
+				PhaseMeta: s.phaseMeta(phaseKey, ""),
+				RateCards: productcatalog.RateCards{
+					&productcatalog.FlatFeeRateCard{
+						RateCardMeta: productcatalog.RateCardMeta{
+							Key:  "base-fee",
+							Name: "base-fee",
+							Price: productcatalog.NewPriceFrom(productcatalog.FlatPrice{
+								Amount:      alpacadecimal.NewFromInt(10),
+								PaymentTerm: productcatalog.InArrearsPaymentTerm,
+							}),
+						},
+						BillingCadence: &billingCadence,
+					},
+				},
+			}},
+		},
+	})
+	subscriptionID := view.Subscription.NamespacedID
+
+	addedAt := start.Add(116*time.Second + 413*time.Millisecond)
+	clock.FreezeTime(addedAt)
+
+	_, err := s.SubscriptionWorkflowService.EditRunning(ctx, subscriptionID, []subscription.Patch{
+		subscriptionAddItem{
+			PhaseKey:       phaseKey,
+			ItemKey:        itemKey,
+			BillingCadence: &billingCadence,
+			Price: productcatalog.NewPriceFrom(productcatalog.FlatPrice{
+				Amount:      alpacadecimal.NewFromInt(100),
+				PaymentTerm: productcatalog.InArrearsPaymentTerm,
+			}),
+		}.AsPatch(),
+	}, s.timingImmediate())
+	s.Require().NoError(err)
+
+	if input.syncBetweenEdits {
+		s.Require().NoError(s.Service.SyncByID(ctx, subscriptionID, clock.Now()))
+	}
+
+	// when: the price changes before the second is over and the subscription is synced.
+	clock.FreezeTime(addedAt.Add(534 * time.Millisecond))
+
+	_, err = s.SubscriptionWorkflowService.EditRunning(ctx, subscriptionID, []subscription.Patch{
+		patch.PatchRemoveItem{
+			PhaseKey: phaseKey,
+			ItemKey:  itemKey,
+		},
+		subscriptionAddItem{
+			PhaseKey:       phaseKey,
+			ItemKey:        itemKey,
+			BillingCadence: &billingCadence,
+			Price: productcatalog.NewPriceFrom(productcatalog.FlatPrice{
+				Amount:      alpacadecimal.NewFromInt(200),
+				PaymentTerm: productcatalog.InArrearsPaymentTerm,
+			}),
+		}.AsPatch(),
+	}, s.timingImmediate())
+	s.Require().NoError(err)
+
+	err = s.Service.SyncByID(ctx, subscriptionID, clock.Now())
+
+	// then: sync succeeds and only the new price is left to bill.
+	s.Require().NoError(err)
+
+	liveCharges, err := s.Charges.ListCharges(ctx, charges.ListChargesInput{
+		Page:           pagination.Page{PageNumber: 1, PageSize: 20},
+		Namespace:      s.Namespace,
+		SubscriptionID: filter.NewULIDIn(subscriptionID.ID),
+	})
+	s.Require().NoError(err)
+
+	type seatsCharge struct {
+		Amount        float64
+		ServicePeriod timeutil.ClosedPeriod
+	}
+
+	seatsReferencePrefix := strings.Join([]string{subscriptionID.ID, phaseKey, itemKey, ""}, "/")
+	liveSeatsCharges := map[string]seatsCharge{}
+
+	for _, charge := range liveCharges.Items {
+		flatFee, err := charge.AsFlatFeeCharge()
+		s.Require().NoError(err)
+
+		intent := flatFee.Intent.GetBaseIntent()
+
+		versionAndPeriod, isSeats := strings.CutPrefix(lo.FromPtr(intent.UniqueReferenceID), seatsReferencePrefix)
+		if !isSeats {
+			continue
+		}
+
+		liveSeatsCharges[versionAndPeriod] = seatsCharge{
+			Amount:        intent.AmountBeforeProration.InexactFloat64(),
+			ServicePeriod: intent.ServicePeriod,
+		}
+	}
+
+	// The 100 price was in effect for no whole second, so none of its charges may survive.
+	secondPeriodStart := start.AddDate(0, 1, 0)
+	s.Equal(map[string]seatsCharge{
+		"v[1]/period[0]": {
+			Amount: 200,
+			ServicePeriod: timeutil.ClosedPeriod{
+				From: addedAt.Truncate(time.Second),
+				To:   secondPeriodStart,
+			},
+		},
+		"v[1]/period[1]": {
+			Amount: 200,
+			ServicePeriod: timeutil.ClosedPeriod{
+				From: secondPeriodStart,
+				To:   start.AddDate(0, 2, 0),
+			},
+		},
+	}, liveSeatsCharges)
 }
