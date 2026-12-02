@@ -325,10 +325,6 @@ func (a *adapter) updateGatheringLines(ctx context.Context, lines billing.Gather
 					sql.ResolveWithNewValues(),
 					sql.ResolveWith(func(u *sql.UpdateSet) {
 						u.SetIgnore(billinginvoiceline.FieldCreatedAt)
-
-						// tax_config is frozen legacy data: keep it out of the conflict
-						// update so an upsert never changes or clears the stored JSON.
-						u.SetIgnore(billinginvoiceline.FieldTaxConfig)
 					})).
 				UpdateChildUniqueReferenceID().
 				UpdateTaxCodeID().

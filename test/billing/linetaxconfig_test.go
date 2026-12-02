@@ -188,7 +188,8 @@ func (s *LineTaxConfigTestSuite) TestNewLinesAreCreatedWithoutTaxConfig() {
 // TestStoredTaxConfigKeptOnLinePastDraftUpsert checks that a legacy tax_config stays as it is when
 // the line is re-upserted for a reason unrelated to tax (here an invoicing app merging line
 // external IDs on the draft -> issuing transition), even if it no longer matches what the current
-// Tax Code would render.
+// Tax Code would render. Nothing sets tax_config on insert anymore, so the conflict update leaves
+// the column alone without naming it, which is what lets a later release drop it.
 func (s *LineTaxConfigTestSuite) TestStoredTaxConfigKeptOnLinePastDraftUpsert() {
 	ctx := s.T().Context()
 	namespace := s.GetUniqueNamespace("ns-line-tax-legacy-kept-on-upsert")
