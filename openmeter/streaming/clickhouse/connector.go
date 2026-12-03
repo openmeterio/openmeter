@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -128,19 +127,6 @@ func (c *Connector) ListEventsV2(ctx context.Context, params streaming.ListEvent
 	}
 
 	return events, nil
-}
-
-func (c *Connector) HasMeterEvents(ctx context.Context, namespace string, m meterpkg.Meter, params streaming.QueryParams) (bool, error) {
-	// QueryMeter reads raw events. Counting rows with the same filters works even
-	// for a SUM meter whose positive and negative usage cancels out.
-	m.Aggregation = meterpkg.MeterAggregationCount
-	m.ValueProperty = nil
-	rows, err := c.QueryMeter(ctx, namespace, m, params)
-	if err != nil {
-		return false, err
-	}
-
-	return slices.ContainsFunc(rows, func(row meterpkg.MeterQueryRow) bool { return row.Value > 0 }), nil
 }
 
 func (c *Connector) QueryMeter(ctx context.Context, namespace string, meter meterpkg.Meter, params streaming.QueryParams) ([]meterpkg.MeterQueryRow, error) {

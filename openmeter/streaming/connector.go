@@ -45,9 +45,6 @@ type Connector interface {
 	ListSubjects(ctx context.Context, params ListSubjectsParams) ([]string, error)
 	// ListGroupByValues lists the group by values that have events in the database
 	ListGroupByValues(ctx context.Context, params ListGroupByValuesParams) ([]string, error)
-	// HasMeterEvents reports whether any source event matches the meter and query filters.
-	// A zero SUM can include positive and negative events that cancel out.
-	HasMeterEvents(ctx context.Context, namespace string, meter meter.Meter, params QueryParams) (bool, error)
 	QueryMeter(ctx context.Context, namespace string, meter meter.Meter, params QueryParams) ([]meter.MeterQueryRow, error)
 	BatchInsert(ctx context.Context, events []RawEvent) error
 	ValidateJSONPath(ctx context.Context, jsonPath string) (bool, error)
