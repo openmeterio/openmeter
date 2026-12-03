@@ -1,4 +1,4 @@
-// Package checkpoint verifies whether previously read ledger entries can be reused.
+// Package checkpoint exposes booking counts and times from the ledger's append-only history.
 package checkpoint
 
 import (
@@ -11,7 +11,7 @@ import (
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
-// Reader checks saved balances against the append-only posting history.
+// Reader supplies the entry counts a caller can compare with a saved balance.
 type Reader interface {
 	// CountAccountEntries includes postings at all booking times, even future ones.
 	CountAccountEntries(ctx context.Context, scope AccountEntryScope) (int, error)

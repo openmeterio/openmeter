@@ -11,7 +11,6 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/ledger"
 	ledgeraccount "github.com/openmeterio/openmeter/openmeter/ledger/account"
 	ledgerbreakage "github.com/openmeterio/openmeter/openmeter/ledger/breakage"
-	"github.com/openmeterio/openmeter/openmeter/ledger/checkpoint"
 	"github.com/openmeterio/openmeter/openmeter/ledger/creditvoid"
 	"github.com/openmeterio/openmeter/openmeter/ledger/customerbalance"
 	"github.com/openmeterio/openmeter/openmeter/ledger/fbo"
@@ -30,7 +29,6 @@ func NewCustomerBalanceService(
 	meter metric.Meter,
 	historicalLedger ledger.Ledger,
 	balanceQuerier ledger.BalanceQuerier,
-	checkpointReader checkpoint.Reader,
 	accountResolver ledger.AccountResolver,
 	accountService ledgeraccount.Service,
 	billingRegistry BillingRegistry,
@@ -71,7 +69,6 @@ func NewCustomerBalanceService(
 		Currencies:        currencyService,
 		Ledger:            historicalLedger,
 		BalanceQuerier:    balanceQuerier,
-		CheckpointReader:  checkpointReader,
 		Breakage:          breakageService,
 		CreditVoid:        creditVoidService,
 	})

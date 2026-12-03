@@ -274,7 +274,6 @@ func setup(t *testing.T, config setupConfig) testDeps {
 			Currencies:        stack.CurrencyService,
 			Ledger:            ledgerDeps.HistoricalLedger,
 			BalanceQuerier:    ledgerDeps.HistoricalLedger,
-			CheckpointReader:  ledgerDeps.CheckpointReader,
 			Breakage:          breakageService,
 			CreditVoid:        creditVoidService,
 		})

@@ -20,11 +20,9 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
 	ledgerbreakage "github.com/openmeterio/openmeter/openmeter/ledger/breakage"
-	"github.com/openmeterio/openmeter/openmeter/ledger/checkpoint"
 	"github.com/openmeterio/openmeter/openmeter/ledger/creditvoid"
 	"github.com/openmeterio/openmeter/openmeter/ledger/fbo"
 	"github.com/openmeterio/openmeter/pkg/clock"
-	"github.com/openmeterio/openmeter/pkg/cmpx"
 	"github.com/openmeterio/openmeter/pkg/currencyx"
 	"github.com/openmeterio/openmeter/pkg/filter"
 	"github.com/openmeterio/openmeter/pkg/models"
@@ -33,6 +31,7 @@ import (
 
 type Service interface {
 	GetBalance(ctx context.Context, input GetBalanceServiceInput) (Balance, error)
+	CalculateBalanceFromLedger(ctx context.Context, input CalculateBalanceFromLedgerInput) (Balance, error)
 	GetBookedBalance(ctx context.Context, input GetBalanceServiceInput) (alpacadecimal.Decimal, error)
 	ListCreditTransactions(ctx context.Context, input ListCreditTransactionsInput) (ListCreditTransactionsResult, error)
 	GetBalanceCurrencies(ctx context.Context, input GetBalanceCurrenciesInput) ([]currencies.CurrencyReference, error)
@@ -83,7 +82,6 @@ type service struct {
 	Currencies        currencyLister
 	Ledger            ledger.Ledger
 	BalanceQuerier    ledger.BalanceQuerier
-	CheckpointReader  checkpoint.Reader
 	Breakage          ledgerbreakage.Service
 	CreditVoid        creditvoid.Service
 
@@ -100,7 +98,6 @@ type Config struct {
 	Currencies        currencyLister
 	Ledger            ledger.Ledger
 	BalanceQuerier    ledger.BalanceQuerier
-	CheckpointReader  checkpoint.Reader
 	Breakage          ledgerbreakage.Service
 	CreditVoid        creditvoid.Service
 }
@@ -211,14 +208,16 @@ func (i GetBalanceCurrenciesInput) pendingGrantAsOf() time.Time {
 	return clock.Now()
 }
 
-func (i GetBalanceServiceInput) bookedRoute() ledger.RouteFilter {
+// BookedRoute selects FBO credit for the requested currency and feature scope.
+func (i GetBalanceServiceInput) BookedRoute() ledger.RouteFilter {
 	route := i.featureRoute()
 	route.Currency = i.Currency.Clone()
 
 	return route
 }
 
-func (i GetBalanceServiceInput) advanceRoute() ledger.RouteFilter {
+// AdvanceRoute selects receivables without a cost basis in the same scope.
+func (i GetBalanceServiceInput) AdvanceRoute() ledger.RouteFilter {
 	route := i.featureRoute()
 	route.Currency = i.Currency.Clone()
 	route.CostBasis = mo.Some[*alpacadecimal.Decimal](nil)
@@ -261,10 +260,6 @@ func (c Config) Validate() error {
 		errs = append(errs, errors.New("balance querier is required"))
 	}
 
-	if c.CheckpointReader == nil {
-		errs = append(errs, errors.New("checkpoint reader is required"))
-	}
-
 	return errors.Join(errs...)
 }
 
@@ -291,7 +286,6 @@ func New(config Config) (*service, error) {
 		Currencies:        config.Currencies,
 		Ledger:            config.Ledger,
 		BalanceQuerier:    config.BalanceQuerier,
-		CheckpointReader:  config.CheckpointReader,
 		Breakage:          breakageService,
 		CreditVoid:        creditVoidService,
 		balanceCalculator: chargeLiveBalanceCalculator{},
@@ -313,77 +307,45 @@ func (s *service) GetBalance(ctx context.Context, input GetBalanceServiceInput) 
 		return nil, fmt.Errorf("get customer accounts: %w", err)
 	}
 
-	projection, err := s.getBalanceSources(ctx, input, accounts, query)
+	buckets, err := s.FBO.GetSpendableBalanceBuckets(ctx, fbo.SpendableBalanceBucketQuery{
+		Namespace: input.CustomerID.Namespace,
+		Filters: ledger.Filters{
+			AccountID: lo.ToPtr(accounts.FBOAccount.ID().ID),
+			Route:     input.BookedRoute(),
+			AsOf:      query.AsOf,
+		},
+	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("get spendable balance: %w", err)
 	}
 
-	return s.applyChargeBalances(ctx, input, projection)
-}
-
-type ledgerProjection struct {
-	bookedFBO, spendableFBO, advance alpacadecimal.Decimal
-	sources                          []liveBalanceSource
-}
-
-func (s *service) applyChargeBalances(ctx context.Context, input GetBalanceServiceInput, journal ledgerProjection) (Balance, error) {
-	result := balance{
-		booked:    journal.bookedFBO.Add(journal.advance),
-		spendable: journal.spendableFBO.Add(journal.advance),
-	}
-	live := alpacadecimal.Zero
-	// Open-charge state is only available as a current projection. Historical
-	// queries return zero instead of mixing current impacts with a past ledger
-	// balance that never represented one coherent point in time.
-	if input.BalanceQuery.AsOf == nil {
-		impacts, err := s.getChargeLiveBalanceImpacts(ctx, input.CustomerID, input.Currency, normalizeFeatureFilter(input.FeatureFilter))
-		if err != nil {
-			return nil, fmt.Errorf("get charge live balance impacts: %w", err)
-		}
-
-		// Apply unbooked usage against credit that collection could still consume.
-		live = s.balanceCalculator.CalculateLiveBalanceFromSources(result.spendable, journal.sources, impacts)
-	}
-
-	pending, err := s.getPendingGrantAmount(ctx, input.CustomerID, input.Currency, normalizeFeatureFilter(input.FeatureFilter), input.pendingGrantAsOf())
+	advance, err := s.BalanceQuerier.GetAccountBalance(ctx, accounts.ReceivableAccount, input.AdvanceRoute(), query)
 	if err != nil {
-		return nil, fmt.Errorf("get pending grant amount: %w", err)
+		return nil, fmt.Errorf("get advance balance: %w", err)
 	}
 
-	result.live = live
-	result.pending = pending
-
-	return result, nil
-}
-
-type liveBalanceSource struct {
-	route  ledger.Route
-	amount alpacadecimal.Decimal
-	cursor string
-}
-
-var _ cmpx.Comparable[liveBalanceSource] = liveBalanceSource{}
-
-// Compare keeps the source walk aligned with collection order. This matters for
-// live balance because source amounts are consumed in-memory as impacts are
-// applied, so a shared unrestricted source exhausted by one impact must not be
-// counted again for a later impact.
-func (s liveBalanceSource) Compare(other liveBalanceSource) int {
-	if c := cmp.Compare(lo.FromPtrOr(s.route.CreditPriority, ledger.DefaultCustomerFBOPriority), lo.FromPtrOr(other.route.CreditPriority, ledger.DefaultCustomerFBOPriority)); c != 0 {
-		return c
+	bookedFBO, err := s.BalanceQuerier.GetAccountBalance(ctx, accounts.FBOAccount, input.BookedRoute(), query)
+	if err != nil {
+		return nil, fmt.Errorf("get booked balance: %w", err)
 	}
 
-	leftRestricted := !s.route.Filters.IsEmpty()
-	rightRestricted := !other.route.Filters.IsEmpty()
-	if leftRestricted != rightRestricted {
-		if leftRestricted {
-			return -1
-		}
-
-		return 1
+	sources := make([]SpendableSource, 0, len(buckets))
+	for _, bucket := range buckets {
+		route := bucket.Address.Route().Route()
+		sources = append(sources, SpendableSource{
+			SubAccountID:   bucket.Address.SubAccountID(),
+			Filters:        route.Filters,
+			CreditPriority: route.CreditPriority,
+			Amount:         bucket.SettledAmount,
+		})
 	}
 
-	return cmp.Compare(s.cursor, other.cursor)
+	return s.calculateBalanceFromLedger(ctx, CalculateBalanceFromLedgerInput{
+		GetBalanceServiceInput: input,
+		BookedFBO:              bookedFBO,
+		Advance:                advance,
+		SpendableSources:       sources,
+	})
 }
 
 func (s *service) GetBookedBalance(ctx context.Context, input GetBalanceServiceInput) (alpacadecimal.Decimal, error) {
@@ -402,67 +364,17 @@ func (s *service) getBookedBalance(ctx context.Context, input GetBalanceServiceI
 		return alpacadecimal.Zero, fmt.Errorf("get customer accounts: %w", err)
 	}
 
-	bookedBalance, err := s.BalanceQuerier.GetAccountBalance(ctx, customerAccounts.FBOAccount, input.bookedRoute(), query)
+	bookedBalance, err := s.BalanceQuerier.GetAccountBalance(ctx, customerAccounts.FBOAccount, input.BookedRoute(), query)
 	if err != nil {
 		return alpacadecimal.Zero, fmt.Errorf("get booked balance: %w", err)
 	}
 
-	advanceBalance, err := s.BalanceQuerier.GetAccountBalance(ctx, customerAccounts.ReceivableAccount, input.advanceRoute(), query)
+	advanceBalance, err := s.BalanceQuerier.GetAccountBalance(ctx, customerAccounts.ReceivableAccount, input.AdvanceRoute(), query)
 	if err != nil {
 		return alpacadecimal.Zero, fmt.Errorf("get advance balance: %w", err)
 	}
 
 	return bookedBalance.Add(advanceBalance), nil
-}
-
-// Read spendable credit once, then use the same amounts for the live projection.
-// Advance debt is still a journal balance and can make the total negative.
-func (s *service) getSpendableSources(ctx context.Context, input GetBalanceServiceInput, accountID string, asOf *time.Time) (alpacadecimal.Decimal, []liveBalanceSource, error) {
-	buckets, err := s.FBO.GetSpendableBalanceBuckets(ctx, fbo.SpendableBalanceBucketQuery{
-		Namespace: input.CustomerID.Namespace,
-		Filters: ledger.Filters{
-			AccountID: &accountID,
-			Route:     input.bookedRoute(),
-			AsOf:      asOf,
-		},
-	})
-	if err != nil {
-		return alpacadecimal.Zero, nil, fmt.Errorf("get spendable balance: %w", err)
-	}
-
-	credit := alpacadecimal.Zero
-	sources := make([]liveBalanceSource, 0, len(buckets))
-	for _, bucket := range buckets {
-		credit = credit.Add(bucket.SettledAmount)
-		sources = append(sources, liveBalanceSource{
-			route:  bucket.Address.Route().Route(),
-			amount: bucket.SettledAmount,
-			cursor: bucket.Address.SubAccountID(),
-		})
-	}
-
-	slices.SortStableFunc(sources, cmpx.Compare[liveBalanceSource])
-
-	return credit, sources, nil
-}
-
-func (s *service) getBalanceSources(ctx context.Context, input GetBalanceServiceInput, customerAccounts ledger.CustomerAccounts, query ledger.BalanceQuery) (ledgerProjection, error) {
-	credit, sources, err := s.getSpendableSources(ctx, input, customerAccounts.FBOAccount.ID().ID, query.AsOf)
-	if err != nil {
-		return ledgerProjection{}, err
-	}
-
-	advanceBalance, err := s.BalanceQuerier.GetAccountBalance(ctx, customerAccounts.ReceivableAccount, input.advanceRoute(), query)
-	if err != nil {
-		return ledgerProjection{}, fmt.Errorf("get advance balance: %w", err)
-	}
-
-	bookedBalance, err := s.BalanceQuerier.GetAccountBalance(ctx, customerAccounts.FBOAccount, input.bookedRoute(), query)
-	if err != nil {
-		return ledgerProjection{}, fmt.Errorf("get booked balance: %w", err)
-	}
-
-	return ledgerProjection{bookedFBO: bookedBalance, spendableFBO: credit, advance: advanceBalance, sources: sources}, nil
 }
 
 func (s *service) GetBalanceCurrencies(ctx context.Context, input GetBalanceCurrenciesInput) ([]currencies.CurrencyReference, error) {
