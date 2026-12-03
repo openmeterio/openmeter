@@ -451,7 +451,8 @@ func (a appOperations) updateInvoice(ctx context.Context, invoice billing.Standa
 				// Exclude line from the remove list as it is updated
 				delete(stripeLinesToRemove, stripeLine.ID)
 
-				result.AddLineDiscountExternalID(discount.ID, line.ExternalIDs.Invoicing)
+				// The discount has its own Stripe line item, separate from the item of its line
+				result.AddLineDiscountExternalID(discount.ID, stripeLine.ID)
 
 				stripeLinesUpdate = append(stripeLinesUpdate, getDiscountStripeUpdateInvoiceItemParams(calculator, line, discount, stripeLine))
 			} else {
