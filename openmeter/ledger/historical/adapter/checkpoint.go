@@ -7,23 +7,10 @@ import (
 
 	"github.com/samber/mo"
 
-	"github.com/openmeterio/openmeter/openmeter/ent/db/ledgerentry"
-	"github.com/openmeterio/openmeter/openmeter/ent/db/ledgersubaccount"
-	"github.com/openmeterio/openmeter/openmeter/ent/db/predicate"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
 	"github.com/openmeterio/openmeter/openmeter/ledger/checkpoint"
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
 )
-
-func accountEntries(scope checkpoint.AccountEntryScope) []predicate.LedgerEntry {
-	return []predicate.LedgerEntry{
-		ledgerentry.Namespace(scope.Namespace),
-		ledgerentry.HasSubAccountWith(
-			ledgersubaccount.Namespace(scope.Namespace),
-			ledgersubaccount.AccountIDIn(scope.AccountIDs...),
-		),
-	}
-}
 
 func (r *repo) GetAccountBookingCoverage(ctx context.Context, input checkpoint.AccountBookingCoverageInput) (checkpoint.AccountBookingCoverage, error) {
 	if err := input.Validate(); err != nil {
@@ -31,7 +18,11 @@ func (r *repo) GetAccountBookingCoverage(ctx context.Context, input checkpoint.A
 	}
 
 	return entutils.TransactingRepo(ctx, r, func(ctx context.Context, tx *repo) (checkpoint.AccountBookingCoverage, error) {
-		query, args := accountBookingCoverageQuery{input: input}.SQL()
+		query, args, err := (accountBookingCoverageQuery{input: input}).SQL()
+		if err != nil {
+			return checkpoint.AccountBookingCoverage{}, err
+		}
+
 		rows, err := tx.db.QueryContext(ctx, query, args...)
 		if err != nil {
 			return checkpoint.AccountBookingCoverage{}, fmt.Errorf("query booking coverage: %w", err)
@@ -39,8 +30,7 @@ func (r *repo) GetAccountBookingCoverage(ctx context.Context, input checkpoint.A
 		defer rows.Close()
 
 		result := checkpoint.AccountBookingCoverage{EffectiveEarlier: make([]int, len(input.Earlier))}
-		var next sql.NullTime
-		dest := []any{&next, &result.EffectiveAtAsOf}
+		dest := []any{&result.EffectiveAtAsOf}
 		for i := range result.EffectiveEarlier {
 			dest = append(dest, &result.EffectiveEarlier[i])
 		}
@@ -55,10 +45,6 @@ func (r *repo) GetAccountBookingCoverage(ctx context.Context, input checkpoint.A
 
 		if err := rows.Scan(dest...); err != nil {
 			return checkpoint.AccountBookingCoverage{}, err
-		}
-
-		if next.Valid {
-			result.NextBooking = &next.Time
 		}
 
 		return result, rows.Err()

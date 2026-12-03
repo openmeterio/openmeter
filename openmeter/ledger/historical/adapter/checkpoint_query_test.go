@@ -14,23 +14,23 @@ import (
 func TestAccountBookingCoverageQuery(t *testing.T) {
 	at := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
 	earlier := at.Add(-time.Hour)
-	query, args := (accountBookingCoverageQuery{input: checkpoint.AccountBookingCoverageInput{
-		AccountEntryScope: checkpoint.AccountEntryScope{Namespace: "ns", AccountIDs: []string{"fbo", "receivable"}},
-		AsOf:              at, Earlier: []time.Time{earlier},
+	query, args, err := (accountBookingCoverageQuery{input: checkpoint.AccountBookingCoverageInput{
+		AccountID: models.NamespacedID{Namespace: "ns", ID: "fbo"},
+		AsOf:      at,
+		Earlier:   []time.Time{earlier},
 	}}).SQL()
+	require.NoError(t, err)
 
 	expected := `
-SELECT MIN("tx"."booked_at") FILTER (WHERE "tx"."booked_at" > $1),
-       COUNT(*) FILTER (WHERE "tx"."booked_at" <= $2),
-       COUNT(*) FILTER (WHERE "tx"."booked_at" <= $3)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE "tx"."booked_at" <= $1)
 FROM "ledger_entries"
 JOIN "ledger_transactions" AS "tx" ON "ledger_entries"."transaction_id" = "tx"."id"
-WHERE "ledger_entries"."namespace" = $4 AND EXISTS
+WHERE ("tx"."booked_at" <= $2 AND "ledger_entries"."namespace" = $3) AND EXISTS
 (SELECT "ledger_sub_accounts"."id" FROM "ledger_sub_accounts"
  WHERE ("ledger_entries"."sub_account_id" = "ledger_sub_accounts"."id"
- AND "ledger_sub_accounts"."namespace" = $5) AND "ledger_sub_accounts"."account_id" IN ($6, $7))`
+ AND "ledger_sub_accounts"."account_id" = $4) AND "ledger_sub_accounts"."namespace" = $5)`
 	require.Equal(t, strings.Join(strings.Fields(expected), " "), query)
-	require.Equal(t, []any{at, at, earlier, "ns", "ns", "fbo", "receivable"}, args)
+	require.Equal(t, []any{earlier, at, "ns", "fbo", "ns"}, args)
 }
 
 func TestFutureBookingsSQLTemplate(t *testing.T) {

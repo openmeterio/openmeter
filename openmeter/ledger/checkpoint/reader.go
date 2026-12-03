@@ -22,49 +22,26 @@ type Reader interface {
 	ListFutureBookings(ctx context.Context, input FutureBookingsInput) (map[ledger.SourceKey]FutureBookings, error)
 }
 
-// AccountEntryScope selects every entry on the accounts behind a saved balance.
-type AccountEntryScope struct {
-	Namespace  string
-	AccountIDs []string
-}
-
-func (s AccountEntryScope) Validate() error {
-	var errs []error
-	if s.Namespace == "" {
-		errs = append(errs, errors.New("namespace is required"))
-	}
-
-	if len(s.AccountIDs) == 0 {
-		errs = append(errs, errors.New("account IDs are required"))
-	}
-
-	for _, id := range s.AccountIDs {
-		if id == "" {
-			errs = append(errs, errors.New("account ID must not be empty"))
-		}
-	}
-
-	return models.NewNillableGenericValidationError(errors.Join(errs...))
-}
-
-// AccountBookingCoverage describes entries on the selected accounts.
+// AccountBookingCoverage counts entries on the selected account and route.
 type AccountBookingCoverage struct {
 	EffectiveAtAsOf int
 	// EffectiveEarlier[i] counts entries with BookedAt <= Earlier[i].
 	EffectiveEarlier []int
-	// NextBooking is the earliest BookedAt after AsOf, or nil if all entries are effective.
-	NextBooking *time.Time
 }
 
 type AccountBookingCoverageInput struct {
-	AccountEntryScope
-	AsOf    time.Time
-	Earlier []time.Time
+	AccountID models.NamespacedID
+	Route     ledger.RouteFilter
+	AsOf      time.Time
+	Earlier   []time.Time
 }
 
 func (i AccountBookingCoverageInput) Validate() error {
 	var errs []error
-	errs = append(errs, i.AccountEntryScope.Validate())
+	if err := i.AccountID.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("account ID: %w", err))
+	}
+
 	if i.AsOf.IsZero() {
 		errs = append(errs, errors.New("as of is required"))
 	}
@@ -82,7 +59,7 @@ func (i AccountBookingCoverageInput) Validate() error {
 // from spending. Before Next, an unchanged count proves no booking joined the schedule.
 type FutureBookings struct {
 	Count int
-	Next  *time.Time
+	Next  time.Time
 }
 
 type FutureBookingsInput struct {

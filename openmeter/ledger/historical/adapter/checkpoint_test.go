@@ -10,6 +10,7 @@ import (
 
 	"github.com/openmeterio/openmeter/openmeter/currencies"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
+	ledgeraccount "github.com/openmeterio/openmeter/openmeter/ledger/account"
 	"github.com/openmeterio/openmeter/openmeter/ledger/checkpoint"
 	ledgerhistorical "github.com/openmeterio/openmeter/openmeter/ledger/historical"
 	transactionstestutils "github.com/openmeterio/openmeter/openmeter/ledger/transactions/testutils"
@@ -52,11 +53,12 @@ func TestRepoCheckpointReads(t *testing.T) {
 	book(next, 5, nil)
 	book(last, -25, &sourceID)
 
-	scope := checkpoint.AccountEntryScope{Namespace: namespace, AccountIDs: []string{fbo.AccountID}}
+	accountID := models.NamespacedID{Namespace: namespace, ID: fbo.AccountID}
 	input := checkpoint.AccountBookingCoverageInput{
-		AccountEntryScope: scope,
-		AsOf:              asOf,
-		Earlier:           []time.Time{opening, opening.Add(-time.Hour)},
+		AccountID: accountID,
+		Route:     ledger.RouteFilter{Currency: route.Currency},
+		AsOf:      asOf,
+		Earlier:   []time.Time{opening, opening.Add(-time.Hour)},
 	}
 	before, err := env.repo.GetAccountBookingCoverage(ctx, input)
 	require.NoError(t, err)
@@ -73,18 +75,42 @@ func TestRepoCheckpointReads(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, 4, coverage.EffectiveAtAsOf)
 		require.Equal(t, []int{3, 1}, coverage.EffectiveEarlier)
-		require.NotNil(t, coverage.NextBooking)
-		require.Equal(t, next, coverage.NextBooking.UTC())
 
-		coverage, err = env.repo.GetAccountBookingCoverage(t.Context(), checkpoint.AccountBookingCoverageInput{AccountEntryScope: scope, AsOf: last})
+		coverage, err = env.repo.GetAccountBookingCoverage(t.Context(), checkpoint.AccountBookingCoverageInput{
+			AccountID: accountID,
+			Route:     input.Route,
+			AsOf:      last,
+		})
 		require.NoError(t, err)
 		require.Equal(t, 7, coverage.EffectiveAtAsOf)
-		require.Nil(t, coverage.NextBooking)
+	})
+
+	t.Run("a posting in another currency leaves the USD opening valid", func(t *testing.T) {
+		eur := ledger.Route{Currency: currencies.NewCurrencyReference(currencyx.Code("EUR"))}
+		eurFBO, err := env.accountRepo.EnsureSubAccount(t.Context(), ledgeraccount.CreateSubAccountInput{
+			Namespace: namespace,
+			AccountID: accountID.ID,
+			Route:     eur,
+		})
+		require.NoError(t, err)
+		eurWash := env.createSubAccountOfType(t, namespace, ledger.AccountTypeWash, eur)
+		amount := alpacadecimal.NewFromInt(10)
+		_, err = env.repo.BookTransaction(t.Context(), models.NamespacedID{Namespace: namespace, ID: group.ID},
+			mustSetUpHistoricalTransactionInput(t, opening, []*transactionstestutils.AnyEntryInput{
+				provenanceEntryInput(t, eurFBO, amount, nil, nil),
+				provenanceEntryInput(t, eurWash, amount.Neg(), nil, nil),
+			}))
+		require.NoError(t, err)
+
+		coverage, err := env.repo.GetAccountBookingCoverage(t.Context(), input)
+		require.NoError(t, err)
+		require.Equal(t, 4, coverage.EffectiveAtAsOf)
+		require.Equal(t, []int{3, 1}, coverage.EffectiveEarlier)
 	})
 
 	perSource := ledger.BalanceBucketQuery{
 		Namespace: namespace,
-		Filters:   ledger.Filters{AccountID: &fbo.AccountID, AsOf: &asOf},
+		Filters:   ledger.Filters{AccountID: &fbo.AccountID, Route: input.Route, AsOf: &asOf},
 		GroupBy:   []string{ledger.BalanceBucketGroupBySourceChargeID},
 	}
 	t.Run("movements exclude the opening and include the cutoff", func(t *testing.T) {
@@ -99,16 +125,15 @@ func TestRepoCheckpointReads(t *testing.T) {
 	named := ledger.SourceKey{SubAccountID: fbo.ID, SourceChargeID: mo.Some(sourceID)}
 	t.Run("future bookings include both sides of a net-zero movement", func(t *testing.T) {
 		bookings, err := env.repo.ListFutureBookings(t.Context(), checkpoint.FutureBookingsInput{
-			AccountID: models.NamespacedID{Namespace: namespace, ID: fbo.AccountID},
+			AccountID: accountID,
+			Route:     input.Route,
 			AsOf:      asOf,
 		})
 		require.NoError(t, err)
 		require.Len(t, bookings, 2)
 		require.Equal(t, 2, bookings[unsourced].Count)
-		require.NotNil(t, bookings[unsourced].Next)
 		require.Equal(t, next, bookings[unsourced].Next.UTC())
 		require.Equal(t, 1, bookings[named].Count)
-		require.NotNil(t, bookings[named].Next)
 		require.Equal(t, last, bookings[named].Next.UTC())
 	})
 
