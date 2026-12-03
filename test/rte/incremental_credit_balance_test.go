@@ -71,7 +71,11 @@ func (s *RTEIntegrationSuite) TestIncrementalCreditBalanceAcrossReplicas() {
 	checkBalance(first, 100)
 	require.Equal(t, map[string]int64{"checkpoint_miss": 1}, creditCalculationMethods(t, metrics))
 
-	// When a second instance refreshes the same key, it resumes from the first instance's checkpoint.
+	// A backdated EUR posting touches the same accounts. A second replica can
+	// still use the USD checkpoint because no USD postings changed.
+	euros := creditbalance.Key{CustomerID: key.CustomerID, Currency: currencies.NewCurrencyReference("EUR")}
+	s.postFundedCredits(ctx, euros, at.Add(-2*time.Minute), 20)
+
 	clock.FreezeTime(at.Add(time.Minute))
 	defer clock.UnFreeze()
 	second := s.newCreditTestReplica(pipeline.publisher, meter, true)
@@ -108,14 +112,17 @@ func (s *RTEIntegrationSuite) newCreditTestReplica(publisher eventbus.Publisher,
 	t := s.T()
 	t.Helper()
 	logger := testutils.NewDiscardLogger(t)
-	engine, err := common.NewRTEService(s.DBClient, s.CustomerBalanceSvc, s.Entitlements, logger,
+	cfg := config.RTEConfiguration{
+		IncrementalCalculations: useCheckpoints,
+		CalculationTimeout:      30 * time.Second,
+	}
+	incremental := common.NewRTEIncrementalCreditConfig(cfg, s.DBClient, s.LedgerResolver, s.BalanceQuerier,
+		common.NewLedgerHistoricalRepo(s.DBClient), s.FBOService, s.CustomerBalanceSvc)
+	engine, err := common.NewRTEService(s.DBClient, s.CustomerBalanceSvc, incremental, s.Entitlements, logger,
 		config.CreditsConfiguration{Enabled: true}, publisher, meter)
 	require.NoError(t, err)
 
-	demand, err := common.NewRTEDemandService(s.DBClient, engine, logger, meter, config.RTEConfiguration{
-		IncrementalCalculations: useCheckpoints,
-		CalculationTimeout:      30 * time.Second,
-	})
+	demand, err := common.NewRTEDemandService(s.DBClient, engine, logger, meter, cfg)
 	require.NoError(t, err)
 
 	return creditTestReplica{engine: engine, demand: demand}

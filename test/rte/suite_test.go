@@ -29,6 +29,7 @@ func (s *RTEIntegrationSuite) newRTE() rte.Service {
 	engine, err := common.NewRTEService(
 		s.DBClient,
 		s.CustomerBalanceSvc,
+		nil,
 		s.Entitlements,
 		testutils.NewDiscardLogger(s.T()),
 		config.CreditsConfiguration{Enabled: true},

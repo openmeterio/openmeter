@@ -15,7 +15,10 @@ import (
 
 	"github.com/openmeterio/openmeter/app/config"
 	"github.com/openmeterio/openmeter/openmeter/ent/db"
+	"github.com/openmeterio/openmeter/openmeter/ledger"
 	"github.com/openmeterio/openmeter/openmeter/ledger/customerbalance"
+	"github.com/openmeterio/openmeter/openmeter/ledger/fbo"
+	"github.com/openmeterio/openmeter/openmeter/ledger/historical"
 	"github.com/openmeterio/openmeter/openmeter/registry"
 	"github.com/openmeterio/openmeter/openmeter/rte"
 	rteadapter "github.com/openmeterio/openmeter/openmeter/rte/adapter"
@@ -34,6 +37,7 @@ import (
 )
 
 var RTE = wire.NewSet(
+	NewRTEIncrementalCreditConfig,
 	NewRTEService,
 	NewRTEDemandService,
 	RTEProvisionTopics,
@@ -43,7 +47,39 @@ var RTE = wire.NewSet(
 	RTEGroup,
 )
 
-func NewRTEService(client *db.Client, source customerbalance.Service, entitlements *registry.Entitlement, logger *slog.Logger, credits config.CreditsConfiguration, publisher eventbus.Publisher, meter metric.Meter) (rte.Service, error) {
+func NewRTEIncrementalCreditConfig(
+	conf config.RTEConfiguration,
+	client *db.Client,
+	accounts ledger.AccountResolver,
+	balances ledger.BalanceQuerier,
+	bookings historical.Repo,
+	fboService fbo.Service,
+	projector customerbalance.Service,
+) *creditcalculator.IncrementalConfig {
+	if !conf.IncrementalCalculations {
+		return nil
+	}
+
+	return &creditcalculator.IncrementalConfig{
+		Accounts:  accounts,
+		Balances:  balances,
+		Bookings:  bookings,
+		FBO:       fboService,
+		Snapshot:  rteadapter.NewLedgerSnapshotReader(client),
+		Projector: projector,
+	}
+}
+
+func NewRTEService(
+	client *db.Client,
+	source customerbalance.Service,
+	incremental *creditcalculator.IncrementalConfig,
+	entitlements *registry.Entitlement,
+	logger *slog.Logger,
+	credits config.CreditsConfiguration,
+	publisher eventbus.Publisher,
+	meter metric.Meter,
+) (rte.Service, error) {
 	if !credits.Enabled {
 		return nil, errors.New("RTE requires credits.enabled")
 	}
@@ -53,7 +89,7 @@ func NewRTEService(client *db.Client, source customerbalance.Service, entitlemen
 		return nil, err
 	}
 
-	creditCalculator, err := creditcalculator.New(creditcalculator.Config{Source: source, Logger: logger})
+	creditCalculator, err := creditcalculator.New(creditcalculator.Config{Source: source, Logger: logger, Incremental: incremental})
 	if err != nil {
 		return nil, err
 	}

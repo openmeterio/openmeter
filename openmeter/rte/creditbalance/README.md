@@ -26,8 +26,7 @@ advance debt and the difference between amounts.
 
 ## Incremental credit calculations
 
-On a demand refresh, the worker gives the customer balance service the saved journal
-openings for this key. Each opening records booked credit and future drawdown by funding source.
-The service verifies the opening against the ledger, refreshes expired or changed source
-schedules, and applies current charges and usage. It can also return a new opening
-for the worker to save. See [how the ledger verifies and advances an opening](../../ledger/customerbalance/README.md#reusing-a-journal-opening).
+On a demand refresh, the RTE credit calculator can resume from a saved booked balance and
+check the future drawdown for each funding source independently. It sends the verified amounts
+to the customer balance service, which applies current usage, charges and pending grants.
+See [how RTE verifies and advances a checkpoint](../service/checkpoints.md#what-a-credit-checkpoint-saves).
