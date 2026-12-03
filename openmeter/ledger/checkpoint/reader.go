@@ -13,9 +13,6 @@ import (
 
 // Reader supplies the entry counts a caller can compare with a saved balance.
 type Reader interface {
-	// CountAccountEntries includes postings at all booking times, even future ones.
-	CountAccountEntries(ctx context.Context, scope AccountEntryScope) (int, error)
-
 	// GetAccountBookingCoverage counts entries booked on or before each
 	// requested time. A count higher than the checkpoint recorded at that
 	// time means a later write added an entry to that checkpoint's history.
