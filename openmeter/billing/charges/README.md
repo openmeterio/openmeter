@@ -496,8 +496,10 @@ The usage-based rating algorithms have narrower contracts in
 [`periodpreserving`](usagebased/service/rating/periodpreserving/README.md), and
 [`subtract`](usagebased/service/rating/subtract/README.md).
 
-The planned split of realization runs into communicated usage and recognized
-revenue, with its open questions, is tracked in
+A usage-based charge keeps each realization run as two records: the
+communicated usage (`Realizations`) and the recognized revenue it reports
+(`RevenueRecognitions`). One stored run row holds both. The remaining steps and
+open questions are tracked in
 [Periodic Revenue Recognition](periodic-revenue-recognition.md).
 
 ## Currency identity

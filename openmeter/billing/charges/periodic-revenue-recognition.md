@@ -7,7 +7,7 @@ source for current behavior.
 
 Split what a usage-based realization run does today into two records:
 
-- **Communicated usage** (`RealizationRunV2`): what was sent to the customer on
+- **Communicated usage** (`RealizationRun`): what was sent to the customer on
   an invoice, with its line, payment, and invoice lifecycle state.
 - **Recognized revenue** (`RecognizedRevenue`): what was rated and booked for a
   period, relative to the previous recognized revenue record.
@@ -23,13 +23,13 @@ Agreed rules for the full restructure:
 
 ## Step one
 
-Move `Charge` to the `ChargeV2` shape without losing data or behavior. Nothing
-else changes yet, so `RevenueRecognitions` can temporarily mean something
-narrower than the rules above.
+Move `Charge` to the new shape without losing data or behavior. Nothing else
+changes yet, so `RevenueRecognitions` can temporarily mean something narrower
+than the rules above.
 
-Every legacy run splits into one communicated usage and one recognized revenue
-record with the same `ServicePeriodTo`. The points below must be settled for
-that split to be lossless.
+This step is done in code: the usage-based `Charge` holds `Realizations`
+(communicated usages) and `RevenueRecognitions`, and every stored run maps to
+one of each with the same `ServicePeriodTo`. Behavior is unchanged.
 
 Both records are union types tagged by the charge's settlement mode. The
 credit-then-invoice variants hold the invoice line, payment, issuance state,
@@ -64,9 +64,9 @@ the shared fields, and a credit-only communicated usage is always a
   the recognized revenue lines. Does the flag move, or exist on both?
 - **`StoredAtLT` and `MeteredQuantity`** exist only on recognized revenue. The
   invoice line's collection-period end, its metered quantity, and the API
-  realization quantity read them from the run today. The pair link makes them
-  reachable, but nothing enforces yet that every communicated usage has a
-  recognized revenue record ending at the same `ServicePeriodTo`.
+  realization quantity read them through the pair link. Reading fails when a
+  communicated usage has no recognized revenue record, but nothing enforces yet
+  that the record ends at the same `ServicePeriodTo`.
 - **`InvoiceUsage`** sits on recognized revenue, but it is booked once per
   invoice line at issuance and checked against the line total. Does it stay
   there in step one?
@@ -75,20 +75,23 @@ the shared fields, and a credit-only communicated usage is always a
   are allocated once at invoice finalization against the gross fiat amount and
   are excluded from earnings recognition. Should both live on the communicated
   usage?
-- **Mutable window.** A run is created at invoice creation and re-rated in
-  place at collection completion. In step one, is the recognized revenue
-  record updated in place together with its communicated usage?
-- **Cancel paths.** Line deletion, shrink, extending a mutable final run, and
-  credit-only override changes correct the credits and soft-delete the run. In
-  step one, is the recognized revenue record soft-deleted with it?
-- **Line and invoice IDs** are required on a credit-then-invoice communicated
-  usage, but the run columns are nullable and set to null when the invoice or
-  line row is deleted. Can a stored run have lost them? If so, they become
-  nullable again.
-- **`CorrectsRunID`** on detailed lines references a legacy run. It is expected
+- **Line and invoice IDs** are nullable on a credit-then-invoice communicated
+  usage for now, because the run columns are nullable and set to null when the
+  invoice or line row is deleted. Can a stored run have lost them? If not, they
+  can become required.
+- **`CorrectsRunID`** on detailed lines references a stored run. It is expected
   to become the communicated usage ID.
-- **Customer balance** sums `CreditsAllocated` over non-voided runs. It has to
-  read recognized revenue records instead.
+
+Answered by the code for step one:
+
+- **Mutable window.** A run is re-rated in place at collection completion. Its
+  recognized revenue record is updated together with it, because both live in
+  one stored row.
+- **Cancel paths.** Line deletion, shrink, extending a mutable final run, and
+  credit-only override changes correct the credits and soft-delete the run.
+  The recognized revenue record is soft-deleted with it.
+- **Customer balance** sums the credits of the recognized revenue records of
+  non-voided runs.
 
 ### To be double checked
 
@@ -131,7 +134,7 @@ Records:
   the latest one holds the cumulative snapshot and receives new credits and
   accruals, and the credits of all of them are summed. Storage cannot hold
   more than one, and writing a row back keeps only that one.
-- **`ChargeV2`-style validation is light.** `Charge.Validate` checks the
+- **Charge validation is light.** `Charge.Validate` checks the
   settlement mode of each record but not the record itself, as before.
 - **The customer balance cannot report a broken pair lazily.** Building an
   `Impact` now fails when a run has no recognized revenue.
@@ -148,6 +151,13 @@ Tests:
 - **One fixture changed its settlement mode.** The adapter's immutable-flag
   test used a credit-only charge. Only a credit-then-invoice run can be
   immutable now, so that test creates a credit-then-invoice charge.
+- **One fixture gained run IDs.** The customer balance test for voided history
+  built runs without IDs. Each run now has its own ID, so it joins its own
+  recognized revenue record. Amounts and the expected result are unchanged.
+- **Handler-input assertions read the charge's records.** Tests that assert
+  inside a ledger handler callback read the quantity and credits through
+  `input.Charge.RecognizedRevenueFor(input.Run)`, because most handler inputs
+  carry only the communicated usage.
 - **Other adapter fixtures keep `partial_invoice` runs on credit-only
   charges.** They pass because nothing validates those records; the
   credit-only rule would reject them.

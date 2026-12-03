@@ -1558,6 +1558,7 @@ func (s *UsageBasedChargesTestSuite) runUsageBasedCustomCurrencyCreditThenInvoic
 					collectedRunUsage, err = charge.GetCurrentRealizationRun()
 					s.Require().NoError(err)
 				}
+
 				collectedRun := usagebasedtestutils.StoredRun(s.T(), charge, collectedRunUsage)
 
 				s.Equal(realizationVariant.expectedRunType, collectedRun.Type)
