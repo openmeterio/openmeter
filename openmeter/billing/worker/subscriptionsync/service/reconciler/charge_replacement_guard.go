@@ -57,11 +57,13 @@ func (s *Service) ensureChargeCanBeReplaced(ctx context.Context, existing persis
 		}
 
 		invoiceIDs = lo.FilterMap(usageBased.Realizations, func(run usagebased.RealizationRun, _ int) (string, bool) {
-			if run.InvoiceID == nil {
+			// Only credit-then-invoice runs are invoiced.
+			usage, err := run.AsCreditThenInvoice()
+			if err != nil || usage.InvoiceID == nil {
 				return "", false
 			}
 
-			return *run.InvoiceID, true
+			return *usage.InvoiceID, true
 		})
 	default:
 		return fmt.Errorf("unsupported charge item type: %s", existing.Type())

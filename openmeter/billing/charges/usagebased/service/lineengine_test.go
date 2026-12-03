@@ -353,8 +353,8 @@ func TestGateInvoiceAssignmentReconcilesFeatureMeterReadiness(t *testing.T) {
 	blockedCharge := newUsageBasedBillabilityCharge("namespace", "blocked-charge", "blocked-feature")
 	blockedCharge.ValidationIssues = billing.ValidationIssues{unrelatedIssue}
 	blockedCharge.State.CurrentRealizationRunID = lo.ToPtr("current-run")
-	blockedCharge.Realizations = usagebased.RealizationRuns{{
-		RealizationRunBase: usagebased.RealizationRunBase{
+	blockedRunRecords := creditThenInvoiceRecordsForTest(t, usagebased.StoredRealizationRun{
+		RealizationRunRow: usagebased.RealizationRunRow{
 			ID: usagebased.RealizationRunID{
 				Namespace: "namespace",
 				ID:        "current-run",
@@ -362,7 +362,9 @@ func TestGateInvoiceAssignmentReconcilesFeatureMeterReadiness(t *testing.T) {
 			InvoiceID: lo.ToPtr("current-invoice"),
 			LineID:    lo.ToPtr("current-line"),
 		},
-	}}
+	})
+	blockedCharge.Realizations = usagebased.RealizationRuns{blockedRunRecords.Run}
+	blockedCharge.RevenueRecognitions = usagebased.RecognizedRevenues{blockedRunRecords.RecognizedRevenue}
 	readyCharge := newUsageBasedBillabilityCharge("namespace", "ready-charge", "ready-feature")
 	readyCharge.ValidationIssues = billing.ValidationIssues{unrelatedIssue, staleFeatureIssue, staleLineEngineIssue}
 	adapter := &usageBasedBillabilityAdapter{charges: []usagebased.Charge{blockedCharge, readyCharge}}
@@ -704,8 +706,8 @@ func TestValidateCustomCurrencyInvoiceLineDeleteAllowsDraftInvoice(t *testing.T)
 		To:   time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC),
 	}
 	line := newUsageBasedStandardLineForTest(servicePeriod)
-	run := usagebased.RealizationRun{
-		RealizationRunBase: usagebased.RealizationRunBase{
+	run := creditThenInvoiceRecordsForTest(t, usagebased.StoredRealizationRun{
+		RealizationRunRow: usagebased.RealizationRunRow{
 			ID: usagebased.RealizationRunID{
 				Namespace: line.Namespace,
 				ID:        "run-id",
@@ -713,7 +715,7 @@ func TestValidateCustomCurrencyInvoiceLineDeleteAllowsDraftInvoice(t *testing.T)
 			LineID:    lo.ToPtr(line.ID),
 			InvoiceID: lo.ToPtr(line.InvoiceID),
 		},
-	}
+	}).Run
 	invoice := &billing.StandardInvoice{
 		StandardInvoiceBase: billing.StandardInvoiceBase{
 			Namespace: line.Namespace,

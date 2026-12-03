@@ -352,10 +352,10 @@ func (s *stateMachine) getCurrentRunSnapshotAfter() (time.Time, error) {
 		return time.Time{}, fmt.Errorf("no realization run in progress [charge_id=%s]", s.Charge.ID)
 	}
 
-	currentRun, err := s.Charge.Realizations.GetByID(*s.Charge.State.CurrentRealizationRunID)
+	currentRecords, err := s.Charge.GetCurrentRealizationRunRecords()
 	if err != nil {
 		return time.Time{}, fmt.Errorf("get current realization run: %w", err)
 	}
 
-	return meta.NormalizeTimestamp(currentRun.StoredAtLT.Add(usagebased.InternalCollectionPeriod)), nil
+	return meta.NormalizeTimestamp(currentRecords.RecognizedRevenue.GetBase().StoredAtLT.Add(usagebased.InternalCollectionPeriod)), nil
 }

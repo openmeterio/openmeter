@@ -478,35 +478,48 @@ func convertUsageBasedRealizationsToAPI(realizations []billingcharges.CustomerCh
 		}
 
 		run := resolved.Run
+		runBase := run.GetBase()
 
-		realizationType, err := convertUsageBasedRealizationTypeToAPI(run.Type, resolved.Voided)
-		if err != nil {
-			return nil, fmt.Errorf("realization run %s: %w", run.ID.ID, err)
+		// Only credit-then-invoice runs belong to an invoice line; a credit-only
+		// run has no line, invoice, or payment.
+		var invoicedRun usagebased.CreditThenInvoiceCommunicatedUsage
+		if run.SettlementMode() == productcatalog.CreditThenInvoiceSettlementMode {
+			var err error
+
+			invoicedRun, err = run.AsCreditThenInvoice()
+			if err != nil {
+				return nil, fmt.Errorf("realization run %s: %w", runBase.ID.ID, err)
+			}
 		}
 
-		invoice, err := convertRealizationInvoiceToAPI(run.InvoiceID, resolved.Invoice)
+		realizationType, err := convertUsageBasedRealizationTypeToAPI(runBase.Type, resolved.Voided)
 		if err != nil {
-			return nil, fmt.Errorf("realization run %s: %w", run.ID.ID, err)
+			return nil, fmt.Errorf("realization run %s: %w", runBase.ID.ID, err)
 		}
 
-		detailedLines, err := convertUsageBasedDetailedLinesToAPI(run.DetailedLines)
+		invoice, err := convertRealizationInvoiceToAPI(invoicedRun.InvoiceID, resolved.Invoice)
 		if err != nil {
-			return nil, fmt.Errorf("realization run %s: %w", run.ID.ID, err)
+			return nil, fmt.Errorf("realization run %s: %w", runBase.ID.ID, err)
+		}
+
+		detailedLines, err := convertUsageBasedDetailedLinesToAPI(runBase.DetailedLines)
+		if err != nil {
+			return nil, fmt.Errorf("realization run %s: %w", runBase.ID.ID, err)
 		}
 
 		realization := apiv3models.BillingChargeRealization{
 			DetailedLines: detailedLines,
-			Id:            lo.ToPtr(run.ID.ID),
+			Id:            lo.ToPtr(runBase.ID.ID),
 			Invoice:       invoice,
-			LineId:        run.LineID,
-			Payment:       convertRealizationPaymentToAPI(run.Payment),
+			LineId:        invoicedRun.LineID,
+			Payment:       convertRealizationPaymentToAPI(invoicedRun.Payment),
 			ServicePeriod: ConvertClosedPeriodToAPI(resolved.ServicePeriod),
 			Type:          realizationType,
 			Usage:         usage,
 		}
 
 		if expands.Has(meta.ExpandRealizationTotals) {
-			realization.Totals = lo.ToPtr(ToAPIBillingTotals(run.Totals.Totals))
+			realization.Totals = lo.ToPtr(ToAPIBillingTotals(runBase.Totals.Totals))
 		}
 
 		out = append(out, realization)

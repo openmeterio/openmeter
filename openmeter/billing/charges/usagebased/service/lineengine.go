@@ -344,7 +344,7 @@ func (e *LineEngine) BuildStandardLinesForGatheringPreview(ctx context.Context, 
 		}
 
 		if err := populateStandardLineFromRun(stdLine, populateStandardLineFromRunInput{
-			Charge: charge,
+			Charge: previewResult.Charge,
 			Run:    previewResult.Run,
 			Stage:  standardLinePopulationStageGatheringPreview,
 		}); err != nil {
@@ -939,8 +939,13 @@ func validateCustomCurrencyInvoiceLineDelete(
 		return fmt.Errorf("usage based line[%s]: getting standard invoice: %w", line.GetID(), err)
 	}
 
-	if run.LineID == nil || *run.LineID != line.GetID() || run.InvoiceID == nil || *run.InvoiceID != standardInvoice.ID {
-		return fmt.Errorf("custom-currency usage based line[%s] does not match realization run[%s]: %w", line.GetID(), run.ID.ID, billing.ErrCannotUpdateChargeManagedLine)
+	usage, err := run.AsCreditThenInvoice()
+	if err != nil {
+		return fmt.Errorf("usage based line[%s]: realization run: %w", line.GetID(), err)
+	}
+
+	if usage.LineID == nil || *usage.LineID != line.GetID() || usage.InvoiceID == nil || *usage.InvoiceID != standardInvoice.ID {
+		return fmt.Errorf("custom-currency usage based line[%s] does not match realization run[%s]: %w", line.GetID(), usage.ID.ID, billing.ErrCannotUpdateChargeManagedLine)
 	}
 
 	return nil
@@ -1017,17 +1022,22 @@ func (e *LineEngine) reconcileDeletedStandardLines(ctx context.Context, input bi
 			return nil, fmt.Errorf("getting realization run for deleted usage based standard line[%s]: %w", stdLine.ID, err)
 		}
 
-		if run.InvoiceID == nil || *run.InvoiceID != input.Invoice.ID {
-			return nil, fmt.Errorf("usage based standard line[%s] cannot be deleted because realization run[%s] is not associated with invoice[%s]", stdLine.ID, run.ID.ID, input.Invoice.ID)
+		usage, err := run.AsCreditThenInvoice()
+		if err != nil {
+			return nil, fmt.Errorf("realization run for deleted usage based standard line[%s]: %w", stdLine.ID, err)
 		}
 
-		if run.DeletedAt != nil || run.Immutable {
+		if usage.InvoiceID == nil || *usage.InvoiceID != input.Invoice.ID {
+			return nil, fmt.Errorf("usage based standard line[%s] cannot be deleted because realization run[%s] is not associated with invoice[%s]", stdLine.ID, usage.ID.ID, input.Invoice.ID)
+		}
+
+		if usage.DeletedAt != nil || usage.Immutable {
 			continue
 		}
 
 		fiatOverage, err := calculateFiatOverageForRun(charge, run)
 		if err != nil {
-			return nil, fmt.Errorf("calculating fiat overage for usage based realization run[%s]: %w", run.ID.ID, err)
+			return nil, fmt.Errorf("calculating fiat overage for usage based realization run[%s]: %w", usage.ID.ID, err)
 		}
 
 		if fiatOverage.ShouldOmitInvoiceLine {
@@ -1100,19 +1110,24 @@ func (e *LineEngine) validateDeletedStandardLines(ctx context.Context, input bil
 			return fmt.Errorf("getting realization run for deleted usage based standard line[%s]: %w", stdLine.ID, err)
 		}
 
-		if run.InvoiceID == nil || *run.InvoiceID != input.Invoice.ID {
-			return fmt.Errorf("usage based standard line[%s] cannot be deleted because realization run[%s] is not associated with invoice[%s]", stdLine.ID, run.ID.ID, input.Invoice.ID)
+		usage, err := run.AsCreditThenInvoice()
+		if err != nil {
+			return fmt.Errorf("realization run for deleted usage based standard line[%s]: %w", stdLine.ID, err)
+		}
+
+		if usage.InvoiceID == nil || *usage.InvoiceID != input.Invoice.ID {
+			return fmt.Errorf("usage based standard line[%s] cannot be deleted because realization run[%s] is not associated with invoice[%s]", stdLine.ID, usage.ID.ID, input.Invoice.ID)
 		}
 
 		// A deleted run proves that its state machine completed reversible
 		// cleanup before handing the invoice effect to billing.
-		if run.DeletedAt != nil {
+		if usage.DeletedAt != nil {
 			continue
 		}
 
 		// Immutable runs retain their accounting when billing can only record
 		// unsupported invoice drift.
-		if run.Immutable {
+		if usage.Immutable {
 			continue
 		}
 
@@ -1121,14 +1136,14 @@ func (e *LineEngine) validateDeletedStandardLines(ctx context.Context, input bil
 		// history and must not enter mutable-line cleanup.
 		fiatOverage, err := calculateFiatOverageForRun(charge, run)
 		if err != nil {
-			return fmt.Errorf("calculating fiat overage for usage based realization run[%s]: %w", run.ID.ID, err)
+			return fmt.Errorf("calculating fiat overage for usage based realization run[%s]: %w", usage.ID.ID, err)
 		}
 
 		if fiatOverage.ShouldOmitInvoiceLine {
 			continue
 		}
 
-		return fmt.Errorf("usage based standard line[%s] cannot be deleted because mutable realization run[%s] was not canceled by the charge state machine", stdLine.ID, run.ID.ID)
+		return fmt.Errorf("usage based standard line[%s] cannot be deleted because mutable realization run[%s] was not canceled by the charge state machine", stdLine.ID, usage.ID.ID)
 	}
 
 	return nil
@@ -1161,24 +1176,29 @@ func (e *LineEngine) OnUnsupportedCreditNote(ctx context.Context, input billing.
 			return err
 		}
 
-		if run.InvoiceID == nil || *run.InvoiceID != input.Invoice.ID {
-			return fmt.Errorf("usage based standard line[%s] cannot be marked unsupported credit note because realization run[%s] is not associated with invoice[%s]", stdLine.ID, run.ID.ID, input.Invoice.ID)
+		usage, err := run.AsCreditThenInvoice()
+		if err != nil {
+			return fmt.Errorf("realization run for unsupported credit note line[%s]: %w", stdLine.ID, err)
 		}
 
-		if run.DeletedAt != nil {
+		if usage.InvoiceID == nil || *usage.InvoiceID != input.Invoice.ID {
+			return fmt.Errorf("usage based standard line[%s] cannot be marked unsupported credit note because realization run[%s] is not associated with invoice[%s]", stdLine.ID, usage.ID.ID, input.Invoice.ID)
+		}
+
+		if usage.DeletedAt != nil {
 			continue
 		}
 
-		if run.Type == usagebased.RealizationRunTypeInvalidDueToUnsupportedCreditNote {
+		if usage.Type == usagebased.RealizationRunTypeInvalidDueToUnsupportedCreditNote {
 			continue
 		}
 
 		// We need to mark the run as invalid to prevent it from being considered in further realization runs.
 		if _, err := e.service.adapter.UpdateRealizationRun(ctx, usagebased.UpdateRealizationRunInput{
-			ID:   run.ID,
+			ID:   usagebased.RealizationRunID(usage.ID),
 			Type: mo.Some(usagebased.RealizationRunTypeInvalidDueToUnsupportedCreditNote),
 		}); err != nil {
-			return fmt.Errorf("marking realization run[%s] invalid due to unsupported credit note for usage based standard line[%s]: %w", run.ID.ID, stdLine.ID, err)
+			return fmt.Errorf("marking realization run[%s] invalid due to unsupported credit note for usage based standard line[%s]: %w", usage.ID.ID, stdLine.ID, err)
 		}
 	}
 
@@ -1281,12 +1301,17 @@ func (e *LineEngine) OnInvoiceIssued(ctx context.Context, input billing.OnInvoic
 			// already complete and must not receive invoice_issued again.
 			// See TestCreditThenInvoiceTestSuite/TestUsageBasedIssuingRetryPreservesCompletedChargeBooking.
 			run, err := charge.Realizations.GetByLineID(stdLine.ID)
-			if err != nil || !run.Immutable {
+			if err != nil {
 				return false, nil
 			}
 
-			if run.InvoiceID == nil || *run.InvoiceID != input.Invoice.ID {
-				return false, fmt.Errorf("issued realization run[%s] invoice does not match invoice[%s]", run.ID.ID, input.Invoice.ID)
+			usage, err := run.AsCreditThenInvoice()
+			if err != nil || !usage.Immutable {
+				return false, nil
+			}
+
+			if usage.InvoiceID == nil || *usage.InvoiceID != input.Invoice.ID {
+				return false, fmt.Errorf("issued realization run[%s] invoice does not match invoice[%s]", usage.ID.ID, input.Invoice.ID)
 			}
 
 			return true, nil

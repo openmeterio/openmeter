@@ -12,6 +12,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
 	metaadapter "github.com/openmeterio/openmeter/openmeter/billing/charges/meta/adapter"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
 )
 
@@ -51,7 +52,7 @@ func (s *DetailedLineAdapterSuite) TestRunQueriesIncludeNamespace() {
 
 		// then: the child query binds namespace as well as the charge ID.
 		s.Require().Len(fetched.Realizations, 1)
-		s.Equal(run.ID, fetched.Realizations[0].ID)
+		s.Equal(run.ID, usagebasedtestutils.StoredRuns(s.T(), fetched)[0].ID)
 		s.Equal([]string{
 			`("charge_usage_based_runs"."namespace" = $1 AND "charge_usage_based_runs"."deleted_at" IS NULL) AND "charge_usage_based_runs"."charge_id" IN ($2) args=[` + namespace + ` ` + charge.ID + `]`,
 		}, runQueries)
@@ -79,8 +80,8 @@ func (s *DetailedLineAdapterSuite) TestRunQueriesIncludeNamespace() {
 		s.Require().Len(fetched, 2)
 		s.Require().Len(fetched[0].Realizations, 1)
 		s.Require().Len(fetched[1].Realizations, 1)
-		s.Equal(run.ID, fetched[0].Realizations[0].ID)
-		s.Equal(otherRun.ID, fetched[1].Realizations[0].ID)
+		s.Equal(run.ID, usagebasedtestutils.StoredRuns(s.T(), fetched[0])[0].ID)
+		s.Equal(otherRun.ID, usagebasedtestutils.StoredRuns(s.T(), fetched[1])[0].ID)
 		s.Require().Len(runQueries, 1)
 		s.Contains(runQueries[0], `"charge_usage_based_runs"."namespace" = $1 AND "charge_usage_based_runs"."charge_id" IN ($2, $3) args=[`+namespace+` `)
 		s.Contains(runQueries[0], charge.ID)

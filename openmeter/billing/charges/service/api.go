@@ -462,8 +462,14 @@ func collectCustomerChargeReferences(items charges.Charges) (customerChargeRefer
 			}
 
 			for _, run := range ub.Realizations {
-				if run.InvoiceID != nil {
-					out.invoiceIDs = append(out.invoiceIDs, *run.InvoiceID)
+				// Only credit-then-invoice runs are invoiced.
+				usage, err := run.AsCreditThenInvoice()
+				if err != nil {
+					continue
+				}
+
+				if usage.InvoiceID != nil {
+					out.invoiceIDs = append(out.invoiceIDs, *usage.InvoiceID)
 				}
 			}
 		case meta.ChargeTypeFlatFee:

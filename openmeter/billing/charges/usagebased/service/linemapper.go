@@ -171,7 +171,7 @@ func calculateFiatOverageForRun(charge usagebased.Charge, run usagebased.Realiza
 		return calculateFiatOverageForRunResult{}, nil
 	}
 
-	fiatOverage, err := charge.ConvertCustomCurrencyOverageToFiat(run.Totals.Totals)
+	fiatOverage, err := charge.ConvertCustomCurrencyOverageToFiat(run.GetBase().Totals.Totals)
 	if err != nil {
 		return calculateFiatOverageForRunResult{}, err
 	}
@@ -189,9 +189,10 @@ func calculateFiatOverageForRun(charge usagebased.Charge, run usagebased.Realiza
 func resolveFiatOverageForLinePopulation(
 	charge usagebased.Charge,
 	run usagebased.RealizationRun,
+	revenue usagebased.CreditThenInvoiceRecognizedRevenue,
 	stage standardLinePopulationStage,
 ) (calculateFiatOverageForRunResult, error) {
-	if stage != standardLinePopulationStageInvoiceFinalizing || run.InvoiceUsage == nil {
+	if stage != standardLinePopulationStageInvoiceFinalizing || revenue.InvoiceUsage == nil {
 		return calculateFiatOverageForRun(charge, run)
 	}
 
@@ -205,7 +206,7 @@ func resolveFiatOverageForLinePopulation(
 		return calculateFiatOverageForRunResult{}, err
 	}
 
-	grossFiatAmount := run.InvoiceUsage.Totals.Total
+	grossFiatAmount := revenue.InvoiceUsage.Totals.Total
 
 	return calculateFiatOverageForRunResult{
 		FiatCurrency:          fiatCurrency,
@@ -238,15 +239,24 @@ func populateStandardLineFromRun(stdLine *billing.StandardLine, input populateSt
 		return fmt.Errorf("creating currency calculator: %w", err)
 	}
 
-	// Wait until StoredAtLT plus the internal collection period before collecting the line.
-	// This ensures the usage snapshot bounded by StoredAtLT is no longer changing when billing reads it.
-	stdLine.OverrideCollectionPeriodEnd = lo.ToPtr(input.Run.StoredAtLT.Add(usagebased.InternalCollectionPeriod))
+	runBase := input.Run.GetBase()
 
-	if input.Charge.Intent.GetCurrency().IsCustom() {
-		return populateCustomCurrencyOverageFromRun(stdLine, input)
+	revenue, err := input.Charge.RecognizedRevenueFor(input.Run)
+	if err != nil {
+		return fmt.Errorf("resolving recognized revenue for run %s: %w", runBase.ID.ID, err)
 	}
 
-	billingMeteredQuantity, err := input.Charge.Realizations.MapToBillingMeteredQuantity(input.Run)
+	revenueBase := revenue.GetBase()
+
+	// Wait until StoredAtLT plus the internal collection period before collecting the line.
+	// This ensures the usage snapshot bounded by StoredAtLT is no longer changing when billing reads it.
+	stdLine.OverrideCollectionPeriodEnd = lo.ToPtr(revenueBase.StoredAtLT.Add(usagebased.InternalCollectionPeriod))
+
+	if input.Charge.Intent.GetCurrency().IsCustom() {
+		return populateCustomCurrencyOverageFromRun(stdLine, input, revenue)
+	}
+
+	billingMeteredQuantity, err := input.Charge.MapToBillingMeteredQuantity(input.Run)
 	if err != nil {
 		return fmt.Errorf("mapping run metered quantity to billing: %w", err)
 	}
@@ -276,7 +286,7 @@ func populateStandardLineFromRun(stdLine *billing.StandardLine, input populateSt
 	stdLine.UsageBased.PreLinePeriodQuantity = lo.ToPtr(discountedUsage.Usage.PreLinePeriodQuantity)
 	stdLine.Discounts = discountedUsage.StandardLineDiscounts
 
-	creditsApplied, err := input.Run.CreditsAllocated.AsCreditsApplied()
+	creditsApplied, err := revenueBase.CreditsAllocated.AsCreditsApplied()
 	if err != nil {
 		return err
 	}
@@ -291,10 +301,10 @@ func populateStandardLineFromRun(stdLine *billing.StandardLine, input populateSt
 	stdLine.DetailedLines = stdLine.DetailedLinesWithIDReuse(mappedDetailedLines)
 	stdLine.Totals = stdLine.DetailedLines.SumTotals().RoundToPrecision(cur)
 
-	expectedTotals := input.Run.Totals.RoundToPrecision(cur)
+	expectedTotals := runBase.Totals.RoundToPrecision(cur)
 	if !stdLine.Totals.Equal(expectedTotals) {
 		return fmt.Errorf("mapped line totals do not match run totals [line_id=%s run_id=%s line_total=%s run_total=%s]",
-			stdLine.ID, input.Run.ID.ID, stdLine.Totals.Total.String(), expectedTotals.Total.String())
+			stdLine.ID, runBase.ID.ID, stdLine.Totals.Total.String(), expectedTotals.Total.String())
 	}
 
 	return nil
@@ -303,11 +313,17 @@ func populateStandardLineFromRun(stdLine *billing.StandardLine, input populateSt
 func populateCustomCurrencyOverageFromRun(
 	stdLine *billing.StandardLine,
 	input populateStandardLineFromRunInput,
+	revenue usagebased.RecognizedRevenue,
 ) error {
 	charge := input.Charge
 	run := input.Run
 
-	fiatOverage, err := resolveFiatOverageForLinePopulation(charge, run, input.Stage)
+	invoicedRevenue, err := revenue.AsCreditThenInvoice()
+	if err != nil {
+		return fmt.Errorf("custom currency charge[%s] run %s: %w", charge.ID, run.GetBase().ID.ID, err)
+	}
+
+	fiatOverage, err := resolveFiatOverageForLinePopulation(charge, run, invoicedRevenue, input.Stage)
 	if err != nil {
 		return fmt.Errorf("custom currency charge[%s] converting overage to fiat: %w", charge.ID, err)
 	}
@@ -357,7 +373,7 @@ func populateCustomCurrencyOverageFromRun(
 		Line:              stdLine,
 		Name:              name,
 		CreditCurrency:    charge.Intent.GetCurrency(),
-		CreditAmount:      run.Totals.Total,
+		CreditAmount:      run.GetBase().Totals.Total,
 		ResolvedCostBasis: charge.State.ResolvedCostBasis.CostBasis,
 		FiatCurrency:      fiatOverage.FiatCurrency,
 		FiatAmount:        fiatOverage.FiatOverage,
@@ -368,7 +384,7 @@ func populateCustomCurrencyOverageFromRun(
 
 	*stdLine = *stdLineWithDetails
 
-	fiatCreditsApplied, err := run.FiatOverageCreditRealizations.AsCreditsApplied()
+	fiatCreditsApplied, err := invoicedRevenue.FiatOverageCreditRealizations.AsCreditsApplied()
 	if err != nil {
 		return fmt.Errorf("mapping fiat overage credit realizations: %w", err)
 	}
@@ -401,11 +417,13 @@ func mapUsageBasedDetailedLines(
 		return nil, fmt.Errorf("currency calculator is required")
 	}
 
-	if run.DetailedLines.IsAbsent() {
-		return nil, fmt.Errorf("run %s detailed lines must be expanded", run.ID.ID)
+	runBase := run.GetBase()
+
+	if runBase.DetailedLines.IsAbsent() {
+		return nil, fmt.Errorf("run %s detailed lines must be expanded", runBase.ID.ID)
 	}
 
-	detailedLines := billing.DetailedLines(lo.Map(run.DetailedLines.OrEmpty(), func(line usagebased.DetailedLine, _ int) billing.DetailedLine {
+	detailedLines := billing.DetailedLines(lo.Map(runBase.DetailedLines.OrEmpty(), func(line usagebased.DetailedLine, _ int) billing.DetailedLine {
 		base := line.CloneStandardBase()
 		base.Namespace = stdLine.Namespace
 		base.ID = ""

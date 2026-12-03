@@ -18,6 +18,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/invoicedusage"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/ledgertransaction"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/stddetailedline"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
@@ -58,9 +59,9 @@ func TestMapUsageBasedDetailedLinesPreservesDiscountSnapshots(t *testing.T) {
 			require.NoError(t, err)
 
 			// when: the charge facts are mapped into billing-managed resources
-			mapped, err := mapUsageBasedDetailedLines(line, usagebased.RealizationRun{
+			mapped, err := mapUsageBasedDetailedLines(line, creditThenInvoiceRecordsForTest(t, usagebased.StoredRealizationRun{
 				DetailedLines: mo.Some(usagebased.DetailedLines{snapshot}),
-			}, currency)
+			}).Run, currency)
 			require.NoError(t, err)
 
 			// then: facts survive mapping, but invoice validation rejects negative discounts
@@ -107,8 +108,8 @@ func TestPopulateUsageBasedStandardLineFromRunProjectsDetailsAndCredits(t *testi
 		},
 	}
 
-	run := usagebased.RealizationRun{
-		RealizationRunBase: usagebased.RealizationRunBase{
+	run := usagebased.StoredRealizationRun{
+		RealizationRunRow: usagebased.RealizationRunRow{
 			ID: usagebased.RealizationRunID{
 				Namespace: line.Namespace,
 				ID:        "run-id",
@@ -145,8 +146,8 @@ func TestPopulateUsageBasedStandardLineFromRunProjectsDetailsAndCredits(t *testi
 		}),
 	}
 
-	priorRun := usagebased.RealizationRun{
-		RealizationRunBase: usagebased.RealizationRunBase{
+	priorRun := usagebased.StoredRealizationRun{
+		RealizationRunRow: usagebased.RealizationRunRow{
 			ID: usagebased.RealizationRunID{
 				Namespace: line.Namespace,
 				ID:        "prior-run-id",
@@ -163,11 +164,15 @@ func TestPopulateUsageBasedStandardLineFromRunProjectsDetailsAndCredits(t *testi
 	}
 	run.PriorRunID = lo.ToPtr(priorRun.ID)
 
+	priorRecords := creditThenInvoiceRecordsForTest(t, priorRun)
+	records := creditThenInvoiceRecordsForTest(t, run)
+
 	err := populateStandardLineFromRun(line, populateStandardLineFromRunInput{
 		Charge: usagebased.Charge{
-			Realizations: usagebased.RealizationRuns{priorRun, run},
+			Realizations:        usagebased.RealizationRuns{priorRecords.Run, records.Run},
+			RevenueRecognitions: usagebased.RecognizedRevenues{priorRecords.RecognizedRevenue, records.RecognizedRevenue},
 		},
-		Run:   run,
+		Run:   records.Run,
 		Stage: standardLinePopulationStageInvoiceCreated,
 	})
 	require.NoError(t, err)
@@ -203,8 +208,8 @@ func TestPopulateUsageBasedStandardLineFromRunAppliesUsageDiscount(t *testing.T)
 		CorrelationID: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
 	}
 
-	run := usagebased.RealizationRun{
-		RealizationRunBase: usagebased.RealizationRunBase{
+	run := usagebased.StoredRealizationRun{
+		RealizationRunRow: usagebased.RealizationRunRow{
 			ID: usagebased.RealizationRunID{
 				Namespace: line.Namespace,
 				ID:        "run-id",
@@ -223,8 +228,8 @@ func TestPopulateUsageBasedStandardLineFromRunAppliesUsageDiscount(t *testing.T)
 		}),
 	}
 
-	priorRun := usagebased.RealizationRun{
-		RealizationRunBase: usagebased.RealizationRunBase{
+	priorRun := usagebased.StoredRealizationRun{
+		RealizationRunRow: usagebased.RealizationRunRow{
 			ID: usagebased.RealizationRunID{
 				Namespace: line.Namespace,
 				ID:        "prior-run-id",
@@ -237,11 +242,15 @@ func TestPopulateUsageBasedStandardLineFromRunAppliesUsageDiscount(t *testing.T)
 	}
 	run.PriorRunID = lo.ToPtr(priorRun.ID)
 
+	priorRecords := creditThenInvoiceRecordsForTest(t, priorRun)
+	records := creditThenInvoiceRecordsForTest(t, run)
+
 	err := populateStandardLineFromRun(line, populateStandardLineFromRunInput{
 		Charge: usagebased.Charge{
-			Realizations: usagebased.RealizationRuns{priorRun, run},
+			Realizations:        usagebased.RealizationRuns{priorRecords.Run, records.Run},
+			RevenueRecognitions: usagebased.RecognizedRevenues{priorRecords.RecognizedRevenue, records.RecognizedRevenue},
 		},
-		Run:   run,
+		Run:   records.Run,
 		Stage: standardLinePopulationStageInvoiceCreated,
 	})
 	require.NoError(t, err)
@@ -271,12 +280,12 @@ func TestPopulateUsageBasedStandardLineFromRunReconcilesNegativePriorSnapshot(t 
 		To:   time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC),
 	}
 	line := newUsageBasedStandardLineForTest(period)
-	priorRun := usagebased.RealizationRun{RealizationRunBase: usagebased.RealizationRunBase{
+	priorRun := usagebased.StoredRealizationRun{RealizationRunRow: usagebased.RealizationRunRow{
 		ID:              usagebased.RealizationRunID{Namespace: line.Namespace, ID: "prior-run"},
 		MeteredQuantity: alpacadecimal.NewFromInt(-5),
 	}}
-	run := usagebased.RealizationRun{
-		RealizationRunBase: usagebased.RealizationRunBase{
+	run := usagebased.StoredRealizationRun{
+		RealizationRunRow: usagebased.RealizationRunRow{
 			ID:              usagebased.RealizationRunID{Namespace: line.Namespace, ID: "current-run"},
 			PriorRunID:      lo.ToPtr(priorRun.ID),
 			StoredAtLT:      period.To,
@@ -285,11 +294,17 @@ func TestPopulateUsageBasedStandardLineFromRunReconcilesNegativePriorSnapshot(t 
 		DetailedLines: mo.Some(usagebased.DetailedLines{}),
 	}
 
+	priorRecords := creditThenInvoiceRecordsForTest(t, priorRun)
+	records := creditThenInvoiceRecordsForTest(t, run)
+
 	// When the charge run is projected onto its standard invoice line.
 	err := populateStandardLineFromRun(line, populateStandardLineFromRunInput{
-		Charge: usagebased.Charge{Realizations: usagebased.RealizationRuns{priorRun, run}},
-		Run:    run,
-		Stage:  standardLinePopulationStageInvoiceCreated,
+		Charge: usagebased.Charge{
+			Realizations:        usagebased.RealizationRuns{priorRecords.Run, records.Run},
+			RevenueRecognitions: usagebased.RecognizedRevenues{priorRecords.RecognizedRevenue, records.RecognizedRevenue},
+		},
+		Run:   records.Run,
+		Stage: standardLinePopulationStageInvoiceCreated,
 	})
 	require.NoError(t, err)
 
@@ -308,8 +323,8 @@ func TestPopulateUsageBasedStandardLineFromRunRequiresExpandedDetails(t *testing
 	}
 
 	line := newUsageBasedStandardLineForTest(period)
-	run := usagebased.RealizationRun{
-		RealizationRunBase: usagebased.RealizationRunBase{
+	run := usagebased.StoredRealizationRun{
+		RealizationRunRow: usagebased.RealizationRunRow{
 			ID: usagebased.RealizationRunID{
 				Namespace: line.Namespace,
 				ID:        "run-id",
@@ -324,11 +339,14 @@ func TestPopulateUsageBasedStandardLineFromRunRequiresExpandedDetails(t *testing
 			},
 		},
 	}
+	records := creditThenInvoiceRecordsForTest(t, run)
+
 	err := populateStandardLineFromRun(line, populateStandardLineFromRunInput{
 		Charge: usagebased.Charge{
-			Realizations: usagebased.RealizationRuns{run},
+			Realizations:        usagebased.RealizationRuns{records.Run},
+			RevenueRecognitions: usagebased.RecognizedRevenues{records.RecognizedRevenue},
 		},
-		Run:   run,
+		Run:   records.Run,
 		Stage: standardLinePopulationStageInvoiceCreated,
 	})
 	require.ErrorContains(t, err, "detailed lines must be expanded")
@@ -419,8 +437,8 @@ func TestPopulateUsageBasedStandardLineFromCustomCurrencyRunCreatesFiatOverage(t
 		},
 	}
 
-	run := usagebased.RealizationRun{
-		RealizationRunBase: usagebased.RealizationRunBase{
+	run := usagebased.StoredRealizationRun{
+		RealizationRunRow: usagebased.RealizationRunRow{
 			ID: usagebased.RealizationRunID{
 				Namespace: line.Namespace,
 				ID:        "run-id",
@@ -432,11 +450,11 @@ func TestPopulateUsageBasedStandardLineFromCustomCurrencyRunCreatesFiatOverage(t
 			},
 		},
 	}
-	charge.Realizations = usagebased.RealizationRuns{run}
+	usagebasedtestutils.SetStoredRuns(t, &charge, run)
 
 	err = populateStandardLineFromRun(line, populateStandardLineFromRunInput{
 		Charge: charge,
-		Run:    run,
+		Run:    charge.Realizations[0],
 		Stage:  standardLinePopulationStageInvoiceCreated,
 	})
 	require.NoError(t, err)
@@ -459,7 +477,7 @@ func TestPopulateUsageBasedStandardLineFromCustomCurrencyRunCreatesFiatOverage(t
 
 	err = populateStandardLineFromRun(line, populateStandardLineFromRunInput{
 		Charge: charge,
-		Run:    run,
+		Run:    charge.Realizations[0],
 		Stage:  standardLinePopulationStageInvoiceCreated,
 	})
 	require.NoError(t, err)
@@ -476,11 +494,17 @@ func TestPopulateUsageBasedStandardLineFromCustomCurrencyRunCreatesFiatOverage(t
 		},
 	}
 
+	preparedRecords, err := preparedRun.Records(charge.Intent.GetSettlementMode())
+	require.NoError(t, err)
+	_, preparedRevenue, err := preparedRecords.AsCreditThenInvoice()
+	require.NoError(t, err)
+
 	// The current cost basis would convert the run to 6 USD. Finalization must
 	// reuse the persisted 5 USD result instead of converting again.
 	preparedFiatOverage, err := resolveFiatOverageForLinePopulation(
 		charge,
-		preparedRun,
+		preparedRecords.Run,
+		preparedRevenue,
 		standardLinePopulationStageInvoiceFinalizing,
 	)
 	require.NoError(t, err)
@@ -499,12 +523,13 @@ func TestPopulateUsageBasedStandardLineFromCustomCurrencyRunCreatesFiatOverage(t
 					Amount:       alpacadecimal.NewFromInt(3),
 					CreditsTotal: alpacadecimal.NewFromInt(3),
 				}
+				charge := chargeWithStoredRunsForTest(t, charge, zeroOverageRun)
 				line := newUsageBasedStandardLineForTest(period)
 
 				// when: the overage line is populated at a deletion-capable stage
 				err := populateStandardLineFromRun(line, populateStandardLineFromRunInput{
 					Charge: charge,
-					Run:    zeroOverageRun,
+					Run:    charge.Realizations[0],
 					Stage:  stage,
 				})
 
@@ -517,12 +542,13 @@ func TestPopulateUsageBasedStandardLineFromCustomCurrencyRunCreatesFiatOverage(t
 				// given: a positive converted overage whose settlement does not require a fiat transaction
 				noTransactionRun := run
 				noTransactionRun.NoFiatTransactionRequired = true
+				charge := chargeWithStoredRunsForTest(t, charge, noTransactionRun)
 				line := newUsageBasedStandardLineForTest(period)
 
 				// when: the overage line is populated at a deletion-capable stage
 				err := populateStandardLineFromRun(line, populateStandardLineFromRunInput{
 					Charge: charge,
-					Run:    noTransactionRun,
+					Run:    charge.Realizations[0],
 					Stage:  stage,
 				})
 
@@ -548,7 +574,7 @@ func TestPopulateUsageBasedStandardLineFromCustomCurrencyRunCreatesFiatOverage(t
 				// when: the overage line is populated at a deletion-capable stage
 				err := populateStandardLineFromRun(line, populateStandardLineFromRunInput{
 					Charge: charge,
-					Run:    run,
+					Run:    charge.Realizations[0],
 					Stage:  stage,
 				})
 
@@ -558,6 +584,17 @@ func TestPopulateUsageBasedStandardLineFromCustomCurrencyRunCreatesFiatOverage(t
 			})
 		})
 	}
+}
+
+// creditThenInvoiceRecordsForTest splits a stored run for fixture charges that
+// carry no intent to take the settlement mode from.
+func creditThenInvoiceRecordsForTest(t testing.TB, storedRun usagebased.StoredRealizationRun) usagebased.RealizationRunRecords {
+	t.Helper()
+
+	records, err := storedRun.Records(productcatalog.CreditThenInvoiceSettlementMode)
+	require.NoError(t, err)
+
+	return records
 }
 
 func newUsageBasedStandardLineForTest(period timeutil.ClosedPeriod) *billing.StandardLine {

@@ -102,7 +102,7 @@ func resolveUsageBasedRealizations(charge usagebased.Charge, invoiceLinesByID ma
 	runs := slices.Clone(charge.Realizations)
 
 	slices.SortStableFunc(runs, func(a usagebased.RealizationRun, b usagebased.RealizationRun) int {
-		return a.CreatedAt.Compare(b.CreatedAt)
+		return a.GetBase().CreatedAt.Compare(b.GetBase().CreatedAt)
 	})
 
 	out := make([]charges.CustomerChargeUsageBasedRealization, 0, len(runs)+1)
@@ -115,27 +115,34 @@ func resolveUsageBasedRealizations(charge usagebased.Charge, invoiceLinesByID ma
 
 	for idx := range runs {
 		run := runs[idx]
+		runBase := run.GetBase()
 		voided := run.IsVoidedBillingHistory()
 
 		runPeriod, err := charge.ServicePeriodFor(run)
 		if err != nil {
-			return nil, fmt.Errorf("resolving service period for run %s: %w", run.ID.ID, err)
+			return nil, fmt.Errorf("resolving service period for run %s: %w", runBase.ID.ID, err)
 		}
 
-		priorQuantity, err := charge.Realizations.PriorMeteredQuantity(run.PriorRunID)
+		priorQuantity, err := charge.PriorMeteredQuantity(runBase.PriorCommunicatedUsageID)
 		if err != nil {
-			return nil, fmt.Errorf("resolving prior quantity for run %s: %w", run.ID.ID, err)
+			return nil, fmt.Errorf("resolving prior quantity for run %s: %w", runBase.ID.ID, err)
+		}
+
+		revenue, err := charge.RecognizedRevenueFor(run)
+		if err != nil {
+			return nil, fmt.Errorf("resolving recognized revenue for run %s: %w", runBase.ID.ID, err)
 		}
 
 		entry := charges.CustomerChargeUsageBasedRealization{
 			Run:           &runs[idx],
 			ServicePeriod: runPeriod,
-			Quantity:      lo.ToPtr(run.MeteredQuantity.Sub(priorQuantity)),
+			Quantity:      lo.ToPtr(revenue.GetBase().MeteredQuantity.Sub(priorQuantity)),
 			Voided:        voided,
 		}
 
-		if run.LineID != nil {
-			if invoice, ok := invoiceLinesByID[*run.LineID]; ok {
+		// Only credit-then-invoice runs belong to an invoice line.
+		if usage, err := run.AsCreditThenInvoice(); err == nil && usage.LineID != nil {
+			if invoice, ok := invoiceLinesByID[*usage.LineID]; ok {
 				entry.Invoice = &invoice
 			}
 		}
@@ -157,7 +164,7 @@ func resolveUsageBasedRealizations(charge usagebased.Charge, invoiceLinesByID ma
 		// the run the next run would chain from, floored at zero when booked
 		// history is ahead of the read.
 		if charge.Expands.RealtimeQuantity != nil {
-			bookedQuantity, err := charge.Realizations.PriorMeteredQuantity(charge.Realizations.PriorRunIDForNextRun())
+			bookedQuantity, err := charge.PriorMeteredQuantity(charge.Realizations.PriorRunIDForNextRun())
 			if err != nil {
 				return nil, fmt.Errorf("resolving booked quantity for outstanding entry: %w", err)
 			}

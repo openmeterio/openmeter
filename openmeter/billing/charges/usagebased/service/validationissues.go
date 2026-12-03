@@ -86,12 +86,17 @@ func ratingValidationIssues(charge usagebased.Charge) billing.ValidationIssues {
 }
 
 func newActiveRunInvoiceAssignmentIssue(run usagebased.RealizationRun) (billing.ValidationIssue, error) {
-	if run.InvoiceID == nil || *run.InvoiceID == "" {
-		return billing.ValidationIssue{}, fmt.Errorf("current realization run[%s] invoice ID is required", run.ID.ID)
+	usage, err := run.AsCreditThenInvoice()
+	if err != nil {
+		return billing.ValidationIssue{}, fmt.Errorf("current realization run[%s]: %w", run.GetBase().ID.ID, err)
 	}
 
-	if run.LineID == nil || *run.LineID == "" {
-		return billing.ValidationIssue{}, fmt.Errorf("current realization run[%s] line ID is required", run.ID.ID)
+	if usage.InvoiceID == nil || *usage.InvoiceID == "" {
+		return billing.ValidationIssue{}, fmt.Errorf("current realization run[%s] invoice ID is required", usage.ID.ID)
+	}
+
+	if usage.LineID == nil || *usage.LineID == "" {
+		return billing.ValidationIssue{}, fmt.Errorf("current realization run[%s] line ID is required", usage.ID.ID)
 	}
 
 	// TODO: add structured charge field context when billing validation issues support models.FieldDescriptor.
@@ -101,8 +106,8 @@ func newActiveRunInvoiceAssignmentIssue(run usagebased.RealizationRun) (billing.
 		Code:      usagebased.ValidationIssueCodeInvoiceAssignmentBlockedActiveRun,
 		Component: usagebased.ValidationIssueComponentLineEngine,
 		Attributes: models.Annotations{
-			"invoice_id": *run.InvoiceID,
-			"line_id":    *run.LineID,
+			"invoice_id": *usage.InvoiceID,
+			"line_id":    *usage.LineID,
 		},
 	}, nil
 }

@@ -177,7 +177,7 @@ func (h *usageBasedHandler) OnCustomCurrencyOverageAccrued(ctx context.Context, 
 		return usagebased.OnCustomCurrencyOverageAccruedResult{}, err
 	}
 
-	fiatOverage, err := input.Charge.ConvertCustomCurrencyOverageToFiat(input.Run.Totals.Totals)
+	fiatOverage, err := input.Charge.ConvertCustomCurrencyOverageToFiat(input.Run.GetBase().Totals.Totals)
 	if err != nil {
 		return usagebased.OnCustomCurrencyOverageAccruedResult{}, fmt.Errorf("convert custom currency overage to fiat: %w", err)
 	}
@@ -194,7 +194,7 @@ func (h *usageBasedHandler) OnCustomCurrencyOverageAccrued(ctx context.Context, 
 		ChargeID:       input.Charge.ID,
 		CustomerID:     intent.GetCustomerID(),
 		Annotations:    chargeAnnotationsForUsageBasedCharge(input.Charge),
-		BookedAt:       input.Run.ServicePeriodTo,
+		BookedAt:       input.Run.GetBase().ServicePeriodTo,
 		CustomCurrency: input.CustomCurrency().Reference(),
 		FiatCurrency:   currencyx.Code(fiatOverage.Currency.GetFiatCode()),
 		CustomAmount:   input.GetCustomCurrencyAmountAccrued(),
@@ -217,7 +217,16 @@ func (h *usageBasedHandler) OnCustomCurrencyOverageAccruedCorrection(ctx context
 		return err
 	}
 
-	if input.Run.InvoiceUsage == nil || input.Run.InvoiceUsage.LedgerTransaction == nil {
+	if input.RecognizedRevenue.SettlementMode() != productcatalog.CreditThenInvoiceSettlementMode {
+		return nil
+	}
+
+	revenue, err := input.RecognizedRevenue.AsCreditThenInvoice()
+	if err != nil {
+		return fmt.Errorf("get credit then invoice recognized revenue: %w", err)
+	}
+
+	if revenue.InvoiceUsage == nil || revenue.InvoiceUsage.LedgerTransaction == nil {
 		return nil
 	}
 
@@ -228,9 +237,9 @@ func (h *usageBasedHandler) OnCustomCurrencyOverageAccruedCorrection(ctx context
 
 	return h.customCurrencyOverage.correct(ctx, correctCustomCurrencyOverageInput{
 		Namespace:        input.Charge.Namespace,
-		TransactionGroup: *input.Run.InvoiceUsage.LedgerTransaction,
+		TransactionGroup: *revenue.InvoiceUsage.LedgerTransaction,
 		Annotations:      chargeAnnotationsForUsageBasedCharge(input.Charge),
-		BookedAt:         input.Run.ServicePeriodTo,
+		BookedAt:         input.Run.GetBase().ServicePeriodTo,
 		CustomAmount:     input.GetCustomCurrencyAmountAccrued(),
 		CostBasis:        costBasis,
 	})

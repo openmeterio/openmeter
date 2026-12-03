@@ -11,6 +11,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/costbasis"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/invoicedusage"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
 	currenciestestutils "github.com/openmeterio/openmeter/openmeter/currencies/testutils"
 	"github.com/openmeterio/openmeter/pkg/currencyx"
@@ -18,13 +19,13 @@ import (
 
 type fiatOverageAllocationPolicyAdapter struct {
 	usagebased.Adapter
-	run usagebased.RealizationRunBase
+	run usagebased.RealizationRunRow
 }
 
 func (a *fiatOverageAllocationPolicyAdapter) UpdateRealizationRun(
 	_ context.Context,
 	input usagebased.UpdateRealizationRunInput,
-) (usagebased.RealizationRunBase, error) {
+) (usagebased.RealizationRunRow, error) {
 	if input.NoFiatTransactionRequired.IsPresent() {
 		a.run.NoFiatTransactionRequired = input.NoFiatTransactionRequired.OrEmpty()
 	}
@@ -39,9 +40,9 @@ func (a *fiatOverageAllocationPolicyAdapter) UpdateRealizationRun(
 func TestChargeCurrencyCreditReconciliationHandlerOwnsCurrencyCalculator(t *testing.T) {
 	service := Service{}
 	handler := service.NewChargeCurrencyCreditReconciliationHandler(CreditReconciliationHandlerInput{
-		Charge:     newUsageBasedCharge(t),
-		Run:        newUsageBasedRun("line-1"),
-		AllocateAt: time.Now().UTC(),
+		Charge:                newUsageBasedCharge(t),
+		RealizationRunRecords: newRunRecords(t, newUsageBasedRun("line-1")),
+		AllocateAt:            time.Now().UTC(),
 	})
 
 	require.NoError(t, handler.Validate())
@@ -80,8 +81,8 @@ func TestAllocateFiatOverageCreditsInputRejectsCompletedAllocation(t *testing.T)
 	// when:
 	// - invoice finalization attempts the completed allocation again
 	err = (AllocateFiatOverageCreditsInput{
-		Charge: charge,
-		Run:    run,
+		Charge:                charge,
+		RealizationRunRecords: newRunRecords(t, run),
 	}).Validate()
 
 	// then:
@@ -117,9 +118,9 @@ func TestAllocateFiatOverageCreditsSkipsHandlerWhenDisabled(t *testing.T) {
 			Total:  alpacadecimal.NewFromInt(5),
 		},
 	}
-	charge.Realizations = usagebased.RealizationRuns{run}
+	usagebasedtestutils.SetStoredRuns(t, &charge, run)
 
-	adapter := &fiatOverageAllocationPolicyAdapter{run: run.RealizationRunBase}
+	adapter := &fiatOverageAllocationPolicyAdapter{run: run.RealizationRunRow}
 	service := Service{
 		adapter: adapter,
 		handler: usagebased.UnimplementedHandler{},
@@ -128,15 +129,16 @@ func TestAllocateFiatOverageCreditsSkipsHandlerWhenDisabled(t *testing.T) {
 	// when:
 	// - charge orchestration completes the allocation phase without allowing fiat credits
 	result, err := service.AllocateFiatOverageCredits(t.Context(), AllocateFiatOverageCreditsInput{
-		Charge:           charge,
-		Run:              run,
-		AllowFiatCredits: false,
+		Charge:                charge,
+		RealizationRunRecords: newRunRecords(t, run),
+		AllowFiatCredits:      false,
 	})
 
 	// then:
 	// - no handler is invoked and the full fiat overage remains payable
 	require.NoError(t, err)
-	require.Empty(t, result.Run.FiatOverageCreditRealizations)
-	require.True(t, result.Run.FiatOverageCreditAllocationCompleted)
-	require.False(t, result.Run.NoFiatTransactionRequired)
+	resultRun := usagebasedtestutils.StoredRun(t, result.Charge, result.Run)
+	require.Empty(t, resultRun.FiatOverageCreditRealizations)
+	require.True(t, resultRun.FiatOverageCreditAllocationCompleted)
+	require.False(t, resultRun.NoFiatTransactionRequired)
 }

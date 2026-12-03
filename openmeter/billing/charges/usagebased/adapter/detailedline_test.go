@@ -17,6 +17,7 @@ import (
 	metaadapter "github.com/openmeterio/openmeter/openmeter/billing/charges/meta/adapter"
 	chargedetailedline "github.com/openmeterio/openmeter/openmeter/billing/charges/models/detailedline"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/stddetailedline"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
 	currenciestestutils "github.com/openmeterio/openmeter/openmeter/currencies/testutils"
@@ -263,7 +264,7 @@ func (s *DetailedLineAdapterSuite) TestUpsertRunDetailedLinesReplacesAndSoftDele
 		},
 	})
 	s.Require().NoError(err)
-	fetchedRun, ok := lo.Find(fetchedCharge.Realizations, func(run usagebased.RealizationRun) bool {
+	fetchedRun, ok := lo.Find(usagebasedtestutils.StoredRuns(s.T(), fetchedCharge), func(run usagebased.StoredRealizationRun) bool {
 		return run.ID.ID == runBase.ID.ID
 	})
 	s.Require().True(ok)
@@ -297,7 +298,7 @@ func (s *DetailedLineAdapterSuite) TestUpsertRunDetailedLinesReplacesAndSoftDele
 		},
 	})
 	s.Require().NoError(err)
-	fetchedRun, ok = lo.Find(fetchedCharge.Realizations, func(run usagebased.RealizationRun) bool {
+	fetchedRun, ok = lo.Find(usagebasedtestutils.StoredRuns(s.T(), fetchedCharge), func(run usagebased.StoredRealizationRun) bool {
 		return run.ID.ID == runBase.ID.ID
 	})
 	s.Require().True(ok)
@@ -329,7 +330,7 @@ func (s *DetailedLineAdapterSuite) TestFetchDetailedLinesUsesDetailedLinesPresen
 	})
 	s.Require().NoError(err)
 	s.Require().Len(fetchedWithoutMaterializedLines.Realizations, 1)
-	s.False(fetchedWithoutMaterializedLines.Realizations[0].DetailedLines.IsPresent())
+	s.False(usagebasedtestutils.StoredRuns(s.T(), fetchedWithoutMaterializedLines)[0].DetailedLines.IsPresent())
 
 	s.Require().NoError(s.adapter.UpsertRunDetailedLines(ctx, usagebased.UpsertRunDetailedLinesInput{
 		ChargeID: charge.GetChargeID(),
@@ -345,8 +346,8 @@ func (s *DetailedLineAdapterSuite) TestFetchDetailedLinesUsesDetailedLinesPresen
 	})
 	s.Require().NoError(err)
 	s.Require().Len(fetchedWithMaterializedEmptyLines.Realizations, 1)
-	s.True(fetchedWithMaterializedEmptyLines.Realizations[0].DetailedLines.IsPresent())
-	s.Empty(fetchedWithMaterializedEmptyLines.Realizations[0].DetailedLines.OrEmpty())
+	s.True(usagebasedtestutils.StoredRuns(s.T(), fetchedWithMaterializedEmptyLines)[0].DetailedLines.IsPresent())
+	s.Empty(usagebasedtestutils.StoredRuns(s.T(), fetchedWithMaterializedEmptyLines)[0].DetailedLines.OrEmpty())
 
 	dbRun, err := s.dbClient.ChargeUsageBasedRuns.Query().
 		Where(
@@ -392,7 +393,7 @@ func (s *DetailedLineAdapterSuite) TestFetchDetailedLinesDoesNotRepairDetailedLi
 	})
 	s.Require().NoError(err)
 	s.Require().Len(fetchedCharge.Realizations, 1)
-	s.False(fetchedCharge.Realizations[0].DetailedLines.IsPresent())
+	s.False(usagebasedtestutils.StoredRuns(s.T(), fetchedCharge)[0].DetailedLines.IsPresent())
 
 	dbRun, err := s.dbClient.ChargeUsageBasedRuns.Query().
 		Where(
@@ -430,12 +431,10 @@ func (s *DetailedLineAdapterSuite) TestFetchDetailedLinesUsesPersistedDetailedLi
 	s.Require().NoError(err)
 
 	staleCharge := charge
-	staleCharge.Realizations = usagebased.RealizationRuns{
-		{
-			RealizationRunBase: runBase,
-		},
+	staleRun := usagebased.StoredRealizationRun{
+		RealizationRunRow: runBase,
 	}
-	staleCharge.Realizations[0].DetailedLines = mo.Some(usagebased.DetailedLines{
+	staleRun.DetailedLines = mo.Some(usagebased.DetailedLines{
 		s.newDetailedLine(newDetailedLineInput{
 			Charge:                 charge,
 			RunID:                  runBase.ID,
@@ -444,11 +443,12 @@ func (s *DetailedLineAdapterSuite) TestFetchDetailedLinesUsesPersistedDetailedLi
 			Quantity:               1,
 		}),
 	})
+	usagebasedtestutils.SetStoredRuns(s.T(), &staleCharge, staleRun)
 
 	fetchedCharge, err := s.adapter.FetchDetailedLines(ctx, staleCharge)
 	s.Require().NoError(err)
 	s.Require().Len(fetchedCharge.Realizations, 1)
-	s.False(fetchedCharge.Realizations[0].DetailedLines.IsPresent())
+	s.False(usagebasedtestutils.StoredRuns(s.T(), fetchedCharge)[0].DetailedLines.IsPresent())
 }
 
 func (s *DetailedLineAdapterSuite) TestFetchDetailedLinesClearsStaleDetailedLinesWhenRunMetadataIsMissing() {
@@ -460,9 +460,9 @@ func (s *DetailedLineAdapterSuite) TestFetchDetailedLinesClearsStaleDetailedLine
 	missingRunBase.ID.ID = ulid.Make().String()
 
 	staleCharge := charge
-	staleCharge.Realizations = usagebased.RealizationRuns{
-		{
-			RealizationRunBase: missingRunBase,
+	usagebasedtestutils.SetStoredRuns(s.T(), &staleCharge,
+		usagebased.StoredRealizationRun{
+			RealizationRunRow: missingRunBase,
 			DetailedLines: mo.Some(usagebased.DetailedLines{
 				s.newDetailedLine(newDetailedLineInput{
 					Charge:                 charge,
@@ -473,12 +473,12 @@ func (s *DetailedLineAdapterSuite) TestFetchDetailedLinesClearsStaleDetailedLine
 				}),
 			}),
 		},
-	}
+	)
 
 	fetchedCharge, err := s.adapter.FetchDetailedLines(ctx, staleCharge)
 	s.Require().NoError(err)
 	s.Require().Len(fetchedCharge.Realizations, 1)
-	s.False(fetchedCharge.Realizations[0].DetailedLines.IsPresent())
+	s.False(usagebasedtestutils.StoredRuns(s.T(), fetchedCharge)[0].DetailedLines.IsPresent())
 }
 
 func (s *DetailedLineAdapterSuite) TestExpandRealizationsExcludesDeletedRuns() {
@@ -510,12 +510,14 @@ func (s *DetailedLineAdapterSuite) TestExpandRealizationsExcludesDeletedRuns() {
 	})
 	s.Require().NoError(err)
 	s.Require().Len(fetchedCharge.Realizations, 1)
-	s.Equal(runBase.ID, fetchedCharge.Realizations[0].ID)
+	s.Equal(runBase.ID, usagebasedtestutils.StoredRuns(s.T(), fetchedCharge)[0].ID)
 }
 
 func (s *DetailedLineAdapterSuite) TestRealizationRunImmutableFlag() {
 	ctx := s.T().Context()
-	charge, _, servicePeriod := s.createChargeWithRun("usagebased-run-immutable")
+	// Only a credit-then-invoice run has an invoice that can be issued, so only
+	// it carries the immutable flag.
+	charge, _, servicePeriod := s.createChargeWithRunForSettlementMode("usagebased-run-immutable", productcatalog.CreditThenInvoiceSettlementMode)
 
 	createdRun, err := s.adapter.CreateRealizationRun(ctx, charge.GetChargeID(), usagebased.CreateRealizationRunAdapterInput{
 		CreateRealizationRunInput: usagebased.CreateRealizationRunInput{
@@ -542,14 +544,20 @@ func (s *DetailedLineAdapterSuite) TestRealizationRunImmutableFlag() {
 		Expands:  chargesmeta.Expands{chargesmeta.ExpandRealizations},
 	})
 	s.Require().NoError(err)
-	fetchedRun, ok := lo.Find(fetchedCharge.Realizations, func(run usagebased.RealizationRun) bool {
+	fetchedRun, ok := lo.Find(usagebasedtestutils.StoredRuns(s.T(), fetchedCharge), func(run usagebased.StoredRealizationRun) bool {
 		return run.ID == createdRun.ID
 	})
 	s.Require().True(ok)
 	s.True(fetchedRun.Immutable)
 }
 
-func (s *DetailedLineAdapterSuite) createChargeWithRun(namespace string) (usagebased.Charge, usagebased.RealizationRunBase, timeutil.ClosedPeriod) {
+func (s *DetailedLineAdapterSuite) createChargeWithRun(namespace string) (usagebased.Charge, usagebased.RealizationRunRow, timeutil.ClosedPeriod) {
+	s.T().Helper()
+
+	return s.createChargeWithRunForSettlementMode(namespace, productcatalog.CreditOnlySettlementMode)
+}
+
+func (s *DetailedLineAdapterSuite) createChargeWithRunForSettlementMode(namespace string, settlementMode productcatalog.SettlementMode) (usagebased.Charge, usagebased.RealizationRunRow, timeutil.ClosedPeriod) {
 	s.T().Helper()
 
 	featureID := ulid.Make().String()
@@ -588,7 +596,7 @@ func (s *DetailedLineAdapterSuite) createChargeWithRun(namespace string) (usageb
 							Amount: alpacadecimal.NewFromFloat(0.1),
 						}),
 					},
-					SettlementMode: productcatalog.CreditOnlySettlementMode,
+					SettlementMode: settlementMode,
 					FeatureKey:     featureID,
 				}.AsOverridableIntent(),
 				FeatureID:    featureID,

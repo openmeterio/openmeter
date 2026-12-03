@@ -586,9 +586,9 @@ func TestConvertUsageBasedRealizationsToAPI(t *testing.T) {
 		To:   now.Add(2 * time.Hour),
 	}
 
-	newRun := func(id string, servicePeriodTo time.Time, meteredQuantity int64) usagebased.RealizationRun {
-		return usagebased.RealizationRun{
-			RealizationRunBase: usagebased.RealizationRunBase{
+	newRun := func(id string, servicePeriodTo time.Time, meteredQuantity int64) usagebased.StoredRealizationRun {
+		return usagebased.StoredRealizationRun{
+			RealizationRunRow: usagebased.RealizationRunRow{
 				ID:              usagebased.RealizationRunID(models.NamespacedID{Namespace: "ns", ID: id}),
 				ManagedModel:    models.ManagedModel{CreatedAt: now},
 				FeatureID:       "feature-id",
@@ -617,23 +617,30 @@ func TestConvertUsageBasedRealizationsToAPI(t *testing.T) {
 	deletedRun := newRun("run-deleted", now.Add(90*time.Minute), 40)
 	deletedRun.DeletedAt = lo.ToPtr(now)
 
+	communicatedUsage := func(run usagebased.StoredRealizationRun) *usagebased.RealizationRun {
+		records, err := run.Records(productcatalog.CreditThenInvoiceSettlementMode)
+		require.NoError(t, err)
+
+		return &records.Run
+	}
+
 	// The resolver stitches these into contiguous service periods with
 	// per-run quantities and marks the deleted run voided; hand-built here
 	// since the resolver itself now lives in the service package as an
 	// unexported function this test package cannot call.
 	bookedAndVoided := []billingcharges.CustomerChargeUsageBasedRealization{
 		{
-			Run:           &firstRun,
+			Run:           communicatedUsage(firstRun),
 			ServicePeriod: timeutil.ClosedPeriod{From: now, To: now.Add(30 * time.Minute)},
 			Quantity:      lo.ToPtr(decimal.NewFromInt(10)),
 		},
 		{
-			Run:           &secondRun,
+			Run:           communicatedUsage(secondRun),
 			ServicePeriod: timeutil.ClosedPeriod{From: now.Add(30 * time.Minute), To: now.Add(time.Hour)},
 			Quantity:      lo.ToPtr(decimal.NewFromInt(15)),
 		},
 		{
-			Run:           &deletedRun,
+			Run:           communicatedUsage(deletedRun),
 			ServicePeriod: timeutil.ClosedPeriod{From: now.Add(time.Hour), To: now.Add(90 * time.Minute)},
 			Quantity:      lo.ToPtr(decimal.NewFromInt(15)),
 			Voided:        true,
@@ -939,8 +946,8 @@ func TestConvertCustomCurrencyChargeWithInvoiceExpand(t *testing.T) {
 		// given a usage-based charge priced in TOKENS with a manual USD cost
 		// basis, and a booked realization run whose detailed lines carry TOKENS
 		// amounts but whose invoice is denominated in USD
-		run := usagebased.RealizationRun{
-			RealizationRunBase: usagebased.RealizationRunBase{
+		run := usagebased.StoredRealizationRun{
+			RealizationRunRow: usagebased.RealizationRunRow{
 				ID:              usagebased.RealizationRunID(models.NamespacedID{Namespace: "ns", ID: "run-1"}),
 				ManagedModel:    models.ManagedModel{CreatedAt: now},
 				FeatureID:       "feature-id",
@@ -967,6 +974,9 @@ func TestConvertCustomCurrencyChargeWithInvoiceExpand(t *testing.T) {
 				},
 			}),
 		}
+
+		runRecords, err := run.Records(productcatalog.CreditThenInvoiceSettlementMode)
+		require.NoError(t, err)
 
 		charge := billingcharges.CustomerCharge{
 			Charge: billingcharges.NewCharge(usagebased.Charge{
@@ -1000,7 +1010,7 @@ func TestConvertCustomCurrencyChargeWithInvoiceExpand(t *testing.T) {
 			}),
 			UsageBasedRealizations: []billingcharges.CustomerChargeUsageBasedRealization{
 				{
-					Run:           &run,
+					Run:           &runRecords.Run,
 					ServicePeriod: period,
 					Quantity:      lo.ToPtr(decimal.NewFromInt(10)),
 					Invoice:       invoice,

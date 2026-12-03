@@ -259,12 +259,19 @@ func (s *CreditsOnlyStateMachine) DeleteCharge(ctx context.Context, patch meta.P
 func (s *CreditsOnlyStateMachine) reconcileDeletedCharge(ctx context.Context, policy meta.PatchDeletePolicy) error {
 	if policy.CreditRefundPolicy == meta.CreditRefundPolicyCorrect {
 		for _, run := range s.Charge.Realizations {
+			runBase := run.GetBase()
+
+			records, err := s.Charge.GetRealizationRunRecords(run)
+			if err != nil {
+				return fmt.Errorf("get records for run %s: %w", runBase.ID.ID, err)
+			}
+
 			if err := s.Runs.CorrectAllCreditRealizations(ctx, usagebasedrun.CreditReconciliationHandlerInput{
-				Charge:     s.Charge,
-				Run:        run,
-				AllocateAt: run.ServicePeriodTo,
+				Charge:                s.Charge,
+				RealizationRunRecords: records,
+				AllocateAt:            runBase.ServicePeriodTo,
 			}); err != nil {
-				return fmt.Errorf("correct credits for run %s: %w", run.ID.ID, err)
+				return fmt.Errorf("correct credits for run %s: %w", runBase.ID.ID, err)
 			}
 		}
 	}
@@ -381,28 +388,39 @@ func (s *CreditsOnlyStateMachine) voidAllRuns(ctx context.Context) error {
 }
 
 func (s *CreditsOnlyStateMachine) voidRealizationRun(ctx context.Context, run usagebased.RealizationRun) (usagebased.RealizationRun, error) {
-	if err := s.Runs.CorrectAllCreditRealizations(ctx, usagebasedrun.CreditReconciliationHandlerInput{
-		Charge:     s.Charge,
-		Run:        run,
-		AllocateAt: run.ServicePeriodTo,
-	}); err != nil {
-		return usagebased.RealizationRun{}, fmt.Errorf("correct credits for run %s: %w", run.ID.ID, err)
+	runBase := run.GetBase()
+
+	records, err := s.Charge.GetRealizationRunRecords(run)
+	if err != nil {
+		return usagebased.RealizationRun{}, fmt.Errorf("get records for run %s: %w", runBase.ID.ID, err)
 	}
 
-	runBase, err := s.Adapter.UpdateRealizationRun(ctx, usagebased.UpdateRealizationRunInput{
-		ID:        run.ID,
+	if err := s.Runs.CorrectAllCreditRealizations(ctx, usagebasedrun.CreditReconciliationHandlerInput{
+		Charge:                s.Charge,
+		RealizationRunRecords: records,
+		AllocateAt:            runBase.ServicePeriodTo,
+	}); err != nil {
+		return usagebased.RealizationRun{}, fmt.Errorf("correct credits for run %s: %w", runBase.ID.ID, err)
+	}
+
+	row, err := s.Adapter.UpdateRealizationRun(ctx, usagebased.UpdateRealizationRunInput{
+		ID:        records.RunID(),
 		DeletedAt: mo.Some(lo.ToPtr(clock.Now())),
 	})
 	if err != nil {
-		return usagebased.RealizationRun{}, fmt.Errorf("void realization run %s: %w", run.ID.ID, err)
+		return usagebased.RealizationRun{}, fmt.Errorf("void realization run %s: %w", runBase.ID.ID, err)
 	}
 
-	run.RealizationRunBase = runBase
-	if err := s.Charge.Realizations.SetRealizationRun(run); err != nil {
-		return usagebased.RealizationRun{}, fmt.Errorf("update voided realization run %s: %w", run.ID.ID, err)
+	records, err = records.WithRow(row)
+	if err != nil {
+		return usagebased.RealizationRun{}, fmt.Errorf("apply voided realization run %s: %w", row.ID.ID, err)
 	}
 
-	return run, nil
+	if err := s.Charge.SetRealizationRunRecords(records); err != nil {
+		return usagebased.RealizationRun{}, fmt.Errorf("update voided realization run %s: %w", row.ID.ID, err)
+	}
+
+	return records.Run, nil
 }
 
 func (s *CreditsOnlyStateMachine) StartFinalRealizationRun(ctx context.Context) error {
@@ -449,12 +467,15 @@ func (s *CreditsOnlyStateMachine) FinalizeRealizationRun(ctx context.Context) er
 		return fmt.Errorf("no realization run in progress [charge_id=%s]", s.Charge.ID)
 	}
 
-	currentRun, err := s.Charge.Realizations.GetByID(*s.Charge.State.CurrentRealizationRunID)
+	currentRecords, err := s.Charge.GetCurrentRealizationRunRecords()
 	if err != nil {
 		return fmt.Errorf("get current realization run: %w", err)
 	}
 
-	storedAtLT := meta.NormalizeTimestamp(currentRun.StoredAtLT)
+	currentRunBase := currentRecords.Run.GetBase()
+	currentRevenueBase := currentRecords.RecognizedRevenue.GetBase()
+
+	storedAtLT := meta.NormalizeTimestamp(currentRevenueBase.StoredAtLT)
 
 	featureMeter, err := s.FeatureMeters.Get(s.Charge)
 	if err != nil {
@@ -464,7 +485,7 @@ func (s *CreditsOnlyStateMachine) FinalizeRealizationRun(ctx context.Context) er
 	ratingResult, err := s.Rater.GetDetailedRatingForUsage(ctx, usagebasedrating.GetDetailedRatingForUsageInput{
 		Charge:          s.Charge,
 		StoredAtLT:      storedAtLT,
-		ServicePeriodTo: currentRun.ServicePeriodTo,
+		ServicePeriodTo: currentRunBase.ServicePeriodTo,
 		Customer:        s.CustomerBillingProfile,
 		FeatureMeter:    featureMeter,
 	})
@@ -480,9 +501,9 @@ func (s *CreditsOnlyStateMachine) FinalizeRealizationRun(ctx context.Context) er
 		TargetAmount:    targetCreditsTotal,
 		ExactAllocation: true,
 		Handler: s.Runs.NewChargeCurrencyCreditReconciliationHandler(usagebasedrun.CreditReconciliationHandlerInput{
-			Charge:     s.Charge,
-			Run:        currentRun,
-			AllocateAt: currentRun.ServicePeriodTo,
+			Charge:                s.Charge,
+			RealizationRunRecords: currentRecords,
+			AllocateAt:            currentRunBase.ServicePeriodTo,
 		}),
 	}); err != nil {
 		return fmt.Errorf("reconcile lifecycle: %w", err)
@@ -493,16 +514,21 @@ func (s *CreditsOnlyStateMachine) FinalizeRealizationRun(ctx context.Context) er
 
 	if err := s.Adapter.UpsertRunDetailedLines(ctx, usagebased.UpsertRunDetailedLinesInput{
 		ChargeID:      s.Charge.GetChargeID(),
-		RunID:         currentRun.ID,
+		RunID:         currentRecords.RunID(),
 		DetailedLines: ratingResult.DetailedLines,
 	}); err != nil {
 		return fmt.Errorf("upsert run detailed lines: %w", err)
 	}
 
-	currentRun.DetailedLines = mo.Some(ratingResult.DetailedLines)
+	// The communicated usage owns the detailed lines; the recognized revenue
+	// record mirrors them as its snapshot.
+	currentRunBase.DetailedLines = mo.Some(ratingResult.DetailedLines)
+	currentRevenueBase.DetailedLines = mo.Some(ratingResult.DetailedLines)
+	currentRecords.Run = currentRecords.Run.WithBase(currentRunBase)
+	currentRecords.RecognizedRevenue = currentRecords.RecognizedRevenue.WithBase(currentRevenueBase)
 
-	currentRunBase, err := s.Adapter.UpdateRealizationRun(ctx, usagebased.UpdateRealizationRunInput{
-		ID:                        currentRun.ID,
+	currentRunRow, err := s.Adapter.UpdateRealizationRun(ctx, usagebased.UpdateRealizationRunInput{
+		ID:                        currentRecords.RunID(),
 		StoredAtLT:                mo.Some(storedAtLT),
 		MeteredQuantity:           mo.Some(ratingResult.Quantity),
 		Totals:                    mo.Some(totals.DeltaTotals{Totals: currentTotals}),
@@ -512,9 +538,12 @@ func (s *CreditsOnlyStateMachine) FinalizeRealizationRun(ctx context.Context) er
 		return fmt.Errorf("update realization run: %w", err)
 	}
 
-	currentRun.RealizationRunBase = currentRunBase
+	currentRecords, err = currentRecords.WithRow(currentRunRow)
+	if err != nil {
+		return fmt.Errorf("update realization run: %w", err)
+	}
 
-	if err := s.Charge.Realizations.SetRealizationRun(currentRun); err != nil {
+	if err := s.Charge.SetRealizationRunRecords(currentRecords); err != nil {
 		return fmt.Errorf("update realization run: %w", err)
 	}
 

@@ -279,7 +279,7 @@ func (s *CreditThenInvoiceStateMachine) resolveStateAfterRealizationCompleted(_ 
 
 	if isFinalRunInPeriod(s.Charge, timeutil.ClosedPeriod{
 		From: s.Charge.Intent.GetEffectiveServicePeriod().From,
-		To:   latestRun.ServicePeriodTo,
+		To:   latestRun.GetBase().ServicePeriodTo,
 	}) {
 		return usagebased.StatusActiveAwaitingPaymentSettlement, nil
 	}
@@ -302,11 +302,23 @@ func (s *CreditThenInvoiceStateMachine) HasTerminalCompletedRealizationWithoutCu
 		return false
 	}
 
-	if latestRun.Type != usagebased.RealizationRunTypeFinalRealization {
+	latestRunBase := latestRun.GetBase()
+
+	if latestRunBase.Type != usagebased.RealizationRunTypeFinalRealization {
 		return false
 	}
 
-	if latestRun.InvoiceUsage == nil {
+	latestRecords, err := s.Charge.GetRealizationRunRecords(latestRun)
+	if err != nil {
+		return false
+	}
+
+	_, latestRevenue, err := latestRecords.AsCreditThenInvoice()
+	if err != nil {
+		return false
+	}
+
+	if latestRevenue.InvoiceUsage == nil {
 		fiatOverage, err := calculateFiatOverageForRun(s.Charge, latestRun)
 		if err != nil || !fiatOverage.ShouldOmitInvoiceLine {
 			// Stateless guards cannot return errors. Conversion failures are
@@ -317,7 +329,7 @@ func (s *CreditThenInvoiceStateMachine) HasTerminalCompletedRealizationWithoutCu
 
 	return isFinalRunInPeriod(s.Charge, timeutil.ClosedPeriod{
 		From: s.Charge.Intent.GetEffectiveServicePeriod().From,
-		To:   latestRun.ServicePeriodTo,
+		To:   latestRunBase.ServicePeriodTo,
 	})
 }
 
@@ -448,61 +460,82 @@ func (s *CreditThenInvoiceStateMachine) DeleteCharge(ctx context.Context, patch 
 // still holds must be released. Immutable history is only detached from the
 // current realization slot.
 func (s *CreditThenInvoiceStateMachine) cancelRealizationRun(ctx context.Context, run usagebased.RealizationRun) error {
+	records, err := s.Charge.GetRealizationRunRecords(run)
+	if err != nil {
+		return fmt.Errorf("getting records of realization run[%s]: %w", run.GetBase().ID.ID, err)
+	}
+
+	usage, revenue, err := records.AsCreditThenInvoice()
+	if err != nil {
+		return fmt.Errorf("realization run[%s]: %w", run.GetBase().ID.ID, err)
+	}
+
 	shouldCorrect := false
-	if !run.Immutable {
-		if run.Payment != nil {
-			return fmt.Errorf("cannot cancel realization run[%s] with payment allocation", run.ID.ID)
+	if !usage.Immutable {
+		if usage.Payment != nil {
+			return fmt.Errorf("cannot cancel realization run[%s] with payment allocation", usage.ID.ID)
 		}
 
 		fiatOverage, err := calculateFiatOverageForRun(s.Charge, run)
 		if err != nil {
-			return fmt.Errorf("calculating fiat overage for realization run[%s]: %w", run.ID.ID, err)
+			return fmt.Errorf("calculating fiat overage for realization run[%s]: %w", usage.ID.ID, err)
 		}
 
-		shouldCorrect = !fiatOverage.ShouldOmitInvoiceLine || !run.CreditsAllocated.Sum().IsZero()
+		shouldCorrect = !fiatOverage.ShouldOmitInvoiceLine || !revenue.CreditsAllocated.Sum().IsZero()
 	}
 
 	if shouldCorrect {
 		correctionInput := usagebasedrun.CreditReconciliationHandlerInput{
-			Charge:     s.Charge,
-			Run:        run,
-			AllocateAt: run.ServicePeriodTo,
+			Charge:                s.Charge,
+			RealizationRunRecords: records,
+			AllocateAt:            usage.ServicePeriodTo,
 		}
-		if run.InvoiceUsage != nil {
+		if revenue.InvoiceUsage != nil {
 			if !s.Charge.Intent.GetCurrency().IsCustom() {
-				return fmt.Errorf("cannot cancel mutable regular-fiat realization run[%s] with invoice usage", run.ID.ID)
+				return fmt.Errorf("cannot cancel mutable regular-fiat realization run[%s] with invoice usage", usage.ID.ID)
 			}
 
-			correctedRun, err := s.Runs.CorrectPreparedCustomCurrencyInvoiceRealizations(ctx, correctionInput)
+			records, err = s.Runs.CorrectPreparedCustomCurrencyInvoiceRealizations(ctx, correctionInput)
 			if err != nil {
-				return fmt.Errorf("correcting prepared realization run[%s]: %w", run.ID.ID, err)
+				return fmt.Errorf("correcting prepared realization run[%s]: %w", usage.ID.ID, err)
 			}
-
-			run = correctedRun
 		} else if err := s.Runs.CorrectAllCreditRealizations(ctx, correctionInput); err != nil {
-			return fmt.Errorf("correcting realization run[%s]: %w", run.ID.ID, err)
+			return fmt.Errorf("correcting realization run[%s]: %w", usage.ID.ID, err)
 		}
 
-		runBase, err := s.Adapter.UpdateRealizationRun(ctx, usagebased.UpdateRealizationRunInput{
-			ID:        run.ID,
+		row, err := s.Adapter.UpdateRealizationRun(ctx, usagebased.UpdateRealizationRunInput{
+			ID:        records.RunID(),
 			DeletedAt: mo.Some(lo.ToPtr(clock.Now())),
 		})
 		if err != nil {
-			return fmt.Errorf("marking realization run[%s] deleted: %w", run.ID.ID, err)
+			return fmt.Errorf("marking realization run[%s] deleted: %w", usage.ID.ID, err)
 		}
 
-		run.RealizationRunBase = runBase
-		s.Charge.Realizations = s.Charge.Realizations.Without(run.ID)
+		records, err = records.WithRow(row)
+		if err != nil {
+			return fmt.Errorf("applying deleted realization run[%s]: %w", usage.ID.ID, err)
+		}
+
+		usage, _, err = records.AsCreditThenInvoice()
+		if err != nil {
+			return fmt.Errorf("realization run[%s]: %w", row.ID.ID, err)
+		}
+
+		// The run leaves the charge together with the recognized revenue it reports.
+		s.Charge.Realizations = s.Charge.Realizations.Without(usage.ID)
+		for _, revenueID := range usage.IncludesRecognizedRevenueFrom {
+			s.Charge.RevenueRecognitions = s.Charge.RevenueRecognitions.Without(revenueID)
+		}
 	}
 
-	if run.LineID != nil && run.InvoiceID != nil {
+	if usage.LineID != nil && usage.InvoiceID != nil {
 		s.AddInvoicePatch(invoiceupdater.NewDeleteLinePatch(
-			billing.LineID{Namespace: s.Charge.Namespace, ID: *run.LineID},
-			*run.InvoiceID,
+			billing.LineID{Namespace: s.Charge.Namespace, ID: *usage.LineID},
+			*usage.InvoiceID,
 		))
 	}
 
-	currentRunCanceled := s.Charge.State.CurrentRealizationRunID != nil && *s.Charge.State.CurrentRealizationRunID == run.ID.ID
+	currentRunCanceled := s.Charge.State.CurrentRealizationRunID != nil && *s.Charge.State.CurrentRealizationRunID == usage.ID.ID
 	if currentRunCanceled {
 		s.Charge.State.CurrentRealizationRunID = nil
 		if s.Charge.Status != usagebased.StatusDeleted {
@@ -512,7 +545,7 @@ func (s *CreditThenInvoiceStateMachine) cancelRealizationRun(ctx context.Context
 
 		updatedChargeBase, err := s.Adapter.UpdateCharge(ctx, s.Charge.ChargeBase)
 		if err != nil {
-			return fmt.Errorf("detaching realization run[%s]: %w", run.ID.ID, err)
+			return fmt.Errorf("detaching realization run[%s]: %w", usage.ID.ID, err)
 		}
 
 		s.Charge.ChargeBase = updatedChargeBase
@@ -535,12 +568,17 @@ func (s *CreditThenInvoiceStateMachine) SystemInvoiceLineDeleted(ctx context.Con
 		return fmt.Errorf("getting realization run for deleted invoice line[%s]: %w", input.Line.ID, err)
 	}
 
-	if run.InvoiceID == nil || *run.InvoiceID != input.Invoice.ID {
-		return fmt.Errorf("realization run[%s] is not associated with deleted invoice line[%s] on invoice[%s]", run.ID.ID, input.Line.ID, input.Invoice.ID)
+	usage, err := run.AsCreditThenInvoice()
+	if err != nil {
+		return fmt.Errorf("realization run for deleted invoice line[%s]: %w", input.Line.ID, err)
+	}
+
+	if usage.InvoiceID == nil || *usage.InvoiceID != input.Invoice.ID {
+		return fmt.Errorf("realization run[%s] is not associated with deleted invoice line[%s] on invoice[%s]", usage.ID.ID, input.Line.ID, input.Invoice.ID)
 	}
 
 	if err := s.cancelRealizationRun(ctx, run); err != nil {
-		return fmt.Errorf("canceling realization run[%s] for deleted invoice line[%s]: %w", run.ID.ID, input.Line.ID, err)
+		return fmt.Errorf("canceling realization run[%s] for deleted invoice line[%s]: %w", usage.ID.ID, input.Line.ID, err)
 	}
 
 	if input.Invoice.DeletionSource != "" {
@@ -561,7 +599,7 @@ func (s *CreditThenInvoiceStateMachine) reconcileDeletedCharge(ctx context.Conte
 		}
 
 		if err := s.cancelRealizationRun(ctx, run); err != nil {
-			return fmt.Errorf("canceling realization run[%s] for deleted charge: %w", run.ID.ID, err)
+			return fmt.Errorf("canceling realization run[%s] for deleted charge: %w", run.GetBase().ID.ID, err)
 		}
 	}
 
@@ -638,7 +676,7 @@ func remainingGatheringLinePeriod(charge usagebased.Charge) timeutil.ClosedPerio
 			continue
 		}
 
-		runServicePeriodTo := meta.NormalizeTimestamp(run.ServicePeriodTo)
+		runServicePeriodTo := meta.NormalizeTimestamp(run.GetBase().ServicePeriodTo)
 		if runServicePeriodTo.After(period.From) {
 			period.From = runServicePeriodTo
 		}
@@ -679,8 +717,10 @@ func (s *CreditThenInvoiceStateMachine) ShrinkToRealizedPeriod(ctx context.Conte
 		return fmt.Errorf("cannot shrink usage-based charge %s to realized period without realization runs: %w", s.Charge.ID, billing.ErrCannotEditProgressivelyBilledUsageBasedLine)
 	}
 
+	latestRunBase := latestRun.GetBase()
+
 	newServicePeriodTo := meta.NormalizeTimestamp(patch.GetNewServicePeriodEnd())
-	latestRunServicePeriodTo := meta.NormalizeTimestamp(latestRun.ServicePeriodTo)
+	latestRunServicePeriodTo := meta.NormalizeTimestamp(latestRunBase.ServicePeriodTo)
 
 	if err := s.mutateIntentLayer(ctx, target, func(fields *usagebased.IntentMutableFields) error {
 		if err := patch.ValidateWith(fields.IntentMutableFields); err != nil {
@@ -692,7 +732,7 @@ func (s *CreditThenInvoiceStateMachine) ShrinkToRealizedPeriod(ctx context.Conte
 				"cannot shrink usage-based charge %s to %s because latest realization run %s ends at %s: %w",
 				s.Charge.ID,
 				newServicePeriodTo,
-				latestRun.ID.ID,
+				latestRunBase.ID.ID,
 				latestRunServicePeriodTo,
 				billing.ErrCannotEditProgressivelyBilledUsageBasedLine,
 			)
@@ -705,18 +745,17 @@ func (s *CreditThenInvoiceStateMachine) ShrinkToRealizedPeriod(ctx context.Conte
 		return fmt.Errorf("mutating %s intent: %w", target, err)
 	}
 
-	if latestRun.Type == usagebased.RealizationRunTypePartialInvoice {
-		updatedRunBase, err := s.Adapter.UpdateRealizationRun(ctx, usagebased.UpdateRealizationRunInput{
-			ID:   latestRun.ID,
+	if latestRunBase.Type == usagebased.RealizationRunTypePartialInvoice {
+		updatedRunRow, err := s.Adapter.UpdateRealizationRun(ctx, usagebased.UpdateRealizationRunInput{
+			ID:   usagebased.RealizationRunID(latestRunBase.ID),
 			Type: mo.Some(usagebased.RealizationRunTypeFinalRealization),
 		})
 		if err != nil {
-			return fmt.Errorf("updating realization run[%s] type: %w", latestRun.ID.ID, err)
+			return fmt.Errorf("updating realization run[%s] type: %w", latestRunBase.ID.ID, err)
 		}
 
-		latestRun.RealizationRunBase = updatedRunBase
-		if err := s.Charge.Realizations.SetRealizationRun(latestRun); err != nil {
-			return fmt.Errorf("updating in-memory realization run[%s]: %w", latestRun.ID.ID, err)
+		if err := s.Charge.ApplyRealizationRunRow(updatedRunRow); err != nil {
+			return fmt.Errorf("updating in-memory realization run[%s]: %w", updatedRunRow.ID.ID, err)
 		}
 	}
 
@@ -773,29 +812,34 @@ func (s *CreditThenInvoiceStateMachine) correctReversibleInvoicePreparation(ctx 
 		return nil
 	}
 
-	currentRun, err := s.Charge.GetCurrentRealizationRun()
+	currentRecords, err := s.Charge.GetCurrentRealizationRunRecords()
 	if err != nil {
 		return fmt.Errorf("getting current realization run before %s: %w", op, err)
 	}
 
-	if currentRun.Immutable || currentRun.InvoiceUsage == nil {
+	currentUsage, currentRevenue, err := currentRecords.AsCreditThenInvoice()
+	if err != nil {
+		return fmt.Errorf("getting current realization run before %s: %w", op, err)
+	}
+
+	if currentUsage.Immutable || currentRevenue.InvoiceUsage == nil {
 		return nil
 	}
 
 	if !s.Charge.Intent.GetCurrency().IsCustom() {
-		return fmt.Errorf("cannot %s usage-based charge %s: mutable realization run %s has unexpected regular-fiat invoice usage", op, s.Charge.ID, currentRun.ID.ID)
+		return fmt.Errorf("cannot %s usage-based charge %s: mutable realization run %s has unexpected regular-fiat invoice usage", op, s.Charge.ID, currentUsage.ID.ID)
 	}
 
 	if _, err := s.Runs.CorrectPreparedCustomCurrencyInvoiceRealizations(ctx, usagebasedrun.CreditReconciliationHandlerInput{
-		Charge:     s.Charge,
-		Run:        currentRun,
-		AllocateAt: currentRun.ServicePeriodTo,
+		Charge:                s.Charge,
+		RealizationRunRecords: currentRecords,
+		AllocateAt:            currentUsage.ServicePeriodTo,
 	}); err != nil {
-		return fmt.Errorf("correct reversible realization run[%s] before %s: %w", currentRun.ID.ID, op, err)
+		return fmt.Errorf("correct reversible realization run[%s] before %s: %w", currentUsage.ID.ID, op, err)
 	}
 
 	if err := s.RefetchCharge(ctx); err != nil {
-		return fmt.Errorf("refetch usage-based charge[%s] after correcting realization run[%s]: %w", s.Charge.ID, currentRun.ID.ID, err)
+		return fmt.Errorf("refetch usage-based charge[%s] after correcting realization run[%s]: %w", s.Charge.ID, currentUsage.ID.ID, err)
 	}
 
 	return nil
@@ -876,14 +920,19 @@ func (s *CreditThenInvoiceStateMachine) handleRunsOnShrink(ctx context.Context) 
 	}
 
 	for _, run := range runsToBeDeleted {
-		if run.LineID == nil || run.InvoiceID == nil {
+		usage, err := run.AsCreditThenInvoice()
+		if err != nil {
+			return fmt.Errorf("realization run[%s]: %w", run.GetBase().ID.ID, err)
+		}
+
+		if usage.LineID == nil || usage.InvoiceID == nil {
 			return models.NewGenericPreConditionFailedError(
-				fmt.Errorf("cannot shrink usage-based charge %s because realization run %s extends beyond the new service period and is not invoice-backed", s.Charge.ID, run.ID.ID),
+				fmt.Errorf("cannot shrink usage-based charge %s because realization run %s extends beyond the new service period and is not invoice-backed", s.Charge.ID, usage.ID.ID),
 			)
 		}
 
 		if err := s.cancelRealizationRun(ctx, run); err != nil {
-			return fmt.Errorf("canceling realization run[%s] after shrink: %w", run.ID.ID, err)
+			return fmt.Errorf("canceling realization run[%s] after shrink: %w", usage.ID.ID, err)
 		}
 	}
 
@@ -897,7 +946,7 @@ func (s *CreditThenInvoiceStateMachine) handleRunsOnShrink(ctx context.Context) 
 			continue
 		}
 
-		runServicePeriodTo := meta.NormalizeTimestamp(run.ServicePeriodTo)
+		runServicePeriodTo := meta.NormalizeTimestamp(run.GetBase().ServicePeriodTo)
 		if runServicePeriodTo.After(gatheringLinePeriod.From) {
 			gatheringLinePeriod.From = runServicePeriodTo
 		}
@@ -1016,21 +1065,26 @@ func (s *CreditThenInvoiceStateMachine) handleFinalRunOnExtend(ctx context.Conte
 			return mo.None[timeutil.ClosedPeriod](), fmt.Errorf("get current realization run: %w", err)
 		}
 
+		currentUsage, err := currentRun.AsCreditThenInvoice()
+		if err != nil {
+			return mo.None[timeutil.ClosedPeriod](), fmt.Errorf("get current realization run: %w", err)
+		}
+
 		// We don't want to delete a non-final realization run, just fall back to progressively billing the tail.
-		if currentRun.Type != usagebased.RealizationRunTypeFinalRealization {
+		if currentUsage.Type != usagebased.RealizationRunTypeFinalRealization {
 			return mo.None[timeutil.ClosedPeriod](), nil
 		}
 
-		if !meta.NormalizeTimestamp(currentRun.ServicePeriodTo).Equal(meta.NormalizeTimestamp(oldServicePeriod.To)) {
+		if !meta.NormalizeTimestamp(currentUsage.ServicePeriodTo).Equal(meta.NormalizeTimestamp(oldServicePeriod.To)) {
 			return mo.None[timeutil.ClosedPeriod](), nil
 		}
 
-		if currentRun.LineID == nil || currentRun.InvoiceID == nil {
-			return mo.None[timeutil.ClosedPeriod](), fmt.Errorf("current terminal realization run must be invoice-backed [charge_id=%s,status=%s,run_id=%s]", s.Charge.ID, s.Charge.Status, currentRun.ID.ID)
+		if currentUsage.LineID == nil || currentUsage.InvoiceID == nil {
+			return mo.None[timeutil.ClosedPeriod](), fmt.Errorf("current terminal realization run must be invoice-backed [charge_id=%s,status=%s,run_id=%s]", s.Charge.ID, s.Charge.Status, currentUsage.ID.ID)
 		}
 
 		if err := s.cancelRealizationRun(ctx, currentRun); err != nil {
-			return mo.None[timeutil.ClosedPeriod](), fmt.Errorf("canceling final realization run[%s] after extend: %w", currentRun.ID.ID, err)
+			return mo.None[timeutil.ClosedPeriod](), fmt.Errorf("canceling final realization run[%s] after extend: %w", currentUsage.ID.ID, err)
 		}
 
 		return mo.Some(s.Charge.Intent.GetEffectiveServicePeriod()), nil
@@ -1043,26 +1097,26 @@ func (s *CreditThenInvoiceStateMachine) handleFinalRunOnExtend(ctx context.Conte
 			return false
 		}
 
-		return meta.NormalizeTimestamp(run.ServicePeriodTo).Equal(meta.NormalizeTimestamp(oldServicePeriod.To))
+		return meta.NormalizeTimestamp(run.GetBase().ServicePeriodTo).Equal(meta.NormalizeTimestamp(oldServicePeriod.To))
 	})
 	if len(finalRuns) == 0 {
 		return mo.None[timeutil.ClosedPeriod](), nil
 	}
 
 	finalRun := lo.MaxBy(finalRuns, func(run usagebased.RealizationRun, latest usagebased.RealizationRun) bool {
-		return run.CreatedAt.After(latest.CreatedAt)
+		return run.GetBase().CreatedAt.After(latest.GetBase().CreatedAt)
 	})
+	finalRunID := finalRun.GetBase().ID
 
-	updatedRunBase, err := s.Adapter.UpdateRealizationRun(ctx, usagebased.UpdateRealizationRunInput{
-		ID:   finalRun.ID,
+	updatedRunRow, err := s.Adapter.UpdateRealizationRun(ctx, usagebased.UpdateRealizationRunInput{
+		ID:   usagebased.RealizationRunID(finalRunID),
 		Type: mo.Some(usagebased.RealizationRunTypePartialInvoice),
 	})
 	if err != nil {
-		return mo.None[timeutil.ClosedPeriod](), fmt.Errorf("reclassify final realization run[%s] as partial invoice: %w", finalRun.ID.ID, err)
+		return mo.None[timeutil.ClosedPeriod](), fmt.Errorf("reclassify final realization run[%s] as partial invoice: %w", finalRunID.ID, err)
 	}
 
-	finalRun.RealizationRunBase = updatedRunBase
-	if err := s.Charge.Realizations.SetRealizationRun(finalRun); err != nil {
+	if err := s.Charge.ApplyRealizationRunRow(updatedRunRow); err != nil {
 		return mo.None[timeutil.ClosedPeriod](), fmt.Errorf("update realization run in charge: %w", err)
 	}
 
@@ -1178,12 +1232,13 @@ func (s *CreditThenInvoiceStateMachine) SnapshotInvoiceUsage(ctx context.Context
 		return fmt.Errorf("no realization run in progress [charge_id=%s]", s.Charge.ID)
 	}
 
-	currentRun, err := s.Charge.Realizations.GetByID(*s.Charge.State.CurrentRealizationRunID)
+	currentRecords, err := s.Charge.GetCurrentRealizationRunRecords()
 	if err != nil {
 		return fmt.Errorf("get current realization run: %w", err)
 	}
 
-	storedAtLT := meta.NormalizeTimestamp(currentRun.StoredAtLT)
+	currentRevenueBase := currentRecords.RecognizedRevenue.GetBase()
+	storedAtLT := meta.NormalizeTimestamp(currentRevenueBase.StoredAtLT)
 
 	featureMeter, err := s.FeatureMeters.Get(s.Charge)
 	if err != nil {
@@ -1193,7 +1248,7 @@ func (s *CreditThenInvoiceStateMachine) SnapshotInvoiceUsage(ctx context.Context
 	ratingResult, err := s.Rater.GetDetailedRatingForUsage(ctx, usagebasedrating.GetDetailedRatingForUsageInput{
 		Charge:          s.Charge,
 		StoredAtLT:      storedAtLT,
-		ServicePeriodTo: currentRun.ServicePeriodTo,
+		ServicePeriodTo: currentRecords.Run.GetBase().ServicePeriodTo,
 		Customer:        s.CustomerBillingProfile,
 		FeatureMeter:    featureMeter,
 	})
@@ -1202,12 +1257,13 @@ func (s *CreditThenInvoiceStateMachine) SnapshotInvoiceUsage(ctx context.Context
 		return fmt.Errorf("get detailed rating for usage: %w", err)
 	}
 
-	currentRun.StoredAtLT = storedAtLT
+	currentRevenueBase.StoredAtLT = storedAtLT
+	currentRecords.RecognizedRevenue = currentRecords.RecognizedRevenue.WithBase(currentRevenueBase)
 	reconciled, err := s.Runs.ReconcileRatedRun(ctx, usagebasedrun.ReconcileRatedRunInput{
-		Charge:             s.Charge,
-		Run:                currentRun,
-		Rating:             ratingResult,
-		CurrencyCalculator: s.CurrencyCalculator,
+		Charge:                s.Charge,
+		RealizationRunRecords: currentRecords,
+		Rating:                ratingResult,
+		CurrencyCalculator:    s.CurrencyCalculator,
 	})
 	if err != nil {
 		return fmt.Errorf("reconcile rated run: %w", err)
@@ -1259,11 +1315,11 @@ func (s *CreditThenInvoiceStateMachine) FinalizeZeroFiatAmountOverageRun(_ conte
 
 	fiatOverage, err := calculateFiatOverageForRun(s.Charge, currentRun)
 	if err != nil {
-		return fmt.Errorf("calculate fiat overage for current realization run %s: %w", currentRun.ID.ID, err)
+		return fmt.Errorf("calculate fiat overage for current realization run %s: %w", currentRun.GetBase().ID.ID, err)
 	}
 
 	if !fiatOverage.ShouldOmitInvoiceLine {
-		return fmt.Errorf("current realization run %s is not a zero fiat amount overage", currentRun.ID.ID)
+		return fmt.Errorf("current realization run %s is not a zero fiat amount overage", currentRun.GetBase().ID.ID)
 	}
 
 	s.Charge.State.CurrentRealizationRunID = nil
@@ -1283,22 +1339,27 @@ func (s *CreditThenInvoiceStateMachine) FinalizeInvoice(ctx context.Context, inp
 		return fmt.Errorf("no realization run in progress [charge_id=%s]", s.Charge.ID)
 	}
 
-	currentRun, err := s.Charge.GetCurrentRealizationRun()
+	currentRecords, err := s.Charge.GetCurrentRealizationRunRecords()
 	if err != nil {
 		return fmt.Errorf("get current realization run: %w", err)
 	}
 
-	if currentRun.LineID == nil || *currentRun.LineID != input.Line.ID {
-		return fmt.Errorf("realization run[%s] line does not match finalizing line[%s]", currentRun.ID.ID, input.Line.ID)
+	currentUsage, currentRevenue, err := currentRecords.AsCreditThenInvoice()
+	if err != nil {
+		return fmt.Errorf("get current realization run: %w", err)
 	}
 
-	if currentRun.InvoiceID == nil || *currentRun.InvoiceID != input.Invoice.ID {
-		return fmt.Errorf("realization run[%s] invoice does not match finalizing invoice[%s]", currentRun.ID.ID, input.Invoice.ID)
+	if currentUsage.LineID == nil || *currentUsage.LineID != input.Line.ID {
+		return fmt.Errorf("realization run[%s] line does not match finalizing line[%s]", currentUsage.ID.ID, input.Line.ID)
+	}
+
+	if currentUsage.InvoiceID == nil || *currentUsage.InvoiceID != input.Invoice.ID {
+		return fmt.Errorf("realization run[%s] invoice does not match finalizing invoice[%s]", currentUsage.ID.ID, input.Invoice.ID)
 	}
 
 	if s.Charge.Intent.GetCurrency().IsCustom() {
-		if currentRun.InvoiceUsage == nil && (len(currentRun.FiatOverageCreditRealizations) > 0 || currentRun.FiatOverageCreditAllocationCompleted) {
-			return fmt.Errorf("realization run[%s] has fiat overage allocation state without prepared invoice usage", currentRun.ID.ID)
+		if currentRevenue.InvoiceUsage == nil && (len(currentRevenue.FiatOverageCreditRealizations) > 0 || currentUsage.FiatOverageCreditAllocationCompleted) {
+			return fmt.Errorf("realization run[%s] has fiat overage allocation state without prepared invoice usage", currentUsage.ID.ID)
 		}
 
 		line, err := input.Line.Clone()
@@ -1306,47 +1367,49 @@ func (s *CreditThenInvoiceStateMachine) FinalizeInvoice(ctx context.Context, inp
 			return fmt.Errorf("cloning finalizing line[%s]: %w", input.Line.ID, err)
 		}
 
-		if currentRun.InvoiceUsage == nil {
+		if currentRevenue.InvoiceUsage == nil {
 			if err := populateStandardLineFromRun(line, populateStandardLineFromRunInput{
 				Charge: s.Charge,
-				Run:    currentRun,
+				Run:    currentRecords.Run,
 				Stage:  standardLinePopulationStageInvoiceFinalizing,
 			}); err != nil {
-				return fmt.Errorf("populating gross finalizing line[%s] from run[%s]: %w", line.ID, currentRun.ID.ID, err)
+				return fmt.Errorf("populating gross finalizing line[%s] from run[%s]: %w", line.ID, currentUsage.ID.ID, err)
 			}
 
 			prepared, err := s.Runs.BookAccruedInvoiceUsage(ctx, usagebasedrun.BookAccruedInvoiceUsageInput{
-				Charge: s.Charge,
-				Run:    currentRun,
-				Line:   *line,
+				Charge:                s.Charge,
+				RealizationRunRecords: currentRecords,
+				Line:                  *line,
 			})
 			if err != nil {
 				return fmt.Errorf("preparing custom-currency overage for finalizing line[%s]: %w", line.ID, err)
 			}
 
-			currentRun = prepared.Run
+			currentRecords = prepared.RealizationRunRecords
 		}
 
-		if !currentRun.FiatOverageCreditAllocationCompleted {
+		// Booking the accrued usage only touches the recognized revenue, so the
+		// allocation flag read before it is still current.
+		if !currentUsage.FiatOverageCreditAllocationCompleted {
 			allocated, err := s.Runs.AllocateFiatOverageCredits(ctx, usagebasedrun.AllocateFiatOverageCreditsInput{
-				Charge:           s.Charge,
-				Run:              currentRun,
-				AllowFiatCredits: true,
+				Charge:                s.Charge,
+				RealizationRunRecords: currentRecords,
+				AllowFiatCredits:      true,
 			})
 			if err != nil {
 				return fmt.Errorf("allocating fiat overage credits for finalizing line[%s]: %w", line.ID, err)
 			}
 
 			s.Charge = allocated.Charge
-			currentRun = allocated.Run
+			currentRecords = allocated.RealizationRunRecords
 		}
 
 		if err := populateStandardLineFromRun(line, populateStandardLineFromRunInput{
 			Charge: s.Charge,
-			Run:    currentRun,
+			Run:    currentRecords.Run,
 			Stage:  standardLinePopulationStageInvoiceFinalizing,
 		}); err != nil {
-			return fmt.Errorf("populating finalizing line[%s] from run[%s]: %w", line.ID, currentRun.ID.ID, err)
+			return fmt.Errorf("populating finalizing line[%s] from run[%s]: %w", line.ID, currentUsage.ID.ID, err)
 		}
 
 		s.AddInvoicePatch(invoiceupdater.NewUpdateLinePatch(line.AsGenericLine()))
@@ -1368,49 +1431,54 @@ func (s *CreditThenInvoiceStateMachine) InvoiceIssued(ctx context.Context, input
 		return fmt.Errorf("no realization run in progress [charge_id=%s]", s.Charge.ID)
 	}
 
-	currentRun, err := s.Charge.GetCurrentRealizationRun()
+	currentRecords, err := s.Charge.GetCurrentRealizationRunRecords()
+	if err != nil {
+		return fmt.Errorf("get current realization run: %w", err)
+	}
+
+	currentUsage, currentRevenue, err := currentRecords.AsCreditThenInvoice()
 	if err != nil {
 		return fmt.Errorf("get current realization run: %w", err)
 	}
 
 	if s.Charge.Intent.GetCurrency().IsCustom() {
-		if currentRun.InvoiceUsage == nil {
-			return fmt.Errorf("realization run[%s] has not been prepared for invoice issuance", currentRun.ID.ID)
+		if currentRevenue.InvoiceUsage == nil {
+			return fmt.Errorf("realization run[%s] has not been prepared for invoice issuance", currentUsage.ID.ID)
 		}
 
-		if !currentRun.FiatOverageCreditAllocationCompleted {
-			return fmt.Errorf("realization run[%s] has not completed fiat overage credit allocation", currentRun.ID.ID)
+		if !currentUsage.FiatOverageCreditAllocationCompleted {
+			return fmt.Errorf("realization run[%s] has not completed fiat overage credit allocation", currentUsage.ID.ID)
 		}
 	}
 
-	if currentRun.LineID == nil || *currentRun.LineID != input.Line.ID {
-		return fmt.Errorf("prepared realization run[%s] line does not match issued line[%s]", currentRun.ID.ID, input.Line.ID)
+	if currentUsage.LineID == nil || *currentUsage.LineID != input.Line.ID {
+		return fmt.Errorf("prepared realization run[%s] line does not match issued line[%s]", currentUsage.ID.ID, input.Line.ID)
 	}
 
-	if currentRun.InvoiceID == nil || *currentRun.InvoiceID != input.Invoice.ID {
-		return fmt.Errorf("prepared realization run[%s] invoice does not match issued invoice[%s]", currentRun.ID.ID, input.Invoice.ID)
+	if currentUsage.InvoiceID == nil || *currentUsage.InvoiceID != input.Invoice.ID {
+		return fmt.Errorf("prepared realization run[%s] invoice does not match issued invoice[%s]", currentUsage.ID.ID, input.Invoice.ID)
 	}
 
 	if !s.Charge.Intent.GetCurrency().IsCustom() {
 		accrueResult, err := s.Runs.BookAccruedInvoiceUsage(ctx, usagebasedrun.BookAccruedInvoiceUsageInput{
-			Charge: s.Charge,
-			Run:    currentRun,
-			Line:   *input.Line,
+			Charge:                s.Charge,
+			RealizationRunRecords: currentRecords,
+			Line:                  *input.Line,
 		})
 		if err != nil {
 			return fmt.Errorf("accruing issued invoice usage: %w", err)
 		}
 
-		currentRun = accrueResult.Run
+		currentRecords = accrueResult.RealizationRunRecords
 	}
 
-	currentRun, err = s.Runs.MarkInvoiceIssued(ctx, currentRun)
+	currentRecords, err = s.Runs.MarkInvoiceIssued(ctx, currentRecords)
 	if err != nil {
-		return fmt.Errorf("marking issued realization run[%s] immutable: %w", currentRun.ID.ID, err)
+		return fmt.Errorf("marking issued realization run[%s] immutable: %w", currentRecords.RunID().ID, err)
 	}
 
-	if err := s.Charge.Realizations.SetRealizationRun(currentRun); err != nil {
-		return fmt.Errorf("updating issued realization run[%s]: %w", currentRun.ID.ID, err)
+	if err := s.Charge.SetRealizationRunRecords(currentRecords); err != nil {
+		return fmt.Errorf("updating issued realization run[%s]: %w", currentRecords.RunID().ID, err)
 	}
 
 	return nil
@@ -1427,7 +1495,7 @@ func (s *CreditThenInvoiceStateMachine) ReleaseInvoiceIssuedRun(_ context.Contex
 
 func getRunForLine(charge usagebased.Charge, lineID string) (usagebased.RealizationRun, error) {
 	for _, run := range charge.Realizations {
-		if run.LineID != nil && *run.LineID == lineID {
+		if usage, err := run.AsCreditThenInvoice(); err == nil && usage.LineID != nil && *usage.LineID == lineID {
 			return run, nil
 		}
 	}

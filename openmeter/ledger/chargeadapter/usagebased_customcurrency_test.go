@@ -49,10 +49,7 @@ func TestOnUsageBasedCustomCurrencyOverageAccrued(t *testing.T) {
 		Total:        alpacadecimal.NewFromInt(40),
 	})
 
-	result, err := env.handler.OnCustomCurrencyOverageAccrued(t.Context(), chargeusagebased.OnCustomCurrencyOverageAccruedInput{
-		Charge: charge,
-		Run:    run,
-	})
+	result, err := env.handler.OnCustomCurrencyOverageAccrued(t.Context(), customOverageInput(t, charge, run))
 	require.NoError(t, err)
 	require.NotEmpty(t, result.TransactionGroup.TransactionGroupID)
 	require.True(t, result.TotalFiatAmount.Equal(alpacadecimal.NewFromFloat(10)), "got %s", result.TotalFiatAmount)
@@ -145,10 +142,7 @@ func TestOnUsageBasedCustomCurrencyOverageAccruedCorrection(t *testing.T) {
 	})
 
 	// given: invoice finalization has persisted the gross overage booking
-	result, err := env.handler.OnCustomCurrencyOverageAccrued(t.Context(), chargeusagebased.OnCustomCurrencyOverageAccruedInput{
-		Charge: charge,
-		Run:    run,
-	})
+	result, err := env.handler.OnCustomCurrencyOverageAccrued(t.Context(), customOverageInput(t, charge, run))
 	require.NoError(t, err)
 	run.InvoiceUsage = &invoicedusage.AccruedUsage{
 		ServicePeriod:     charge.Intent.GetEffectiveServicePeriod(),
@@ -157,10 +151,7 @@ func TestOnUsageBasedCustomCurrencyOverageAccruedCorrection(t *testing.T) {
 	}
 
 	// when: failed invoice synchronization deletes the prepared run
-	err = env.handler.OnCustomCurrencyOverageAccruedCorrection(t.Context(), chargeusagebased.OnCustomCurrencyOverageAccruedCorrectionInput{
-		Charge: charge,
-		Run:    run,
-	})
+	err = env.handler.OnCustomCurrencyOverageAccruedCorrection(t.Context(), customOverageInput(t, charge, run))
 	require.NoError(t, err)
 
 	// then: every native and fiat leg is fully reversed
@@ -215,10 +206,7 @@ func TestOnUsageBasedCustomCurrencyOverageAccruedCorrection_NoLedgerTransaction(
 
 	// A positive native overage that rounded to zero fiat persisted no ledger
 	// reference, so cleanup has no gross booking to reverse.
-	err := env.handler.OnCustomCurrencyOverageAccruedCorrection(t.Context(), chargeusagebased.OnCustomCurrencyOverageAccruedCorrectionInput{
-		Charge: charge,
-		Run:    run,
-	})
+	err := env.handler.OnCustomCurrencyOverageAccruedCorrection(t.Context(), customOverageInput(t, charge, run))
 	require.NoError(t, err)
 }
 
@@ -236,16 +224,13 @@ func TestOnUsageBasedCustomCurrencyOverageUsesFiatCreditsToCoverReceivable(t *te
 	})
 
 	// given: the full custom overage has already created a 10 USD receivable
-	_, err := env.handler.OnCustomCurrencyOverageAccrued(t.Context(), chargeusagebased.OnCustomCurrencyOverageAccruedInput{
-		Charge: charge,
-		Run:    run,
-	})
+	_, err := env.handler.OnCustomCurrencyOverageAccrued(t.Context(), customOverageInput(t, charge, run))
 	require.NoError(t, err)
 
 	// when: charges requests 6 USD of existing fiat credit to settle it
 	allocations, err := env.handler.OnAllocateFiatOverageCredits(t.Context(), chargeusagebased.AllocateFiatOverageCreditsInput{
 		Charge:           charge,
-		Run:              run,
+		Run:              runRecords(t, charge, run).Run,
 		BookedAt:         env.Now(),
 		AmountToAllocate: alpacadecimal.NewFromInt(6),
 	})
@@ -281,7 +266,7 @@ func TestOnUsageBasedCustomCurrencyOverageUsesFiatCreditsToCoverReceivable(t *te
 
 	corrections, err := env.handler.OnCorrectFiatOverageCreditAllocations(t.Context(), chargeusagebased.CorrectFiatOverageCreditAllocationsInput{
 		Charge:      charge,
-		Run:         run,
+		Run:         runRecords(t, charge, run).Run,
 		BookedAt:    env.Now(),
 		Corrections: request,
 	})
@@ -305,14 +290,11 @@ func TestOnUsageBasedCustomCurrencyOverageAccrued_RejectsNonPositiveFiatOutcomes
 		env := newUsageBasedHandlerTestEnv(t)
 		charge := env.newCustomCurrencyCreditThenInvoiceCharge(t, customCurrencyValue, alpacadecimal.NewFromFloat(0.25))
 
-		result, err := env.handler.OnCustomCurrencyOverageAccrued(t.Context(), chargeusagebased.OnCustomCurrencyOverageAccruedInput{
-			Charge: charge,
-			Run: env.newCustomOverageRun(totals.Totals{
-				Amount:       alpacadecimal.NewFromInt(60),
-				CreditsTotal: alpacadecimal.NewFromInt(60),
-				Total:        alpacadecimal.Zero,
-			}),
-		})
+		result, err := env.handler.OnCustomCurrencyOverageAccrued(t.Context(), customOverageInput(t, charge, env.newCustomOverageRun(totals.Totals{
+			Amount:       alpacadecimal.NewFromInt(60),
+			CreditsTotal: alpacadecimal.NewFromInt(60),
+			Total:        alpacadecimal.Zero,
+		})))
 		require.Error(t, err)
 		require.Empty(t, result.TransactionGroup.TransactionGroupID)
 	})
@@ -323,13 +305,10 @@ func TestOnUsageBasedCustomCurrencyOverageAccrued_RejectsNonPositiveFiatOutcomes
 		// precision: the native amount is positive, but there is nothing to book.
 		charge := env.newCustomCurrencyCreditThenInvoiceCharge(t, customCurrencyValue, alpacadecimal.NewFromFloat(0.001))
 
-		result, err := env.handler.OnCustomCurrencyOverageAccrued(t.Context(), chargeusagebased.OnCustomCurrencyOverageAccruedInput{
-			Charge: charge,
-			Run: env.newCustomOverageRun(totals.Totals{
-				Amount: alpacadecimal.NewFromInt(1),
-				Total:  alpacadecimal.NewFromInt(1),
-			}),
-		})
+		result, err := env.handler.OnCustomCurrencyOverageAccrued(t.Context(), customOverageInput(t, charge, env.newCustomOverageRun(totals.Totals{
+			Amount: alpacadecimal.NewFromInt(1),
+			Total:  alpacadecimal.NewFromInt(1),
+		})))
 		require.Error(t, err)
 		require.Empty(t, result.TransactionGroup.TransactionGroupID)
 	})
@@ -350,20 +329,14 @@ func TestOnUsageBasedCustomCurrencyOverageAccrued_UsesPersistedCostBasis(t *test
 	}
 
 	historicalCharge := env.newCustomCurrencyCreditThenInvoiceCharge(t, customCurrencyValue, alpacadecimal.NewFromFloat(0.25))
-	historicalResult, err := env.handler.OnCustomCurrencyOverageAccrued(t.Context(), chargeusagebased.OnCustomCurrencyOverageAccruedInput{
-		Charge: historicalCharge,
-		Run:    env.newCustomOverageRun(overage),
-	})
+	historicalResult, err := env.handler.OnCustomCurrencyOverageAccrued(t.Context(), customOverageInput(t, historicalCharge, env.newCustomOverageRun(overage)))
 	require.NoError(t, err)
 	require.True(t, historicalResult.TotalFiatAmount.Equal(alpacadecimal.NewFromFloat(10)), "got %s", historicalResult.TotalFiatAmount)
 
 	// A later cost-basis change must not affect the amount computed from the
 	// already-persisted (historical) rate above.
 	laterRateCharge := env.newCustomCurrencyCreditThenInvoiceCharge(t, customCurrencyValue, alpacadecimal.NewFromFloat(0.5))
-	laterResult, err := env.handler.OnCustomCurrencyOverageAccrued(t.Context(), chargeusagebased.OnCustomCurrencyOverageAccruedInput{
-		Charge: laterRateCharge,
-		Run:    env.newCustomOverageRun(overage),
-	})
+	laterResult, err := env.handler.OnCustomCurrencyOverageAccrued(t.Context(), customOverageInput(t, laterRateCharge, env.newCustomOverageRun(overage)))
 	require.NoError(t, err)
 	require.True(t, laterResult.TotalFiatAmount.Equal(alpacadecimal.NewFromFloat(20)), "got %s", laterResult.TotalFiatAmount)
 	require.False(t, historicalResult.TotalFiatAmount.Equal(laterResult.TotalFiatAmount))
@@ -389,10 +362,7 @@ func TestOnUsageBasedCustomCurrencyOverageAccrued_ProgressiveRuns(t *testing.T) 
 		CreditsTotal: alpacadecimal.NewFromInt(60),
 		Total:        alpacadecimal.NewFromInt(40),
 	})
-	firstResult, err := env.handler.OnCustomCurrencyOverageAccrued(t.Context(), chargeusagebased.OnCustomCurrencyOverageAccruedInput{
-		Charge: charge,
-		Run:    firstRun,
-	})
+	firstResult, err := env.handler.OnCustomCurrencyOverageAccrued(t.Context(), customOverageInput(t, charge, firstRun))
 	require.NoError(t, err)
 	require.True(t, firstResult.TotalFiatAmount.Equal(alpacadecimal.NewFromFloat(10)), "got %s", firstResult.TotalFiatAmount)
 
@@ -402,10 +372,7 @@ func TestOnUsageBasedCustomCurrencyOverageAccrued_ProgressiveRuns(t *testing.T) 
 		CreditsTotal: alpacadecimal.Zero,
 		Total:        alpacadecimal.NewFromInt(20),
 	})
-	secondResult, err := env.handler.OnCustomCurrencyOverageAccrued(t.Context(), chargeusagebased.OnCustomCurrencyOverageAccruedInput{
-		Charge: charge,
-		Run:    secondRun,
-	})
+	secondResult, err := env.handler.OnCustomCurrencyOverageAccrued(t.Context(), customOverageInput(t, charge, secondRun))
 	require.NoError(t, err)
 	require.True(t, secondResult.TotalFiatAmount.Equal(alpacadecimal.NewFromFloat(5)), "got %s", secondResult.TotalFiatAmount)
 	require.NotEqual(t, firstResult.TransactionGroup.TransactionGroupID, secondResult.TransactionGroup.TransactionGroupID)
@@ -438,10 +405,7 @@ func TestOnUsageBasedCustomCurrencyPaymentLifecycle(t *testing.T) {
 		Total:        alpacadecimal.NewFromInt(40),
 	})
 
-	accrualResult, err := env.handler.OnCustomCurrencyOverageAccrued(t.Context(), chargeusagebased.OnCustomCurrencyOverageAccruedInput{
-		Charge: charge,
-		Run:    run,
-	})
+	accrualResult, err := env.handler.OnCustomCurrencyOverageAccrued(t.Context(), customOverageInput(t, charge, run))
 	require.NoError(t, err)
 
 	fiatOverage := accrualResult.TotalFiatAmount
@@ -449,7 +413,7 @@ func TestOnUsageBasedCustomCurrencyPaymentLifecycle(t *testing.T) {
 
 	authorizeRef, err := env.handler.OnPaymentAuthorized(t.Context(), chargeusagebased.OnPaymentAuthorizedInput{
 		Charge:     charge,
-		Run:        run,
+		Run:        runRecords(t, charge, run).Run,
 		EventAt:    env.Now(),
 		FiatAmount: fiatOverage,
 	})
@@ -466,7 +430,7 @@ func TestOnUsageBasedCustomCurrencyPaymentLifecycle(t *testing.T) {
 
 	settleRef, err := env.handler.OnPaymentSettled(t.Context(), chargeusagebased.OnPaymentSettledInput{
 		Charge:     charge,
-		Run:        run,
+		Run:        runRecords(t, charge, run).Run,
 		EventAt:    env.Now(),
 		FiatAmount: fiatOverage,
 	})
@@ -511,7 +475,7 @@ func TestOnUsageBasedCreditsOnlyUsageAccrued_CustomCurrency(t *testing.T) {
 
 		realizations, err := env.handler.OnCreditsOnlyUsageAccrued(t.Context(), chargeusagebased.CreditsOnlyUsageAccruedInput{
 			Charge:           charge,
-			Run:              env.newRun(),
+			Run:              runRecords(t, charge, env.newRun()).Run,
 			BookedAt:         env.Now(),
 			AmountToAllocate: alpacadecimal.NewFromInt(30),
 		})
@@ -532,7 +496,7 @@ func TestOnUsageBasedCreditsOnlyUsageAccrued_CustomCurrency(t *testing.T) {
 
 		realizations, err := env.handler.OnCreditsOnlyUsageAccrued(t.Context(), chargeusagebased.CreditsOnlyUsageAccruedInput{
 			Charge:           charge,
-			Run:              env.newRun(),
+			Run:              runRecords(t, charge, env.newRun()).Run,
 			BookedAt:         env.Now(),
 			AmountToAllocate: alpacadecimal.NewFromInt(30),
 		})
@@ -562,7 +526,7 @@ func TestOnUsageBasedCreditsOnlyUsageAccruedCorrection_CustomCurrency(t *testing
 	run := env.newRun()
 	allocations, err := env.handler.OnCreditsOnlyUsageAccrued(t.Context(), chargeusagebased.CreditsOnlyUsageAccruedInput{
 		Charge:           charge,
-		Run:              run,
+		Run:              runRecords(t, charge, run).Run,
 		BookedAt:         env.Now(),
 		AmountToAllocate: alpacadecimal.NewFromInt(30),
 	})
@@ -576,7 +540,7 @@ func TestOnUsageBasedCreditsOnlyUsageAccruedCorrection_CustomCurrency(t *testing
 
 	corrections, err := env.handler.OnCreditsOnlyUsageAccruedCorrection(t.Context(), chargeusagebased.CreditsOnlyUsageAccruedCorrectionInput{
 		Charge:      charge,
-		Run:         run,
+		Run:         runRecords(t, charge, run).Run,
 		BookedAt:    env.Now(),
 		Corrections: correctionsRequest,
 	})
@@ -611,7 +575,7 @@ func TestOnUsageBasedCreditThenInvoiceCreditAllocationCorrection_CustomCurrency(
 	run := env.newRun()
 	allocations, err := env.handler.OnCreditsOnlyUsageAccrued(t.Context(), chargeusagebased.CreditsOnlyUsageAccruedInput{
 		Charge:           charge,
-		Run:              run,
+		Run:              runRecords(t, charge, run).Run,
 		BookedAt:         env.Now(),
 		AmountToAllocate: alpacadecimal.NewFromInt(60),
 	})
@@ -626,7 +590,7 @@ func TestOnUsageBasedCreditThenInvoiceCreditAllocationCorrection_CustomCurrency(
 
 	corrections, err := env.handler.OnCreditsOnlyUsageAccruedCorrection(t.Context(), chargeusagebased.CreditsOnlyUsageAccruedCorrectionInput{
 		Charge:      charge,
-		Run:         run,
+		Run:         runRecords(t, charge, run).Run,
 		BookedAt:    env.Now(),
 		Corrections: correctionsRequest,
 	})
@@ -897,11 +861,23 @@ func (e *usageBasedHandlerTestEnv) newCustomCurrencyCreditThenInvoiceCharge(t *t
 	}
 }
 
-func (e *usageBasedHandlerTestEnv) newCustomOverageRun(overageTotals totals.Totals) chargeusagebased.RealizationRun {
+func (e *usageBasedHandlerTestEnv) newCustomOverageRun(overageTotals totals.Totals) chargeusagebased.StoredRealizationRun {
 	run := e.newRun()
 	run.Totals = totals.DeltaTotals{Totals: overageTotals}
 
 	return run
+}
+
+func customOverageInput(t testing.TB, charge chargeusagebased.Charge, run chargeusagebased.StoredRealizationRun) chargeusagebased.OnCustomCurrencyOverageAccruedInput {
+	t.Helper()
+
+	records := runRecords(t, charge, run)
+
+	return chargeusagebased.OnCustomCurrencyOverageAccruedInput{
+		Charge:            charge,
+		Run:               records.Run,
+		RecognizedRevenue: records.RecognizedRevenue,
+	}
 }
 
 // fundCustomFBO books a known-cost-basis, fiat-sourced custom currency FBO

@@ -31,7 +31,9 @@ func TestBookInvoicedPaymentAuthorizedInputValidate(t *testing.T) {
 	t.Run("rejects mismatched line id", func(t *testing.T) {
 		in := newBookPaymentAuthorizedInput(t)
 		other := "other-line"
-		in.Run.LineID = &other
+		updateStoredRun(t, &in.RealizationRunRecords, func(run *usagebased.StoredRealizationRun) {
+			run.LineID = &other
+		})
 		require.ErrorContains(t, in.Validate(), "already linked to a different line")
 	})
 }
@@ -52,32 +54,40 @@ func TestSettleInvoicedPaymentInputValidate(t *testing.T) {
 
 	t.Run("rejects missing payment", func(t *testing.T) {
 		in := newSettlePaymentInput(t)
-		in.Run.Payment = nil
+		updateStoredRun(t, &in.RealizationRunRecords, func(run *usagebased.StoredRealizationRun) {
+			run.Payment = nil
+		})
 		require.ErrorContains(t, in.Validate(), "cannot settle an unauthorized payment")
 	})
 
 	t.Run("allows missing payment when no fiat transaction is required", func(t *testing.T) {
 		in := newSettlePaymentInput(t)
-		in.Run.Payment = nil
-		in.Run.NoFiatTransactionRequired = true
+		updateStoredRun(t, &in.RealizationRunRecords, func(run *usagebased.StoredRealizationRun) {
+			run.Payment = nil
+			run.NoFiatTransactionRequired = true
+		})
 		require.NoError(t, in.Validate())
 	})
 
 	t.Run("rejects mismatched payment line id", func(t *testing.T) {
 		in := newSettlePaymentInput(t)
-		in.Run.Payment.LineID = "other-line"
+		updateStoredRun(t, &in.RealizationRunRecords, func(run *usagebased.StoredRealizationRun) {
+			run.Payment.LineID = "other-line"
+		})
 		require.ErrorContains(t, in.Validate(), "payment line ID does not match")
 	})
 
 	t.Run("rejects non authorized payment status", func(t *testing.T) {
 		in := newSettlePaymentInput(t)
-		in.Run.Payment.Status = payment.StatusSettled
-		in.Run.Payment.Settled = &ledgertransaction.TimedGroupReference{
-			GroupReference: ledgertransaction.GroupReference{
-				TransactionGroupID: "settled-group",
-			},
-			Time: time.Now().UTC(),
-		}
+		updateStoredRun(t, &in.RealizationRunRecords, func(run *usagebased.StoredRealizationRun) {
+			run.Payment.Status = payment.StatusSettled
+			run.Payment.Settled = &ledgertransaction.TimedGroupReference{
+				GroupReference: ledgertransaction.GroupReference{
+					TransactionGroupID: "settled-group",
+				},
+				Time: time.Now().UTC(),
+			}
+		})
 		require.ErrorContains(t, in.Validate(), "payment already settled")
 	})
 }
@@ -99,8 +109,8 @@ func newBookPaymentAuthorizedInput(t testing.TB) BookInvoicedPaymentAuthorizedIn
 	now := time.Now().UTC()
 
 	return BookInvoicedPaymentAuthorizedInput{
-		Charge: newUsageBasedCharge(t),
-		Run:    newUsageBasedRun(lineID),
+		Charge:                newUsageBasedCharge(t),
+		RealizationRunRecords: newRunRecords(t, newUsageBasedRun(lineID)),
 		Invoice: billing.StandardInvoice{
 			StandardInvoiceBase: billing.StandardInvoiceBase{
 				Namespace: "ns",
@@ -142,29 +152,31 @@ func newSettlePaymentInput(t testing.TB) SettleInvoicedPaymentInput {
 	t.Helper()
 
 	authInput := newBookPaymentAuthorizedInput(t)
-	authInput.Run.InvoiceUsage = &invoicedusage.AccruedUsage{
-		ServicePeriod: authInput.Line.Period,
-		Totals:        totals.DeltaTotals{Totals: authInput.Line.Totals},
-	}
-	authInput.Run.Payment = &payment.Invoiced{
-		Payment: payment.Payment{
-			NamespacedID: models.NamespacedID{Namespace: authInput.Charge.Namespace, ID: "payment-1"},
-			ManagedModel: models.ManagedModel{CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()},
-			Base: payment.Base{
-				ServicePeriod: authInput.Line.Period,
-				Status:        payment.StatusAuthorized,
-				FiatAmount:    authInput.Line.Totals.Total,
-				Authorized: &ledgertransaction.TimedGroupReference{
-					GroupReference: ledgertransaction.GroupReference{
-						TransactionGroupID: "authorized-group",
+	updateStoredRun(t, &authInput.RealizationRunRecords, func(run *usagebased.StoredRealizationRun) {
+		run.InvoiceUsage = &invoicedusage.AccruedUsage{
+			ServicePeriod: authInput.Line.Period,
+			Totals:        totals.DeltaTotals{Totals: authInput.Line.Totals},
+		}
+		run.Payment = &payment.Invoiced{
+			Payment: payment.Payment{
+				NamespacedID: models.NamespacedID{Namespace: authInput.Charge.Namespace, ID: "payment-1"},
+				ManagedModel: models.ManagedModel{CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()},
+				Base: payment.Base{
+					ServicePeriod: authInput.Line.Period,
+					Status:        payment.StatusAuthorized,
+					FiatAmount:    authInput.Line.Totals.Total,
+					Authorized: &ledgertransaction.TimedGroupReference{
+						GroupReference: ledgertransaction.GroupReference{
+							TransactionGroupID: "authorized-group",
+						},
+						Time: time.Now().UTC(),
 					},
-					Time: time.Now().UTC(),
 				},
 			},
-		},
-		LineID:    authInput.Line.ID,
-		InvoiceID: authInput.Invoice.ID,
-	}
+			LineID:    authInput.Line.ID,
+			InvoiceID: authInput.Invoice.ID,
+		}
+	})
 
 	return SettleInvoicedPaymentInput(authInput)
 }
@@ -212,11 +224,11 @@ func newUsageBasedCharge(t testing.TB) usagebased.Charge {
 	}
 }
 
-func newUsageBasedRun(lineID string) usagebased.RealizationRun {
+func newUsageBasedRun(lineID string) usagebased.StoredRealizationRun {
 	now := time.Now().UTC()
 
-	return usagebased.RealizationRun{
-		RealizationRunBase: usagebased.RealizationRunBase{
+	return usagebased.StoredRealizationRun{
+		RealizationRunRow: usagebased.RealizationRunRow{
 			ID:              usagebased.RealizationRunID(models.NamespacedID{Namespace: "ns", ID: "run-1"}),
 			ManagedModel:    models.ManagedModel{CreatedAt: now, UpdatedAt: now},
 			FeatureID:       "feature-1",
@@ -232,6 +244,28 @@ func newUsageBasedRun(lineID string) usagebased.RealizationRun {
 			},
 		},
 	}
+}
+
+// Every run fixture in this package carries a line ID, which only a
+// credit-then-invoice run can hold.
+func newRunRecords(t testing.TB, run usagebased.StoredRealizationRun) usagebased.RealizationRunRecords {
+	t.Helper()
+
+	records, err := run.Records(productcatalog.CreditThenInvoiceSettlementMode)
+	require.NoError(t, err)
+
+	return records
+}
+
+func updateStoredRun(t testing.TB, records *usagebased.RealizationRunRecords, mutate func(run *usagebased.StoredRealizationRun)) {
+	t.Helper()
+
+	run, err := usagebased.NewStoredRealizationRun(records.Run, usagebased.RecognizedRevenues{records.RecognizedRevenue})
+	require.NoError(t, err)
+
+	mutate(&run)
+
+	*records = newRunRecords(t, run)
 }
 
 func TestBookInvoicedPaymentAuthorizedRecognizesMatchingBooking(t *testing.T) {
@@ -301,7 +335,9 @@ func TestBookInvoicedPaymentAuthorizedRecognizesMatchingBooking(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// given an existing booking on a valid invoice-backed usage run
 			in := BookInvoicedPaymentAuthorizedInput(newSettlePaymentInput(t))
-			booked := in.Run.Payment
+			usage, err := in.Run.AsCreditThenInvoice()
+			require.NoError(t, err)
+			booked := usage.Payment
 			require.NoError(t, in.Validate())
 			if tc.mutate != nil {
 				tc.mutate(booked)

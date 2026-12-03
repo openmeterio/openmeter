@@ -56,7 +56,7 @@ func TestAdvanceBackfillInterleavedRunsAndRecognizedCorrection(t *testing.T) {
 	env.ensureCharge(t, chargeA.ID)
 	env.ensureCharge(t, chargeB.ID)
 	start := env.Now()
-	var runs []usagebased.RealizationRun
+	var runs []usagebased.StoredRealizationRun
 	groups := map[string]string{}
 	for i, charge := range []usagebased.Charge{chargeA, chargeB, chargeA} {
 		clock.FreezeTime(start.Add(time.Duration(i) * time.Hour))
@@ -64,7 +64,7 @@ func TestAdvanceBackfillInterleavedRunsAndRecognizedCorrection(t *testing.T) {
 		run := env.newRun()
 		allocations, err := env.handler.OnCreditsOnlyUsageAccrued(t.Context(), usagebased.CreditsOnlyUsageAccruedInput{
 			Charge:           charge,
-			Run:              run,
+			Run:              runRecords(t, charge, run).Run,
 			BookedAt:         env.Now(),
 			AmountToAllocate: alpacadecimal.NewFromInt(20),
 		})
@@ -208,7 +208,7 @@ func TestAdvanceBackfillInterleavedRunsAndRecognizedCorrection(t *testing.T) {
 
 		corrections, err := env.handler.OnCreditsOnlyUsageAccruedCorrection(t.Context(), usagebased.CreditsOnlyUsageAccruedCorrectionInput{
 			Charge:                       chargeB,
-			Run:                          runs[1],
+			Run:                          runRecords(t, chargeB, runs[1]).Run,
 			BookedAt:                     env.Now(),
 			Corrections:                  request,
 			LineageSegmentsByRealization: env.activeSegmentsByRealization(t, runs[1].CreditsAllocated),

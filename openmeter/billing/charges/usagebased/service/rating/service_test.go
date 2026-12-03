@@ -16,6 +16,7 @@ import (
 	chargedetailedline "github.com/openmeterio/openmeter/openmeter/billing/charges/models/detailedline"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
 	ratingtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/service/rating/testutils"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	billingfeaturemeter "github.com/openmeterio/openmeter/openmeter/billing/featuremeter"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/stddetailedline"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
@@ -144,7 +145,7 @@ func TestGetDetailedRatingForUsageIgnoresCurrentRunOnCharge(t *testing.T) {
 
 	fixture := newGetDetailedRatingForUsageFixture(t, billingrating.GenerateDetailedLinesResult{})
 	currentRun := newDetailedRatingTestRun("current", fixture.input.ServicePeriodTo, 0)
-	fixture.input.Charge.Realizations = usagebased.RealizationRuns{currentRun}
+	usagebasedtestutils.SetStoredRuns(t, &fixture.input.Charge, currentRun)
 
 	svc, err := New(fixture.config)
 	require.NoError(t, err)
@@ -197,7 +198,7 @@ func TestGetDetailedRatingForUsageUsesPeriodPreservingRatingEngine(t *testing.T)
 		},
 	})
 
-	charge := newDetailedRatingTestCharge(t, servicePeriod, usagebased.RealizationRuns{priorRun})
+	charge := newDetailedRatingTestCharge(t, servicePeriod, []usagebased.StoredRealizationRun{priorRun})
 	charge.State.RatingEngine = usagebased.RatingEnginePeriodPreserving
 
 	svc, err := New(Config{
@@ -252,12 +253,14 @@ func TestGetDetailedRatingForUsageLoadsPriorDetailedLines(t *testing.T) {
 
 	fixture := newGetDetailedRatingForUsageFixture(t, billingrating.GenerateDetailedLinesResult{})
 	priorRun := newDetailedRatingTestRun("prior", fixture.input.Charge.Intent.GetEffectiveServicePeriod().From.Add(24*time.Hour), 0)
-	fixture.input.Charge.Realizations = usagebased.RealizationRuns{priorRun}
+	usagebasedtestutils.SetStoredRuns(t, &fixture.input.Charge, priorRun)
 
 	var called int
 	fixture.config.DetailedLinesFetcher = detailedLinesFetcherFunc(func(_ context.Context, charge usagebased.Charge) (usagebased.Charge, error) {
 		called++
-		charge.Realizations[0].DetailedLines = mo.Some(usagebased.DetailedLines{})
+		if err := charge.SetRunDetailedLines(charge.Realizations[0].GetBase().ID.ID, mo.Some(usagebased.DetailedLines{})); err != nil {
+			return charge, err
+		}
 
 		return charge, nil
 	})
@@ -276,7 +279,7 @@ func TestGetDetailedRatingForUsageIgnoresInvalidUnsupportedCreditNotePriorRuns(t
 	fixture := newGetDetailedRatingForUsageFixture(t, billingrating.GenerateDetailedLinesResult{})
 	priorRun := newDetailedRatingTestRun("prior", fixture.input.Charge.Intent.GetEffectiveServicePeriod().From.Add(24*time.Hour), 0)
 	priorRun.Type = usagebased.RealizationRunTypeInvalidDueToUnsupportedCreditNote
-	fixture.input.Charge.Realizations = usagebased.RealizationRuns{priorRun}
+	usagebasedtestutils.SetStoredRuns(t, &fixture.input.Charge, priorRun)
 
 	var called int
 	fixture.config.DetailedLinesFetcher = detailedLinesFetcherFunc(func(_ context.Context, charge usagebased.Charge) (usagebased.Charge, error) {
@@ -297,7 +300,7 @@ func TestGetDetailedRatingForUsageDoesNotLoadCurrentRunDetailedLines(t *testing.
 
 	fixture := newGetDetailedRatingForUsageFixture(t, billingrating.GenerateDetailedLinesResult{})
 	currentRun := newDetailedRatingTestRun("current", fixture.input.ServicePeriodTo, 0)
-	fixture.input.Charge.Realizations = usagebased.RealizationRuns{currentRun}
+	usagebasedtestutils.SetStoredRuns(t, &fixture.input.Charge, currentRun)
 
 	var called int
 	fixture.config.DetailedLinesFetcher = detailedLinesFetcherFunc(func(_ context.Context, charge usagebased.Charge) (usagebased.Charge, error) {
@@ -319,7 +322,7 @@ func TestGetDetailedRatingForUsageWrapsDetailedLinesLoadError(t *testing.T) {
 
 	fixture := newGetDetailedRatingForUsageFixture(t, billingrating.GenerateDetailedLinesResult{})
 	priorRun := newDetailedRatingTestRun("prior", fixture.input.Charge.Intent.GetEffectiveServicePeriod().From.Add(24*time.Hour), 0)
-	fixture.input.Charge.Realizations = usagebased.RealizationRuns{priorRun}
+	usagebasedtestutils.SetStoredRuns(t, &fixture.input.Charge, priorRun)
 	fixture.config.DetailedLinesFetcher = detailedLinesFetcherFunc(func(_ context.Context, charge usagebased.Charge) (usagebased.Charge, error) {
 		return charge, errors.New("boom")
 	})
@@ -356,7 +359,7 @@ func TestGetDetailedRatingForUsageFiltersQuantityByServicePeriodToAndStoredAtLT(
 	require.NoError(t, err)
 
 	out, err := svc.GetDetailedRatingForUsage(t.Context(), GetDetailedRatingForUsageInput{
-		Charge:          newDetailedRatingTestCharge(t, servicePeriod, usagebased.RealizationRuns{}),
+		Charge:          newDetailedRatingTestCharge(t, servicePeriod, []usagebased.StoredRealizationRun{}),
 		ServicePeriodTo: servicePeriodTo,
 		StoredAtLT:      storedAtLT,
 		Customer:        newDetailedRatingTestCustomer(),
@@ -406,7 +409,7 @@ func TestGetTotalsForUsageMinimumCommitment(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			charge := newDetailedRatingTestCharge(t, servicePeriod, usagebased.RealizationRuns{})
+			charge := newDetailedRatingTestCharge(t, servicePeriod, []usagebased.StoredRealizationRun{})
 			err = charge.Intent.MutateEffective(func(fields *usagebased.IntentMutableFields) error {
 				fields.Price = *productcatalog.NewPriceFrom(productcatalog.UnitPrice{
 					Amount: alpacadecimal.NewFromInt(3),
@@ -458,7 +461,7 @@ func newGetDetailedRatingForUsageFixture(t *testing.T, result billingrating.Gene
 			DetailedLinesFetcher: passthroughDetailedLinesFetcher,
 		},
 		input: GetDetailedRatingForUsageInput{
-			Charge:          newDetailedRatingTestCharge(t, servicePeriod, usagebased.RealizationRuns{}),
+			Charge:          newDetailedRatingTestCharge(t, servicePeriod, []usagebased.StoredRealizationRun{}),
 			ServicePeriodTo: servicePeriod.To,
 			StoredAtLT:      currentRun.StoredAtLT,
 			Customer:        newDetailedRatingTestCustomer(),
@@ -467,11 +470,11 @@ func newGetDetailedRatingForUsageFixture(t *testing.T, result billingrating.Gene
 	}
 }
 
-func newDetailedRatingTestRun(id string, servicePeriodTo time.Time, meteredQuantity int64) usagebased.RealizationRun {
+func newDetailedRatingTestRun(id string, servicePeriodTo time.Time, meteredQuantity int64) usagebased.StoredRealizationRun {
 	now := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 
-	return usagebased.RealizationRun{
-		RealizationRunBase: usagebased.RealizationRunBase{
+	return usagebased.StoredRealizationRun{
+		RealizationRunRow: usagebased.RealizationRunRow{
 			ID: usagebased.RealizationRunID{
 				Namespace: "ns",
 				ID:        id,
@@ -491,10 +494,10 @@ func newDetailedRatingTestRun(id string, servicePeriodTo time.Time, meteredQuant
 	}
 }
 
-func newDetailedRatingTestCharge(t testing.TB, period timeutil.ClosedPeriod, runs usagebased.RealizationRuns) usagebased.Charge {
+func newDetailedRatingTestCharge(t testing.TB, period timeutil.ClosedPeriod, runs []usagebased.StoredRealizationRun) usagebased.Charge {
 	t.Helper()
 
-	return usagebased.Charge{
+	charge := usagebased.Charge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: chargesmeta.ManagedResource{
 				NamespacedModel: models.NamespacedModel{Namespace: "ns"},
@@ -534,8 +537,10 @@ func newDetailedRatingTestCharge(t testing.TB, period timeutil.ClosedPeriod, run
 				RatingEngine: usagebased.RatingEngineDelta,
 			},
 		},
-		Realizations: runs,
 	}
+	usagebasedtestutils.SetStoredRuns(t, &charge, runs...)
+
+	return charge
 }
 
 func newDetailedRatingTestCustomer() billing.CustomerBillingProfile {

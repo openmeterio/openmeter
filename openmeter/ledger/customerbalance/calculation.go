@@ -1,6 +1,8 @@
 package customerbalance
 
 import (
+	"fmt"
+
 	"github.com/alpacahq/alpacadecimal"
 
 	"github.com/openmeterio/openmeter/openmeter/billing/charges"
@@ -18,6 +20,17 @@ type Impact struct {
 func NewImpact(charge charges.Charge, amount alpacadecimal.Decimal) (Impact, error) {
 	if _, err := charge.SettlementMode(); err != nil {
 		return Impact{}, err
+	}
+
+	if charge.Type() == meta.ChargeTypeUsageBased {
+		usageBasedCharge, err := charge.AsUsageBasedCharge()
+		if err != nil {
+			return Impact{}, err
+		}
+
+		if _, err := usageBasedCharge.RecognizedRevenuesWithoutVoidedBillingHistory(); err != nil {
+			return Impact{}, fmt.Errorf("resolving recognized revenue of usage based charge %s: %w", usageBasedCharge.ID, err)
+		}
 	}
 
 	return Impact{
@@ -50,20 +63,14 @@ func (i Impact) RealizedCredits() alpacadecimal.Decimal {
 		return charge.Realizations.CurrentRun.CreditRealizations.Sum()
 	case meta.ChargeTypeUsageBased:
 		charge, _ := i.AsUsageBasedCharge()
-		total := alpacadecimal.Zero
 
-		for _, run := range charge.Realizations {
-			// Voided billing history either has already been reversed through billing,
-			// or should have been removed by prorating/credit-note support. In both
-			// cases it must not reduce the customer's outstanding balance.
-			if run.IsVoidedBillingHistory() {
-				continue
-			}
+		// Voided billing history either has already been reversed through billing,
+		// or should have been removed by prorating/credit-note support. In both
+		// cases it must not reduce the customer's outstanding balance. NewImpact
+		// already resolved these records, so the error cannot occur here.
+		revenues, _ := charge.RecognizedRevenuesWithoutVoidedBillingHistory()
 
-			total = total.Add(run.CreditsAllocated.Sum())
-		}
-
-		return total
+		return revenues.CreditsAllocated().Sum()
 	default:
 		return alpacadecimal.Zero
 	}
