@@ -90,7 +90,7 @@ func (i CreateRatedRunInput) Validate() error {
 
 type CreateRatedRunResult struct {
 	Charge usagebased.Charge
-	Run    usagebased.RealizationRun
+	usagebased.RealizationRunRecords
 	Rating usagebasedrating.GetDetailedRatingForUsageResult
 }
 
@@ -103,19 +103,19 @@ func (s *Service) createNewRealizationRun(ctx context.Context, charge usagebased
 		return usagebased.Charge{}, fmt.Errorf("current realization run already exists [charge_id=%s]", charge.GetChargeID())
 	}
 
-	run, err := s.adapter.CreateRealizationRun(ctx, charge.GetChargeID(), usagebased.CreateRealizationRunAdapterInput{
+	row, err := s.adapter.CreateRealizationRun(ctx, charge.GetChargeID(), usagebased.CreateRealizationRunAdapterInput{
 		CreateRealizationRunInput: in,
-		PriorRunID:                charge.Realizations.PriorRunIDForNextRun(),
+		PriorRunID:                (*usagebased.RealizationRunID)(charge.Realizations.PriorRunIDForNextRun()),
 	})
 	if err != nil {
 		return usagebased.Charge{}, fmt.Errorf("create realization run: %w", err)
 	}
 
-	charge.Realizations = append(charge.Realizations, usagebased.RealizationRun{
-		RealizationRunBase: run,
-	})
+	if err := charge.ApplyRealizationRunRow(row); err != nil {
+		return usagebased.Charge{}, fmt.Errorf("add realization run to charge: %w", err)
+	}
 
-	charge.State.CurrentRealizationRunID = lo.ToPtr(run.ID.ID)
+	charge.State.CurrentRealizationRunID = lo.ToPtr(row.ID.ID)
 
 	updatedCharge, err := s.adapter.UpdateCharge(ctx, charge.ChargeBase)
 	if err != nil {
@@ -171,24 +171,24 @@ func (s *Service) CreateRatedRun(ctx context.Context, in CreateRatedRunInput) (C
 		return CreateRatedRunResult{}, fmt.Errorf("create new realization run: %w", err)
 	}
 
-	currentRun, err := updatedCharge.GetCurrentRealizationRun()
+	currentRecords, err := updatedCharge.GetCurrentRealizationRunRecords()
 	if err != nil {
 		return CreateRatedRunResult{}, err
 	}
 
 	reconciled, err := s.ReconcileRatedRun(ctx, ReconcileRatedRunInput{
-		Charge:             updatedCharge,
-		Run:                currentRun,
-		Rating:             ratingResult,
-		CurrencyCalculator: in.CurrencyCalculator,
+		Charge:                updatedCharge,
+		RealizationRunRecords: currentRecords,
+		Rating:                ratingResult,
+		CurrencyCalculator:    in.CurrencyCalculator,
 	})
 	if err != nil {
 		return CreateRatedRunResult{}, fmt.Errorf("reconcile rated run: %w", err)
 	}
 
 	return CreateRatedRunResult{
-		Charge: reconciled.Charge,
-		Run:    reconciled.Run,
-		Rating: ratingResult,
+		Charge:                reconciled.Charge,
+		RealizationRunRecords: reconciled.RealizationRunRecords,
+		Rating:                ratingResult,
 	}, recorder.ErrorsOrNil()
 }

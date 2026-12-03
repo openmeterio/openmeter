@@ -279,52 +279,69 @@ func (c Charge) GetStoredRealizationRun(run RealizationRun) (StoredRealizationRu
 	return NewStoredRealizationRun(run, revenues)
 }
 
+// GetRealizationRunRecords returns a communicated usage together with the
+// recognized revenue record its allocations and accruals are booked on.
+func (c Charge) GetRealizationRunRecords(run RealizationRun) (RealizationRunRecords, error) {
+	revenue, err := c.RecognizedRevenueFor(run)
+	if err != nil {
+		return RealizationRunRecords{}, err
+	}
+
+	return RealizationRunRecords{
+		Run:               run,
+		RecognizedRevenue: revenue,
+	}, nil
+}
+
+// GetCurrentRealizationRunRecords returns the records of the run in progress.
+func (c Charge) GetCurrentRealizationRunRecords() (RealizationRunRecords, error) {
+	run, err := c.GetCurrentRealizationRun()
+	if err != nil {
+		return RealizationRunRecords{}, err
+	}
+
+	return c.GetRealizationRunRecords(run)
+}
+
+// SetRealizationRunRecords replaces both records of a run the charge already
+// holds.
+func (c *Charge) SetRealizationRunRecords(records RealizationRunRecords) error {
+	if err := c.Realizations.SetRealizationRun(records.Run); err != nil {
+		return err
+	}
+
+	return c.RevenueRecognitions.SetRecognizedRevenue(records.RecognizedRevenue)
+}
+
 // ApplyRealizationRunRow stores the scalar state of a created or updated run
 // row on the communicated usage and the recognized revenue record kept in that
 // row. Child data the row does not hold (credits, payment, invoiced usage,
 // detailed lines) is kept from the existing records.
 func (c *Charge) ApplyRealizationRunRow(row RealizationRunRow) error {
-	stored := StoredRealizationRun{RealizationRunRow: row}
-
-	existingRun, runErr := c.Realizations.GetByID(row.ID.ID)
-	if runErr == nil {
-		stored.DetailedLines = existingRun.GetBase().DetailedLines
-
-		if usage, err := existingRun.AsCreditThenInvoice(); err == nil {
-			stored.Payment = usage.Payment
+	existingRun, err := c.Realizations.GetByID(row.ID.ID)
+	if err != nil {
+		records, err := StoredRealizationRun{RealizationRunRow: row}.Records(c.Intent.GetSettlementMode())
+		if err != nil {
+			return err
 		}
+
+		c.Realizations = append(c.Realizations, records.Run)
+		c.RevenueRecognitions = append(c.RevenueRecognitions, records.RecognizedRevenue)
+
+		return nil
 	}
 
-	existingRevenue, revenueErr := c.RevenueRecognitions.GetByID(row.ID.ID)
-	if revenueErr == nil {
-		stored.CreditsAllocated = existingRevenue.GetBase().CreditsAllocated
-
-		if revenue, err := existingRevenue.AsCreditThenInvoice(); err == nil {
-			stored.FiatOverageCreditRealizations = revenue.FiatOverageCreditRealizations
-			stored.InvoiceUsage = revenue.InvoiceUsage
-		}
-	}
-
-	records, err := stored.Records(c.Intent.GetSettlementMode())
+	existingRecords, err := c.GetRealizationRunRecords(existingRun)
 	if err != nil {
 		return err
 	}
 
-	if runErr == nil {
-		if err := c.Realizations.SetRealizationRun(records.Run); err != nil {
-			return err
-		}
-	} else {
-		c.Realizations = append(c.Realizations, records.Run)
+	records, err := existingRecords.WithRow(row)
+	if err != nil {
+		return err
 	}
 
-	if revenueErr == nil {
-		return c.RevenueRecognitions.SetRecognizedRevenue(records.RecognizedRevenue)
-	}
-
-	c.RevenueRecognitions = append(c.RevenueRecognitions, records.RecognizedRevenue)
-
-	return nil
+	return c.SetRealizationRunRecords(records)
 }
 
 // SetRunDetailedLines sets the detailed lines of a run on its communicated

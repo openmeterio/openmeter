@@ -89,8 +89,10 @@ func (i BuildCreditThenInvoiceGatheringPreviewRunInput) Validate() error {
 }
 
 type BuildCreditThenInvoiceGatheringPreviewRunResult struct {
-	Run  usagebased.RealizationRun
-	Runs usagebased.RealizationRuns
+	usagebased.RealizationRunRecords
+	// Charge is the input charge with the preview run's records added, so the
+	// preview can be mapped to a line like a persisted run.
+	Charge usagebased.Charge
 }
 
 // BuildCreditThenInvoiceGatheringPreviewRun creates the charge run shape needed
@@ -124,8 +126,8 @@ func (s *Service) BuildCreditThenInvoiceGatheringPreviewRun(ctx context.Context,
 			})
 	}
 
-	previewRun := usagebased.RealizationRun{
-		RealizationRunBase: usagebased.RealizationRunBase{
+	previewRun := usagebased.StoredRealizationRun{
+		RealizationRunRow: usagebased.RealizationRunRow{
 			ID: usagebased.RealizationRunID{
 				Namespace: in.Charge.Namespace,
 				ID:        fmt.Sprintf("preview-%s", in.LineID),
@@ -135,7 +137,7 @@ func (s *Service) BuildCreditThenInvoiceGatheringPreviewRun(ctx context.Context,
 			InitialType:               in.Type,
 			StoredAtLT:                in.StoredAtLT,
 			ServicePeriodTo:           in.ServicePeriodTo,
-			PriorRunID:                in.Charge.Realizations.PriorRunIDForNextRun(),
+			PriorRunID:                (*usagebased.RealizationRunID)(in.Charge.Realizations.PriorRunIDForNextRun()),
 			LineID:                    lo.ToPtr(in.LineID),
 			InvoiceID:                 lo.ToPtr(in.InvoiceID),
 			MeteredQuantity:           ratingResult.Quantity,
@@ -145,8 +147,18 @@ func (s *Service) BuildCreditThenInvoiceGatheringPreviewRun(ctx context.Context,
 		DetailedLines: mo.Some(ratingResult.DetailedLines),
 	}
 
+	previewRecords, err := previewRun.Records(in.Charge.Intent.GetSettlementMode())
+	if err != nil {
+		return BuildCreditThenInvoiceGatheringPreviewRunResult{}, fmt.Errorf("build preview run records: %w", err)
+	}
+
+	// Clone the collections so the preview never leaks into the caller's charge.
+	previewCharge := in.Charge
+	previewCharge.Realizations = append(slices.Clone(in.Charge.Realizations), previewRecords.Run)
+	previewCharge.RevenueRecognitions = append(slices.Clone(in.Charge.RevenueRecognitions), previewRecords.RecognizedRevenue)
+
 	return BuildCreditThenInvoiceGatheringPreviewRunResult{
-		Run:  previewRun,
-		Runs: slices.Concat(in.Charge.Realizations, usagebased.RealizationRuns{previewRun}),
+		RealizationRunRecords: previewRecords,
+		Charge:                previewCharge,
 	}, recorder.ErrorsOrNil()
 }

@@ -359,10 +359,70 @@ func (r StoredRealizationRun) Validate() error {
 }
 
 // RealizationRunRecords are the communicated usage and the recognized revenue
-// record that one stored run maps to.
+// record that one stored run maps to. Services pass them around together while
+// they work on a run, because rating, credit allocation and invoicing each
+// touch both.
 type RealizationRunRecords struct {
 	Run               RealizationRun
 	RecognizedRevenue RecognizedRevenue
+}
+
+func (r RealizationRunRecords) Validate() error {
+	var errs []error
+
+	if err := r.Run.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("realization run: %w", err))
+	}
+
+	if err := r.RecognizedRevenue.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("recognized revenue: %w", err))
+	}
+
+	if r.Run.SettlementMode() != r.RecognizedRevenue.SettlementMode() {
+		errs = append(errs, fmt.Errorf("realization run and recognized revenue settlement modes must match"))
+	}
+
+	if !slices.Contains(r.Run.GetBase().IncludesRecognizedRevenueFrom, r.RecognizedRevenue.GetBase().ID) {
+		errs = append(errs, fmt.Errorf("realization run must include the recognized revenue"))
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+// RunID returns the ID of the stored row both records live in. Storage inputs
+// are keyed by it.
+func (r RealizationRunRecords) RunID() RealizationRunID {
+	return RealizationRunID(r.Run.GetBase().ID)
+}
+
+// AsCreditThenInvoice returns both records as their credit-then-invoice
+// variants.
+func (r RealizationRunRecords) AsCreditThenInvoice() (CreditThenInvoiceCommunicatedUsage, CreditThenInvoiceRecognizedRevenue, error) {
+	usage, err := r.Run.AsCreditThenInvoice()
+	if err != nil {
+		return CreditThenInvoiceCommunicatedUsage{}, CreditThenInvoiceRecognizedRevenue{}, err
+	}
+
+	revenue, err := r.RecognizedRevenue.AsCreditThenInvoice()
+	if err != nil {
+		return CreditThenInvoiceCommunicatedUsage{}, CreditThenInvoiceRecognizedRevenue{}, err
+	}
+
+	return usage, revenue, nil
+}
+
+// WithRow returns the records with the scalar state of their stored row
+// replaced. Child data the row does not hold (credits, payment, invoiced
+// usage, detailed lines) is kept.
+func (r RealizationRunRecords) WithRow(row RealizationRunRow) (RealizationRunRecords, error) {
+	stored, err := NewStoredRealizationRun(r.Run, RecognizedRevenues{r.RecognizedRevenue})
+	if err != nil {
+		return RealizationRunRecords{}, err
+	}
+
+	stored.RealizationRunRow = row
+
+	return stored.Records(r.Run.SettlementMode())
 }
 
 // Records splits the stored run into its communicated usage and recognized
@@ -849,7 +909,7 @@ func (r RealizationRuns) Latest() (RealizationRun, bool) {
 // PriorRunIDForNextRun returns the most recently created run that still
 // represents effective billing history. A nil result identifies the first
 // effective run.
-func (r RealizationRuns) PriorRunIDForNextRun() *RealizationRunID {
+func (r RealizationRuns) PriorRunIDForNextRun() *CommunicatedUsageID {
 	nonVoidedRuns := r.WithoutVoidedBillingHistory()
 	if len(nonVoidedRuns) == 0 {
 		return nil
@@ -865,7 +925,7 @@ func (r RealizationRuns) PriorRunIDForNextRun() *RealizationRunID {
 		return runBase.ID.ID > latestBase.ID.ID
 	})
 
-	return lo.ToPtr(RealizationRunID(priorRun.GetBase().ID))
+	return lo.ToPtr(priorRun.GetBase().ID)
 }
 
 func (r RealizationRuns) Validate() error {

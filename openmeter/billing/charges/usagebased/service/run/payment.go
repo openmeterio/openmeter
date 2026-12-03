@@ -12,8 +12,8 @@ import (
 )
 
 type BookInvoicedPaymentAuthorizedInput struct {
-	Charge  usagebased.Charge
-	Run     usagebased.RealizationRun
+	Charge usagebased.Charge
+	usagebased.RealizationRunRecords
 	Invoice billing.StandardInvoice
 	Line    billing.StandardLine
 }
@@ -23,7 +23,7 @@ func (i BookInvoicedPaymentAuthorizedInput) Validate() error {
 		return fmt.Errorf("charge: %w", err)
 	}
 
-	if err := i.Run.Validate(); err != nil {
+	if err := i.RealizationRunRecords.Validate(); err != nil {
 		return fmt.Errorf("run: %w", err)
 	}
 
@@ -35,19 +35,24 @@ func (i BookInvoicedPaymentAuthorizedInput) Validate() error {
 		return fmt.Errorf("invoice id is required")
 	}
 
-	if i.Run.LineID == nil {
-		return fmt.Errorf("run %s has no linked standard line", i.Run.ID.ID)
+	usage, err := i.Run.AsCreditThenInvoice()
+	if err != nil {
+		return fmt.Errorf("run: %w", err)
 	}
 
-	if *i.Run.LineID != i.Line.ID {
-		return fmt.Errorf("run %s already linked to a different line", i.Run.ID.ID)
+	if usage.LineID == nil {
+		return fmt.Errorf("run %s has no linked standard line", usage.ID.ID)
+	}
+
+	if *usage.LineID != i.Line.ID {
+		return fmt.Errorf("run %s already linked to a different line", usage.ID.ID)
 	}
 
 	return nil
 }
 
 type BookInvoicedPaymentAuthorizedResult struct {
-	Run     usagebased.RealizationRun
+	usagebased.RealizationRunRecords
 	Payment *payment.Invoiced
 }
 
@@ -56,15 +61,22 @@ func (s *Service) BookInvoicedPaymentAuthorized(ctx context.Context, in BookInvo
 		return BookInvoicedPaymentAuthorizedResult{}, err
 	}
 
+	records := in.RealizationRunRecords
+
+	usage, err := records.Run.AsCreditThenInvoice()
+	if err != nil {
+		return BookInvoicedPaymentAuthorizedResult{}, err
+	}
+
 	fiatAmount := in.Line.Totals.Total
-	if booked := in.Run.Payment; booked != nil {
+	if booked := usage.Payment; booked != nil {
 		if booked.IsBookedFor(payment.BookingKey{
 			Namespace:  in.Charge.Namespace,
 			InvoiceID:  in.Invoice.ID,
 			LineID:     in.Line.ID,
 			FiatAmount: fiatAmount,
 		}) {
-			return BookInvoicedPaymentAuthorizedResult{Run: in.Run, Payment: booked}, nil
+			return BookInvoicedPaymentAuthorizedResult{RealizationRunRecords: records, Payment: booked}, nil
 		}
 
 		return BookInvoicedPaymentAuthorizedResult{}, payment.ErrPaymentAlreadyAuthorized.
@@ -72,16 +84,16 @@ func (s *Service) BookInvoicedPaymentAuthorized(ctx context.Context, in BookInvo
 			WithAttrs(booked.ErrorAttributes())
 	}
 
-	if in.Run.NoFiatTransactionRequired || fiatAmount.IsZero() {
+	if usage.NoFiatTransactionRequired || fiatAmount.IsZero() {
 		return BookInvoicedPaymentAuthorizedResult{
-			Run: in.Run,
+			RealizationRunRecords: records,
 		}, nil
 	}
 
 	eventAt := clock.Now()
 	input := usagebased.OnPaymentAuthorizedInput{
 		Charge:     in.Charge,
-		Run:        in.Run,
+		Run:        records.Run,
 		EventAt:    eventAt,
 		FiatAmount: fiatAmount,
 	}
@@ -94,7 +106,7 @@ func (s *Service) BookInvoicedPaymentAuthorized(ctx context.Context, in BookInvo
 		return BookInvoicedPaymentAuthorizedResult{}, fmt.Errorf("on usage-based payment authorized: %w", err)
 	}
 
-	paymentRealization, err := s.adapter.CreateRunPayment(ctx, in.Run.ID, payment.InvoicedCreate{
+	paymentRealization, err := s.adapter.CreateRunPayment(ctx, records.RunID(), payment.InvoicedCreate{
 		Namespace: in.Charge.Namespace,
 		LineID:    in.Line.ID,
 		InvoiceID: in.Invoice.ID,
@@ -111,20 +123,21 @@ func (s *Service) BookInvoicedPaymentAuthorized(ctx context.Context, in BookInvo
 		},
 	})
 	if err != nil {
-		return BookInvoicedPaymentAuthorizedResult{}, fmt.Errorf("create invoiced payment for run %s: %w", in.Run.ID.ID, err)
+		return BookInvoicedPaymentAuthorizedResult{}, fmt.Errorf("create invoiced payment for run %s: %w", usage.ID.ID, err)
 	}
 
-	in.Run.Payment = &paymentRealization
+	usage.Payment = &paymentRealization
+	records.Run = usagebased.NewRealizationRun(usage)
 
 	return BookInvoicedPaymentAuthorizedResult{
-		Run:     in.Run,
-		Payment: &paymentRealization,
+		RealizationRunRecords: records,
+		Payment:               &paymentRealization,
 	}, nil
 }
 
 type SettleInvoicedPaymentInput struct {
-	Charge  usagebased.Charge
-	Run     usagebased.RealizationRun
+	Charge usagebased.Charge
+	usagebased.RealizationRunRecords
 	Invoice billing.StandardInvoice
 	Line    billing.StandardLine
 }
@@ -134,7 +147,7 @@ func (i SettleInvoicedPaymentInput) Validate() error {
 		return fmt.Errorf("charge: %w", err)
 	}
 
-	if err := i.Run.Validate(); err != nil {
+	if err := i.RealizationRunRecords.Validate(); err != nil {
 		return fmt.Errorf("run: %w", err)
 	}
 
@@ -146,27 +159,32 @@ func (i SettleInvoicedPaymentInput) Validate() error {
 		return fmt.Errorf("invoice id is required")
 	}
 
-	if i.Run.LineID == nil {
-		return fmt.Errorf("run %s has no linked standard line", i.Run.ID.ID)
+	usage, err := i.Run.AsCreditThenInvoice()
+	if err != nil {
+		return fmt.Errorf("run: %w", err)
 	}
 
-	if *i.Run.LineID != i.Line.ID {
-		return fmt.Errorf("run %s already linked to a different line", i.Run.ID.ID)
+	if usage.LineID == nil {
+		return fmt.Errorf("run %s has no linked standard line", usage.ID.ID)
 	}
 
-	if i.Run.NoFiatTransactionRequired {
+	if *usage.LineID != i.Line.ID {
+		return fmt.Errorf("run %s already linked to a different line", usage.ID.ID)
+	}
+
+	if usage.NoFiatTransactionRequired {
 		return nil
 	}
 
-	if i.Run.Payment == nil {
+	if usage.Payment == nil {
 		return payment.ErrCannotSettleNotAuthorizedPayment.WithAttrs(i.Charge.ErrorAttributes())
 	}
 
-	if i.Run.Payment.LineID != i.Line.ID {
-		return fmt.Errorf("payment line ID does not match the line ID: %s != %s", i.Run.Payment.LineID, i.Line.ID)
+	if usage.Payment.LineID != i.Line.ID {
+		return fmt.Errorf("payment line ID does not match the line ID: %s != %s", usage.Payment.LineID, i.Line.ID)
 	}
 
-	if i.Run.Payment.Status != payment.StatusAuthorized {
+	if usage.Payment.Status != payment.StatusAuthorized {
 		return payment.ErrPaymentAlreadySettled.WithAttrs(i.Charge.ErrorAttributes())
 	}
 
@@ -174,7 +192,7 @@ func (i SettleInvoicedPaymentInput) Validate() error {
 }
 
 type SettleInvoicedPaymentResult struct {
-	Run     usagebased.RealizationRun
+	usagebased.RealizationRunRecords
 	Payment *payment.Invoiced
 }
 
@@ -183,17 +201,24 @@ func (s *Service) SettleInvoicedPayment(ctx context.Context, in SettleInvoicedPa
 		return SettleInvoicedPaymentResult{}, err
 	}
 
+	records := in.RealizationRunRecords
+
+	usage, err := records.Run.AsCreditThenInvoice()
+	if err != nil {
+		return SettleInvoicedPaymentResult{}, err
+	}
+
 	fiatAmount := in.Line.Totals.Total
-	if in.Run.NoFiatTransactionRequired || fiatAmount.IsZero() {
+	if usage.NoFiatTransactionRequired || fiatAmount.IsZero() {
 		return SettleInvoicedPaymentResult{
-			Run: in.Run,
+			RealizationRunRecords: records,
 		}, nil
 	}
 
 	eventAt := clock.Now()
 	input := usagebased.OnPaymentSettledInput{
 		Charge:     in.Charge,
-		Run:        in.Run,
+		Run:        records.Run,
 		EventAt:    eventAt,
 		FiatAmount: fiatAmount,
 	}
@@ -206,7 +231,7 @@ func (s *Service) SettleInvoicedPayment(ctx context.Context, in SettleInvoicedPa
 		return SettleInvoicedPaymentResult{}, fmt.Errorf("on usage-based payment settled: %w", err)
 	}
 
-	paymentRealization := *in.Run.Payment
+	paymentRealization := *usage.Payment
 	paymentRealization.Settled = &ledgertransaction.TimedGroupReference{
 		GroupReference: ledgertransaction.GroupReference{
 			TransactionGroupID: ledgerTransactionRef.TransactionGroupID,
@@ -217,13 +242,14 @@ func (s *Service) SettleInvoicedPayment(ctx context.Context, in SettleInvoicedPa
 
 	paymentRealization, err = s.adapter.UpdateRunPayment(ctx, paymentRealization)
 	if err != nil {
-		return SettleInvoicedPaymentResult{}, fmt.Errorf("update invoiced payment for run %s: %w", in.Run.ID.ID, err)
+		return SettleInvoicedPaymentResult{}, fmt.Errorf("update invoiced payment for run %s: %w", usage.ID.ID, err)
 	}
 
-	in.Run.Payment = &paymentRealization
+	usage.Payment = &paymentRealization
+	records.Run = usagebased.NewRealizationRun(usage)
 
 	return SettleInvoicedPaymentResult{
-		Run:     in.Run,
-		Payment: &paymentRealization,
+		RealizationRunRecords: records,
+		Payment:               &paymentRealization,
 	}, nil
 }
