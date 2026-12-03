@@ -41,6 +41,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/ledger/creditvoid"
 	creditvoidadapter "github.com/openmeterio/openmeter/openmeter/ledger/creditvoid/adapter"
 	"github.com/openmeterio/openmeter/openmeter/ledger/customerbalance"
+	"github.com/openmeterio/openmeter/openmeter/ledger/fbo"
 	fbotestutils "github.com/openmeterio/openmeter/openmeter/ledger/fbo/testutils"
 	"github.com/openmeterio/openmeter/openmeter/ledger/recognizer"
 	ledgerresolvers "github.com/openmeterio/openmeter/openmeter/ledger/resolvers"
@@ -68,6 +69,7 @@ type BaseSuite struct {
 	CreditPurchaseSvc    creditpurchase.Service
 	UsageBasedSvc        usagebased.Service
 	CustomerBalanceSvc   customerbalance.Service
+	FBOService           fbo.Service
 	Ledger               ledger.Ledger
 	BalanceQuerier       ledger.BalanceQuerier
 	LedgerAccountService ledgeraccount.Service
@@ -211,9 +213,10 @@ func (s *BaseSuite) SetupSuite() {
 	s.CurrencyService = stack.CurrencyService
 	s.CurrencyResolver = stack.CurrencyResolver
 
+	s.FBOService = fbotestutils.NewService(s.T(), deps, breakageService)
 	customerBalanceSvc, err := customerbalance.New(customerbalance.Config{
 		AccountResolver:   deps.ResolversService,
-		FBO:               fbotestutils.NewService(s.T(), deps, breakageService),
+		FBO:               s.FBOService,
 		ChargesService:    stack.ChargesService,
 		UsageBasedService: stack.UsageBasedService,
 		Currencies:        stack.CurrencyService,

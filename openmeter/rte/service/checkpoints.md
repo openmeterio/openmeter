@@ -25,18 +25,27 @@ notification is still in Kafka, and temporary tracking can miss an event altoget
 therefore uses the same domain sources the full calculation would use. It takes place during the
 refresh. A caller reading a previously stored result gets the existing freshness guarantees.
 
-## Credit balance example
+## What a credit checkpoint saves
 
-Suppose one source has 100 booked and a future debit of 40. Its drawdown is 40, so it
-contributes 60 spendable. Funding of 20 effective now raises the source to 120 booked and
-80 spendable. The journal can reuse the same drawdown until the next booking takes effect,
-provided no future posting has been added for that source. A backdated entry can invalidate
-the booked opening. See [customer credit balances](../../ledger/customerbalance/README.md#reusing-a-journal-opening).
+RTE saves the signed booked amount for each funding source on the requested FBO account
+and route. To see whether it can start from an opening, it compares the number of postings
+booked through that opening with the count it saved. A backdated write on that route changes
+the count. A posting in another currency leaves it alone.
 
-When the journal changes, the ledger still reads booked movements and checks future posting
-counts. Reusing a drawdown saves the ordered running-balance calculation for that source.
+Suppose a source has 100 booked and a future debit of 40. It contributes 60 spendable.
+Funding of 20 effective now raises the booked amount to 120. RTE can carry forward the
+drawdown of 40 and return 80 spendable while the future posting count is unchanged and the
+next booking is still ahead. When the schedule changes or the next booking takes effect,
+RTE checks the source again. It can reuse another source's drawdown independently.
 
-Metered entitlements use the grant engine’s existing balance snapshots. RTE stores only their latest calculated value.
+The booking counts, movements, future minima and current advance come from one PostgreSQL
+read-only snapshot. If the demand worker cannot get a second connection promptly, it runs
+the ordinary calculation on its existing connection. Demand inside a caller's transaction
+also uses the ordinary calculation so it can see that caller's uncommitted postings. The
+customer balance service applies current charges, live usage and pending grants to the
+ledger amounts. See [customer credit balance semantics](../../ledger/customerbalance/README.md).
+
+Metered entitlements continue to use the grant engine's snapshots.
 
 ## What is persisted
 
@@ -55,23 +64,12 @@ checkpoint-capable binaries are still deployed.
 ## How to evaluate it
 
 Compare `rte.calculation.duration` by kind and method. `full` runs the ordinary calculator.
-`checkpoint_hit` means the domain reused a verified input. `checkpoint_advanced` identifies
-credit calculations that applied new journal movements to a verified opening. `checkpoint_miss` includes the
-cost of checking an unusable candidate or building the first checkpoint. Include misses when
+`checkpoint_hit` means RTE reused the booked amounts and drawdowns. `checkpoint_advanced`
+means it started from a verified opening and updated booked amounts or a future schedule.
+`checkpoint_miss` includes the cost of checking an unusable candidate or building the first checkpoint. Include misses when
 assessing overall savings. A clean demand cache hit avoids calculation entirely and appears in
 the [demand metrics](../metrics/README.md#instruments).
 
-The [credit timing test](../../../test/rte/README.md#credit-checkpoint-timings) measures a
-dirty `EnsureFresh` followed by `Get`. Each cell below is the median of 40 local samples.
-The customers had one currency, distinct grant priorities and no usage-based charges.
-
-| Grants | Journal change before each pull | Full | Incremental |
-| ---: | --- | ---: | ---: |
-| 1 | None | 13.7 ms | 12.9 ms |
-| 1 | New funding | 24.4 ms | 26.0 ms |
-| 32 | None | 213.6 ms | 22.4 ms |
-| 32 | New funding | 537.9 ms | 38.6 ms |
-
-The 32-grant funding case varied widely. Its middle half of samples ranged from 18 to
-689 ms for full calculations and 20 to 274 ms with checkpoints. This benchmark measures
-the whole refresh. It does not isolate the cost of future drawdown queries.
+The [credit timing test](../../../test/rte/README.md#credit-checkpoint-timings) compares a
+dirty `EnsureFresh` followed by `Get` for one and 32 funding sources. It reports separate
+timings for an unchanged ledger and a new posting before each refresh.
