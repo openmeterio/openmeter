@@ -163,6 +163,7 @@ func (b *EntitlementSnapshotHandler) createResetEvent(ctx context.Context, in cr
 // newEntitlementResetDedupeHash identifies the reset Event of one rule for one entitlement usage period.
 // Every usage reset, manual or scheduled, starts a new current usage period at the reset time, so the
 // period identifies the reset.
+// Subject attribution can change when a reset is replayed; the entitlement ID already identifies its owner.
 func newEntitlementResetDedupeHash(event snapshot.SnapshotEvent, ruleID string) string {
 	currentUsagePeriod := lo.FromPtr(event.Entitlement.CurrentUsagePeriod)
 
@@ -171,7 +172,6 @@ func newEntitlementResetDedupeHash(event snapshot.SnapshotEvent, ruleID string) 
 		event.Namespace.ID,
 		currentUsagePeriod.From.UTC().Format(time.RFC3339),
 		currentUsagePeriod.To.UTC().Format(time.RFC3339),
-		event.Subject.Key,
 		event.Entitlement.ID,
 		event.Feature.ID,
 		lo.FromPtr(event.Entitlement.MeasureUsageFrom).UTC().Format(time.RFC3339),

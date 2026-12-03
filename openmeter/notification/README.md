@@ -244,11 +244,17 @@ annotation and re-enables the endpoint at the provider.
 | `invoice.created` | billing standard-invoice created event | every active rule of the type |
 | `invoice.updated` | billing standard-invoice updated event | every active rule of the type |
 
-No active matching rule means no notification event is persisted. Invoice and
-balance-threshold rules are evaluated independently, so matching rules can
-produce separate events from the same source fact. Reset-event deduplication
-currently uses a broader usage-period lookup and does not provide that per-rule
-guarantee.
+No active matching rule means no notification event is persisted. Matching
+rules are evaluated independently and can produce separate events from the
+same source fact.
+
+Reset notifications deduplicate by namespace, rule, entitlement, feature, usage
+period, and measurement start. The entitlement ID already identifies its owner.
+Subject attribution can change when a reset snapshot is regenerated, so it
+remains in the payload and annotations but is not part of reset identity.
+The lookup uses the reset type, rule ID, and hash;
+unrelated events and event creation time do not affect it. See the
+[reset consumer tests](../../test/notification/consumer_reset.go).
 
 Balance-threshold notifications are evaluated only for active metered
 entitlements with a complete balance and usage snapshot. Within each threshold
@@ -258,9 +264,12 @@ threshold kind. It suppresses repeated snapshots at the same active threshold,
 not events from another rule. Legacy and canonical threshold names compare as
 equivalent types without changing historical Event payloads.
 
-This deduplication belongs to the balance-threshold handler; `CreateEvent` has
-no generic source-event idempotency contract. Its hashes are persisted with the
-event and legacy hash forms remain part of lookup compatibility.
+Deduplication belongs to these handlers; `CreateEvent` has no generic
+source-event idempotency contract. Reset hashes use `event.dedupe.hash`, while
+balance hashes retain `event.balance.dedupe.hash` and their legacy hash forms.
+Lookup and creation are not atomic, so concurrent handlers can create duplicate
+events. A historical reset event without a hash cannot suppress a replay;
+once an event with the hash exists, subsequent sequential replays are skipped.
 
 Invoice notifications ignore invoices still in `gathering`: that state is an
 incomplete billing aggregate, not a deliverable invoice snapshot.

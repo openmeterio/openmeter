@@ -163,6 +163,32 @@ func (s *EntitlementResetHandlerTestSuite) TestDeduplication(ctx context.Context
 		require.Len(t, s.listResetEvents(ctx, t), 1)
 	})
 
+	for _, test := range []struct {
+		name       string
+		subjectKey string
+	}{
+		{name: "changed subject attribution", subjectKey: "updated-subject"},
+		{name: "removed subject attribution"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// given a reset that has already notified its rule
+			s.setupResetNamespace(ctx, t, 1)
+			event := s.newResetSnapshot(s.feature, ulid.Make().String(), period)
+			originalSubjectKey := event.Subject.Key
+			require.NoError(t, s.handler.Handle(ctx, event))
+
+			// when the balance worker regenerates the same reset with current attribution
+			event.Subject.Key = test.subjectKey
+			require.NoError(t, s.handler.Handle(ctx, event))
+
+			// then the reset stays deduplicated and retains its original subject annotation
+			events := s.listResetEvents(ctx, t)
+			require.Len(t, events, 1)
+			require.Equal(t, originalSubjectKey, events[0].Annotations[notification.AnnotationEventSubjectKey])
+			require.Equal(t, originalSubjectKey, events[0].Payload.EntitlementReset.Subject.Key)
+		})
+	}
+
 	t.Run("reset in the next period creates a new event", func(t *testing.T) {
 		// given a handled reset for period P
 		s.setupResetNamespace(ctx, t, 1)

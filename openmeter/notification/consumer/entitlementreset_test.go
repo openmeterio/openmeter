@@ -31,16 +31,24 @@ func TestEntitlementResetDedupeHash(t *testing.T) {
 	otherEntitlement := event
 	otherEntitlement.Entitlement.ID = "01K3GXRSGHFABJ10SDK83PMSBT"
 
+	changedSubject := event
+	changedSubject.Subject.Key = "updated-subject"
+
+	removedSubject := event
+	removedSubject.Subject.Key = ""
+
 	tests := []struct {
 		name  string
 		event snapshot.SnapshotEvent
 		rule  string
 		want  string
 	}{
-		{name: "base", event: event, rule: "rule", want: "ereset_v1_8b4ca1405919fff56e55927bb3a2d8cd"},
-		{name: "other rule", event: event, rule: "other-rule", want: "ereset_v1_ad95f2bf7cb44372a46fb1274581ed87"},
-		{name: "next period", event: nextPeriod, rule: "rule", want: "ereset_v1_5d701ac71d3e30d7d7bbe8fe310f234a"},
-		{name: "other entitlement", event: otherEntitlement, rule: "rule", want: "ereset_v1_d20980663623af5e242fc29a83b17c42"},
+		{name: "base", event: event, rule: "rule", want: "ereset_v1_58fdaa99462b05b0c00b28531547dcdf"},
+		{name: "other rule", event: event, rule: "other-rule", want: "ereset_v1_84e892f30d0894690ee15ecf3fe03140"},
+		{name: "next period", event: nextPeriod, rule: "rule", want: "ereset_v1_4bfb031583c804367dfd062732378c1d"},
+		{name: "other entitlement", event: otherEntitlement, rule: "rule", want: "ereset_v1_93f11f1463e74395eed5403df4bf444c"},
+		{name: "changed subject", event: changedSubject, rule: "rule", want: "ereset_v1_58fdaa99462b05b0c00b28531547dcdf"},
+		{name: "removed subject", event: removedSubject, rule: "rule", want: "ereset_v1_58fdaa99462b05b0c00b28531547dcdf"},
 	}
 
 	for _, test := range tests {
