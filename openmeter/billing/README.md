@@ -116,17 +116,12 @@ standard and split lines.
 
 Line adapters read the `tax_code_id` and `tax_behavior` columns, plus
 `invoicing_app_tax_code`: the provider tax code the invoice's invoicing app bills
-a standard line with (`NULL` = not stamped yet, `''` = stamped with no mapping).
-The standard line mapper also copies the legacy `stripe.code` out of `tax_config`
-into `LegacyStripeTaxCode`, which `BilledTaxCode` uses only for unstamped lines
-on Stripe invoices. Gathering rows never get the stamp and keep the
-column `NULL`.
+a standard line with.
+`BilledTaxCode` returns the stamp, so `NULL` and `''` both mean the provider
+default. Gathering rows never get the stamp and keep the column `NULL`.
 
-The `tax_config` JSON column is frozen legacy data. New lines are created
-without it (`NULL`), and upserts never modify it on existing rows, even when the
-Tax Code ID or behavior changes. It is read only for the legacy Stripe code of
-unstamped lines. There are no CHECK constraints between it and the columns
-any more. The column is dropped in a later release, once those reads are gone.
+The old `tax_config` JSON columns no longer exist; the tax identity of a line
+lives only in `tax_code_id` and `tax_behavior`.
 
 Events rebuild the legacy `taxOverrides` from the referenced Tax Codes at publish
 time.

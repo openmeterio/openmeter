@@ -336,10 +336,6 @@ func (e *BillingGatheringInvoiceLine) GetServicePeriodEnd() time.Time {
 	return e.ServicePeriodEnd
 }
 
-func (e *BillingGatheringInvoiceLine) GetTaxConfig() billing.StoredLineTaxConfig {
-	return e.TaxConfig
-}
-
 func (e *BillingGatheringInvoiceLine) GetPriceType() productcatalog.PriceType {
 	return e.PriceType
 }
@@ -554,10 +550,6 @@ func (e *BillingInvoiceLine) GetDescription() *string {
 
 func (e *BillingInvoiceLine) GetCurrency() currencyx.FiatCode {
 	return e.Currency
-}
-
-func (e *BillingInvoiceLine) GetTaxConfig() billing.StoredLineTaxConfig {
-	return e.TaxConfig
 }
 
 func (e *BillingInvoiceLine) GetTaxCodeID() *string {

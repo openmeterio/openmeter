@@ -878,16 +878,6 @@ func InvoiceProgressiveBillingNotNil() predicate.BillingCustomerOverride {
 	return predicate.BillingCustomerOverride(sql.FieldNotNull(FieldInvoiceProgressiveBilling))
 }
 
-// InvoiceDefaultTaxConfigIsNil applies the IsNil predicate on the "invoice_default_tax_config" field.
-func InvoiceDefaultTaxConfigIsNil() predicate.BillingCustomerOverride {
-	return predicate.BillingCustomerOverride(sql.FieldIsNull(FieldInvoiceDefaultTaxConfig))
-}
-
-// InvoiceDefaultTaxConfigNotNil applies the NotNil predicate on the "invoice_default_tax_config" field.
-func InvoiceDefaultTaxConfigNotNil() predicate.BillingCustomerOverride {
-	return predicate.BillingCustomerOverride(sql.FieldNotNull(FieldInvoiceDefaultTaxConfig))
-}
-
 // TaxCodeIDEQ applies the EQ predicate on the "tax_code_id" field.
 func TaxCodeIDEQ(v string) predicate.BillingCustomerOverride {
 	return predicate.BillingCustomerOverride(sql.FieldEQ(FieldTaxCodeID, v))

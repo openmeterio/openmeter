@@ -169,8 +169,6 @@ func TestAsPlanRateCardRowWritesTaxColumnsOnly(t *testing.T) {
 
 			require.Equal(t, lo.EmptyableToPtr(tt.cfg.TaxCodeID), row.TaxCodeID)
 			require.Equal(t, tt.cfg.Behavior, row.TaxBehavior)
-			// The legacy JSON is no longer written.
-			require.Nil(t, row.TaxConfig)
 		})
 	}
 
@@ -178,7 +176,6 @@ func TestAsPlanRateCardRowWritesTaxColumnsOnly(t *testing.T) {
 		row, err := asPlanRateCardRow(&productcatalog.FlatFeeRateCard{})
 		require.NoError(t, err)
 
-		require.Nil(t, row.TaxConfig)
 		require.Nil(t, row.TaxCodeID)
 		require.Nil(t, row.TaxBehavior)
 	})

@@ -11,10 +11,10 @@ import (
 	"github.com/openmeterio/openmeter/pkg/clone"
 )
 
-// StoredLineTaxConfig is the legacy tax config shape. It is the type of the frozen tax_config
-// column on invoice lines (never written or read anymore) and the payload of the `taxOverrides`
-// field in invoice events. Lines carry productcatalog.TaxCodeConfig, and renderers rebuild
-// stripe.code and tax_code from the referenced Tax Code on the fly.
+// StoredLineTaxConfig is the legacy tax config shape. It is only the payload of the
+// `taxOverrides` field in invoice events; nothing stores it in the database anymore. Lines carry
+// productcatalog.TaxCodeConfig, and renderers rebuild stripe.code and tax_code from the
+// referenced Tax Code on the fly.
 type StoredLineTaxConfig struct {
 	Behavior  *productcatalog.TaxBehavior     `json:"behavior,omitempty"`
 	Stripe    *productcatalog.StripeTaxConfig `json:"stripe,omitempty"`
@@ -22,8 +22,8 @@ type StoredLineTaxConfig struct {
 	TaxCode   *taxcode.TaxCode                `json:"tax_code,omitempty"`
 }
 
-// The legacy JSON shape is kept for old stored rows and event consumers. Standard lines embed the
-// referenced Tax Code; gathering lines never carried it.
+// The legacy JSON shape is kept for event consumers. Standard lines embed the referenced Tax
+// Code; gathering lines never carried it.
 
 // NewStoredStandardLineTaxConfig builds the legacy tax config of a standard line, including the
 // full Tax Code. A nil config yields nil.
