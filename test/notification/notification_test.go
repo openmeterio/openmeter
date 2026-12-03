@@ -193,6 +193,10 @@ func TestNotification(t *testing.T) {
 			testSuite.TestFeatureFiltering(ctx, t)
 		})
 
+		t.Run("TestBalanceWorkerFilter", func(t *testing.T) {
+			testSuite.TestBalanceWorkerFilter(ctx, t)
+		})
+
 		resetSuite := EntitlementResetHandlerTestSuite{
 			BalanceNotificaiontHandlerTestSuite: BalanceNotificaiontHandlerTestSuite{Env: env},
 		}
