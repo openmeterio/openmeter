@@ -957,12 +957,21 @@ func TestEntitlementSnapshotEventLookups(t *testing.T) {
 		require.Empty(t, recorder.created)
 	})
 
-	t.Run("reset skips creation when any Event exists in the namespace and period", func(t *testing.T) {
+	t.Run("reset skips creation when the rule already has an Event for the entitlement period", func(t *testing.T) {
+		var rule notification.Rule
+		rule.ID = "rule"
+
 		recorder := &eventListRecorder{}
 		handler := EntitlementSnapshotHandler{Notification: recorder}
-		require.NoError(t, handler.handleResetRule(t.Context(), event, notification.Rule{}))
+		require.NoError(t, handler.handleResetRule(t.Context(), event, rule))
 
-		require.Equal(t, []notification.ListEventsInput{wantInput}, recorder.inputs)
+		require.Equal(t, []notification.ListEventsInput{{
+			Page:                pagination.NewPage(1, 1),
+			Namespaces:          []string{event.Namespace.ID},
+			Type:                &filter.FilterString{Eq: lo.ToPtr(string(notification.EventTypeEntitlementReset))},
+			RuleID:              &filter.FilterULID{FilterString: filter.FilterString{Eq: lo.ToPtr(rule.ID)}},
+			DeduplicationHashes: []string{newEntitlementResetDedupeHash(event, rule.ID)},
+		}}, recorder.inputs)
 		require.Empty(t, recorder.created)
 	})
 }
