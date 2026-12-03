@@ -78,6 +78,9 @@ func mapBalance(balance customerbalance.Balance) creditbalance.Balance {
 	}
 }
 
+// Version 2 stores booked balances and future drawdowns per funding source.
+const journalCheckpointVersion = 2
+
 type journalCheckpoint struct {
 	Version int                                `json:"version"`
 	Journal *customerbalance.JournalCheckpoint `json:"journal"`
@@ -108,7 +111,7 @@ func (c *calculator) CalculateIncremental(ctx context.Context, input rte.Calcula
 	}
 	for _, cp := range candidates {
 		var stored journalCheckpoint
-		if err := json.Unmarshal(cp.Data, &stored); err == nil && stored.Version == 1 && stored.Journal != nil && stored.Journal.AsOf.Equal(cp.At) {
+		if err := json.Unmarshal(cp.Data, &stored); err == nil && stored.Version == journalCheckpointVersion && stored.Journal != nil && stored.Journal.AsOf.Equal(cp.At) {
 			request.Checkpoints = append(request.Checkpoints, *stored.Journal)
 		}
 	}
@@ -127,7 +130,7 @@ func (c *calculator) CalculateIncremental(ctx context.Context, input rte.Calcula
 	}
 
 	if result.Checkpoint != nil {
-		data, err := json.Marshal(journalCheckpoint{Version: 1, Journal: result.Checkpoint})
+		data, err := json.Marshal(journalCheckpoint{Version: journalCheckpointVersion, Journal: result.Checkpoint})
 		if err == nil {
 			output.Checkpoint = &rte.Checkpoint{At: result.Checkpoint.AsOf, Data: data}
 		}
