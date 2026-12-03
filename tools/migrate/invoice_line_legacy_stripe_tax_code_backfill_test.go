@@ -9,7 +9,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const invoiceLineLegacyStripeTaxCodeBackfillVersion = 20261202140704
+const (
+	// invoiceLineTaxCodeStampVersion adds the invoicing_app_tax_code column the backfill fills.
+	invoiceLineTaxCodeStampVersion                = 20261202095936
+	invoiceLineLegacyStripeTaxCodeBackfillVersion = 20261202140704
+)
 
 func TestInvoiceLineLegacyStripeTaxCodeBackfillMigration(t *testing.T) {
 	db, migrator := newMigrationTestEnv(t)

@@ -505,3 +505,14 @@ func assertPlanTaxCodeCreatedShape(t *testing.T, db *sql.DB, id, stripeCode stri
 	require.Equal(t, "stripe", mappingType)
 	require.Equal(t, stripeCode, mappingCode)
 }
+
+// assertTaxColumns checks the tax_code_id and tax_behavior columns of a row.
+func assertTaxColumns(t *testing.T, db *sql.DB, table, id, wantTaxCodeID, wantBehavior string) {
+	t.Helper()
+
+	var taxCodeID, behavior sql.NullString
+	require.NoError(t, db.QueryRowContext(t.Context(),
+		fmt.Sprintf(`SELECT tax_code_id, tax_behavior FROM %s WHERE id = $1`, table), id).Scan(&taxCodeID, &behavior))
+	require.Equal(t, wantTaxCodeID, taxCodeID.String)
+	require.Equal(t, wantBehavior, behavior.String)
+}
