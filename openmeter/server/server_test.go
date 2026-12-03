@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -1246,6 +1247,10 @@ func (c *MockStreamingConnector) QueryMeter(ctx context.Context, namespace strin
 	}
 
 	return []meter.MeterQueryRow{value}, nil
+}
+
+func (c *MockStreamingConnector) HasMeterEvents(context.Context, string, meter.Meter, streaming.QueryParams) (bool, error) {
+	return false, errors.ErrUnsupported
 }
 
 func (c *MockStreamingConnector) ResetQueryMeterParams() {

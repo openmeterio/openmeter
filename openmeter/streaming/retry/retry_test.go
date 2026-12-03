@@ -110,25 +110,25 @@ func TestNewConnector(t *testing.T) {
 	})
 }
 
-func TestHasMeterEventsWithoutRawEventChecker(t *testing.T) {
+func TestHasMeterEventsWithCancellingUsage(t *testing.T) {
 	from := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	to := from.Add(time.Hour)
+	definition := meter.Meter{Key: "quantity", Aggregation: meter.MeterAggregationSum}
+	params := streaming.QueryParams{From: &from, To: &to}
+
+	// Two events match, even though their metered usage adds up to zero.
 	source := streamingtestutils.NewMockStreamingConnector(t)
-	source.AddRow("quantity", meter.MeterQueryRow{WindowStart: from, WindowEnd: to, Value: 3})
+	source.AddSimpleEvent(definition.Key, 5, from)
+	source.AddSimpleEvent(definition.Key, -5, from)
 	cfg := validConfig()
-	cfg.DownstreamConnector = &noopConnector{Connector: source}
+	cfg.DownstreamConnector = source
 	connector, err := New(cfg)
 	require.NoError(t, err)
 
-	params := streaming.QueryParams{From: &from, To: &to}
-	definition := meter.Meter{Key: "quantity", Aggregation: meter.MeterAggregationCount}
 	found, err := connector.HasMeterEvents(t.Context(), "ns", definition, params)
 	require.NoError(t, err)
 	require.True(t, found)
-
-	definition.Aggregation = meter.MeterAggregationSum
-	_, err = connector.HasMeterEvents(t.Context(), "ns", definition, params)
-	require.ErrorIs(t, err, errors.ErrUnsupported)
+	require.Equal(t, []streaming.QueryParams{params}, source.MeterQueries())
 }
 
 type MockRetryable struct {

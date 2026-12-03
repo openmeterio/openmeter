@@ -131,7 +131,8 @@ func (c *Connector) ListEventsV2(ctx context.Context, params streaming.ListEvent
 }
 
 func (c *Connector) HasMeterEvents(ctx context.Context, namespace string, m meterpkg.Meter, params streaming.QueryParams) (bool, error) {
-	// QueryMeter compiles COUNT(*) against the raw events table with the original filters.
+	// QueryMeter reads raw events. Counting rows with the same filters works even
+	// for a SUM meter whose positive and negative usage cancels out.
 	m.Aggregation = meterpkg.MeterAggregationCount
 	m.ValueProperty = nil
 	rows, err := c.QueryMeter(ctx, namespace, m, params)

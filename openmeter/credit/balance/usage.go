@@ -141,33 +141,17 @@ func (u *usageQuerier) queryPhase(ctx context.Context, namespace string, owner g
 
 	// LATEST needs the last value across the whole phase.
 	if u.PhaseUsageQuery != nil && owner.Meter.Aggregation != meter.MeterAggregationLatest {
-		if hasEvents := u.phaseEventCheck(ctx, namespace, owner); hasEvents != nil {
-			return u.PhaseUsageQuery(period, PhaseUsageReader{Value: read, HasEvents: hasEvents})
-		}
+		return u.PhaseUsageQuery(period, PhaseUsageReader{
+			Value: read,
+			HasEvents: func(window timeutil.ClosedPeriod) (bool, error) {
+				return u.StreamingConnector.HasMeterEvents(ctx, namespace, owner.Meter, meterQueryParams(owner, window))
+			},
+		})
 	}
 
 	value, _, err := read(period)
 
 	return value, err
-}
-
-// Prefer matching raw events. A count can also establish emptiness, but positive
-// and negative SUM inputs can cancel even when the interval contains events.
-func (u *usageQuerier) phaseEventCheck(ctx context.Context, namespace string, owner grant.Owner) func(timeutil.ClosedPeriod) (bool, error) {
-	if source, ok := u.StreamingConnector.(streaming.MeterEventChecker); ok {
-		return func(period timeutil.ClosedPeriod) (bool, error) {
-			return source.HasMeterEvents(ctx, namespace, owner.Meter, meterQueryParams(owner, period))
-		}
-	}
-
-	if owner.Meter.Aggregation == meter.MeterAggregationCount {
-		return func(period timeutil.ClosedPeriod) (bool, error) {
-			count, _, err := u.readMeter(ctx, namespace, owner, period)
-			return count != 0, err
-		}
-	}
-
-	return nil
 }
 
 func (u *usageQuerier) readMeter(ctx context.Context, namespace string, owner grant.Owner, period timeutil.ClosedPeriod) (value float64, empty bool, err error) {
