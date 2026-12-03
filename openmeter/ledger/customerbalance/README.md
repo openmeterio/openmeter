@@ -115,6 +115,10 @@ movements strictly after the opening through the cutoff, the current advance deb
 and the signed minimum for each source whose future schedule changed. Drawdown is booked
 minus that minimum, before FBO clamps negative availability to zero.
 
+If a rebuilt source has a negative minimum, FBO reads the spendable buckets directly.
+That read reports the overdrawn source even when other sources keep the customer total
+positive. Replaying a verified opening adds no new observation.
+
 If entries arrive while the reader assembles an opening, it retries the full balance once
 at the original cutoff. A second concurrent change returns an error.
 

@@ -56,7 +56,6 @@ type chargesService interface {
 
 type spendableBalanceQuerier interface {
 	GetSpendableBalanceBuckets(ctx context.Context, query fbo.SpendableBalanceBucketQuery) ([]ledger.BalanceBucket, error)
-	SpendableSourceAmount(ctx context.Context, input fbo.SourceMinimum) ledger.Balance
 }
 
 type usageBasedTotalsService interface {
