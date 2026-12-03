@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
+
+	"github.com/alpacahq/alpacadecimal"
 
 	"github.com/openmeterio/openmeter/openmeter/ledger"
 	"github.com/openmeterio/openmeter/pkg/models"
@@ -54,10 +57,11 @@ func (s *service) GetSpendableBalanceBuckets(ctx context.Context, query Spendabl
 		return nil, err
 	}
 
-	account, err := s.dependencies.AccountCatalog.GetAccountByID(ctx, models.NamespacedID{
+	accountID := models.NamespacedID{
 		Namespace: query.Namespace,
 		ID:        *query.Filters.AccountID,
-	})
+	}
+	account, err := s.dependencies.AccountCatalog.GetAccountByID(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -81,11 +85,13 @@ func (s *service) GetSpendableBalanceBuckets(ctx context.Context, query Spendabl
 	spendable := make([]ledger.BalanceBucket, 0, len(buckets))
 	bySubaccount := make(map[string]int)
 	for _, bucket := range buckets {
-		if bucket.SettledAmount.IsNegative() {
-			s.reportNegativeSourceBalance(ctx, query, bucket)
-		}
-
-		if !bucket.SettledAmount.IsPositive() {
+		bucket.SettledAmount = s.SpendableSourceAmount(ctx, SourceMinimum{
+			AccountID: accountID,
+			At:        *query.Filters.AsOf,
+			Source:    bucket.SourceKey(),
+			Amount:    bucket.SettledAmount,
+		})
+		if bucket.SettledAmount.IsZero() {
 			continue
 		}
 
@@ -112,16 +118,31 @@ func (s *service) GetSpendableBalanceBuckets(ctx context.Context, query Spendabl
 	return spendable, nil
 }
 
-// Repeated reads count again: these are observations, not distinct broken sources.
-func (s *service) reportNegativeSourceBalance(ctx context.Context, query SpendableBalanceBucketQuery, bucket ledger.BalanceBucket) {
+// SourceMinimum is the signed low point for one funding source from At onward.
+type SourceMinimum struct {
+	AccountID models.NamespacedID
+	At        time.Time
+	Source    ledger.SourceKey
+	Amount    ledger.Balance
+}
+
+// SpendableSourceAmount gives a source with a negative minimum zero spending
+// capacity. Each observation of a negative minimum counts, including repeat reads.
+func (s *service) SpendableSourceAmount(ctx context.Context, input SourceMinimum) ledger.Balance {
+	if !input.Amount.IsNegative() {
+		return input.Amount
+	}
+
 	s.negativeSourceObservations.Add(ctx, 1)
 
 	s.logger.WarnContext(ctx, "negative FBO source minimum balance observed",
-		"namespace", query.Namespace,
-		"account_id", *query.Filters.AccountID,
-		"sub_account_id", bucket.Address.SubAccountID(),
-		"source_charge_id", bucket.GroupByValues[ledger.BalanceBucketGroupBySourceChargeID],
-		"as_of", *query.Filters.AsOf,
-		"minimum_balance", bucket.SettledAmount.String(),
+		"namespace", input.AccountID.Namespace,
+		"account_id", input.AccountID.ID,
+		"sub_account_id", input.Source.SubAccountID,
+		"source_charge_id", input.Source.SourceChargeID.ToPointer(),
+		"as_of", input.At,
+		"minimum_balance", input.Amount.String(),
 	)
+
+	return alpacadecimal.Zero
 }

@@ -3,6 +3,7 @@ package customerbalance
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -36,6 +37,36 @@ func (e *testEnv) bookPaidCreditAt(t *testing.T, at time.Time, value int64, sour
 	require.NoError(t, err)
 	_, err = e.Deps.HistoricalLedger.CommitGroup(t.Context(), transactions.GroupInputs(e.Namespace, nil, inputs...))
 	require.NoError(t, err)
+}
+
+func TestJournalCheckpointReusesEmptyOpening(t *testing.T) {
+	// Given a customer with no funding sources.
+	env := newTestEnv(t)
+	ctx := t.Context()
+	input := GetIncrementalBalanceInput{
+		GetBalanceServiceInput: GetBalanceServiceInput{CustomerID: env.CustomerID, Currency: env.CurrencyReference()},
+		StartedAt:              env.Now(),
+	}
+	cold, err := env.Service.GetIncrementalBalance(ctx, input)
+	require.NoError(t, err)
+	require.NotNil(t, cold.Checkpoint)
+	require.Equal(t, float64(0), cold.Balance.Booked().InexactFloat64())
+
+	// When this opening is stored, the empty source list survives JSON encoding.
+	data, err := json.Marshal(cold.Checkpoint)
+	require.NoError(t, err)
+	var stored JournalCheckpoint
+	require.NoError(t, json.Unmarshal(data, &stored))
+	require.Equal(t, []SourceCheckpoint{}, stored.Sources)
+
+	// Then a later read reuses the saved zero balance.
+	input.StartedAt = input.StartedAt.Add(time.Minute)
+	input.Checkpoints = []JournalCheckpoint{stored}
+	warm, err := env.Service.GetIncrementalBalance(ctx, input)
+	require.NoError(t, err)
+	require.True(t, warm.Reused)
+	require.Nil(t, warm.Checkpoint)
+	require.Equal(t, cold.Balance, warm.Balance)
 }
 
 func TestJournalCheckpointRecalculatesCurrentCharges(t *testing.T) {
@@ -103,6 +134,8 @@ func TestJournalCheckpointExpiresAtFutureBooking(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, first.Checkpoint)
 	require.Equal(t, float64(0), first.Balance.Booked().InexactFloat64())
+	require.Equal(t, float64(0), first.Balance.Spendable().InexactFloat64())
+	require.Len(t, first.Checkpoint.Sources, 1, "retain a source whose only posting is future funding")
 	require.NotNil(t, first.Checkpoint.NextBooking)
 	require.True(t, future.Equal(*first.Checkpoint.NextBooking))
 
@@ -116,6 +149,7 @@ func TestJournalCheckpointExpiresAtFutureBooking(t *testing.T) {
 	require.True(t, current.Reused, "the opening amounts advance through the scheduled booking")
 	require.NotNil(t, current.Checkpoint)
 	require.Equal(t, float64(50), current.Balance.Booked().InexactFloat64())
+	require.Equal(t, float64(50), current.Balance.Spendable().InexactFloat64())
 	full, err := env.Service.GetBalance(ctx, input.GetBalanceServiceInput)
 	require.NoError(t, err)
 	require.Equal(t, full, current.Balance)
@@ -144,13 +178,13 @@ func TestJournalCheckpointUsesCalculationStart(t *testing.T) {
 	require.Equal(t, float64(0), result.Balance.Booked().InexactFloat64())
 	require.Equal(t, float64(-10), result.Balance.Live().InexactFloat64())
 
-	// A balance implementation without a journal reader still honors the cutoff
-	// and includes current charges.
+	// A wrapper around ordinary balance reads keeps the same checkpoint reader.
 	env.Service.BalanceQuerier = struct{ ledger.BalanceQuerier }{env.Deps.HistoricalLedger}
-	fallback, err := env.Service.GetIncrementalBalance(t.Context(), input)
+	input.Checkpoints = []JournalCheckpoint{*result.Checkpoint}
+	warm, err := env.Service.GetIncrementalBalance(t.Context(), input)
 	require.NoError(t, err)
-	require.Nil(t, fallback.Checkpoint)
-	require.Equal(t, result.Balance, fallback.Balance)
+	require.True(t, warm.Reused)
+	require.Equal(t, result.Balance, warm.Balance)
 }
 
 func TestJournalCheckpointResumesBeforeLatePosting(t *testing.T) {
@@ -278,18 +312,15 @@ func TestJournalCheckpointPreservesSpendableSources(t *testing.T) {
 	}
 }
 
-// Key each call by the actual source, including grants that share a subaccount.
-type drawdownReads struct {
+// Capture the scope of each minimum read, including unscoped reads (nil).
+type observedMinimumReads struct {
 	ledger.BalanceQuerier
-	ledger.JournalReader
-	sources []ledger.SourceKey
+	calls [][]ledger.SourceKey
 }
 
-func (j *drawdownReads) BalanceJournal() ledger.JournalReader { return j }
-
-func (j *drawdownReads) GetSourceDrawdowns(ctx context.Context, input ledger.SourceDrawdownsInput) (map[ledger.SourceKey]alpacadecimal.Decimal, error) {
-	j.sources = append(j.sources, input.Sources...)
-	return j.JournalReader.GetSourceDrawdowns(ctx, input)
+func (r *observedMinimumReads) GetMinimumBalanceBuckets(ctx context.Context, query ledger.MinimumBalanceBucketQuery) ([]ledger.BalanceBucket, error) {
+	r.calls = append(r.calls, query.Sources)
+	return r.BalanceQuerier.GetMinimumBalanceBuckets(ctx, query)
 }
 
 func TestJournalCheckpointRefreshesOnlyDirtySourceDrawdowns(t *testing.T) {
@@ -314,7 +345,7 @@ func TestJournalCheckpointRefreshesOnlyDirtySourceDrawdowns(t *testing.T) {
 		})
 	}
 
-	reads := &drawdownReads{BalanceQuerier: env.Deps.HistoricalLedger, JournalReader: env.Deps.HistoricalLedger.BalanceJournal()}
+	reads := &observedMinimumReads{BalanceQuerier: env.Service.BalanceQuerier}
 	env.Service.BalanceQuerier = reads
 	input := GetIncrementalBalanceInput{GetBalanceServiceInput: GetBalanceServiceInput{
 		CustomerID: env.CustomerID, Currency: env.CurrencyReference(),
@@ -324,19 +355,24 @@ func TestJournalCheckpointRefreshesOnlyDirtySourceDrawdowns(t *testing.T) {
 		clock.FreezeTime(at.Add(offset))
 		defer clock.UnFreeze()
 
-		reads.sources = nil
+		reads.calls = nil
 		result, err := env.Service.GetIncrementalBalance(ctx, input)
 		require.NoError(t, err)
-		require.ElementsMatch(t, rescanned, reads.sources)
+		if len(rescanned) == 0 {
+			require.Empty(t, reads.calls)
+		} else {
+			require.Len(t, reads.calls, 1)
+			require.ElementsMatch(t, rescanned, reads.calls[0])
+		}
+
 		require.Equal(t, booked, result.Balance.Booked().InexactFloat64())
 		require.Equal(t, spendable, result.Balance.Spendable().InexactFloat64())
 
 		full, err := env.Service.GetBalance(ctx, input.GetBalanceServiceInput)
 		require.NoError(t, err)
 		require.Equal(t, full, result.Balance)
-		if result.Checkpoint != nil {
-			input.Checkpoints = []JournalCheckpoint{*result.Checkpoint}
-		}
+		require.NotNil(t, result.Checkpoint)
+		input.Checkpoints = []JournalCheckpoint{*result.Checkpoint}
 	}
 
 	// Given two grants sharing a subaccount, A has a drawdown of 40 and B has 80.
@@ -369,17 +405,16 @@ func TestJournalCheckpointRefreshesOnlyDirtySourceDrawdowns(t *testing.T) {
 	check(time.Hour+2*time.Minute, 185, 50, sourceB)
 }
 
-type journalWithConcurrentPosting struct {
+type bookedBalancesWithConcurrentPosting struct {
 	ledger.BalanceQuerier
-	ledger.JournalReader
 	post func()
 }
 
-func (j *journalWithConcurrentPosting) BalanceJournal() ledger.JournalReader { return j }
-
-func (j *journalWithConcurrentPosting) ListSourceBookings(ctx context.Context, input ledger.SourceBookingsInput) ([]ledger.SourceBooking, error) {
-	result, err := j.JournalReader.ListSourceBookings(ctx, input)
-	j.post()
+func (r *bookedBalancesWithConcurrentPosting) GetBalanceBuckets(ctx context.Context, query ledger.BalanceBucketQuery) ([]ledger.BalanceBucket, error) {
+	result, err := r.BalanceQuerier.GetBalanceBuckets(ctx, query)
+	if err == nil && slices.Contains(query.GroupBy, ledger.BalanceBucketGroupBySourceChargeID) {
+		r.post()
+	}
 
 	return result, err
 }
@@ -423,9 +458,8 @@ func TestConcurrentPostingDuringColdBalance(t *testing.T) {
 					posts++
 				}
 			}
-			env.Service.BalanceQuerier = &journalWithConcurrentPosting{
-				BalanceQuerier: env.Deps.HistoricalLedger,
-				JournalReader:  env.Deps.HistoricalLedger.BalanceJournal(),
+			env.Service.BalanceQuerier = &bookedBalancesWithConcurrentPosting{
+				BalanceQuerier: env.Service.BalanceQuerier,
 				post:           post,
 			}
 			env.Service.FBO = spendableWithConcurrentPosting{env.Service.FBO, post}
@@ -472,9 +506,8 @@ func TestBackdatedPostingDuringAdvanceRetriesFullCalculation(t *testing.T) {
 	clock.FreezeTime(start.Add(3 * time.Hour))
 	defer clock.UnFreeze()
 	env.createFlatFeeCharge(t, alpacadecimal.NewFromInt(7), productcatalog.CreditOnlySettlementMode, env.sp())
-	env.Service.BalanceQuerier = &journalWithConcurrentPosting{
-		BalanceQuerier: env.Deps.HistoricalLedger,
-		JournalReader:  env.Deps.HistoricalLedger.BalanceJournal(),
+	env.Service.BalanceQuerier = &bookedBalancesWithConcurrentPosting{
+		BalanceQuerier: env.Service.BalanceQuerier,
 		post: func() {
 			// When a commit at the first boundary invalidates the verified prefix.
 			env.bookPaidCreditAt(t, start, 5, nil)

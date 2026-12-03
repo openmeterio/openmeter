@@ -20,6 +20,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
 	ledgerbreakage "github.com/openmeterio/openmeter/openmeter/ledger/breakage"
+	"github.com/openmeterio/openmeter/openmeter/ledger/checkpoint"
 	"github.com/openmeterio/openmeter/openmeter/ledger/creditvoid"
 	"github.com/openmeterio/openmeter/openmeter/ledger/fbo"
 	"github.com/openmeterio/openmeter/pkg/clock"
@@ -55,6 +56,7 @@ type chargesService interface {
 
 type spendableBalanceQuerier interface {
 	GetSpendableBalanceBuckets(ctx context.Context, query fbo.SpendableBalanceBucketQuery) ([]ledger.BalanceBucket, error)
+	SpendableSourceAmount(ctx context.Context, input fbo.SourceMinimum) ledger.Balance
 }
 
 type usageBasedTotalsService interface {
@@ -82,6 +84,7 @@ type service struct {
 	Currencies        currencyLister
 	Ledger            ledger.Ledger
 	BalanceQuerier    ledger.BalanceQuerier
+	CheckpointReader  checkpoint.Reader
 	Breakage          ledgerbreakage.Service
 	CreditVoid        creditvoid.Service
 
@@ -98,6 +101,7 @@ type Config struct {
 	Currencies        currencyLister
 	Ledger            ledger.Ledger
 	BalanceQuerier    ledger.BalanceQuerier
+	CheckpointReader  checkpoint.Reader
 	Breakage          ledgerbreakage.Service
 	CreditVoid        creditvoid.Service
 }
@@ -258,6 +262,10 @@ func (c Config) Validate() error {
 		errs = append(errs, errors.New("balance querier is required"))
 	}
 
+	if c.CheckpointReader == nil {
+		errs = append(errs, errors.New("checkpoint reader is required"))
+	}
+
 	return errors.Join(errs...)
 }
 
@@ -284,6 +292,7 @@ func New(config Config) (*service, error) {
 		Currencies:        config.Currencies,
 		Ledger:            config.Ledger,
 		BalanceQuerier:    config.BalanceQuerier,
+		CheckpointReader:  config.CheckpointReader,
 		Breakage:          breakageService,
 		CreditVoid:        creditVoidService,
 		balanceCalculator: chargeLiveBalanceCalculator{},

@@ -109,9 +109,14 @@ the same booking time are netted together. Current charge balances and usage are
 every calculation.
 
 A late posting at or before an opening changes its effective entry count, so the reader
-tries an earlier opening or rebuilds from the journal. If the journal changes while the
-reader assembles an opening, it retries the full balance once at the original cutoff.
-A second concurrent change returns an error.
+tries an earlier opening or rebuilds from the journal. The [checkpoint reader](../checkpoint/reader.go)
+supplies entry counts and booking times. The ordinary ledger queries return the booked
+movements strictly after the opening through the cutoff, the current advance debt,
+and the signed minimum for each source whose future schedule changed. Drawdown is booked
+minus that minimum, before FBO clamps negative availability to zero.
+
+If entries arrive while the reader assembles an opening, it retries the full balance once
+at the original cutoff. A second concurrent change returns an error.
 
 ## Transaction Listing
 
