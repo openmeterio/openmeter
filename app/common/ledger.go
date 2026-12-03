@@ -16,7 +16,6 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/ledger/advance"
 	advanceservice "github.com/openmeterio/openmeter/openmeter/ledger/advance/service"
 	ledgerbreakage "github.com/openmeterio/openmeter/openmeter/ledger/breakage"
-	"github.com/openmeterio/openmeter/openmeter/ledger/checkpoint"
 	historical "github.com/openmeterio/openmeter/openmeter/ledger/historical"
 	historicaladapter "github.com/openmeterio/openmeter/openmeter/ledger/historical/adapter"
 	ledgernoop "github.com/openmeterio/openmeter/openmeter/ledger/noop"
@@ -43,7 +42,6 @@ var LedgerStack = wire.NewSet(
 	NewLedgerRoutingValidator,
 	NewLedgerAccountRepo,
 	NewLedgerHistoricalRepo,
-	wire.Bind(new(checkpoint.Reader), new(historical.Repo)),
 	NewLedgerResolversRepo,
 	NewLedgerHistoricalLedgerWithSourceEvents,
 	NewLedgerAccountService,

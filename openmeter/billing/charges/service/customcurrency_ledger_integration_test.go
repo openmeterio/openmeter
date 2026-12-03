@@ -777,7 +777,6 @@ func (s *CustomCurrencyLedgerIntegrationTestSuite) requireCustomCurrencyLedgerOu
 		Currencies:        s.CurrencyService,
 		Ledger:            s.LedgerDeps.HistoricalLedger,
 		BalanceQuerier:    s.LedgerDeps.HistoricalLedger,
-		CheckpointReader:  s.LedgerDeps.CheckpointReader,
 	})
 	s.Require().NoError(err)
 

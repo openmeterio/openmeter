@@ -38,6 +38,12 @@ requests return zero for `live`; we cannot reconstruct past unbooked usage.
 All reads use what is recorded now, including later-recorded corrections.
 There is no separate cutoff for when the system learned about a movement.
 
+`GetBalance` reads the ledger before applying charges. Callers that already have the
+booked FBO amount, signed advance balance and spendable funding sources can use
+`CalculateBalanceFromLedger` for the same calculation. Each source carries its
+restrictions and priority so current usage can be allocated against eligible credit.
+The request's `AsOf` still determines whether live usage is included.
+
 History before/after values remain booked balances. A grant of 10 followed by
 consumption of 4 shows `0 → 10`, then `10 → 6`, even though spendable credit
 before that consumption is already 6.
@@ -93,34 +99,6 @@ asOf T10 => 0
 ```
 
 The `T10` balance is zero because the remaining 6 expired at `T10`.
-
-### Reusing a journal opening
-
-A journal opening stores the booked amount per funding source (subaccount and source charge),
-together with advance debt. Each source also records its future **drawdown**: the largest
-drop from its booked amount over the future postings already in the journal. FBO applies
-its usual spendability rules, including the exclusion of future breakage.
-
-For example, 100 booked and a drawdown of 40 gives 60 spendable. Funding of 20 effective
-now raises both booked and spendable by 20. The drawdown stays valid until its next booking
-time (`expiresAt`) if the source’s future schedule is unchanged. An added future entry or
-reaching that time requires another look at that source’s future movements. Postings with
-the same booking time are netted together. Current charge balances and usage are read on
-every calculation.
-
-A late posting at or before an opening changes its effective entry count, so the reader
-tries an earlier opening or rebuilds from the journal. The [checkpoint reader](../checkpoint/reader.go)
-supplies entry counts and booking times. The ordinary ledger queries return the booked
-movements strictly after the opening through the cutoff, the current advance debt,
-and the signed minimum for each source whose future schedule changed. Drawdown is booked
-minus that minimum, before FBO clamps negative availability to zero.
-
-If a rebuilt source has a negative minimum, FBO reads the spendable buckets directly.
-That read reports the overdrawn source even when other sources keep the customer total
-positive. Replaying a verified opening adds no new observation.
-
-If entries arrive while the reader assembles an opening, it retries the full balance once
-at the original cutoff. A second concurrent change returns an error.
 
 ## Transaction Listing
 

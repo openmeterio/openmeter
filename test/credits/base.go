@@ -219,7 +219,6 @@ func (s *BaseSuite) SetupSuite() {
 		Currencies:        stack.CurrencyService,
 		Ledger:            deps.HistoricalLedger,
 		BalanceQuerier:    deps.HistoricalLedger,
-		CheckpointReader:  deps.CheckpointReader,
 		Breakage:          breakageService,
 		CreditVoid:        creditVoidService,
 	})

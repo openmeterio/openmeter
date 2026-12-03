@@ -445,11 +445,11 @@ func fundedCreditTransactionBalanceImpacts(group ledger.TransactionGroup, input 
 func fundedCreditTransactionImpact(tx ledger.Transaction, input GetBalanceServiceInput) (alpacadecimal.Decimal, currencies.CurrencyReference, error) {
 	bookedFilter := ledger.ImpactFilter{
 		AccountType: ledger.AccountTypeCustomerFBO,
-		Route:       input.bookedRoute(),
+		Route:       input.BookedRoute(),
 	}
 	advanceFilter := ledger.ImpactFilter{
 		AccountType: ledger.AccountTypeCustomerReceivable,
-		Route:       input.advanceRoute(),
+		Route:       input.AdvanceRoute(),
 	}
 
 	impact := alpacadecimal.Zero

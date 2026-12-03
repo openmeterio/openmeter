@@ -111,7 +111,7 @@ func (chargeLiveBalanceCalculator) CalculateLiveBalance(bookedBalance alpacadeci
 	return liveBalance.Sub(unboundedAmount)
 }
 
-func (chargeLiveBalanceCalculator) CalculateLiveBalanceFromSources(startingBalance alpacadecimal.Decimal, sources []liveBalanceSource, impacts []Impact) alpacadecimal.Decimal {
+func (chargeLiveBalanceCalculator) CalculateLiveBalanceFromSources(startingBalance alpacadecimal.Decimal, sources []SpendableSource, impacts []Impact) alpacadecimal.Decimal {
 	liveBalance := startingBalance
 
 	for _, impact := range impacts {
@@ -128,21 +128,21 @@ func (chargeLiveBalanceCalculator) CalculateLiveBalanceFromSources(startingBalan
 	return liveBalance
 }
 
-func consumeLiveBalanceSources(sources []liveBalanceSource, targetRoute ledger.Route, target alpacadecimal.Decimal) alpacadecimal.Decimal {
+func consumeLiveBalanceSources(sources []SpendableSource, targetRoute ledger.Route, target alpacadecimal.Decimal) alpacadecimal.Decimal {
 	remaining := target
 	consumed := alpacadecimal.Zero
 
 	for idx := range sources {
-		if !sources[idx].route.Filters.Matches(targetRoute) {
+		if !sources[idx].Filters.Matches(targetRoute) {
 			continue
 		}
 
-		amount := sources[idx].amount
+		amount := sources[idx].Amount
 		if amount.GreaterThan(remaining) {
 			amount = remaining
 		}
 
-		sources[idx].amount = sources[idx].amount.Sub(amount)
+		sources[idx].Amount = sources[idx].Amount.Sub(amount)
 		remaining = remaining.Sub(amount)
 		consumed = consumed.Add(amount)
 		if remaining.IsZero() {
