@@ -7,7 +7,7 @@ source for current behavior.
 
 Split what a usage-based realization run does today into two records:
 
-- **Communicated usage** (`RealizationRunV2`): what was sent to the customer on
+- **Realization run** (`RealizationRunV2`): what was sent to the customer on
   an invoice, with its line, payment, and invoice lifecycle state.
 - **Recognized revenue** (`RecognizedRevenue`): what was rated and booked for a
   period, relative to the previous recognized revenue record.
@@ -27,28 +27,34 @@ Move `Charge` to the `ChargeV2` shape without losing data or behavior. Nothing
 else changes yet, so `RevenueRecognitions` can temporarily mean something
 narrower than the rules above.
 
-Every legacy run splits into one communicated usage and one recognized revenue
-record with the same `ServicePeriodTo`. The points below must be settled for
+Every legacy run splits into one realization run and one recognized revenue
+record with the same `ServicePeriodTo`. The run keeps the legacy run's ID. The points below must be settled for
 that split to be lossless.
 
 Both records are union types tagged by the charge's settlement mode. The
 credit-then-invoice variants hold the invoice line, payment, issuance state,
-invoiced usage, and fiat overage credits. The credit-only variants hold only
-the shared fields, and a credit-only communicated usage is always a
+fiat overage credits, and invoiced usage. The credits-only variants hold only
+the shared fields, and a credits-only realization run is always a
 `final_realization`.
 
 ### Decided for step one
 
-- **Source of truth.** The communicated usage owns the totals and detailed
+- **Source of truth.** The realization run owns the totals and detailed
   lines. Its total must equal the sum of the totals of the recognized revenue
   records it includes. Recognized revenue records are snapshots inside a
-  realization period, detailed enough to rebuild the communicated usage's
-  total or detailed lines.
-- **Pair link.** A communicated usage lists the recognized revenue records it
-  includes. A recognized revenue record optionally stores the communicated
-  usage it belongs to.
-- **Current run.** The charge state tracks only the current communicated
-  usage, which leads to its recognized revenue records.
+  realization period, detailed enough to rebuild the run's total or detailed
+  lines.
+- **Pair link.** A realization run lists the recognized revenue records it
+  includes. A recognized revenue record optionally stores the realization run
+  it belongs to.
+- **Current run.** The charge state tracks only the current realization run,
+  which leads to its recognized revenue records.
+- **Run ID.** A realization run keeps the `RealizationRunID` type, so
+  `CorrectsRunID` on detailed lines and `CurrentRealizationRunID` on the
+  charge state stay valid as they are.
+- **Fiat overage credits** sit on the credit-then-invoice realization run,
+  next to `FiatOverageCreditAllocationCompleted`. They are allocated once at
+  invoice finalization against the gross fiat amount.
 - **Settlement mode.** Charge validation rejects a record whose variant differs
   from the charge's settlement mode.
 
@@ -59,34 +65,27 @@ the shared fields, and a credit-only communicated usage is always a
   `RecognizedRevenue` has no such state, so a voided run's record would still
   count in the "already billed" set and the credit sums. This stays open until
   credit notes are supported. The planned fix is a state on recognized revenue.
-- **`DetailedLinesIncludeCreditAllocations`** exists only on the communicated
-  usage. Delta rating strips credits from already-booked lines, which will be
+- **`DetailedLinesIncludeCreditAllocations`** exists only on the realization
+  run. Delta rating strips credits from already-booked lines, which will be
   the recognized revenue lines. Does the flag move, or exist on both?
 - **`StoredAtLT` and `MeteredQuantity`** exist only on recognized revenue. The
   invoice line's collection-period end, its metered quantity, and the API
   realization quantity read them from the run today. The pair link makes them
-  reachable, but nothing enforces yet that every communicated usage has a
+  reachable, but nothing enforces yet that every realization run has a
   recognized revenue record ending at the same `ServicePeriodTo`.
 - **`InvoiceUsage`** sits on recognized revenue, but it is booked once per
   invoice line at issuance and checked against the line total. Does it stay
   there in step one?
-- **Fiat overage credits** sit on recognized revenue while
-  `FiatOverageCreditAllocationCompleted` sits on the communicated usage. They
-  are allocated once at invoice finalization against the gross fiat amount and
-  are excluded from earnings recognition. Should both live on the communicated
-  usage?
 - **Mutable window.** A run is created at invoice creation and re-rated in
   place at collection completion. In step one, is the recognized revenue
-  record updated in place together with its communicated usage?
+  record updated in place together with its realization run?
 - **Cancel paths.** Line deletion, shrink, extending a mutable final run, and
   credit-only override changes correct the credits and soft-delete the run. In
   step one, is the recognized revenue record soft-deleted with it?
-- **Line and invoice IDs** are required on a credit-then-invoice communicated
-  usage, but the run columns are nullable and set to null when the invoice or
+- **Line and invoice IDs** are required on a credit-then-invoice realization
+  run, but the run columns are nullable and set to null when the invoice or
   line row is deleted. Can a stored run have lost them? If so, they become
   nullable again.
-- **`CorrectsRunID`** on detailed lines references a legacy run. It is expected
-  to become the communicated usage ID.
 - **Customer balance** sums `CreditsAllocated` over non-voided runs. It has to
   read recognized revenue records instead.
 
@@ -95,9 +94,9 @@ the shared fields, and a credit-only communicated usage is always a
 - **When is a record created, and can it change?** Options: a new delta record
   at each snapshot (append-only), one record that stays mutable until the
   invoice is issued, or one record created only at collection completion.
-- **Cancelling a communicated usage.** Options for the records it included:
+- **Cancelling a realization run.** Options for the records it included:
   book a reversal record, soft-delete them with it, or keep them for the next
-  communicated usage to include. A shrink needs a reversal for usage past the
+  realization run to include. A shrink needs a reversal for usage past the
   new end in every case.
 - **Negative deltas.** Late corrections and volume-tier repricing make a
   record negative. `totals.DeltaTotals` and `ErrChargeTotalIsNegative` reject a
@@ -105,9 +104,9 @@ the shared fields, and a credit-only communicated usage is always a
   in the same run.
 - **Who allocates credits?** Earlier notes said a recognition run allocates
   nothing and only stores point-in-time data. `RecognizedRevenue` carries
-  `CreditsAllocated`, fiat overage credits, and `InvoiceUsage`.
+  `CreditsAllocated` and `InvoiceUsage`.
 - **The equality rule.** The totals must match (see step one). Is the
-  communicated usage total built from its recognized revenue records, or rated
+  realization run total built from its recognized revenue records, or rated
   on its own and compared? Rating on its own fails whenever a late event lands
   between the two snapshots.
 - **Currency of the equality rule.** A custom-currency invoice line is in fiat
