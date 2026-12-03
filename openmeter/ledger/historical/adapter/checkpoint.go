@@ -40,7 +40,7 @@ func (r *repo) GetAccountBookingCoverage(ctx context.Context, input checkpoint.A
 
 		result := checkpoint.AccountBookingCoverage{EffectiveEarlier: make([]int, len(input.Earlier))}
 		var next sql.NullTime
-		dest := []any{&result.EntryCount, &next, &result.EffectiveAtAsOf}
+		dest := []any{&next, &result.EffectiveAtAsOf}
 		for i := range result.EffectiveEarlier {
 			dest = append(dest, &result.EffectiveEarlier[i])
 		}

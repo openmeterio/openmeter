@@ -49,8 +49,6 @@ func (s AccountEntryScope) Validate() error {
 
 // AccountBookingCoverage describes entries on the selected accounts.
 type AccountBookingCoverage struct {
-	// EntryCount includes future bookings.
-	EntryCount      int
 	EffectiveAtAsOf int
 	// EffectiveEarlier[i] counts entries with BookedAt <= Earlier[i].
 	EffectiveEarlier []int
