@@ -27,12 +27,14 @@ refresh. A caller reading a previously stored result gets the existing freshness
 
 ## Credit balance example
 
-Suppose RTE saved booked balances at 12:00 and 12:10. A posting entered at
-12:12 with a booking time of 12:05 changes the history covered by the 12:10 checkpoint.
-The calculator can still start from 12:00 if the count of immutable postings through that
-boundary matches. It adds the journal movements since 12:00, recalculates spendability
-for affected sources, and reads current charges and usage. Bookings exactly at 12:00 belong to the opening
-balance. A new one at that boundary disqualifies the 12:00 checkpoint too.
+Suppose one source has 100 booked and a future debit of 40. Its drawdown is 40, so it
+contributes 60 spendable. Funding of 20 effective now raises the source to 120 booked and
+80 spendable. The journal can reuse the same drawdown until the next booking takes effect,
+provided no future posting has been added for that source. A backdated entry can invalidate
+the booked opening. See [customer credit balances](../../ledger/customerbalance/README.md#reusing-a-journal-opening).
+
+When the journal changes, the ledger still reads booked movements and checks future posting
+counts. Reusing a drawdown saves the ordered running-balance calculation for that source.
 
 Metered entitlements use the grant engine’s existing balance snapshots. RTE stores only their latest calculated value.
 
@@ -59,21 +61,17 @@ cost of checking an unusable candidate or building the first checkpoint. Include
 assessing overall savings. A clean demand cache hit avoids calculation entirely and appears in
 the [demand metrics](../metrics/README.md#instruments).
 
-### Local measurements
+The [credit timing test](../../../test/rte/README.md#credit-checkpoint-timings) measures a
+dirty `EnsureFresh` followed by `Get`. Each cell below is the median of 40 local samples.
+The customers had one currency, distinct grant priorities and no usage-based charges.
 
-Credit figures are median times for a dirty `EnsureFresh` followed by `Get`, including the
-PostgreSQL state and outbox writes. Each variant ran 40 times against equivalent funded
-customers in one currency, with distinct grant priorities and no usage-based charges.
-The [credit timing test](../../../test/rte/README.md#credit-checkpoint-timings) reproduces the comparison.
+| Grants | Journal change before each pull | Full | Incremental |
+| ---: | --- | ---: | ---: |
+| 1 | None | 13.7 ms | 12.9 ms |
+| 1 | New funding | 24.4 ms | 26.0 ms |
+| 32 | None | 213.6 ms | 22.4 ms |
+| 32 | New funding | 537.9 ms | 38.6 ms |
 
-| Credit workload | Full | Incremental |
-| --- | ---: | ---: |
-| 1 grant, unchanged journal | 14.6 ms | 12.5 ms |
-| 32 grants, unchanged journal | 176.1 ms | 22.4 ms |
-| 1 grant, credit funded before each refresh | 22.2 ms | 26.7 ms |
-| 32 grants, credit funded before each refresh | 223.3 ms | 167.7 ms |
-
-Journal verification covers the customer's accounts across currencies and feature scopes.
-Activity in another currency can therefore send a clean projection through the more expensive
-verification path. The funding workload changes one source each time. Repeated runs
-showed the same direction of change, with substantial timing variation for 32 grants.
+The 32-grant funding case varied widely. Its middle half of samples ranged from 18 to
+689 ms for full calculations and 20 to 274 ms with checkpoints. This benchmark measures
+the whole refresh. It does not isolate the cost of future drawdown queries.
