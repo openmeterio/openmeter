@@ -62,7 +62,7 @@ require (
 	github.com/hashicorp/golang-lru/v2 v2.0.7 // indirect
 	github.com/hashicorp/hcl/v2 v2.23.0 // indirect
 	github.com/huandu/go-clone v1.7.3 // indirect
-	github.com/huandu/go-sqlbuilder v1.44.1 // indirect
+	github.com/huandu/go-sqlbuilder v1.44.2 // indirect
 	github.com/huandu/xstrings v1.4.0 // indirect
 	github.com/invopop/gobl v0.512.0 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
