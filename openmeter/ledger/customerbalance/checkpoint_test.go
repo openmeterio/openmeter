@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
+	"github.com/oklog/ulid/v2"
 	"github.com/samber/lo"
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/openmeterio/openmeter/openmeter/ledger"
@@ -20,16 +22,16 @@ import (
 
 // Book the credit and settle its receivable in one group. Readers see the
 // whole increase at the given booking time, including when the commit is late.
-func (e *testEnv) bookPaidCreditAt(t *testing.T, at time.Time, value int64) {
+func (e *testEnv) bookPaidCreditAt(t *testing.T, at time.Time, value int64, sourceID *string) {
 	t.Helper()
 
 	amount, currency := alpacadecimal.NewFromInt(value), e.CurrencyReference()
 	inputs, err := transactions.ResolveTransactions(t.Context(), transactions.ResolverDependencies{
 		AccountService: e.Deps.ResolversService, AccountCatalog: e.Deps.AccountService, BalanceQuerier: e.Deps.HistoricalLedger,
 	}, transactions.ResolutionScope{CustomerID: e.CustomerID, Namespace: e.Namespace},
-		transactions.IssueCustomerReceivableTemplate{At: at, Amount: amount, Currency: currency},
-		transactions.AuthorizeCustomerReceivablePaymentTemplate{At: at, Amount: amount, Currency: currency},
-		transactions.SettleCustomerReceivableFromPaymentTemplate{At: at, Amount: amount, Currency: currency},
+		transactions.IssueCustomerReceivableTemplate{At: at, Amount: amount, Currency: currency, SourceChargeID: sourceID},
+		transactions.AuthorizeCustomerReceivablePaymentTemplate{At: at, Amount: amount, Currency: currency, SourceChargeID: sourceID},
+		transactions.SettleCustomerReceivableFromPaymentTemplate{At: at, Amount: amount, Currency: currency, SourceChargeID: sourceID},
 	)
 	require.NoError(t, err)
 	_, err = e.Deps.HistoricalLedger.CommitGroup(t.Context(), transactions.GroupInputs(e.Namespace, nil, inputs...))
@@ -239,7 +241,10 @@ func TestJournalCheckpointPreservesSpendableSources(t *testing.T) {
 	defer clock.UnFreeze()
 	fund(10, 10, testFeatureKey)
 	env.createFlatFeeCharge(t, alpacadecimal.NewFromInt(30), productcatalog.CreditThenInvoiceSettlementMode, env.sp(), testFeatureKey)
-	env.bookFBOUsage(t, start.Add(2*time.Hour), env.FBOSubAccount(t, ledger.DefaultCustomerFBOPriority).Address(), alpacadecimal.NewFromInt(5))
+	env.bookFBOUsage(t, start.Add(2*time.Hour), transactions.PostingAmount{
+		Address: env.FBOSubAccount(t, ledger.DefaultCustomerFBOPriority).Address(),
+		Amount:  alpacadecimal.NewFromInt(5),
+	})
 	env.bookBreakageIssuance(t, breakage.PlanIssuanceInput{
 		CustomerID: env.CustomerID, Currency: env.CurrencyReference(),
 		Amount: alpacadecimal.NewFromInt(3), ExpiresAt: start.Add(3 * time.Hour),
@@ -263,16 +268,105 @@ func TestJournalCheckpointPreservesSpendableSources(t *testing.T) {
 			require.Equal(t, test.booked, next.Balance.Booked().InexactFloat64())
 			require.Equal(t, test.spendable, next.Balance.Spendable().InexactFloat64())
 			require.Equal(t, float64(40), next.Balance.Live().InexactFloat64(), "the fee cannot spend the unchanged credits restricted to another feature")
-			priorities := lo.Map(next.Checkpoint.Sources, func(source journalSource, _ int) int { return *source.Priority })
-			require.Equal(t, []int{10, ledger.DefaultCustomerFBOPriority, 200}, priorities)
 
 			cold, err := env.Service.GetIncrementalBalance(ctx, GetIncrementalBalanceInput{GetBalanceServiceInput: input.GetBalanceServiceInput})
 			require.NoError(t, err)
 			require.Equal(t, cold.Balance, next.Balance)
-			require.Equal(t, cold.Checkpoint.Sources, next.Checkpoint.Sources)
+			require.ElementsMatch(t, cold.Checkpoint.Sources, next.Checkpoint.Sources)
 			input.Checkpoints = []JournalCheckpoint{*next.Checkpoint}
 		})
 	}
+}
+
+// Key each call by the actual source, including grants that share a subaccount.
+type drawdownReads struct {
+	ledger.BalanceQuerier
+	ledger.JournalReader
+	sources []ledger.SourceKey
+}
+
+func (j *drawdownReads) BalanceJournal() ledger.JournalReader { return j }
+
+func (j *drawdownReads) GetSourceDrawdowns(ctx context.Context, input ledger.SourceDrawdownsInput) (map[ledger.SourceKey]alpacadecimal.Decimal, error) {
+	j.sources = append(j.sources, input.Sources...)
+	return j.JournalReader.GetSourceDrawdowns(ctx, input)
+}
+
+func TestJournalCheckpointRefreshesOnlyDirtySourceDrawdowns(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := t.Context()
+	at := env.Now().UTC().Truncate(time.Second)
+	address := env.FBOSubAccount(t, ledger.DefaultCustomerFBOPriority).Address()
+	otherCharge := ulid.Make().String()
+	sourceA := ledger.SourceKey{SubAccountID: address.SubAccountID()}
+	sourceB := ledger.SourceKey{SubAccountID: address.SubAccountID(), SourceChargeID: mo.Some(otherCharge)}
+
+	spend := func(sourceID *string, offset time.Duration, amount int64) {
+		t.Helper()
+
+		env.bookFBOUsage(t, at.Add(offset), transactions.PostingAmount{
+			Address: address,
+			Amount:  alpacadecimal.NewFromInt(amount),
+			Identity: ledger.EntryIdentityParts{Provenance: ledger.Provenance{
+				SourceChargeID: sourceID,
+				SpendChargeID:  lo.ToPtr("usage"),
+			}},
+		})
+	}
+
+	reads := &drawdownReads{BalanceQuerier: env.Deps.HistoricalLedger, JournalReader: env.Deps.HistoricalLedger.BalanceJournal()}
+	env.Service.BalanceQuerier = reads
+	input := GetIncrementalBalanceInput{GetBalanceServiceInput: GetBalanceServiceInput{
+		CustomerID: env.CustomerID, Currency: env.CurrencyReference(),
+	}}
+	check := func(offset time.Duration, booked, spendable float64, rescanned ...ledger.SourceKey) {
+		t.Helper()
+		clock.FreezeTime(at.Add(offset))
+		defer clock.UnFreeze()
+
+		reads.sources = nil
+		result, err := env.Service.GetIncrementalBalance(ctx, input)
+		require.NoError(t, err)
+		require.ElementsMatch(t, rescanned, reads.sources)
+		require.Equal(t, booked, result.Balance.Booked().InexactFloat64())
+		require.Equal(t, spendable, result.Balance.Spendable().InexactFloat64())
+
+		full, err := env.Service.GetBalance(ctx, input.GetBalanceServiceInput)
+		require.NoError(t, err)
+		require.Equal(t, full, result.Balance)
+		if result.Checkpoint != nil {
+			input.Checkpoints = []JournalCheckpoint{*result.Checkpoint}
+		}
+	}
+
+	// Given two grants sharing a subaccount, A has a drawdown of 40 and B has 80.
+	env.bookPaidCreditAt(t, at, 100, nil)
+	env.bookPaidCreditAt(t, at, 100, &otherCharge)
+	spend(nil, 2*time.Hour, 40)
+	spend(&otherCharge, 4*time.Hour, 80)
+	check(0, 200, 80, sourceA, sourceB)
+
+	// A top-up changes booked and spendable together; both future schedules still hold.
+	env.bookPaidCreditAt(t, at.Add(time.Minute), 20, nil)
+	check(time.Minute, 220, 100)
+
+	// Two new bookings for A coalesce into one scan. B still has exactly the same drawdown.
+	spend(nil, time.Hour, 25)
+	env.bookPaidCreditAt(t, at.Add(2*time.Hour), 10, nil)
+	check(2*time.Minute, 220, 85, sourceA)
+
+	// At A's expiry, one booking matures and a new future debit replaces it in the
+	// count. The count alone now matches, but reusing the old drawdown is unsafe.
+	spend(nil, 3*time.Hour, 15)
+	check(time.Hour, 195, 70, sourceA)
+
+	// A late effective posting changes the opening, without changing either future schedule.
+	spend(&otherCharge, -time.Minute, 10)
+	check(time.Hour+time.Minute, 185, 60)
+
+	// B's future balance is now negative. A's remaining 50 is still available.
+	spend(&otherCharge, 4*time.Hour, 30)
+	check(time.Hour+2*time.Minute, 185, 50, sourceB)
 }
 
 type journalWithConcurrentPosting struct {
@@ -283,8 +377,8 @@ type journalWithConcurrentPosting struct {
 
 func (j *journalWithConcurrentPosting) BalanceJournal() ledger.JournalReader { return j }
 
-func (j *journalWithConcurrentPosting) GetAccountBookingCoverage(ctx context.Context, input ledger.AccountBookingCoverageInput) (ledger.AccountBookingCoverage, error) {
-	result, err := j.JournalReader.GetAccountBookingCoverage(ctx, input)
+func (j *journalWithConcurrentPosting) ListSourceBookings(ctx context.Context, input ledger.SourceBookingsInput) ([]ledger.SourceBooking, error) {
+	result, err := j.JournalReader.ListSourceBookings(ctx, input)
 	j.post()
 
 	return result, err
@@ -316,19 +410,25 @@ func TestConcurrentPostingDuringColdBalance(t *testing.T) {
 			// Given a scheduled credit that wasn't available at the opening cutoff.
 			env := newTestEnv(t)
 			start := env.Now()
-			env.bookPaidCreditAt(t, start.Add(time.Minute), 50)
+			env.bookPaidCreditAt(t, start.Add(time.Minute), 50, nil)
 			clock.FreezeTime(start.Add(2 * time.Minute))
 			defer clock.UnFreeze()
 			env.createFlatFeeCharge(t, alpacadecimal.NewFromInt(3), productcatalog.CreditOnlySettlementMode, env.sp())
 
-			// When a paid credit commits between the spendable and booked reads.
+			// When funding commits during the source read, the retry uses the ordinary FBO path.
 			posts := 0
-			env.Service.FBO = spendableWithConcurrentPosting{env.Service.FBO, func() {
+			post := func() {
 				if posts < tc.postings {
-					env.bookPaidCreditAt(t, start, 25)
+					env.bookPaidCreditAt(t, start, 25, nil)
 					posts++
 				}
-			}}
+			}
+			env.Service.BalanceQuerier = &journalWithConcurrentPosting{
+				BalanceQuerier: env.Deps.HistoricalLedger,
+				JournalReader:  env.Deps.HistoricalLedger.BalanceJournal(),
+				post:           post,
+			}
+			env.Service.FBO = spendableWithConcurrentPosting{env.Service.FBO, post}
 			result, err := env.Service.GetIncrementalBalance(t.Context(), GetIncrementalBalanceInput{
 				GetBalanceServiceInput: GetBalanceServiceInput{CustomerID: env.CustomerID, Currency: env.CurrencyReference()},
 				StartedAt:              start,
@@ -359,7 +459,7 @@ func TestBackdatedPostingDuringAdvanceRetriesFullCalculation(t *testing.T) {
 	input := GetIncrementalBalanceInput{GetBalanceServiceInput: GetBalanceServiceInput{
 		CustomerID: env.CustomerID, Currency: env.CurrencyReference(),
 	}}
-	env.bookPaidCreditAt(t, start, 10)
+	env.bookPaidCreditAt(t, start, 10, nil)
 	first, err := env.Service.GetIncrementalBalance(ctx, input)
 	require.NoError(t, err)
 	require.NotNil(t, first.Checkpoint)
@@ -367,8 +467,8 @@ func TestBackdatedPostingDuringAdvanceRetriesFullCalculation(t *testing.T) {
 
 	// Given a reusable opening, a later booking, and a booking after the cutoff.
 	input.StartedAt = start.Add(time.Hour)
-	env.bookPaidCreditAt(t, input.StartedAt, 20)
-	env.bookPaidCreditAt(t, start.Add(2*time.Hour), 50)
+	env.bookPaidCreditAt(t, input.StartedAt, 20, nil)
+	env.bookPaidCreditAt(t, start.Add(2*time.Hour), 50, nil)
 	clock.FreezeTime(start.Add(3 * time.Hour))
 	defer clock.UnFreeze()
 	env.createFlatFeeCharge(t, alpacadecimal.NewFromInt(7), productcatalog.CreditOnlySettlementMode, env.sp())
@@ -377,7 +477,7 @@ func TestBackdatedPostingDuringAdvanceRetriesFullCalculation(t *testing.T) {
 		JournalReader:  env.Deps.HistoricalLedger.BalanceJournal(),
 		post: func() {
 			// When a commit at the first boundary invalidates the verified prefix.
-			env.bookPaidCreditAt(t, start, 5)
+			env.bookPaidCreditAt(t, start, 5, nil)
 		},
 	}
 

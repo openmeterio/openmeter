@@ -7,7 +7,6 @@ import (
 
 	"github.com/openmeterio/openmeter/openmeter/ent/db/ledgerentry"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/ledgersubaccount"
-	"github.com/openmeterio/openmeter/openmeter/ent/db/ledgertransaction"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/predicate"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
@@ -74,18 +73,5 @@ func (r *repo) GetAccountBookingCoverage(ctx context.Context, input ledger.Accou
 		}
 
 		return result, rows.Err()
-	})
-}
-
-func (r *repo) ListSubAccountsBookedAfter(ctx context.Context, input ledger.SubAccountsBookedAfterInput) ([]string, error) {
-	if err := input.Validate(); err != nil {
-		return nil, err
-	}
-
-	return entutils.TransactingRepo(ctx, r, func(ctx context.Context, tx *repo) ([]string, error) {
-		return tx.db.LedgerEntry.Query().
-			Where(accountEntries(input.AccountEntryScope)...).
-			Where(ledgerentry.HasTransactionWith(ledgertransaction.BookedAtGT(input.After))).
-			Unique(true).Limit(input.Limit).Select(ledgerentry.FieldSubAccountID).Strings(ctx)
 	})
 }

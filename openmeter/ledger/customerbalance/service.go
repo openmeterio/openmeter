@@ -409,10 +409,9 @@ func (s *service) getBookedBalance(ctx context.Context, input GetBalanceServiceI
 
 // Read spendable credit once, then use the same amounts for the live projection.
 // Advance debt is still a journal balance and can make the total negative.
-func (s *service) getSpendableSources(ctx context.Context, input GetBalanceServiceInput, accountID string, asOf *time.Time, subAccounts []string) (alpacadecimal.Decimal, []liveBalanceSource, error) {
+func (s *service) getSpendableSources(ctx context.Context, input GetBalanceServiceInput, accountID string, asOf *time.Time) (alpacadecimal.Decimal, []liveBalanceSource, error) {
 	buckets, err := s.FBO.GetSpendableBalanceBuckets(ctx, fbo.SpendableBalanceBucketQuery{
-		Namespace:     input.CustomerID.Namespace,
-		SubAccountIDs: subAccounts,
+		Namespace: input.CustomerID.Namespace,
 		Filters: ledger.Filters{
 			AccountID: &accountID,
 			Route:     input.bookedRoute(),
@@ -440,7 +439,7 @@ func (s *service) getSpendableSources(ctx context.Context, input GetBalanceServi
 }
 
 func (s *service) getBalanceSources(ctx context.Context, input GetBalanceServiceInput, customerAccounts ledger.CustomerAccounts, query ledger.BalanceQuery) (ledgerProjection, error) {
-	credit, sources, err := s.getSpendableSources(ctx, input, customerAccounts.FBOAccount.ID().ID, query.AsOf, nil)
+	credit, sources, err := s.getSpendableSources(ctx, input, customerAccounts.FBOAccount.ID().ID, query.AsOf)
 	if err != nil {
 		return ledgerProjection{}, err
 	}

@@ -96,19 +96,22 @@ The `T10` balance is zero because the remaining 6 expired at `T10`.
 
 ### Reusing a journal opening
 
-A current calculation can start from a saved journal opening for the same customer accounts,
-currency and credit filter. The opening contains booked credit, advance debt and spendable
-sources in collection order. Current charges, pending grants and usage are read again.
+A journal opening stores the booked amount per funding source (subaccount and source charge),
+together with advance debt. Each source also records its future **drawdown**: the largest
+drop from its booked amount over the future postings already in the journal. FBO applies
+its usual spendability rules, including the exclusion of future breakage.
 
-Postings are append-only. If the count through the opening has changed, a backdated entry
-has invalidated it. If the count still matches, the calculator can apply later movements
-through the original calculation start. It recomputes spendability for sources with later
-postings, including future reservations. A customer with an unchanged journal can reuse
-all ledger amounts until the next scheduled booking becomes effective.
+For example, 100 booked and a drawdown of 40 gives 60 spendable. Funding of 20 effective
+now raises both booked and spendable by 20. The drawdown stays valid until its next booking
+time (`expiresAt`) if the source’s future schedule is unchanged. An added future entry or
+reaching that time requires another look at that source’s future movements. Postings with
+the same booking time are netted together. Current charge balances and usage are read on
+every calculation.
 
-If postings arrive while the calculator is reading the ledger, it retries once from the
-full journal at the same cutoff. A second overlapping change returns an error, so the
-caller can retry without publishing amounts read from different journal revisions.
+A late posting at or before an opening changes its effective entry count, so the reader
+tries an earlier opening or rebuilds from the journal. If the journal changes while the
+reader assembles an opening, it retries the full balance once at the original cutoff.
+A second concurrent change returns an error.
 
 ## Transaction Listing
 
