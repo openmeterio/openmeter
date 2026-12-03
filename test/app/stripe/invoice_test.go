@@ -75,6 +75,10 @@ type StripeInvoiceTestSuite struct {
 
 	// lastUpdatedInvoiceLines holds the line params of the most recent UpdateInvoiceLines call.
 	lastUpdatedInvoiceLines []*stripeclient.StripeInvoiceItemWithID
+
+	// syncedStripeLineItems holds the Stripe line items the echo stub handed out for the most
+	// recent AddInvoiceLines call, so the re-sync stub can list them back.
+	syncedStripeLineItems []*stripe.InvoiceLineItem
 }
 
 func TestStripeInvoicing(t *testing.T) {
@@ -206,6 +210,7 @@ func (s *StripeInvoiceTestSuite) TearDownTest() {
 	s.StripeAppClient.Restore()
 	s.lastAddedInvoiceLines = nil
 	s.lastUpdatedInvoiceLines = nil
+	s.syncedStripeLineItems = nil
 }
 
 type ubpFeatures struct {
@@ -1777,6 +1782,12 @@ func (s *StripeInvoiceTestSuite) stubDraftSyncUpsert(stripeInvoiceID string) {
 			input := args.Get(0).(stripeclient.AddInvoiceLinesInput)
 
 			s.lastAddedInvoiceLines = input.Lines
+			s.syncedStripeLineItems = lo.Map(input.Lines, func(_ *stripe.InvoiceItemParams, idx int) *stripe.InvoiceLineItem {
+				return &stripe.InvoiceLineItem{
+					ID:          fmt.Sprintf("il_%d", idx+1),
+					InvoiceItem: &stripe.InvoiceItem{ID: fmt.Sprintf("ii_%d", idx+1)},
+				}
+			})
 
 			addInvoiceLines.ReturnArguments = mock.Arguments{
 				lo.Map(input.Lines, func(line *stripe.InvoiceItemParams, idx int) stripeclient.StripeInvoiceItemWithLineID {
@@ -1816,8 +1827,8 @@ func (s *StripeInvoiceTestSuite) assertSentTaxBehavior(behavior string) {
 }
 
 // stubLineResync stubs the Stripe calls an update of an already synced invoice makes and
-// captures the updated line params, so tests can assert the tax code sent to Stripe. The
-// stubbed Stripe invoice has a single line, il_1, the one stubDraftSyncUpsert hands out.
+// captures the updated line params, so tests can assert what was sent to Stripe. The stubbed
+// Stripe invoice lists the lines stubDraftSyncUpsert handed out.
 func (s *StripeInvoiceTestSuite) stubLineResync(stripeInvoiceID string) {
 	s.T().Helper()
 
@@ -1851,7 +1862,7 @@ func (s *StripeInvoiceTestSuite) stubLineResync(stripeInvoiceID string) {
 	s.StripeAppClient.
 		On("ListInvoiceLineItems", stripeInvoiceID).
 		Once().
-		Return([]*stripe.InvoiceLineItem{{ID: "il_1", InvoiceItem: &stripe.InvoiceItem{ID: "ii_1"}}}, nil)
+		Return(s.syncedStripeLineItems, nil)
 	s.StripeAppClient.
 		On("UpdateInvoiceLines", mock.Anything).
 		Once().
@@ -1859,6 +1870,23 @@ func (s *StripeInvoiceTestSuite) stubLineResync(stripeInvoiceID string) {
 			s.lastUpdatedInvoiceLines = args.Get(0).(stripeclient.UpdateInvoiceLinesInput).Lines
 		}).
 		Return([]*stripe.InvoiceItem{}, nil)
+}
+
+// stripeItemAmount is the amount an update sent to one Stripe invoice line item.
+type stripeItemAmount struct {
+	StripeItemID string
+	Amount       int64
+}
+
+// sentStripeItemAmounts returns the amount the most recent UpdateInvoiceLines call sent to each
+// Stripe line item. An item addressed twice shows up twice.
+func (s *StripeInvoiceTestSuite) sentStripeItemAmounts() []stripeItemAmount {
+	return lo.Map(s.lastUpdatedInvoiceLines, func(item *stripeclient.StripeInvoiceItemWithID, _ int) stripeItemAmount {
+		return stripeItemAmount{
+			StripeItemID: item.ID,
+			Amount:       lo.FromPtr(item.Amount),
+		}
+	})
 }
 
 // A draft re-sync sends the Tax Code's current Stripe mapping: every draft calculation stamps
@@ -2262,6 +2290,138 @@ func (s *StripeInvoiceTestSuite) TestProviderDefaultTaxCodeSendsNoTaxCode() {
 	s.assertSentTaxCode("")
 	s.assertSentTaxBehavior(string(stripe.PriceCurrencyOptionsTaxBehaviorInclusive))
 	s.Equal("in_taxcode_provider_default", invoice.ExternalIDs.Invoicing)
+}
+
+// A discount is a Stripe invoice item of its own, next to the item of the line it belongs to.
+// Every sync has to keep the discount on that item: once the discount is stored under the line's
+// item, the next sync sends the negative amount to the line's item and deletes the discount's.
+// Two syncs in a row hit this when nothing recalculates the invoice in between, like the issuing
+// sync after the draft sync, or an issuing sync that is retried.
+func (s *StripeInvoiceTestSuite) TestResyncKeepsDiscountOnItsOwnStripeItem() {
+	ctx := s.T().Context()
+	namespace := s.GetUniqueNamespace("stripe-discount-resync")
+	period := timeutil.ClosedPeriod{
+		From: lo.Must(time.Parse(time.RFC3339, "2024-09-02T12:13:14Z")),
+		To:   lo.Must(time.Parse(time.RFC3339, "2024-09-03T12:13:14Z")),
+	}
+
+	clock.FreezeTime(period.To.Add(time.Minute))
+	defer clock.UnFreeze()
+
+	cust := s.CreateTestCustomer(namespace, "test")
+	stripeApp, err := s.Fixture.setupApp(ctx, namespace)
+	s.Require().NoError(err)
+	_, err = s.Fixture.setupAppCustomerData(ctx, stripeApp, cust)
+	s.Require().NoError(err)
+
+	s.ProvisionBillingProfile(ctx, namespace, stripeApp.GetID(), billingtest.WithManualApproval())
+
+	s.StripeAppClient.
+		On("GetCustomer", defaultStripeCustomerID).
+		Return(stripeclient.StripeCustomer{
+			StripeCustomerID: defaultStripeCustomerID,
+			DefaultPaymentMethod: &stripeclient.StripePaymentMethod{
+				ID: "pm_discount_test",
+				BillingAddress: &models.Address{
+					Country: lo.ToPtr(models.CountryCode("US")),
+				},
+			},
+		}, nil)
+
+	// given: a draft with a 20% discounted line of 100 USD, synced to Stripe
+	s.stubDraftSyncUpsert("in_discount_resync")
+	defer s.StripeAppClient.Restore()
+
+	_, err = s.BillingService.CreatePendingInvoiceLines(ctx, billing.CreatePendingInvoiceLinesInput{
+		ChangeSource: billing.ChangeSourceAPIRequest,
+		Customer:     cust.GetID(),
+		Currency:     currencyx.FiatCode(currency.USD),
+		Lines: billing.NewCreatePendingInvoiceLines([]billing.GatheringLine{
+			billing.NewFlatFeeGatheringLine(billing.NewFlatFeeLineInput{
+				Namespace:     namespace,
+				Period:        period,
+				InvoiceAt:     period.To,
+				ManagedBy:     billing.ManuallyManagedLine,
+				Name:          "Discounted fee",
+				PerUnitAmount: alpacadecimal.NewFromInt(100),
+				Currency:      currencyx.FiatCode(currency.USD),
+				PaymentTerm:   productcatalog.InArrearsPaymentTerm,
+				RateCardDiscounts: billing.Discounts{
+					Percentage: &billing.PercentageDiscount{
+						PercentageDiscount: productcatalog.PercentageDiscount{
+							Percentage: models.NewPercentage(20),
+						},
+					},
+				},
+			}),
+		}),
+	})
+	s.Require().NoError(err)
+
+	invoices, err := s.BillingService.InvoicePendingLines(ctx, billing.InvoicePendingLinesInput{
+		Customer: cust.GetID(),
+	})
+	s.Require().NoError(err)
+	s.Require().Len(invoices, 1)
+
+	invoice := invoices[0]
+
+	s.Require().Len(invoice.Lines.OrEmpty(), 1)
+	s.Require().Len(invoice.Lines.OrEmpty()[0].DetailedLines, 1)
+	s.Require().Len(invoice.Lines.OrEmpty()[0].DetailedLines[0].AmountDiscounts, 1)
+
+	stripeLineItemID := invoice.Lines.OrEmpty()[0].DetailedLines[0].ExternalIDs.Invoicing
+	stripeDiscountItemID := invoice.Lines.OrEmpty()[0].DetailedLines[0].AmountDiscounts[0].ExternalIDs.Invoicing
+
+	s.Require().NotEmpty(stripeLineItemID)
+	s.Require().NotEmpty(stripeDiscountItemID)
+	s.Require().NotEqual(stripeLineItemID, stripeDiscountItemID)
+
+	expectedSentAmounts := []stripeItemAmount{
+		{
+			StripeItemID: stripeLineItemID,
+			Amount:       10000,
+		},
+		{
+			StripeItemID: stripeDiscountItemID,
+			Amount:       -2000,
+		},
+	}
+
+	invoicingApp, err := billing.GetApp(stripeApp)
+	s.Require().NoError(err)
+
+	// when: the invoice is synced to Stripe a second time
+	s.stubLineResync("in_discount_resync")
+
+	results, err := invoicingApp.UpsertStandardInvoice(ctx, invoice)
+	s.Require().NoError(err)
+
+	// then: the line and the discount are updated on their own Stripe items
+	s.ElementsMatch(expectedSentAmounts, s.sentStripeItemAmounts())
+
+	// then: the discount still points at its own Stripe item once the result is merged, which
+	// is what the invoice state machine stores after every sync
+	s.Require().NoError(results.MergeIntoInvoice(&invoice))
+	s.Equal(stripeDiscountItemID, invoice.Lines.OrEmpty()[0].DetailedLines[0].AmountDiscounts[0].ExternalIDs.Invoicing)
+
+	// when: the invoice is synced to Stripe a third time
+	s.stubLineResync("in_discount_resync")
+
+	// Stubbed so that a wrongly removed item fails the assertions below instead of panicking
+	// in the mock.
+	s.StripeAppClient.
+		On("RemoveInvoiceLines", mock.Anything).
+		Maybe().
+		Return(nil)
+
+	_, err = invoicingApp.UpsertStandardInvoice(ctx, invoice)
+	s.Require().NoError(err)
+
+	// then: both are still updated on their own Stripe items and no item is added or removed
+	s.ElementsMatch(expectedSentAmounts, s.sentStripeItemAmounts())
+	s.StripeAppClient.AssertNotCalled(s.T(), "AddInvoiceLines", mock.Anything)
+	s.StripeAppClient.AssertNotCalled(s.T(), "RemoveInvoiceLines", mock.Anything)
 }
 
 func mapInvoiceItemParamsToInvoiceItem(id string, i *stripe.InvoiceItemParams) stripeclient.StripeInvoiceItemWithLineID {
