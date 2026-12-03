@@ -499,8 +499,8 @@ The usage-based rating algorithms have narrower contracts in
 [`periodpreserving`](usagebased/service/rating/periodpreserving/README.md), and
 [`subtract`](usagebased/service/rating/subtract/README.md).
 
-The planned split of realization runs into communicated usage and recognized
-revenue, with its open questions, is tracked in
+The planned split of recognized revenue out of realization runs, with its
+open questions, is tracked in
 [Periodic Revenue Recognition](periodic-revenue-recognition.md).
 
 ## Currency identity

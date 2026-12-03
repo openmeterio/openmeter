@@ -315,12 +315,6 @@ type RealizationRun struct {
 	DetailedLines mo.Option[DetailedLines] `json:"detailedLines,omitzero"`
 }
 
-type CommunicatedUsageID models.NamespacedID
-
-func (i CommunicatedUsageID) Validate() error {
-	return models.NamespacedID(i).Validate()
-}
-
 type RecognizedRevenueID models.NamespacedID
 
 func (i RecognizedRevenueID) Validate() error {
@@ -333,35 +327,34 @@ func (r RealizationRunV2s) Validate() error {
 	var errs []error
 	for idx, run := range r {
 		if err := run.Validate(); err != nil {
-			errs = append(errs, fmt.Errorf("communicated usage[%d]: %w", idx, err))
+			errs = append(errs, fmt.Errorf("realization run[%d]: %w", idx, err))
 		}
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-// RealizationRunV2 is the communicated usage: what the charge reported to the
-// customer up to a service period end. Its variant follows the charge's
-// settlement mode, because only credit-then-invoice charges have an invoice
-// line to report on.
+// RealizationRunV2 is what the charge reported to the customer up to a service
+// period end. Its variant follows the charge's settlement mode, because only
+// credit-then-invoice charges have an invoice line to report on.
 type RealizationRunV2 struct {
 	t productcatalog.SettlementMode
 
-	creditThenInvoice *CreditThenInvoiceCommunicatedUsage
-	creditOnly        *CreditOnlyCommunicatedUsage
+	creditThenInvoice *CreditThenInvoiceRealizationRun
+	creditsOnly       *CreditsOnlyRealizationRun
 }
 
-func NewRealizationRunV2[T CreditThenInvoiceCommunicatedUsage | CreditOnlyCommunicatedUsage](usage T) RealizationRunV2 {
-	switch v := any(usage).(type) {
-	case CreditThenInvoiceCommunicatedUsage:
+func NewRealizationRunV2[T CreditThenInvoiceRealizationRun | CreditsOnlyRealizationRun](run T) RealizationRunV2 {
+	switch v := any(run).(type) {
+	case CreditThenInvoiceRealizationRun:
 		return RealizationRunV2{
 			t:                 productcatalog.CreditThenInvoiceSettlementMode,
 			creditThenInvoice: &v,
 		}
-	case CreditOnlyCommunicatedUsage:
+	case CreditsOnlyRealizationRun:
 		return RealizationRunV2{
-			t:          productcatalog.CreditOnlySettlementMode,
-			creditOnly: &v,
+			t:           productcatalog.CreditOnlySettlementMode,
+			creditsOnly: &v,
 		}
 	}
 
@@ -376,64 +369,64 @@ func (r RealizationRunV2) Validate() error {
 	switch r.t {
 	case productcatalog.CreditThenInvoiceSettlementMode:
 		if r.creditThenInvoice == nil {
-			return models.NewGenericValidationError(fmt.Errorf("credit then invoice communicated usage is nil"))
+			return models.NewGenericValidationError(fmt.Errorf("credit then invoice realization run is nil"))
 		}
 
 		return r.creditThenInvoice.Validate()
 	case productcatalog.CreditOnlySettlementMode:
-		if r.creditOnly == nil {
-			return models.NewGenericValidationError(fmt.Errorf("credit only communicated usage is nil"))
+		if r.creditsOnly == nil {
+			return models.NewGenericValidationError(fmt.Errorf("credits only realization run is nil"))
 		}
 
-		return r.creditOnly.Validate()
+		return r.creditsOnly.Validate()
 	}
 
-	return models.NewGenericValidationError(fmt.Errorf("invalid communicated usage settlement mode: %s", r.t))
+	return models.NewGenericValidationError(fmt.Errorf("invalid realization run settlement mode: %s", r.t))
 }
 
-func (r RealizationRunV2) AsCreditThenInvoice() (CreditThenInvoiceCommunicatedUsage, error) {
+func (r RealizationRunV2) AsCreditThenInvoice() (CreditThenInvoiceRealizationRun, error) {
 	if r.t != productcatalog.CreditThenInvoiceSettlementMode {
-		return CreditThenInvoiceCommunicatedUsage{}, fmt.Errorf("communicated usage is not a credit then invoice communicated usage")
+		return CreditThenInvoiceRealizationRun{}, fmt.Errorf("realization run is not a credit then invoice run")
 	}
 
 	if r.creditThenInvoice == nil {
-		return CreditThenInvoiceCommunicatedUsage{}, fmt.Errorf("credit then invoice communicated usage is nil")
+		return CreditThenInvoiceRealizationRun{}, fmt.Errorf("credit then invoice realization run is nil")
 	}
 
 	return *r.creditThenInvoice, nil
 }
 
-func (r RealizationRunV2) AsCreditOnly() (CreditOnlyCommunicatedUsage, error) {
+func (r RealizationRunV2) AsCreditsOnly() (CreditsOnlyRealizationRun, error) {
 	if r.t != productcatalog.CreditOnlySettlementMode {
-		return CreditOnlyCommunicatedUsage{}, fmt.Errorf("communicated usage is not a credit only communicated usage")
+		return CreditsOnlyRealizationRun{}, fmt.Errorf("realization run is not a credits only run")
 	}
 
-	if r.creditOnly == nil {
-		return CreditOnlyCommunicatedUsage{}, fmt.Errorf("credit only communicated usage is nil")
+	if r.creditsOnly == nil {
+		return CreditsOnlyRealizationRun{}, fmt.Errorf("credits only realization run is nil")
 	}
 
-	return *r.creditOnly, nil
+	return *r.creditsOnly, nil
 }
 
-// GetBase returns the fields every communicated usage has, so rating history
+// GetBase returns the fields every realization run has, so rating history
 // and balance code can read a run without knowing its settlement mode.
-func (r RealizationRunV2) GetBase() (CommunicatedUsageBase, error) {
+func (r RealizationRunV2) GetBase() (RealizationRunV2Base, error) {
 	switch r.t {
 	case productcatalog.CreditThenInvoiceSettlementMode:
-		usage, err := r.AsCreditThenInvoice()
+		run, err := r.AsCreditThenInvoice()
 
-		return usage.CommunicatedUsageBase, err
+		return run.RealizationRunV2Base, err
 	case productcatalog.CreditOnlySettlementMode:
-		usage, err := r.AsCreditOnly()
+		run, err := r.AsCreditsOnly()
 
-		return usage.CommunicatedUsageBase, err
+		return run.RealizationRunV2Base, err
 	}
 
-	return CommunicatedUsageBase{}, fmt.Errorf("invalid communicated usage settlement mode: %s", r.t)
+	return RealizationRunV2Base{}, fmt.Errorf("invalid realization run settlement mode: %s", r.t)
 }
 
-type CommunicatedUsageBase struct {
-	ID CommunicatedUsageID
+type RealizationRunV2Base struct {
+	ID RealizationRunID
 	models.ManagedModel
 	FeatureID string `json:"featureId"`
 
@@ -441,8 +434,10 @@ type CommunicatedUsageBase struct {
 	InitialType RealizationRunType `json:"initialType"`
 
 	// ServicePeriodTo is the end of the service period for the realization run.
-	ServicePeriodTo          time.Time `json:"servicePeriodTo"`
-	PriorCommunicatedUsageID *CommunicatedUsageID
+	ServicePeriodTo time.Time `json:"servicePeriodTo"`
+	// PriorRunID identifies the preceding non-voided realization run. It is nil
+	// for the first effective run.
+	PriorRunID *RealizationRunID `json:"priorRunId,omitempty"`
 
 	IncludesRecognizedRevenueFrom []RecognizedRevenueID
 
@@ -454,67 +449,67 @@ type CommunicatedUsageBase struct {
 	DetailedLines mo.Option[DetailedLines] `json:"detailedLines,omitzero"`
 }
 
-func (u CommunicatedUsageBase) Validate() error {
+func (r RealizationRunV2Base) Validate() error {
 	var errs []error
 
-	if err := u.ID.Validate(); err != nil {
+	if err := r.ID.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("namespaced id: %w", err))
 	}
 
-	if err := u.ManagedModel.Validate(); err != nil {
+	if err := r.ManagedModel.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("managed model: %w", err))
 	}
 
-	if u.FeatureID == "" {
+	if r.FeatureID == "" {
 		errs = append(errs, fmt.Errorf("feature id must be set"))
 	}
 
-	if err := u.Type.Validate(); err != nil {
+	if err := r.Type.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("type: %w", err))
 	}
 
-	if err := u.InitialType.Validate(); err != nil {
+	if err := r.InitialType.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("initial type: %w", err))
 	}
 
-	if u.InitialType == RealizationRunTypeInvalidDueToUnsupportedCreditNote {
+	if r.InitialType == RealizationRunTypeInvalidDueToUnsupportedCreditNote {
 		errs = append(errs, fmt.Errorf("initial type cannot be %s", RealizationRunTypeInvalidDueToUnsupportedCreditNote))
 	}
 
-	if u.ServicePeriodTo.IsZero() {
+	if r.ServicePeriodTo.IsZero() {
 		errs = append(errs, fmt.Errorf("service period to must be set"))
 	}
 
-	if u.PriorCommunicatedUsageID != nil {
-		if err := u.PriorCommunicatedUsageID.Validate(); err != nil {
-			errs = append(errs, fmt.Errorf("prior communicated usage id: %w", err))
+	if r.PriorRunID != nil {
+		if err := r.PriorRunID.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("prior realization run id: %w", err))
 		}
 
-		if u.PriorCommunicatedUsageID.Namespace != u.ID.Namespace {
-			errs = append(errs, fmt.Errorf("prior communicated usage namespace must match communicated usage namespace"))
+		if r.PriorRunID.Namespace != r.ID.Namespace {
+			errs = append(errs, fmt.Errorf("prior realization run namespace must match realization run namespace"))
 		}
 
-		if *u.PriorCommunicatedUsageID == u.ID {
-			errs = append(errs, fmt.Errorf("prior communicated usage id cannot reference the communicated usage itself"))
+		if *r.PriorRunID == r.ID {
+			errs = append(errs, fmt.Errorf("prior realization run id cannot reference the realization run itself"))
 		}
 	}
 
-	for idx, recognizedRevenueID := range u.IncludesRecognizedRevenueFrom {
+	for idx, recognizedRevenueID := range r.IncludesRecognizedRevenueFrom {
 		if err := recognizedRevenueID.Validate(); err != nil {
 			errs = append(errs, fmt.Errorf("includes recognized revenue from[%d]: %w", idx, err))
 		}
 
-		if recognizedRevenueID.Namespace != u.ID.Namespace {
-			errs = append(errs, fmt.Errorf("includes recognized revenue from[%d]: namespace must match communicated usage namespace", idx))
+		if recognizedRevenueID.Namespace != r.ID.Namespace {
+			errs = append(errs, fmt.Errorf("includes recognized revenue from[%d]: namespace must match realization run namespace", idx))
 		}
 	}
 
-	if err := u.Totals.Validate(); err != nil {
+	if err := r.Totals.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("totals: %w", err))
 	}
 
-	if u.DetailedLines.IsPresent() {
-		if err := u.DetailedLines.OrEmpty().Validate(); err != nil {
+	if r.DetailedLines.IsPresent() {
+		if err := r.DetailedLines.OrEmpty().Validate(); err != nil {
 			errs = append(errs, fmt.Errorf("detailed lines: %w", err))
 		}
 	}
@@ -522,22 +517,23 @@ func (u CommunicatedUsageBase) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-// IsVoidedBillingHistory reports whether this communicated usage must be
+// IsVoidedBillingHistory reports whether this realization run must be
 // ignored as billing history: it was either deleted, or kept for audit after
 // an unsupported credit note.
-func (u CommunicatedUsageBase) IsVoidedBillingHistory() bool {
-	return u.Type.IsVoidedBillingHistory() || u.DeletedAt != nil
+func (r RealizationRunV2Base) IsVoidedBillingHistory() bool {
+	return r.Type.IsVoidedBillingHistory() || r.DeletedAt != nil
 }
 
-// CreditThenInvoiceCommunicatedUsage is the communicated usage of a credit-then-invoice
+// CreditThenInvoiceRealizationRun is the realization run of a credit-then-invoice
 // charge. It always belongs to an invoice line.
-type CreditThenInvoiceCommunicatedUsage struct {
-	CommunicatedUsageBase
+type CreditThenInvoiceRealizationRun struct {
+	RealizationRunV2Base
 
 	LineID    string `json:"lineId"`
 	InvoiceID string `json:"invoiceId"`
 
-	Payment *payment.Invoiced `json:"payment"`
+	Payment                       *payment.Invoiced              `json:"payment"`
+	FiatOverageCreditRealizations creditrealization.Realizations `json:"fiatOverageCreditRealizations"`
 
 	NoFiatTransactionRequired bool `json:"noFiatTransactionRequired"`
 	// Immutable means the backing invoice crossed the external issuance boundary.
@@ -551,46 +547,50 @@ type CreditThenInvoiceCommunicatedUsage struct {
 	DetailedLinesIncludeCreditAllocations bool `json:"detailedLinesIncludeCreditAllocations"`
 }
 
-func (u CreditThenInvoiceCommunicatedUsage) Validate() error {
+func (r CreditThenInvoiceRealizationRun) Validate() error {
 	var errs []error
 
-	if err := u.CommunicatedUsageBase.Validate(); err != nil {
+	if err := r.RealizationRunV2Base.Validate(); err != nil {
 		errs = append(errs, err)
 	}
 
-	if u.LineID == "" {
+	if r.LineID == "" {
 		errs = append(errs, fmt.Errorf("line id must be set"))
 	}
 
-	if u.InvoiceID == "" {
+	if r.InvoiceID == "" {
 		errs = append(errs, fmt.Errorf("invoice id must be set"))
 	}
 
-	if u.Payment != nil {
-		if err := u.Payment.Validate(); err != nil {
+	if r.Payment != nil {
+		if err := r.Payment.Validate(); err != nil {
 			errs = append(errs, fmt.Errorf("payment: %w", err))
 		}
+	}
+
+	if err := r.FiatOverageCreditRealizations.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("fiat overage credit realizations: %w", err))
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-// CreditOnlyCommunicatedUsage is the communicated usage of a credit-only
+// CreditsOnlyRealizationRun is the realization run of a credit-only
 // charge. There is no invoice, so it carries no line, payment, or issuance
 // state.
-type CreditOnlyCommunicatedUsage struct {
-	CommunicatedUsageBase
+type CreditsOnlyRealizationRun struct {
+	RealizationRunV2Base
 }
 
-func (u CreditOnlyCommunicatedUsage) Validate() error {
+func (r CreditsOnlyRealizationRun) Validate() error {
 	var errs []error
 
-	if err := u.CommunicatedUsageBase.Validate(); err != nil {
+	if err := r.RealizationRunV2Base.Validate(); err != nil {
 		errs = append(errs, err)
 	}
 
-	if u.Type != RealizationRunTypeFinalRealization {
-		errs = append(errs, fmt.Errorf("type must be %s for a credit only communicated usage", RealizationRunTypeFinalRealization))
+	if r.Type != RealizationRunTypeFinalRealization {
+		errs = append(errs, fmt.Errorf("type must be %s for a credits only realization run", RealizationRunTypeFinalRealization))
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
@@ -611,25 +611,25 @@ func (rrs RecognizedRevenues) Validate() error {
 
 // RecognizedRevenue is what was rated and booked up to a service period end.
 // Its variant follows the charge's settlement mode, because only
-// credit-then-invoice charges accrue invoiced usage and fiat overage credits.
+// credit-then-invoice charges accrue invoiced usage.
 type RecognizedRevenue struct {
 	t productcatalog.SettlementMode
 
 	creditThenInvoice *CreditThenInvoiceRecognizedRevenue
-	creditOnly        *CreditOnlyRecognizedRevenue
+	creditsOnly       *CreditsOnlyRecognizedRevenue
 }
 
-func NewRecognizedRevenue[T CreditThenInvoiceRecognizedRevenue | CreditOnlyRecognizedRevenue](revenue T) RecognizedRevenue {
+func NewRecognizedRevenue[T CreditThenInvoiceRecognizedRevenue | CreditsOnlyRecognizedRevenue](revenue T) RecognizedRevenue {
 	switch v := any(revenue).(type) {
 	case CreditThenInvoiceRecognizedRevenue:
 		return RecognizedRevenue{
 			t:                 productcatalog.CreditThenInvoiceSettlementMode,
 			creditThenInvoice: &v,
 		}
-	case CreditOnlyRecognizedRevenue:
+	case CreditsOnlyRecognizedRevenue:
 		return RecognizedRevenue{
-			t:          productcatalog.CreditOnlySettlementMode,
-			creditOnly: &v,
+			t:           productcatalog.CreditOnlySettlementMode,
+			creditsOnly: &v,
 		}
 	}
 
@@ -649,11 +649,11 @@ func (r RecognizedRevenue) Validate() error {
 
 		return r.creditThenInvoice.Validate()
 	case productcatalog.CreditOnlySettlementMode:
-		if r.creditOnly == nil {
-			return models.NewGenericValidationError(fmt.Errorf("credit only recognized revenue is nil"))
+		if r.creditsOnly == nil {
+			return models.NewGenericValidationError(fmt.Errorf("credits only recognized revenue is nil"))
 		}
 
-		return r.creditOnly.Validate()
+		return r.creditsOnly.Validate()
 	}
 
 	return models.NewGenericValidationError(fmt.Errorf("invalid recognized revenue settlement mode: %s", r.t))
@@ -671,16 +671,16 @@ func (r RecognizedRevenue) AsCreditThenInvoice() (CreditThenInvoiceRecognizedRev
 	return *r.creditThenInvoice, nil
 }
 
-func (r RecognizedRevenue) AsCreditOnly() (CreditOnlyRecognizedRevenue, error) {
+func (r RecognizedRevenue) AsCreditsOnly() (CreditsOnlyRecognizedRevenue, error) {
 	if r.t != productcatalog.CreditOnlySettlementMode {
-		return CreditOnlyRecognizedRevenue{}, fmt.Errorf("recognized revenue is not a credit only recognized revenue")
+		return CreditsOnlyRecognizedRevenue{}, fmt.Errorf("recognized revenue is not a credits only recognized revenue")
 	}
 
-	if r.creditOnly == nil {
-		return CreditOnlyRecognizedRevenue{}, fmt.Errorf("credit only recognized revenue is nil")
+	if r.creditsOnly == nil {
+		return CreditsOnlyRecognizedRevenue{}, fmt.Errorf("credits only recognized revenue is nil")
 	}
 
-	return *r.creditOnly, nil
+	return *r.creditsOnly, nil
 }
 
 // GetBase returns the fields every recognized revenue record has, so rating
@@ -693,7 +693,7 @@ func (r RecognizedRevenue) GetBase() (RecognizedRevenueBase, error) {
 
 		return revenue.RecognizedRevenueBase, err
 	case productcatalog.CreditOnlySettlementMode:
-		revenue, err := r.AsCreditOnly()
+		revenue, err := r.AsCreditsOnly()
 
 		return revenue.RecognizedRevenueBase, err
 	}
@@ -715,9 +715,9 @@ type RecognizedRevenueBase struct {
 
 	ServicePeriodTo          time.Time `json:"servicePeriodTo"`
 	PriorRecognizedRevenueID *RecognizedRevenueID
-	// CommunicatedUsageID is the communicated usage that includes this record.
-	// It is nil while no communicated usage has reported the record yet.
-	CommunicatedUsageID *CommunicatedUsageID
+	// RealizationRunID is the realization run that includes this record.
+	// It is nil while no realization run has reported the record yet.
+	RealizationRunID *RealizationRunID
 
 	StoredAtLT time.Time `json:"storedAtLT"`
 	// MeteredQuantity is the metered quantity for time IN [intent.servicePeriod.from, servicePeriodTo) capped by stored_at < StoredAtLT.
@@ -773,13 +773,13 @@ func (r RecognizedRevenueBase) Validate() error {
 		}
 	}
 
-	if r.CommunicatedUsageID != nil {
-		if err := r.CommunicatedUsageID.Validate(); err != nil {
-			errs = append(errs, fmt.Errorf("communicated usage id: %w", err))
+	if r.RealizationRunID != nil {
+		if err := r.RealizationRunID.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("realization run id: %w", err))
 		}
 
-		if r.CommunicatedUsageID.Namespace != r.ID.Namespace {
-			errs = append(errs, fmt.Errorf("communicated usage namespace must match recognized revenue namespace"))
+		if r.RealizationRunID.Namespace != r.ID.Namespace {
+			errs = append(errs, fmt.Errorf("realization run namespace must match recognized revenue namespace"))
 		}
 	}
 
@@ -795,8 +795,7 @@ func (r RecognizedRevenueBase) Validate() error {
 type CreditThenInvoiceRecognizedRevenue struct {
 	RecognizedRevenueBase
 
-	FiatOverageCreditRealizations creditrealization.Realizations `json:"fiatOverageCreditRealizations"`
-	InvoiceUsage                  *invoicedusage.AccruedUsage    `json:"invoicedUsage"`
+	InvoiceUsage *invoicedusage.AccruedUsage `json:"invoicedUsage"`
 }
 
 func (r CreditThenInvoiceRecognizedRevenue) Validate() error {
@@ -804,10 +803,6 @@ func (r CreditThenInvoiceRecognizedRevenue) Validate() error {
 
 	if err := r.RecognizedRevenueBase.Validate(); err != nil {
 		errs = append(errs, err)
-	}
-
-	if err := r.FiatOverageCreditRealizations.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("fiat overage credit realizations: %w", err))
 	}
 
 	if r.InvoiceUsage != nil {
@@ -819,13 +814,13 @@ func (r CreditThenInvoiceRecognizedRevenue) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-// CreditOnlyRecognizedRevenue is the recognized revenue of a credit-only
+// CreditsOnlyRecognizedRevenue is the recognized revenue of a credit-only
 // charge. Credits cover the whole rated amount, so nothing is accrued in fiat.
-type CreditOnlyRecognizedRevenue struct {
+type CreditsOnlyRecognizedRevenue struct {
 	RecognizedRevenueBase
 }
 
-func (r CreditOnlyRecognizedRevenue) Validate() error {
+func (r CreditsOnlyRecognizedRevenue) Validate() error {
 	return r.RecognizedRevenueBase.Validate()
 }
 
