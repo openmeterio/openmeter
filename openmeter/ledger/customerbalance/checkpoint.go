@@ -162,7 +162,7 @@ func (s *service) GetIncrementalBalance(ctx context.Context, input GetIncrementa
 			}
 
 			if cp.EntryCount == *entryCount {
-				projection := s.projectOpening(ctx, cp, accounts.FBOAccount.ID(), at)
+				projection, _ := cp.projection()
 				value, err := s.applyChargeBalances(ctx, input.GetBalanceServiceInput, projection)
 
 				return GetIncrementalBalanceResult{Balance: value, Reused: true}, err
@@ -208,6 +208,16 @@ func (s *service) GetIncrementalBalance(ctx context.Context, input GetIncrementa
 		return GetIncrementalBalanceResult{}, err
 	}
 
+	projection, hasNegativeMinimum := nextOpening.projection()
+	if hasNegativeMinimum {
+		// When a rebuilt source appears overdrawn, use FBO's ledger read for
+		// the spendable balance. It reports the source before excluding it.
+		projection.spendableFBO, projection.sources, err = s.getSpendableSources(ctx, input.GetBalanceServiceInput, scope.FBOAccount, &at)
+		if err != nil {
+			return GetIncrementalBalanceResult{}, err
+		}
+	}
+
 	// A concurrent posting can invalidate the prefix or land between the
 	// spendable and booked reads. Retry the full projection at the same cutoff.
 	after, err := s.CheckpointReader.CountAccountEntries(ctx, entries)
@@ -235,7 +245,6 @@ func (s *service) GetIncrementalBalance(ctx context.Context, input GetIncrementa
 		return GetIncrementalBalanceResult{Balance: value}, err
 	}
 
-	projection := s.projectOpening(ctx, nextOpening, accounts.FBOAccount.ID(), at)
 	value, err := s.applyChargeBalances(ctx, input.GetBalanceServiceInput, projection)
 
 	return GetIncrementalBalanceResult{Balance: value, Checkpoint: &nextOpening, Reused: previous != nil}, err

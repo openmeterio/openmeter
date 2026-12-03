@@ -419,18 +419,68 @@ func (r *bookedBalancesWithConcurrentPosting) GetBalanceBuckets(ctx context.Cont
 	return result, err
 }
 
-type spendableWithConcurrentPosting struct {
+type spendableWithAfterRead struct {
 	spendableBalanceQuerier
 	afterRead func()
 }
 
-func (s spendableWithConcurrentPosting) GetSpendableBalanceBuckets(ctx context.Context, query fbo.SpendableBalanceBucketQuery) ([]ledger.BalanceBucket, error) {
+func (s spendableWithAfterRead) GetSpendableBalanceBuckets(ctx context.Context, query fbo.SpendableBalanceBucketQuery) ([]ledger.BalanceBucket, error) {
 	buckets, err := s.spendableBalanceQuerier.GetSpendableBalanceBuckets(ctx, query)
 	if err == nil {
 		s.afterRead()
 	}
 
 	return buckets, err
+}
+
+func TestJournalCheckpointNewNegativeMinimumUsesFBORead(t *testing.T) {
+	// Given two grants on the same subaccount, 40 of the first grant's 50 credits
+	// are already reserved. The other grant still has all 20 credits available.
+	env := newTestEnv(t)
+	ctx := t.Context()
+	at := env.Now().UTC().Truncate(time.Second)
+	peer := ulid.Make().String()
+	env.bookPaidCreditAt(t, at, 50, nil)
+	env.bookPaidCreditAt(t, at, 20, &peer)
+	debit := transactions.PostingAmount{
+		Address:  env.FBOSubAccount(t, ledger.DefaultCustomerFBOPriority).Address(),
+		Amount:   alpacadecimal.NewFromInt(40),
+		Identity: ledger.EntryIdentityParts{Provenance: ledger.Provenance{SpendChargeID: lo.ToPtr("usage")}},
+	}
+	env.bookFBOUsage(t, at.Add(time.Hour), debit)
+	input := GetIncrementalBalanceInput{
+		GetBalanceServiceInput: GetBalanceServiceInput{CustomerID: env.CustomerID, Currency: env.CurrencyReference()},
+		StartedAt:              at,
+	}
+	opening, err := env.Service.GetIncrementalBalance(ctx, input)
+	require.NoError(t, err)
+	require.NotNil(t, opening.Checkpoint)
+	require.Equal(t, float64(30), opening.Balance.Spendable().InexactFloat64())
+
+	// When another 15 is spent now, the unchanged reservation takes the first
+	// grant to -5. FBO observes that minimum before excluding the grant.
+	reads := 0
+	env.Service.FBO = spendableWithAfterRead{env.Service.FBO, func() { reads++ }}
+	input.StartedAt = at.Add(time.Minute)
+	debit.Amount = alpacadecimal.NewFromInt(15)
+	env.bookFBOUsage(t, input.StartedAt, debit)
+	input.Checkpoints = []JournalCheckpoint{*opening.Checkpoint}
+	updated, err := env.Service.GetIncrementalBalance(ctx, input)
+	require.NoError(t, err)
+	require.NotNil(t, updated.Checkpoint)
+	require.Equal(t, 1, reads)
+	require.Equal(t, float64(55), updated.Balance.Booked().InexactFloat64())
+	require.Equal(t, float64(20), updated.Balance.Spendable().InexactFloat64())
+
+	// Then replay leaves the peer's 20 available without observing the same minimum again.
+	input.StartedAt = at.Add(2 * time.Minute)
+	input.Checkpoints = []JournalCheckpoint{*updated.Checkpoint}
+	replayed, err := env.Service.GetIncrementalBalance(ctx, input)
+	require.NoError(t, err)
+	require.True(t, replayed.Reused)
+	require.Nil(t, replayed.Checkpoint)
+	require.Equal(t, updated.Balance, replayed.Balance)
+	require.Equal(t, 1, reads)
 }
 
 func TestConcurrentPostingDuringColdBalance(t *testing.T) {
@@ -462,7 +512,7 @@ func TestConcurrentPostingDuringColdBalance(t *testing.T) {
 				BalanceQuerier: env.Service.BalanceQuerier,
 				post:           post,
 			}
-			env.Service.FBO = spendableWithConcurrentPosting{env.Service.FBO, post}
+			env.Service.FBO = spendableWithAfterRead{env.Service.FBO, post}
 			result, err := env.Service.GetIncrementalBalance(t.Context(), GetIncrementalBalanceInput{
 				GetBalanceServiceInput: GetBalanceServiceInput{CustomerID: env.CustomerID, Currency: env.CurrencyReference()},
 				StartedAt:              start,

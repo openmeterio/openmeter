@@ -16,7 +16,9 @@ type Reader interface {
 	// CountAccountEntries includes postings at all booking times, even future ones.
 	CountAccountEntries(ctx context.Context, scope AccountEntryScope) (int, error)
 
-	// GetAccountBookingCoverage counts entries through each candidate opening time.
+	// GetAccountBookingCoverage counts entries booked on or before each
+	// requested time. A count higher than the checkpoint recorded at that
+	// time means a later write added an entry to that checkpoint's history.
 	GetAccountBookingCoverage(ctx context.Context, input AccountBookingCoverageInput) (AccountBookingCoverage, error)
 
 	// ListFutureBookings returns sources with entries booked strictly after AsOf.
@@ -48,13 +50,15 @@ func (s AccountEntryScope) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-// AccountBookingCoverage counts effective postings at several boundaries in one
-// read. Earlier counts correspond to Earlier in the input.
+// AccountBookingCoverage describes entries on the selected accounts.
 type AccountBookingCoverage struct {
-	EntryCount       int
-	EffectiveAtAsOf  int
+	// EntryCount includes future bookings.
+	EntryCount      int
+	EffectiveAtAsOf int
+	// EffectiveEarlier[i] counts entries with BookedAt <= Earlier[i].
 	EffectiveEarlier []int
-	NextBooking      *time.Time
+	// NextBooking is the earliest BookedAt after AsOf, or nil if all entries are effective.
+	NextBooking *time.Time
 }
 
 type AccountBookingCoverageInput struct {

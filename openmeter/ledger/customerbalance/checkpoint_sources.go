@@ -153,18 +153,15 @@ func (s *service) refreshDrawdowns(ctx context.Context, perSource ledger.Balance
 	return nil
 }
 
-func (s *service) projectOpening(ctx context.Context, cp JournalCheckpoint, accountID models.NamespacedID, at time.Time) ledgerProjection {
+func (cp JournalCheckpoint) projection() (ledgerProjection, bool) {
 	projection := ledgerProjection{advance: cp.Advance}
 	bySubAccount := make(map[string]int)
+	var hasNegativeMinimum bool
 	for _, source := range cp.Sources {
 		projection.bookedFBO = projection.bookedFBO.Add(source.Booked)
-		available := s.FBO.SpendableSourceAmount(ctx, fbo.SourceMinimum{
-			AccountID: accountID,
-			At:        at,
-			Source:    source.SourceKey,
-			Amount:    source.Booked.Sub(source.Drawdown),
-		})
-		if available.IsZero() {
+		available := source.Booked.Sub(source.Drawdown)
+		if !available.IsPositive() {
+			hasNegativeMinimum = hasNegativeMinimum || available.IsNegative()
 			continue
 		}
 
@@ -184,5 +181,5 @@ func (s *service) projectOpening(ctx context.Context, cp JournalCheckpoint, acco
 
 	slices.SortFunc(projection.sources, cmpx.Compare[liveBalanceSource])
 
-	return projection
+	return projection, hasNegativeMinimum
 }
