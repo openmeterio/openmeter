@@ -80,6 +80,13 @@ Entitlement value reads calculate the value at the requested time. Separately,
 the balance worker recalculates values when usage or entitlement state changes
 and publishes value events for notifications and downstream consumers.
 
+The balance worker filters recalculations by enabled notification rules and
+their feature scopes, matching both feature IDs and historical keys.
+Balance-threshold rules select ordinary recalculations and resets. Reset rules
+independently select reset operations; they do not require a balance-threshold
+rule or select ordinary usage updates. Rule changes take effect after the
+worker's rule cache refreshes.
+
 Those event payloads are sometimes called snapshots, but they are not the
 durable credit balance snapshots used to resume calculations. Event handlers
 are retried, so consumers must process them idempotently.
