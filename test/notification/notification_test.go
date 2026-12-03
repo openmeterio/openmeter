@@ -204,5 +204,9 @@ func TestNotification(t *testing.T) {
 		t.Run("TestEntitlementResetDeduplication", func(t *testing.T) {
 			resetSuite.TestDeduplication(ctx, t)
 		})
+
+		t.Run("TestIndependentSnapshotHandling", func(t *testing.T) {
+			resetSuite.TestIndependentSnapshotHandling(t)
+		})
 	})
 }

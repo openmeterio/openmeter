@@ -248,6 +248,12 @@ No active matching rule means no notification event is persisted. Matching
 rules are evaluated independently and can produce separate events from the
 same source fact.
 
+For reset snapshots, the consumer attempts both balance-threshold and reset
+notification generation even if one fails. It returns their errors together
+so the source message can be retried. The handlers share that retry lifecycle;
+each handler's deduplication suppresses events already created by a successful
+attempt.
+
 Reset notifications deduplicate by namespace, rule, entitlement, feature, usage
 period, and measurement start. The entitlement ID already identifies its owner.
 Subject attribution can change when a reset snapshot is regenerated, so it
