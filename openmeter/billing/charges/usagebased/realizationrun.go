@@ -16,7 +16,6 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/payment"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
 	billingrating "github.com/openmeterio/openmeter/openmeter/billing/rating"
-	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
@@ -321,110 +320,8 @@ func (i RecognizedRevenueID) Validate() error {
 	return models.NamespacedID(i).Validate()
 }
 
-type RealizationRunV2s []RealizationRunV2
-
-func (r RealizationRunV2s) Validate() error {
-	var errs []error
-	for idx, run := range r {
-		if err := run.Validate(); err != nil {
-			errs = append(errs, fmt.Errorf("realization run[%d]: %w", idx, err))
-		}
-	}
-
-	return models.NewNillableGenericValidationError(errors.Join(errs...))
-}
-
-// RealizationRunV2 is what the charge reported to the customer up to a service
-// period end. Its variant follows the charge's settlement mode, because only
-// credit-then-invoice charges have an invoice line to report on.
-type RealizationRunV2 struct {
-	t productcatalog.SettlementMode
-
-	creditThenInvoice *CreditThenInvoiceRealizationRun
-	creditsOnly       *CreditsOnlyRealizationRun
-}
-
-func NewRealizationRunV2[T CreditThenInvoiceRealizationRun | CreditsOnlyRealizationRun](run T) RealizationRunV2 {
-	switch v := any(run).(type) {
-	case CreditThenInvoiceRealizationRun:
-		return RealizationRunV2{
-			t:                 productcatalog.CreditThenInvoiceSettlementMode,
-			creditThenInvoice: &v,
-		}
-	case CreditsOnlyRealizationRun:
-		return RealizationRunV2{
-			t:           productcatalog.CreditOnlySettlementMode,
-			creditsOnly: &v,
-		}
-	}
-
-	return RealizationRunV2{}
-}
-
-func (r RealizationRunV2) SettlementMode() productcatalog.SettlementMode {
-	return r.t
-}
-
-func (r RealizationRunV2) Validate() error {
-	switch r.t {
-	case productcatalog.CreditThenInvoiceSettlementMode:
-		if r.creditThenInvoice == nil {
-			return models.NewGenericValidationError(fmt.Errorf("credit then invoice realization run is nil"))
-		}
-
-		return r.creditThenInvoice.Validate()
-	case productcatalog.CreditOnlySettlementMode:
-		if r.creditsOnly == nil {
-			return models.NewGenericValidationError(fmt.Errorf("credits only realization run is nil"))
-		}
-
-		return r.creditsOnly.Validate()
-	}
-
-	return models.NewGenericValidationError(fmt.Errorf("invalid realization run settlement mode: %s", r.t))
-}
-
-func (r RealizationRunV2) AsCreditThenInvoice() (CreditThenInvoiceRealizationRun, error) {
-	if r.t != productcatalog.CreditThenInvoiceSettlementMode {
-		return CreditThenInvoiceRealizationRun{}, fmt.Errorf("realization run is not a credit then invoice run")
-	}
-
-	if r.creditThenInvoice == nil {
-		return CreditThenInvoiceRealizationRun{}, fmt.Errorf("credit then invoice realization run is nil")
-	}
-
-	return *r.creditThenInvoice, nil
-}
-
-func (r RealizationRunV2) AsCreditsOnly() (CreditsOnlyRealizationRun, error) {
-	if r.t != productcatalog.CreditOnlySettlementMode {
-		return CreditsOnlyRealizationRun{}, fmt.Errorf("realization run is not a credits only run")
-	}
-
-	if r.creditsOnly == nil {
-		return CreditsOnlyRealizationRun{}, fmt.Errorf("credits only realization run is nil")
-	}
-
-	return *r.creditsOnly, nil
-}
-
-// GetBase returns the fields every realization run has, so rating history
-// and balance code can read a run without knowing its settlement mode.
-func (r RealizationRunV2) GetBase() (RealizationRunV2Base, error) {
-	switch r.t {
-	case productcatalog.CreditThenInvoiceSettlementMode:
-		run, err := r.AsCreditThenInvoice()
-
-		return run.RealizationRunV2Base, err
-	case productcatalog.CreditOnlySettlementMode:
-		run, err := r.AsCreditsOnly()
-
-		return run.RealizationRunV2Base, err
-	}
-
-	return RealizationRunV2Base{}, fmt.Errorf("invalid realization run settlement mode: %s", r.t)
-}
-
+// RealizationRunV2Base holds the fields every realization run has: what the
+// charge reported to the customer up to a service period end.
 type RealizationRunV2Base struct {
 	ID RealizationRunID
 	models.ManagedModel
@@ -596,111 +493,8 @@ func (r CreditsOnlyRealizationRun) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-type RecognizedRevenues []RecognizedRevenue
-
-func (rrs RecognizedRevenues) Validate() error {
-	var errs []error
-	for idx, revenue := range rrs {
-		if err := revenue.Validate(); err != nil {
-			errs = append(errs, fmt.Errorf("recognized revenue[%d]: %w", idx, err))
-		}
-	}
-
-	return models.NewNillableGenericValidationError(errors.Join(errs...))
-}
-
-// RecognizedRevenue is what was rated and booked up to a service period end.
-// Its variant follows the charge's settlement mode, because only
-// credit-then-invoice charges accrue invoiced usage.
-type RecognizedRevenue struct {
-	t productcatalog.SettlementMode
-
-	creditThenInvoice *CreditThenInvoiceRecognizedRevenue
-	creditsOnly       *CreditsOnlyRecognizedRevenue
-}
-
-func NewRecognizedRevenue[T CreditThenInvoiceRecognizedRevenue | CreditsOnlyRecognizedRevenue](revenue T) RecognizedRevenue {
-	switch v := any(revenue).(type) {
-	case CreditThenInvoiceRecognizedRevenue:
-		return RecognizedRevenue{
-			t:                 productcatalog.CreditThenInvoiceSettlementMode,
-			creditThenInvoice: &v,
-		}
-	case CreditsOnlyRecognizedRevenue:
-		return RecognizedRevenue{
-			t:           productcatalog.CreditOnlySettlementMode,
-			creditsOnly: &v,
-		}
-	}
-
-	return RecognizedRevenue{}
-}
-
-func (r RecognizedRevenue) SettlementMode() productcatalog.SettlementMode {
-	return r.t
-}
-
-func (r RecognizedRevenue) Validate() error {
-	switch r.t {
-	case productcatalog.CreditThenInvoiceSettlementMode:
-		if r.creditThenInvoice == nil {
-			return models.NewGenericValidationError(fmt.Errorf("credit then invoice recognized revenue is nil"))
-		}
-
-		return r.creditThenInvoice.Validate()
-	case productcatalog.CreditOnlySettlementMode:
-		if r.creditsOnly == nil {
-			return models.NewGenericValidationError(fmt.Errorf("credits only recognized revenue is nil"))
-		}
-
-		return r.creditsOnly.Validate()
-	}
-
-	return models.NewGenericValidationError(fmt.Errorf("invalid recognized revenue settlement mode: %s", r.t))
-}
-
-func (r RecognizedRevenue) AsCreditThenInvoice() (CreditThenInvoiceRecognizedRevenue, error) {
-	if r.t != productcatalog.CreditThenInvoiceSettlementMode {
-		return CreditThenInvoiceRecognizedRevenue{}, fmt.Errorf("recognized revenue is not a credit then invoice recognized revenue")
-	}
-
-	if r.creditThenInvoice == nil {
-		return CreditThenInvoiceRecognizedRevenue{}, fmt.Errorf("credit then invoice recognized revenue is nil")
-	}
-
-	return *r.creditThenInvoice, nil
-}
-
-func (r RecognizedRevenue) AsCreditsOnly() (CreditsOnlyRecognizedRevenue, error) {
-	if r.t != productcatalog.CreditOnlySettlementMode {
-		return CreditsOnlyRecognizedRevenue{}, fmt.Errorf("recognized revenue is not a credits only recognized revenue")
-	}
-
-	if r.creditsOnly == nil {
-		return CreditsOnlyRecognizedRevenue{}, fmt.Errorf("credits only recognized revenue is nil")
-	}
-
-	return *r.creditsOnly, nil
-}
-
-// GetBase returns the fields every recognized revenue record has, so rating
-// history and balance code can read a record without knowing its settlement
-// mode.
-func (r RecognizedRevenue) GetBase() (RecognizedRevenueBase, error) {
-	switch r.t {
-	case productcatalog.CreditThenInvoiceSettlementMode:
-		revenue, err := r.AsCreditThenInvoice()
-
-		return revenue.RecognizedRevenueBase, err
-	case productcatalog.CreditOnlySettlementMode:
-		revenue, err := r.AsCreditsOnly()
-
-		return revenue.RecognizedRevenueBase, err
-	}
-
-	return RecognizedRevenueBase{}, fmt.Errorf("invalid recognized revenue settlement mode: %s", r.t)
-}
-
+// RecognizedRevenueBase holds the fields every recognized revenue record has:
+// what was rated and booked up to a service period end.
 type RecognizedRevenueBase struct {
 	ID RecognizedRevenueID
 	models.ManagedModel
