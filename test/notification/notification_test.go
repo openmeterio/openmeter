@@ -202,7 +202,7 @@ func TestNotification(t *testing.T) {
 		})
 
 		t.Run("TestIndependentSnapshotHandling", func(t *testing.T) {
-			resetSuite.TestIndependentSnapshotHandling(ctx, t)
+			resetSuite.TestIndependentSnapshotHandling(t)
 		})
 	})
 }

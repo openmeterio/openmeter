@@ -31,7 +31,7 @@ func (s *eventCreationFailureService) CreateEvent(ctx context.Context, input not
 	return s.Service.CreateEvent(ctx, input)
 }
 
-func (s *EntitlementResetHandlerTestSuite) TestIndependentSnapshotHandling(ctx context.Context, t *testing.T) {
+func (s *EntitlementResetHandlerTestSuite) TestIndependentSnapshotHandling(t *testing.T) {
 	thresholdErr := errors.New("threshold event write failed")
 	resetErr := errors.New("reset event write failed")
 
@@ -58,6 +58,8 @@ func (s *EntitlementResetHandlerTestSuite) TestIndependentSnapshotHandling(ctx c
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			ctx := t.Context()
+
 			// given a reset snapshot that matches both notification types and selected write failures
 			s.setupResetNamespace(ctx, t, 1)
 			service := &eventCreationFailureService{
