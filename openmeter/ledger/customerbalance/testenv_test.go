@@ -386,6 +386,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		Currencies:        currencyService,
 		Ledger:            base.Deps.HistoricalLedger,
 		BalanceQuerier:    base.Deps.HistoricalLedger,
+		CheckpointReader:  base.Deps.CheckpointReader,
 		Breakage:          breakageService,
 		CreditVoid:        creditVoidService,
 	})

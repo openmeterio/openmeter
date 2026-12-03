@@ -17,6 +17,7 @@ import (
 
 type Service interface {
 	GetSpendableBalanceBuckets(ctx context.Context, query SpendableBalanceBucketQuery) ([]ledger.BalanceBucket, error)
+	SpendableSourceAmount(ctx context.Context, input SourceMinimum) ledger.Balance
 	Consume(ctx context.Context, input ConsumeInput) ([]ledger.TransactionInput, error)
 	ListSources(ctx context.Context, input SourceQuery) ([]AvailableSource, error)
 }

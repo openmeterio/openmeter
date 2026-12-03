@@ -502,7 +502,7 @@ func Initialize(ctx context.Context, conf config.Configuration, metadata common.
 		cleanup()
 		return Application{}, nil, err
 	}
-	customerbalanceService, err := common.NewCustomerBalanceService(creditsConfiguration, logger, meter, ledger, balanceQuerier, accountResolver, service, billingRegistry, currenciesService, breakageService, creditvoidService)
+	customerbalanceService, err := common.NewCustomerBalanceService(creditsConfiguration, logger, meter, ledger, balanceQuerier, repo, accountResolver, service, billingRegistry, currenciesService, breakageService, creditvoidService)
 	if err != nil {
 		cleanup11()
 		cleanup10()

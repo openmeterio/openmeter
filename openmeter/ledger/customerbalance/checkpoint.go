@@ -1,19 +1,16 @@
 package customerbalance
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
 
 	"github.com/openmeterio/openmeter/openmeter/ledger"
-	"github.com/openmeterio/openmeter/openmeter/ledger/fbo"
+	"github.com/openmeterio/openmeter/openmeter/ledger/checkpoint"
 	"github.com/openmeterio/openmeter/pkg/clock"
-	"github.com/openmeterio/openmeter/pkg/cmpx"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
@@ -21,13 +18,13 @@ import (
 // Each funding source keeps its own future drawdown and next booking, even
 // when its signed balance is zero or negative.
 type JournalCheckpoint struct {
-	Scope          balanceScope              `json:"scope"`
-	EntryCount     int                       `json:"entryCount"`
-	EffectiveCount int                       `json:"effectiveCount"`
-	AsOf           time.Time                 `json:"asOf"`
-	NextBooking    *time.Time                `json:"nextBooking,omitempty"`
-	Advance        alpacadecimal.Decimal     `json:"advance"`
-	Sources        []ledger.SourceCheckpoint `json:"sourceBalances"`
+	Scope          balanceScope          `json:"scope"`
+	EntryCount     int                   `json:"entryCount"`
+	EffectiveCount int                   `json:"effectiveCount"`
+	AsOf           time.Time             `json:"asOf"`
+	NextBooking    *time.Time            `json:"nextBooking,omitempty"`
+	Advance        alpacadecimal.Decimal `json:"advance"`
+	Sources        []SourceCheckpoint    `json:"sourceBalances"`
 }
 
 type balanceScope struct {
@@ -95,39 +92,6 @@ func (cp JournalCheckpoint) matches(scope balanceScope, at time.Time) bool {
 	return true
 }
 
-// Clamp each source before combining capacity on a subaccount. Report whether
-// a negative minimum needs the ordinary FBO diagnostic path.
-func (cp JournalCheckpoint) projection() (ledgerProjection, bool) {
-	projection := ledgerProjection{advance: cp.Advance}
-	bySubAccount := make(map[string]int)
-	var negativeMinimum bool
-	for _, source := range cp.Sources {
-		projection.bookedFBO = projection.bookedFBO.Add(source.Booked)
-		available := source.Booked.Sub(source.Drawdown)
-		if !available.IsPositive() {
-			negativeMinimum = negativeMinimum || available.IsNegative()
-			continue
-		}
-
-		projection.spendableFBO = projection.spendableFBO.Add(available)
-		if i, ok := bySubAccount[source.SubAccountID]; ok {
-			projection.sources[i].amount = projection.sources[i].amount.Add(available)
-			continue
-		}
-
-		bySubAccount[source.SubAccountID] = len(projection.sources)
-		projection.sources = append(projection.sources, liveBalanceSource{
-			cursor: source.SubAccountID,
-			route:  ledger.Route{Filters: source.Filters, CreditPriority: source.Priority},
-			amount: available,
-		})
-	}
-
-	slices.SortFunc(projection.sources, cmpx.Compare[liveBalanceSource])
-
-	return projection, negativeMinimum
-}
-
 type GetIncrementalBalanceInput struct {
 	GetBalanceServiceInput
 	// StartedAt sets the opening boundary for this current calculation. Charges
@@ -170,32 +134,16 @@ func (s *service) GetIncrementalBalance(ctx context.Context, input GetIncrementa
 		return GetIncrementalBalanceResult{}, fmt.Errorf("get customer accounts: %w", err)
 	}
 
-	var journal ledger.JournalReader
-	if provider, ok := s.BalanceQuerier.(interface{ BalanceJournal() ledger.JournalReader }); ok {
-		journal = provider.BalanceJournal()
-	}
-
-	if journal == nil {
-		projection, err := s.getBalanceSources(ctx, input.GetBalanceServiceInput, accounts, query)
-		if err != nil {
-			return GetIncrementalBalanceResult{}, err
-		}
-
-		value, err := s.applyChargeBalances(ctx, input.GetBalanceServiceInput, projection)
-
-		return GetIncrementalBalanceResult{Balance: value}, err
-	}
-
 	scope, err := input.balanceScope(accounts)
 	if err != nil {
 		return GetIncrementalBalanceResult{}, fmt.Errorf("get journal scope: %w", err)
 	}
 
-	entries := ledger.AccountEntryScope{
+	entries := checkpoint.AccountEntryScope{
 		Namespace:  input.CustomerID.Namespace,
 		AccountIDs: []string{scope.FBOAccount, scope.ReceivableAccount},
 	}
-	coverageInput := ledger.AccountBookingCoverageInput{AccountEntryScope: entries, AsOf: at}
+	coverageInput := checkpoint.AccountBookingCoverageInput{AccountEntryScope: entries, AsOf: at}
 	candidates := make([]JournalCheckpoint, 0, len(input.Checkpoints))
 	var entryCount *int
 	for _, cp := range input.Checkpoints {
@@ -205,7 +153,7 @@ func (s *service) GetIncrementalBalance(ctx context.Context, input GetIncrementa
 
 		if cp.NextBooking == nil || at.Before(*cp.NextBooking) {
 			if entryCount == nil {
-				count, err := journal.CountAccountEntries(ctx, entries)
+				count, err := s.CheckpointReader.CountAccountEntries(ctx, entries)
 				if err != nil {
 					return GetIncrementalBalanceResult{}, fmt.Errorf("count account entries: %w", err)
 				}
@@ -214,11 +162,10 @@ func (s *service) GetIncrementalBalance(ctx context.Context, input GetIncrementa
 			}
 
 			if cp.EntryCount == *entryCount {
-				if projection, negativeMinimum := cp.projection(); !negativeMinimum {
-					value, err := s.applyChargeBalances(ctx, input.GetBalanceServiceInput, projection)
+				projection := s.projectOpening(ctx, cp, accounts.FBOAccount.ID(), at)
+				value, err := s.applyChargeBalances(ctx, input.GetBalanceServiceInput, projection)
 
-					return GetIncrementalBalanceResult{Balance: value, Reused: true}, err
-				}
+				return GetIncrementalBalanceResult{Balance: value, Reused: true}, err
 			}
 		}
 
@@ -226,7 +173,7 @@ func (s *service) GetIncrementalBalance(ctx context.Context, input GetIncrementa
 		coverageInput.Earlier = append(coverageInput.Earlier, cp.AsOf)
 	}
 
-	coverage, err := journal.GetAccountBookingCoverage(ctx, coverageInput)
+	coverage, err := s.CheckpointReader.GetAccountBookingCoverage(ctx, coverageInput)
 	if err != nil {
 		return GetIncrementalBalanceResult{}, fmt.Errorf("verify journal prefixes: %w", err)
 	}
@@ -241,55 +188,40 @@ func (s *service) GetIncrementalBalance(ctx context.Context, input GetIncrementa
 		}
 	}
 
-	checkpoint := JournalCheckpoint{
+	nextOpening := JournalCheckpoint{
 		Scope: scope, AsOf: at, NextBooking: coverage.NextBooking,
 		EntryCount: coverage.EntryCount, EffectiveCount: coverage.EffectiveAtAsOf,
 	}
 
-	sourceQuery := ledger.SourceBookingsInput{AccountID: accounts.FBOAccount.ID(), Route: input.bookedRoute(), AsOf: at}
-	if previous == nil {
-		checkpoint.Advance, err = s.BalanceQuerier.GetAccountBalance(ctx, accounts.ReceivableAccount, input.advanceRoute(), query)
-	} else {
-		sourceQuery.After = &previous.AsOf
-		var movement ledger.Balance
-		movement, err = journal.SumAccountMovement(ctx, ledger.AccountMovementInput{
-			AccountID: accounts.ReceivableAccount.ID(), Route: input.advanceRoute(), After: previous.AsOf, Through: at,
-		})
-		checkpoint.Advance = previous.Advance.Add(movement)
-	}
-
+	nextOpening.Advance, err = s.BalanceQuerier.GetAccountBalance(ctx, accounts.ReceivableAccount, input.advanceRoute(), query)
 	if err != nil {
 		return GetIncrementalBalanceResult{}, fmt.Errorf("get advance balance: %w", err)
 	}
 
-	checkpoint.Sources, err = readSourceCheckpoints(ctx, journal, sourceQuery, previous, candidates)
+	perSource := ledger.BalanceBucketQuery{
+		Namespace: input.CustomerID.Namespace,
+		Filters:   ledger.Filters{AccountID: &scope.FBOAccount, Route: input.bookedRoute(), AsOf: &at},
+		GroupBy:   []string{ledger.BalanceBucketGroupBySourceChargeID},
+	}
+	nextOpening.Sources, err = s.readSourceCheckpoints(ctx, perSource, previous, candidates)
 	if err != nil {
 		return GetIncrementalBalanceResult{}, err
 	}
 
-	projection, negativeMinimum := checkpoint.projection()
-	if negativeMinimum {
-		// FBO owns the metric and diagnostic for a negative per-source minimum.
-		projection.spendableFBO, projection.sources, err = s.getSpendableSources(ctx, input.GetBalanceServiceInput, scope.FBOAccount, &at)
-		if err != nil {
-			return GetIncrementalBalanceResult{}, err
-		}
-	}
-
 	// A concurrent posting can invalidate the prefix or land between the
 	// spendable and booked reads. Retry the full projection at the same cutoff.
-	after, err := journal.CountAccountEntries(ctx, entries)
+	after, err := s.CheckpointReader.CountAccountEntries(ctx, entries)
 	if err != nil {
 		return GetIncrementalBalanceResult{}, fmt.Errorf("recheck account entries: %w", err)
 	}
 
 	if after != coverage.EntryCount {
-		projection, err = s.getBalanceSources(ctx, input.GetBalanceServiceInput, accounts, query)
+		projection, err := s.getBalanceSources(ctx, input.GetBalanceServiceInput, accounts, query)
 		if err != nil {
 			return GetIncrementalBalanceResult{}, err
 		}
 
-		rechecked, err := journal.CountAccountEntries(ctx, entries)
+		rechecked, err := s.CheckpointReader.CountAccountEntries(ctx, entries)
 		if err != nil {
 			return GetIncrementalBalanceResult{}, fmt.Errorf("recheck account entries after retry: %w", err)
 		}
@@ -303,84 +235,8 @@ func (s *service) GetIncrementalBalance(ctx context.Context, input GetIncrementa
 		return GetIncrementalBalanceResult{Balance: value}, err
 	}
 
+	projection := s.projectOpening(ctx, nextOpening, accounts.FBOAccount.ID(), at)
 	value, err := s.applyChargeBalances(ctx, input.GetBalanceServiceInput, projection)
 
-	return GetIncrementalBalanceResult{Balance: value, Checkpoint: &checkpoint, Reused: previous != nil}, err
-}
-
-func readSourceCheckpoints(ctx context.Context, journal ledger.JournalReader, query ledger.SourceBookingsInput, previous *JournalCheckpoint, candidates []JournalCheckpoint) ([]ledger.SourceCheckpoint, error) {
-	bookings, err := journal.ListSourceBookings(ctx, query)
-	if err != nil {
-		return nil, fmt.Errorf("get source bookings: %w", err)
-	}
-
-	// Only a verified opening can supply booked balances. The newest matching
-	// checkpoint may still supply a drawdown even when backdated postings changed
-	// the opening balance. Those postings didn't change the future schedule.
-	sources := make(map[ledger.SourceKey]ledger.SourceCheckpoint)
-	if previous != nil {
-		for _, source := range previous.Sources {
-			sources[source.SourceKey] = source
-		}
-	}
-
-	priorDrawdowns := make(map[ledger.SourceKey]ledger.SourceCheckpoint)
-	if len(candidates) > 0 {
-		for _, source := range candidates[0].Sources {
-			priorDrawdowns[source.SourceKey] = source
-		}
-	}
-
-	var dirty []ledger.SourceKey
-	for _, booking := range bookings {
-		booking.Booked = booking.Booked.Add(sources[booking.SourceKey].Booked)
-		source := ledger.SourceCheckpoint{SourceBooking: booking}
-		if booking.FutureCount > 0 {
-			if prior, ok := priorDrawdowns[booking.SourceKey]; ok && prior.CanReuseDrawdown(query.AsOf, booking) {
-				source.Drawdown = prior.Drawdown
-			} else {
-				dirty = append(dirty, booking.SourceKey)
-			}
-		}
-
-		sources[booking.SourceKey] = source
-	}
-
-	if len(dirty) > 0 {
-		drawdowns, err := journal.GetSourceDrawdowns(ctx, ledger.SourceDrawdownsInput{
-			SourceBookingsInput:            query,
-			Sources:                        dirty,
-			ExcludeFutureAnnotationFilters: fbo.FutureBreakageFilter(),
-		})
-		if err != nil {
-			return nil, fmt.Errorf("get source drawdowns: %w", err)
-		}
-
-		for _, key := range dirty {
-			drawdown, ok := drawdowns[key]
-			if !ok {
-				return nil, errors.New("missing drawdown for a source with future bookings")
-			}
-
-			source := sources[key]
-			source.Drawdown = drawdown
-			sources[key] = source
-		}
-	}
-
-	// Preserve a stable representation across reads and replicas.
-	result := make([]ledger.SourceCheckpoint, 0, len(sources))
-	for _, source := range sources {
-		result = append(result, source)
-	}
-
-	slices.SortFunc(result, func(a, b ledger.SourceCheckpoint) int {
-		if order := cmp.Compare(a.SubAccountID, b.SubAccountID); order != 0 {
-			return order
-		}
-
-		return cmp.Compare(a.SourceChargeID.OrEmpty(), b.SourceChargeID.OrEmpty())
-	})
-
-	return result, nil
+	return GetIncrementalBalanceResult{Balance: value, Checkpoint: &nextOpening, Reused: previous != nil}, err
 }

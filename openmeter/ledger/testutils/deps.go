@@ -7,6 +7,7 @@ import (
 	ledgeraccount "github.com/openmeterio/openmeter/openmeter/ledger/account"
 	accountadapter "github.com/openmeterio/openmeter/openmeter/ledger/account/adapter"
 	accountservice "github.com/openmeterio/openmeter/openmeter/ledger/account/service"
+	"github.com/openmeterio/openmeter/openmeter/ledger/checkpoint"
 	"github.com/openmeterio/openmeter/openmeter/ledger/historical"
 	historicaladapter "github.com/openmeterio/openmeter/openmeter/ledger/historical/adapter"
 	"github.com/openmeterio/openmeter/openmeter/ledger/resolvers"
@@ -19,6 +20,7 @@ type Deps struct {
 	AccountService   ledgeraccount.Service
 	ResolversService *resolvers.AccountResolver
 	HistoricalLedger *historical.Ledger
+	CheckpointReader checkpoint.Reader
 }
 
 func InitDeps(db *entdb.Client, logger *slog.Logger) (Deps, error) {
@@ -44,5 +46,6 @@ func InitDeps(db *entdb.Client, logger *slog.Logger) (Deps, error) {
 		AccountService:   accountService,
 		ResolversService: accountResolver,
 		HistoricalLedger: historicalLedger,
+		CheckpointReader: historicalRepo,
 	}, nil
 }
