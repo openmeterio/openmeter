@@ -25,18 +25,6 @@ func accountEntries(scope checkpoint.AccountEntryScope) []predicate.LedgerEntry 
 	}
 }
 
-func (r *repo) CountAccountEntries(ctx context.Context, scope checkpoint.AccountEntryScope) (int, error) {
-	if err := scope.Validate(); err != nil {
-		return 0, err
-	}
-
-	return entutils.TransactingRepo(ctx, r, func(ctx context.Context, tx *repo) (int, error) {
-		// Count the indexed, non-null subaccount ID so the verifier can use an index-only scan.
-		return tx.db.LedgerEntry.Query().Where(accountEntries(scope)...).
-			Unique(false).Select(ledgerentry.FieldSubAccountID).Count(ctx)
-	})
-}
-
 func (r *repo) GetAccountBookingCoverage(ctx context.Context, input checkpoint.AccountBookingCoverageInput) (checkpoint.AccountBookingCoverage, error) {
 	if err := input.Validate(); err != nil {
 		return checkpoint.AccountBookingCoverage{}, err

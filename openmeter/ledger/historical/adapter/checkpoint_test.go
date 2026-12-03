@@ -69,13 +69,9 @@ func TestRepoCheckpointReads(t *testing.T) {
 	book(opening.Add(-time.Hour), 1, nil)
 
 	t.Run("coverage counts each entry by booking time", func(t *testing.T) {
-		count, err := env.repo.CountAccountEntries(t.Context(), scope)
-		require.NoError(t, err)
-		require.Equal(t, 7, count)
-
 		coverage, err := env.repo.GetAccountBookingCoverage(t.Context(), input)
 		require.NoError(t, err)
-		require.Equal(t, count, coverage.EntryCount)
+		require.Equal(t, 7, coverage.EntryCount)
 		require.Equal(t, 4, coverage.EffectiveAtAsOf)
 		require.Equal(t, []int{3, 1}, coverage.EffectiveEarlier)
 		require.NotNil(t, coverage.NextBooking)
@@ -83,7 +79,7 @@ func TestRepoCheckpointReads(t *testing.T) {
 
 		coverage, err = env.repo.GetAccountBookingCoverage(t.Context(), checkpoint.AccountBookingCoverageInput{AccountEntryScope: scope, AsOf: last})
 		require.NoError(t, err)
-		require.Equal(t, count, coverage.EffectiveAtAsOf)
+		require.Equal(t, 7, coverage.EffectiveAtAsOf)
 		require.Nil(t, coverage.NextBooking)
 	})
 
