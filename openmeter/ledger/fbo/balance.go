@@ -40,6 +40,12 @@ func (q SpendableBalanceBucketQuery) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
+// FutureBreakageFilter selects scheduled breakage movements. FBO excludes them
+// when reserving future capacity because collection releases the breakage.
+func FutureBreakageFilter() map[string]string {
+	return map[string]string{ledger.AnnotationCollectionType: ledger.CollectionTypeBreakage}
+}
+
 // GetSpendableBalanceBuckets preserves recorded future spending. Only future
 // breakage is excluded: consuming credit releases that scheduled breakage in the
 // same group. Breakage at or before AsOf still reduces the opening balance.
@@ -63,10 +69,8 @@ func (s *service) GetSpendableBalanceBuckets(ctx context.Context, query Spendabl
 	perSource := ledger.BalanceBucketQuery(query)
 	perSource.GroupBy = []string{ledger.BalanceBucketGroupBySourceChargeID}
 	buckets, err := s.dependencies.BalanceQuerier.GetMinimumBalanceBuckets(ctx, ledger.MinimumBalanceBucketQuery{
-		BalanceBucketQuery: perSource,
-		ExcludeFutureAnnotationFilters: map[string]string{
-			ledger.AnnotationCollectionType: ledger.CollectionTypeBreakage,
-		},
+		BalanceBucketQuery:             perSource,
+		ExcludeFutureAnnotationFilters: FutureBreakageFilter(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("query spendable FBO balance: %w", err)

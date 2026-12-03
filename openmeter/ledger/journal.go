@@ -5,6 +5,9 @@ import (
 	"errors"
 	"time"
 
+	"github.com/alpacahq/alpacadecimal"
+	"github.com/samber/mo"
+
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
@@ -14,24 +17,66 @@ type JournalReader interface {
 	CountAccountEntries(ctx context.Context, scope AccountEntryScope) (int, error)
 	GetAccountBookingCoverage(ctx context.Context, input AccountBookingCoverageInput) (AccountBookingCoverage, error)
 	SumAccountMovement(ctx context.Context, input AccountMovementInput) (Balance, error)
-	ListSubAccountsBookedAfter(ctx context.Context, input SubAccountsBookedAfterInput) ([]string, error)
+	ListSourceBookings(context.Context, SourceBookingsInput) ([]SourceBooking, error)
+	GetSourceDrawdowns(context.Context, SourceDrawdownsInput) (map[SourceKey]alpacadecimal.Decimal, error)
 }
 
-type SubAccountsBookedAfterInput struct {
-	AccountEntryScope
-	After time.Time
-	Limit int
+// SourceKey identifies the posting bucket whose future movements can reserve
+// capacity. Entries without a source charge share one bucket per subaccount.
+type SourceKey struct {
+	SubAccountID   string            `json:"subAccountId"`
+	SourceChargeID mo.Option[string] `json:"sourceChargeId"`
 }
 
-func (i SubAccountsBookedAfterInput) Validate() error {
+type SourceBooking struct {
+	SourceKey
+	Booked alpacadecimal.Decimal `json:"booked"`
+	// FutureCount includes postings at all later booking times. Until ExpiresAt,
+	// an unchanged count means no append changed this source's future schedule.
+	FutureCount int           `json:"futureCount"`
+	ExpiresAt   *time.Time    `json:"expiresAt,omitempty"`
+	Priority    *int          `json:"priority,omitempty"`
+	Filters     CreditFilters `json:"filters"`
+}
+
+// After selects only movements booked strictly after a verified opening.
+// FutureCount and ExpiresAt always describe the schedule strictly after AsOf.
+type SourceBookingsInput struct {
+	AccountID models.NamespacedID
+	Route     RouteFilter
+	AsOf      time.Time
+	After     *time.Time
+}
+
+func (i SourceBookingsInput) Validate() error {
 	var errs []error
-	errs = append(errs, i.AccountEntryScope.Validate())
-	if i.After.IsZero() {
-		errs = append(errs, errors.New("booking boundary is required"))
+	errs = append(errs, i.AccountID.Validate())
+	if i.AsOf.IsZero() {
+		errs = append(errs, errors.New("booking cutoff is required"))
 	}
 
-	if i.Limit <= 0 {
-		errs = append(errs, errors.New("limit must be positive"))
+	if i.After != nil && (i.After.IsZero() || i.After.After(i.AsOf)) {
+		errs = append(errs, errors.New("opening must be at or before the booking cutoff"))
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+type SourceDrawdownsInput struct {
+	SourceBookingsInput
+	Sources []SourceKey
+	// Exclusions apply only to future movements. The caller owns the spending policy.
+	ExcludeFutureAnnotationFilters map[string]string
+}
+
+func (i SourceDrawdownsInput) Validate() error {
+	var errs []error
+	errs = append(errs, i.SourceBookingsInput.Validate())
+	for _, key := range i.Sources {
+		if key.SubAccountID == "" {
+			errs = append(errs, errors.New("subaccount is required for each source"))
+			break
+		}
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))

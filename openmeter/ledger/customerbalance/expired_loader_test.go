@@ -651,7 +651,7 @@ func (e *testEnv) bookExpiredListingState(t *testing.T, issuedAt time.Time, spec
 
 		clock.FreezeTime(usageAt)
 		t.Cleanup(clock.UnFreeze)
-		e.bookFBOUsage(t, usageAt, plan.FBOAddress, releaseAmount)
+		e.bookFBOUsage(t, usageAt, transactions.PostingAmount{Address: plan.FBOAddress, Amount: releaseAmount})
 
 		releaseGroupID := e.commitBreakagePostings(t, func(ctx context.Context, posting ledgerbreakage.PostingInput) ([]ledger.TransactionInput, error) {
 			input, err := e.BreakageService.ReleasePlan(ctx, ledgerbreakage.ReleasePlanInput{
@@ -783,7 +783,7 @@ func (e *testEnv) commitBreakagePostings(t *testing.T, resolve func(context.Cont
 	return groupID
 }
 
-func (e *testEnv) bookFBOUsage(t *testing.T, at time.Time, address ledger.PostingAddress, amount alpacadecimal.Decimal) {
+func (e *testEnv) bookFBOUsage(t *testing.T, at time.Time, source transactions.PostingAmount) {
 	t.Helper()
 
 	inputs, err := transactions.ResolveTransactions(
@@ -800,12 +800,7 @@ func (e *testEnv) bookFBOUsage(t *testing.T, at time.Time, address ledger.Postin
 		transactions.TransferCustomerFBOToAccruedTemplate{
 			At:       at,
 			Currency: e.CurrencyReference(),
-			Sources: []transactions.PostingAmount{
-				{
-					Address: address,
-					Amount:  amount,
-				},
-			},
+			Sources:  []transactions.PostingAmount{source},
 		},
 	)
 	require.NoError(t, err)
