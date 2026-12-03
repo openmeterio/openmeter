@@ -7,9 +7,9 @@ source for current behavior.
 
 Split what a usage-based realization run does today into two records:
 
-- **Realization run** (`RealizationRunV2`): what was sent to the customer on
+- **Realization run** (`RealizationRunV2Base`): what was sent to the customer on
   an invoice, with its line, payment, and invoice lifecycle state.
-- **Recognized revenue** (`RecognizedRevenue`): what was rated and booked for a
+- **Recognized revenue** (`RecognizedRevenueBase`): what was rated and booked for a
   period, relative to the previous recognized revenue record.
 
 Agreed rules for the full restructure:
@@ -28,14 +28,24 @@ else changes yet, so `RevenueRecognitions` can temporarily mean something
 narrower than the rules above.
 
 Every legacy run splits into one realization run and one recognized revenue
-record with the same `ServicePeriodTo`. The run keeps the legacy run's ID. The points below must be settled for
-that split to be lossless.
+record with the same `ServicePeriodTo`. The run keeps the legacy run's ID. The
+points below must be settled for that split to be lossless.
 
-Both records are union types tagged by the charge's settlement mode. The
-credit-then-invoice variants hold the invoice line, payment, issuance state,
-fiat overage credits, and invoiced usage. The credits-only variants hold only
-the shared fields, and a credits-only realization run is always a
-`final_realization`.
+`ChargeV2` is a union tagged by the charge's settlement mode, which never
+changes during a charge's life. `CreditThenInvoiceCharge` and
+`CreditsOnlyCharge` hold records of their own mode only, so a charge cannot
+mix modes. The credit-then-invoice records hold the invoice line, payment,
+issuance state, fiat overage credits, and invoiced usage. The credits-only
+records hold only the shared fields, and a credits-only realization run is
+always a `final_realization`.
+
+Code that does not depend on the mode calls `AsGenericCharge()` on the union
+and reads the `GenericCharge` interface, the same way invoices offer
+`AsGenericInvoice()`. Both typed charges implement it, and `AsCharge()` turns
+either back into a `ChargeV2`. Its `GetRealizationsBase` and
+`GetRevenueRecognitionsBase` return only the shared fields of the records.
+There is no union on the record level: code that needs the invoice line,
+payment, or invoiced usage takes the typed charge.
 
 ### Decided for step one
 
@@ -61,14 +71,15 @@ the shared fields, and a credits-only realization run is always a
 - **Fiat overage credits** sit on the credit-then-invoice realization run,
   next to `FiatOverageCreditAllocationCompleted`. They are allocated once at
   invoice finalization against the gross fiat amount.
-- **Settlement mode.** Charge validation rejects a record whose variant differs
-  from the charge's settlement mode.
+- **Settlement mode.** The charge carries the mode, not its records. Charge
+  validation rejects an intent whose settlement mode differs from the
+  charge's variant.
 
 ### Open for step one
 
 - **Voided history.** A legacy run is ignored by rating and by the customer
   balance when it is deleted or marked `invalid_due_to_unsupported_credit_note`.
-  `RecognizedRevenue` has no such state, so a voided run's record would still
+  Recognized revenue has no such state, so a voided run's record would still
   count in the "already billed" set and the credit sums. This stays open until
   credit notes are supported. The planned fix is a state on recognized revenue.
 - **`DetailedLinesIncludeCreditAllocations`** exists only on the realization
@@ -104,7 +115,7 @@ the shared fields, and a credits-only realization run is always a
   negative total today, and a credit correction can only point at an allocation
   in the same run.
 - **Who allocates credits?** Earlier notes said a recognition run allocates
-  nothing and only stores point-in-time data. `RecognizedRevenue` carries
+  nothing and only stores point-in-time data. Recognized revenue carries
   `CreditsAllocated` and `InvoiceUsage`.
 - **The equality rule.** The totals must match (see step one). Is the
   realization run total built from its recognized revenue records, or rated
