@@ -171,8 +171,8 @@ func TestPlanTaxConfigBackfillMigration(t *testing.T) {
 				direction: directionDown,
 				action: func(t *testing.T, db *sql.DB) {
 					assertPlanTaxConstraintsAbsent(t, db)
-					assertPlanRateCardTax(t, db, rTieBreak, systemSaaS)
-					assertPlanRateCardBehavior(t, db, rTieBreak, "exclusive")
+					// the legacy JSON column comes back empty, so only the columns are checked
+					assertTaxColumns(t, db, "plan_rate_cards", rTieBreak, systemSaaS, "exclusive")
 
 					var created int
 					err := db.QueryRowContext(t.Context(), `

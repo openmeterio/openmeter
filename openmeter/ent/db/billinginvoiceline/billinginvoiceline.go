@@ -37,8 +37,6 @@ const (
 	FieldDescription = "description"
 	// FieldCurrency holds the string denoting the currency field in the database.
 	FieldCurrency = "currency"
-	// FieldTaxConfig holds the string denoting the tax_config field in the database.
-	FieldTaxConfig = "tax_config"
 	// FieldTaxCodeID holds the string denoting the tax_code_id field in the database.
 	FieldTaxCodeID = "tax_code_id"
 	// FieldTaxBehavior holds the string denoting the tax_behavior field in the database.
@@ -327,11 +325,6 @@ func ValidColumn(column string) bool {
 	}
 	for i := range ForeignKeys {
 		if column == ForeignKeys[i] {
-			return true
-		}
-	}
-	for _, f := range [...]string{FieldTaxConfig} {
-		if column == f {
 			return true
 		}
 	}

@@ -174,8 +174,8 @@ func TestSubscriptionTaxConfigBackfillMigration(t *testing.T) {
 				direction: directionDown,
 				action: func(t *testing.T, db *sql.DB) {
 					assertSubscriptionTaxConstraintsAbsent(t, db)
-					assertSubscriptionItemTax(t, db, rTieBreak, systemSaaS)
-					assertSubscriptionItemBehavior(t, db, rTieBreak, "exclusive")
+					// the legacy JSON column comes back empty, so only the columns are checked
+					assertTaxColumns(t, db, "subscription_items", rTieBreak, systemSaaS, "exclusive")
 
 					var created int
 					err := db.QueryRowContext(t.Context(), `

@@ -171,12 +171,6 @@ func (_c *AddonRateCardCreate) SetEntitlementTemplate(v *productcatalog.Entitlem
 	return _c
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (_c *AddonRateCardCreate) SetTaxConfig(v *productcatalog.TaxConfig) *AddonRateCardCreate {
-	_c.mutation.SetTaxConfig(v)
-	return _c
-}
-
 // SetBillingCadence sets the "billing_cadence" field.
 func (_c *AddonRateCardCreate) SetBillingCadence(v datetime.ISODurationString) *AddonRateCardCreate {
 	_c.mutation.SetBillingCadence(v)
@@ -404,11 +398,6 @@ func (_c *AddonRateCardCreate) check() error {
 			return &ValidationError{Name: "entitlement_template", err: fmt.Errorf(`db: validator failed for field "AddonRateCard.entitlement_template": %w`, err)}
 		}
 	}
-	if v, ok := _c.mutation.TaxConfig(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "tax_config", err: fmt.Errorf(`db: validator failed for field "AddonRateCard.tax_config": %w`, err)}
-		}
-	}
 	if v, ok := _c.mutation.Price(); ok {
 		if err := v.Validate(); err != nil {
 			return &ValidationError{Name: "price", err: fmt.Errorf(`db: validator failed for field "AddonRateCard.price": %w`, err)}
@@ -544,14 +533,6 @@ func (_c *AddonRateCardCreate) createSpec() (*AddonRateCard, *sqlgraph.CreateSpe
 		}
 		_spec.SetField(addonratecard.FieldEntitlementTemplate, field.TypeString, vv)
 		_node.EntitlementTemplate = value
-	}
-	if value, ok := _c.mutation.TaxConfig(); ok {
-		vv, err := addonratecard.ValueScanner.TaxConfig.Value(value)
-		if err != nil {
-			return nil, nil, err
-		}
-		_spec.SetField(addonratecard.FieldTaxConfig, field.TypeString, vv)
-		_node.TaxConfig = value
 	}
 	if value, ok := _c.mutation.BillingCadence(); ok {
 		_spec.SetField(addonratecard.FieldBillingCadence, field.TypeString, value)
@@ -870,24 +851,6 @@ func (u *AddonRateCardUpsert) UpdateEntitlementTemplate() *AddonRateCardUpsert {
 // ClearEntitlementTemplate clears the value of the "entitlement_template" field.
 func (u *AddonRateCardUpsert) ClearEntitlementTemplate() *AddonRateCardUpsert {
 	u.SetNull(addonratecard.FieldEntitlementTemplate)
-	return u
-}
-
-// SetTaxConfig sets the "tax_config" field.
-func (u *AddonRateCardUpsert) SetTaxConfig(v *productcatalog.TaxConfig) *AddonRateCardUpsert {
-	u.Set(addonratecard.FieldTaxConfig, v)
-	return u
-}
-
-// UpdateTaxConfig sets the "tax_config" field to the value that was provided on create.
-func (u *AddonRateCardUpsert) UpdateTaxConfig() *AddonRateCardUpsert {
-	u.SetExcluded(addonratecard.FieldTaxConfig)
-	return u
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (u *AddonRateCardUpsert) ClearTaxConfig() *AddonRateCardUpsert {
-	u.SetNull(addonratecard.FieldTaxConfig)
 	return u
 }
 
@@ -1282,27 +1245,6 @@ func (u *AddonRateCardUpsertOne) UpdateEntitlementTemplate() *AddonRateCardUpser
 func (u *AddonRateCardUpsertOne) ClearEntitlementTemplate() *AddonRateCardUpsertOne {
 	return u.Update(func(s *AddonRateCardUpsert) {
 		s.ClearEntitlementTemplate()
-	})
-}
-
-// SetTaxConfig sets the "tax_config" field.
-func (u *AddonRateCardUpsertOne) SetTaxConfig(v *productcatalog.TaxConfig) *AddonRateCardUpsertOne {
-	return u.Update(func(s *AddonRateCardUpsert) {
-		s.SetTaxConfig(v)
-	})
-}
-
-// UpdateTaxConfig sets the "tax_config" field to the value that was provided on create.
-func (u *AddonRateCardUpsertOne) UpdateTaxConfig() *AddonRateCardUpsertOne {
-	return u.Update(func(s *AddonRateCardUpsert) {
-		s.UpdateTaxConfig()
-	})
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (u *AddonRateCardUpsertOne) ClearTaxConfig() *AddonRateCardUpsertOne {
-	return u.Update(func(s *AddonRateCardUpsert) {
-		s.ClearTaxConfig()
 	})
 }
 
@@ -1890,27 +1832,6 @@ func (u *AddonRateCardUpsertBulk) UpdateEntitlementTemplate() *AddonRateCardUpse
 func (u *AddonRateCardUpsertBulk) ClearEntitlementTemplate() *AddonRateCardUpsertBulk {
 	return u.Update(func(s *AddonRateCardUpsert) {
 		s.ClearEntitlementTemplate()
-	})
-}
-
-// SetTaxConfig sets the "tax_config" field.
-func (u *AddonRateCardUpsertBulk) SetTaxConfig(v *productcatalog.TaxConfig) *AddonRateCardUpsertBulk {
-	return u.Update(func(s *AddonRateCardUpsert) {
-		s.SetTaxConfig(v)
-	})
-}
-
-// UpdateTaxConfig sets the "tax_config" field to the value that was provided on create.
-func (u *AddonRateCardUpsertBulk) UpdateTaxConfig() *AddonRateCardUpsertBulk {
-	return u.Update(func(s *AddonRateCardUpsert) {
-		s.UpdateTaxConfig()
-	})
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (u *AddonRateCardUpsertBulk) ClearTaxConfig() *AddonRateCardUpsertBulk {
-	return u.Update(func(s *AddonRateCardUpsert) {
-		s.ClearTaxConfig()
 	})
 }
 

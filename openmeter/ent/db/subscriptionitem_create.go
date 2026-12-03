@@ -253,12 +253,6 @@ func (_c *SubscriptionItemCreate) SetEntitlementTemplate(v *productcatalog.Entit
 	return _c
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (_c *SubscriptionItemCreate) SetTaxConfig(v *productcatalog.TaxConfig) *SubscriptionItemCreate {
-	_c.mutation.SetTaxConfig(v)
-	return _c
-}
-
 // SetBillingCadence sets the "billing_cadence" field.
 func (_c *SubscriptionItemCreate) SetBillingCadence(v datetime.ISODurationString) *SubscriptionItemCreate {
 	_c.mutation.SetBillingCadence(v)
@@ -545,11 +539,6 @@ func (_c *SubscriptionItemCreate) check() error {
 			return &ValidationError{Name: "entitlement_template", err: fmt.Errorf(`db: validator failed for field "SubscriptionItem.entitlement_template": %w`, err)}
 		}
 	}
-	if v, ok := _c.mutation.TaxConfig(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "tax_config", err: fmt.Errorf(`db: validator failed for field "SubscriptionItem.tax_config": %w`, err)}
-		}
-	}
 	if v, ok := _c.mutation.Price(); ok {
 		if err := v.Validate(); err != nil {
 			return &ValidationError{Name: "price", err: fmt.Errorf(`db: validator failed for field "SubscriptionItem.price": %w`, err)}
@@ -692,14 +681,6 @@ func (_c *SubscriptionItemCreate) createSpec() (*SubscriptionItem, *sqlgraph.Cre
 		}
 		_spec.SetField(subscriptionitem.FieldEntitlementTemplate, field.TypeString, vv)
 		_node.EntitlementTemplate = value
-	}
-	if value, ok := _c.mutation.TaxConfig(); ok {
-		vv, err := subscriptionitem.ValueScanner.TaxConfig.Value(value)
-		if err != nil {
-			return nil, nil, err
-		}
-		_spec.SetField(subscriptionitem.FieldTaxConfig, field.TypeString, vv)
-		_node.TaxConfig = value
 	}
 	if value, ok := _c.mutation.BillingCadence(); ok {
 		_spec.SetField(subscriptionitem.FieldBillingCadence, field.TypeString, value)
@@ -1219,24 +1200,6 @@ func (u *SubscriptionItemUpsert) ClearEntitlementTemplate() *SubscriptionItemUps
 	return u
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (u *SubscriptionItemUpsert) SetTaxConfig(v *productcatalog.TaxConfig) *SubscriptionItemUpsert {
-	u.Set(subscriptionitem.FieldTaxConfig, v)
-	return u
-}
-
-// UpdateTaxConfig sets the "tax_config" field to the value that was provided on create.
-func (u *SubscriptionItemUpsert) UpdateTaxConfig() *SubscriptionItemUpsert {
-	u.SetExcluded(subscriptionitem.FieldTaxConfig)
-	return u
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (u *SubscriptionItemUpsert) ClearTaxConfig() *SubscriptionItemUpsert {
-	u.SetNull(subscriptionitem.FieldTaxConfig)
-	return u
-}
-
 // SetBillingCadence sets the "billing_cadence" field.
 func (u *SubscriptionItemUpsert) SetBillingCadence(v datetime.ISODurationString) *SubscriptionItemUpsert {
 	u.Set(subscriptionitem.FieldBillingCadence, v)
@@ -1702,27 +1665,6 @@ func (u *SubscriptionItemUpsertOne) UpdateEntitlementTemplate() *SubscriptionIte
 func (u *SubscriptionItemUpsertOne) ClearEntitlementTemplate() *SubscriptionItemUpsertOne {
 	return u.Update(func(s *SubscriptionItemUpsert) {
 		s.ClearEntitlementTemplate()
-	})
-}
-
-// SetTaxConfig sets the "tax_config" field.
-func (u *SubscriptionItemUpsertOne) SetTaxConfig(v *productcatalog.TaxConfig) *SubscriptionItemUpsertOne {
-	return u.Update(func(s *SubscriptionItemUpsert) {
-		s.SetTaxConfig(v)
-	})
-}
-
-// UpdateTaxConfig sets the "tax_config" field to the value that was provided on create.
-func (u *SubscriptionItemUpsertOne) UpdateTaxConfig() *SubscriptionItemUpsertOne {
-	return u.Update(func(s *SubscriptionItemUpsert) {
-		s.UpdateTaxConfig()
-	})
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (u *SubscriptionItemUpsertOne) ClearTaxConfig() *SubscriptionItemUpsertOne {
-	return u.Update(func(s *SubscriptionItemUpsert) {
-		s.ClearTaxConfig()
 	})
 }
 
@@ -2376,27 +2318,6 @@ func (u *SubscriptionItemUpsertBulk) UpdateEntitlementTemplate() *SubscriptionIt
 func (u *SubscriptionItemUpsertBulk) ClearEntitlementTemplate() *SubscriptionItemUpsertBulk {
 	return u.Update(func(s *SubscriptionItemUpsert) {
 		s.ClearEntitlementTemplate()
-	})
-}
-
-// SetTaxConfig sets the "tax_config" field.
-func (u *SubscriptionItemUpsertBulk) SetTaxConfig(v *productcatalog.TaxConfig) *SubscriptionItemUpsertBulk {
-	return u.Update(func(s *SubscriptionItemUpsert) {
-		s.SetTaxConfig(v)
-	})
-}
-
-// UpdateTaxConfig sets the "tax_config" field to the value that was provided on create.
-func (u *SubscriptionItemUpsertBulk) UpdateTaxConfig() *SubscriptionItemUpsertBulk {
-	return u.Update(func(s *SubscriptionItemUpsert) {
-		s.UpdateTaxConfig()
-	})
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (u *SubscriptionItemUpsertBulk) ClearTaxConfig() *SubscriptionItemUpsertBulk {
-	return u.Update(func(s *SubscriptionItemUpsert) {
-		s.ClearTaxConfig()
 	})
 }
 
