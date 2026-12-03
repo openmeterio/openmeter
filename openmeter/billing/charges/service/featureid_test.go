@@ -18,6 +18,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/creditrealization"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/ledgertransaction"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	"github.com/openmeterio/openmeter/openmeter/meter"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	featurepkg "github.com/openmeterio/openmeter/openmeter/productcatalog/feature"
@@ -238,8 +239,8 @@ func (s *ChargeFeatureIDTestSuite) TestUsageBasedActivationRecalculatesFeatureID
 	s.NoError(err)
 	s.Equal(featureV2.ID, finalCharge.State.FeatureID)
 	s.Len(finalCharge.Realizations, 1)
-	s.Equal(featureV2.ID, finalCharge.Realizations[0].FeatureID)
-	s.True(alpacadecimal.NewFromInt(7).Equal(finalCharge.Realizations[0].MeteredQuantity))
+	s.Equal(featureV2.ID, usagebasedtestutils.StoredRuns(s.T(), finalCharge)[0].FeatureID)
+	s.True(alpacadecimal.NewFromInt(7).Equal(usagebasedtestutils.StoredRuns(s.T(), finalCharge)[0].MeteredQuantity))
 }
 
 // TestCreateCustomerChargeResolvesFeatureByID covers the v3 API boundary, where the

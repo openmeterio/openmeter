@@ -18,6 +18,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/ledgertransaction"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/payment"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
 	currenciestestutils "github.com/openmeterio/openmeter/openmeter/currencies/testutils"
 	"github.com/openmeterio/openmeter/openmeter/customer"
@@ -446,54 +447,59 @@ func TestGetBalanceForFlatFeeCreditOnlyInvoiceAtBeforeServiceStart(t *testing.T)
 func TestImpactRealizedCreditsSkipsVoidedUsageBasedBillingHistory(t *testing.T) {
 	deletedAt := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
-	impact, err := NewImpact(charges.NewCharge(usagebased.Charge{
+	charge := usagebased.Charge{
 		ChargeBase: usagebased.ChargeBase{
 			Intent: usagebased.Intent{
 				SettlementMode: productcatalog.CreditThenInvoiceSettlementMode,
 			}.AsOverridableIntent(),
 		},
-		Realizations: usagebased.RealizationRuns{
-			{
-				RealizationRunBase: usagebased.RealizationRunBase{
-					Type: usagebased.RealizationRunTypeFinalRealization,
-				},
-				CreditsAllocated: creditrealization.Realizations{
-					{
-						CreateInput: creditrealization.CreateInput{
-							Amount: alpacadecimal.NewFromInt(7),
-						},
-					},
-				},
+	}
+	usagebasedtestutils.SetStoredRuns(t, &charge,
+		usagebased.StoredRealizationRun{
+			RealizationRunRow: usagebased.RealizationRunRow{
+				ID:   usagebased.RealizationRunID{ID: "final-run"},
+				Type: usagebased.RealizationRunTypeFinalRealization,
 			},
-			{
-				RealizationRunBase: usagebased.RealizationRunBase{
-					Type: usagebased.RealizationRunTypeInvalidDueToUnsupportedCreditNote,
-				},
-				CreditsAllocated: creditrealization.Realizations{
-					{
-						CreateInput: creditrealization.CreateInput{
-							Amount: alpacadecimal.NewFromInt(10),
-						},
-					},
-				},
-			},
-			{
-				RealizationRunBase: usagebased.RealizationRunBase{
-					Type: usagebased.RealizationRunTypePartialInvoice,
-					ManagedModel: models.ManagedModel{
-						DeletedAt: &deletedAt,
-					},
-				},
-				CreditsAllocated: creditrealization.Realizations{
-					{
-						CreateInput: creditrealization.CreateInput{
-							Amount: alpacadecimal.NewFromInt(20),
-						},
+			CreditsAllocated: creditrealization.Realizations{
+				{
+					CreateInput: creditrealization.CreateInput{
+						Amount: alpacadecimal.NewFromInt(7),
 					},
 				},
 			},
 		},
-	}), alpacadecimal.NewFromInt(50))
+		usagebased.StoredRealizationRun{
+			RealizationRunRow: usagebased.RealizationRunRow{
+				ID:   usagebased.RealizationRunID{ID: "voided-run"},
+				Type: usagebased.RealizationRunTypeInvalidDueToUnsupportedCreditNote,
+			},
+			CreditsAllocated: creditrealization.Realizations{
+				{
+					CreateInput: creditrealization.CreateInput{
+						Amount: alpacadecimal.NewFromInt(10),
+					},
+				},
+			},
+		},
+		usagebased.StoredRealizationRun{
+			RealizationRunRow: usagebased.RealizationRunRow{
+				ID:   usagebased.RealizationRunID{ID: "deleted-run"},
+				Type: usagebased.RealizationRunTypePartialInvoice,
+				ManagedModel: models.ManagedModel{
+					DeletedAt: &deletedAt,
+				},
+			},
+			CreditsAllocated: creditrealization.Realizations{
+				{
+					CreateInput: creditrealization.CreateInput{
+						Amount: alpacadecimal.NewFromInt(20),
+					},
+				},
+			},
+		},
+	)
+
+	impact, err := NewImpact(charges.NewCharge(charge), alpacadecimal.NewFromInt(50))
 	require.NoError(t, err)
 
 	require.Equal(t, float64(7), impact.RealizedCredits().InexactFloat64())

@@ -25,6 +25,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/creditrealization"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/ledgertransaction"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
 	currenciestestutils "github.com/openmeterio/openmeter/openmeter/currencies/testutils"
 	"github.com/openmeterio/openmeter/openmeter/customer"
@@ -305,8 +306,9 @@ func (s *CreditRealizationLineageTestSuite) TestUsageBasedCreditOnlyAllocationCr
 	s.NoError(err)
 	s.Require().NotNil(charge.State.CurrentRealizationRunID)
 
-	currentRun, err := charge.Realizations.GetByID(*charge.State.CurrentRealizationRunID)
+	currentRunUsage, err := charge.Realizations.GetByID(*charge.State.CurrentRealizationRunID)
 	s.NoError(err)
+	currentRun := usagebasedtestutils.StoredRun(s.T(), charge, currentRunUsage)
 	s.Len(currentRun.CreditsAllocated, 1)
 
 	lineages := s.mustListLineages(ns, realizationIDs(currentRun.CreditsAllocated))

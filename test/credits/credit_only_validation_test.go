@@ -12,6 +12,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/flatfee"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	"github.com/openmeterio/openmeter/openmeter/ledger/customerbalance"
 	"github.com/openmeterio/openmeter/openmeter/meter"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
@@ -283,8 +284,8 @@ func (s *CreditOnlyValidationSuite) TestUsageBasedCreditOnlyNegativeUsageKeepsRa
 	s.Require().NoError(err)
 	charge = s.RequireUsageBasedChargeStatus(chargeID, usagebased.StatusFinal)
 	s.Require().Len(charge.Realizations, 1)
-	s.Equal(float64(-5), charge.Realizations[0].MeteredQuantity.InexactFloat64())
-	s.Zero(charge.Realizations[0].Totals.Total.InexactFloat64())
+	s.Equal(float64(-5), usagebasedtestutils.StoredRuns(s.T(), charge)[0].MeteredQuantity.InexactFloat64())
+	s.Zero(usagebasedtestutils.StoredRuns(s.T(), charge)[0].Totals.Total.InexactFloat64())
 	s.Require().Len(charge.ValidationIssues, 1)
 	s.Equal(billing.WarnNegativeMeteredQuantityClamped.Code, charge.ValidationIssues[0].Code)
 	s.Equal("-5", charge.ValidationIssues[0].Attributes["original_metered_quantity"])

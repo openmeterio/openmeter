@@ -16,6 +16,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
 	chargedetailedline "github.com/openmeterio/openmeter/openmeter/billing/charges/models/detailedline"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	"github.com/openmeterio/openmeter/openmeter/billing/rating"
 	"github.com/openmeterio/openmeter/openmeter/meter"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
@@ -191,8 +192,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedAmountDiscountsBillProgressiv
 				meta.ExpandRealizations,
 				meta.ExpandDetailedLines,
 			})
-			run, err := charge.GetCurrentRealizationRun()
+			runUsage, err := charge.GetCurrentRealizationRun()
 			s.Require().NoError(err)
+			run := usagebasedtestutils.StoredRun(s.T(), charge, runUsage)
 			runDetails := run.DetailedLines.OrEmpty()
 			s.Require().Len(runDetails, 1)
 			s.Require().Len(runDetails[0].AmountDiscounts, len(test.expectedAmountDiscounts))
@@ -1034,7 +1036,7 @@ func (s *CreditThenInvoiceTestSuite) TestPercentageDiscountProgressiveBillingUsa
 		s.Empty(invoice.ValidationIssues)
 
 		charge := s.RequireUsageBasedChargeStatus(meta.ChargeID{Namespace: namespace, ID: *res.Lines[0].ChargeID}, usagebased.StatusActiveAwaitingPaymentSettlement)
-		finalRun, found := lo.Find(charge.Realizations, func(run usagebased.RealizationRun) bool {
+		finalRun, found := lo.Find(usagebasedtestutils.StoredRuns(s.T(), charge), func(run usagebased.StoredRealizationRun) bool {
 			return run.InvoiceID != nil && *run.InvoiceID == invoice.ID
 		})
 		s.Require().True(found)
@@ -1302,7 +1304,7 @@ func (s *CreditThenInvoiceTestSuite) TestPercentageDiscountProgressiveBillingUsa
 		s.Empty(invoice.ValidationIssues)
 
 		charge := s.RequireUsageBasedChargeStatus(meta.ChargeID{Namespace: namespace, ID: *res.Lines[0].ChargeID}, usagebased.StatusActiveAwaitingPaymentSettlement)
-		finalRun, found := lo.Find(charge.Realizations, func(run usagebased.RealizationRun) bool {
+		finalRun, found := lo.Find(usagebasedtestutils.StoredRuns(s.T(), charge), func(run usagebased.StoredRealizationRun) bool {
 			return run.InvoiceID != nil && *run.InvoiceID == invoice.ID
 		})
 		s.Require().True(found)

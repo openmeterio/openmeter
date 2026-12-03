@@ -13,6 +13,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	billingfeaturemeter "github.com/openmeterio/openmeter/openmeter/billing/featuremeter"
 	billingfeaturemeterservice "github.com/openmeterio/openmeter/openmeter/billing/featuremeter/service"
 	currenciestestutils "github.com/openmeterio/openmeter/openmeter/currencies/testutils"
@@ -32,8 +33,8 @@ func TestBuildCustomerCharge(t *testing.T) {
 	now := time.Date(2026, 7, 6, 10, 0, 0, 0, time.UTC)
 	period := timeutil.ClosedPeriod{From: now, To: now.Add(2 * time.Hour)}
 
-	run := usagebased.RealizationRun{
-		RealizationRunBase: usagebased.RealizationRunBase{
+	run := usagebased.StoredRealizationRun{
+		RealizationRunRow: usagebased.RealizationRunRow{
 			ID:              usagebased.RealizationRunID(models.NamespacedID{Namespace: "ns", ID: "run-1"}),
 			ManagedModel:    models.ManagedModel{CreatedAt: now},
 			FeatureID:       "feat-1",
@@ -82,8 +83,8 @@ func TestBuildCustomerCharge(t *testing.T) {
 				RatingEngine: usagebased.RatingEngineDelta,
 			},
 		},
-		Realizations: usagebased.RealizationRuns{run},
 	}
+	usagebasedtestutils.SetStoredRuns(t, &charge, run)
 
 	entities := customerChargeEntities{
 		customersByID: map[string]customer.Customer{"cust-1": {ManagedResource: models.ManagedResource{ID: "cust-1", Name: "Attach Customer"}}},

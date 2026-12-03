@@ -20,6 +20,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/invoicedusage"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/payment"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	currenciestestutils "github.com/openmeterio/openmeter/openmeter/currencies/testutils"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
@@ -181,7 +182,7 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedPaymentAuthorizationRetryPres
 		cust                                *customer.Customer
 		invoice, failed, retried            billing.StandardInvoice
 		lines                               billing.StandardLines
-		firstBeforeRetry, secondBeforeRetry usagebased.RealizationRun
+		firstBeforeRetry, secondBeforeRetry usagebased.StoredRealizationRun
 		beforeTransactionIDs                []string
 	)
 
@@ -752,13 +753,14 @@ func (s *CreditThenInvoiceTestSuite) requireFlatFeeInvoiceRun(line *billing.Stan
 	return run
 }
 
-func (s *CreditThenInvoiceTestSuite) requireUsageBasedInvoiceRun(line *billing.StandardLine) usagebased.RealizationRun {
+func (s *CreditThenInvoiceTestSuite) requireUsageBasedInvoiceRun(line *billing.StandardLine) usagebased.StoredRealizationRun {
 	t := s.T()
 	t.Helper()
 	require.NotNil(t, line.ChargeID)
 	charge := s.RequireUsageBasedChargeStatus(meta.ChargeID{Namespace: line.Namespace, ID: *line.ChargeID}, usagebased.StatusActiveAwaitingPaymentSettlement)
-	run, err := charge.Realizations.GetByLineID(line.ID)
+	runUsage, err := charge.Realizations.GetByLineID(line.ID)
 	require.NoError(t, err)
+	run := usagebasedtestutils.StoredRun(t, charge, runUsage)
 	require.Nil(t, run.DeletedAt)
 	require.NotNil(t, run.InvoiceUsage)
 	require.NotNil(t, run.InvoiceUsage.LedgerTransaction)
@@ -1042,8 +1044,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedIssuingRetryPreservesComplete
 		chargeID := fixture.ChargesByLineName[issuingCompletedLineName]
 		charge := s.RequireUsageBasedChargeStatus(chargeID, usagebased.StatusActiveRealizationIssuing)
 		require.NotNil(t, charge.State.CurrentRealizationRunID)
-		currentRun, err := charge.Realizations.GetByID(*charge.State.CurrentRealizationRunID)
+		currentRunUsage, err := charge.Realizations.GetByID(*charge.State.CurrentRealizationRunID)
 		require.NoError(t, err)
+		currentRun := usagebasedtestutils.StoredRun(t, charge, currentRunUsage)
 		require.Nil(t, currentRun.InvoiceUsage)
 		require.Nil(t, currentRun.Payment)
 		s.AssertLedgerSnapshotUnchanged(fixture.ledgerSnapshotInput(), ledgerBeforeAttempt)
@@ -1291,8 +1294,9 @@ func (s *CreditThenInvoiceTestSuite) requireCompletedUsageBasedIssuingBooking(fi
 	require.Nil(t, charge.State.CurrentRealizationRunID)
 	completedLine := fixture.LinesByName[issuingCompletedLineName]
 	require.NotNil(t, completedLine)
-	run, err := charge.Realizations.GetByLineID(completedLine.ID)
+	runUsage, err := charge.Realizations.GetByLineID(completedLine.ID)
 	require.NoError(t, err)
+	run := usagebasedtestutils.StoredRun(t, charge, runUsage)
 	require.True(t, run.Immutable)
 	require.Nil(t, run.DeletedAt)
 	require.Nil(t, run.Payment)
@@ -1502,8 +1506,9 @@ func (s *CreditThenInvoiceTestSuite) bookingRetryProgress(fixture chargeBookingI
 		case meta.ChargeTypeUsageBased:
 			value, err := charge.AsUsageBasedCharge()
 			require.NoError(t, err)
-			run, err := value.Realizations.GetByLineID(lineID)
+			runUsage, err := value.Realizations.GetByLineID(lineID)
 			require.NoError(t, err)
+			run := usagebasedtestutils.StoredRun(t, value, runUsage)
 			line.Status, line.RunID, line.Payment = string(value.Status), run.ID.ID, run.Payment
 			if run.InvoiceUsage != nil && run.InvoiceUsage.LedgerTransaction != nil {
 				line.UsageGroupID = run.InvoiceUsage.LedgerTransaction.TransactionGroupID

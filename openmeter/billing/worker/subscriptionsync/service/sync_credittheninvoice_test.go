@@ -19,6 +19,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/flatfee"
 	chargesmeta "github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
 	"github.com/openmeterio/openmeter/openmeter/billing/worker/subscriptionsync"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
@@ -240,11 +241,11 @@ func (s *CreditThenInvoiceTestSuite) TestSubscriptionSyncPersistsMeterlessUsageC
 		s.Equal(repairedFeature.ID, chargeAfterRepair.State.FeatureID)
 		s.False(chargeAfterRepair.ValidationIssues.HasComponent(billing.ValidationComponentProductCatalog))
 		s.Require().Len(chargeAfterRepair.Realizations, 1)
-		s.Require().NotNil(chargeAfterRepair.Realizations[0].InvoiceID)
-		s.Equal(invoices[0].ID, *chargeAfterRepair.Realizations[0].InvoiceID)
-		s.Require().NotNil(chargeAfterRepair.Realizations[0].LineID)
+		s.Require().NotNil(usagebasedtestutils.StoredRuns(s.T(), chargeAfterRepair)[0].InvoiceID)
+		s.Equal(invoices[0].ID, *usagebasedtestutils.StoredRuns(s.T(), chargeAfterRepair)[0].InvoiceID)
+		s.Require().NotNil(usagebasedtestutils.StoredRuns(s.T(), chargeAfterRepair)[0].LineID)
 		s.Require().Len(invoices[0].Lines.OrEmpty(), 1)
-		s.Equal(invoices[0].Lines.OrEmpty()[0].ID, *chargeAfterRepair.Realizations[0].LineID)
+		s.Equal(invoices[0].Lines.OrEmpty()[0].ID, *usagebasedtestutils.StoredRuns(s.T(), chargeAfterRepair)[0].LineID)
 	})
 }
 
@@ -412,11 +413,11 @@ func (s *CreditThenInvoiceTestSuite) TestSubscriptionSyncPersistsMissingFeatureU
 		s.Equal(repairedFeature.ID, chargeAfterRepair.State.FeatureID)
 		s.False(chargeAfterRepair.ValidationIssues.HasComponent(billing.ValidationComponentProductCatalog))
 		s.Require().Len(chargeAfterRepair.Realizations, 1)
-		s.Require().NotNil(chargeAfterRepair.Realizations[0].InvoiceID)
-		s.Equal(invoices[0].ID, *chargeAfterRepair.Realizations[0].InvoiceID)
-		s.Require().NotNil(chargeAfterRepair.Realizations[0].LineID)
+		s.Require().NotNil(usagebasedtestutils.StoredRuns(s.T(), chargeAfterRepair)[0].InvoiceID)
+		s.Equal(invoices[0].ID, *usagebasedtestutils.StoredRuns(s.T(), chargeAfterRepair)[0].InvoiceID)
+		s.Require().NotNil(usagebasedtestutils.StoredRuns(s.T(), chargeAfterRepair)[0].LineID)
 		s.Require().Len(invoices[0].Lines.OrEmpty(), 1)
-		s.Equal(invoices[0].Lines.OrEmpty()[0].ID, *chargeAfterRepair.Realizations[0].LineID)
+		s.Equal(invoices[0].Lines.OrEmpty()[0].ID, *usagebasedtestutils.StoredRuns(s.T(), chargeAfterRepair)[0].LineID)
 	})
 }
 
@@ -864,8 +865,9 @@ func (s *CreditThenInvoiceTestSuite) TestSubscriptionHappyPath() {
 		s.True(line.OverrideCollectionPeriodEnd.Equal(*charge.State.AdvanceAfter))
 		s.Len(charge.Realizations, 1)
 
-		currentRun, err := charge.GetCurrentRealizationRun()
+		currentCommunicatedUsage, err := charge.GetCurrentRealizationRun()
 		s.NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), charge, currentCommunicatedUsage)
 		s.Equal(usagebased.RealizationRunTypePartialInvoice, currentRun.Type)
 		s.Equal(usagebased.RealizationRunTypePartialInvoice, currentRun.InitialType)
 		s.Equal(s.mustParseTime("2024-02-15T00:00:00Z"), currentRun.StoredAtLT)
@@ -5977,8 +5979,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedStandardInvoiceManualCreateSy
 		s.assertTaxCodeConfigEqual(defaultTaxConfig, manualCharge.Intent.GetTaxConfig(), "manual charge tax config")
 
 		s.Require().NotNil(manualCharge.State.CurrentRealizationRunID)
-		currentRun, err := manualCharge.GetCurrentRealizationRun()
+		currentCommunicatedUsage, err := manualCharge.GetCurrentRealizationRun()
 		s.Require().NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), manualCharge, currentCommunicatedUsage)
 		s.Require().NotNil(currentRun.LineID)
 		s.Require().NotNil(currentRun.InvoiceID)
 		s.Equal(createdLine.ID, *currentRun.LineID)
@@ -5986,7 +5989,7 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedStandardInvoiceManualCreateSy
 		s.Equal(manualLinePeriod.To, currentRun.ServicePeriodTo)
 		s.AssertDecimalEqual(alpacadecimal.NewFromInt(2000), currentRun.MeteredQuantity, "manual usage-based current run raw metered quantity")
 		s.Equal(usagebased.RealizationRunTypeFinalRealization, currentRun.Type)
-		s.False(currentRun.IsVoidedBillingHistory())
+		s.False(currentCommunicatedUsage.IsVoidedBillingHistory())
 		s.assertTotals(currentRun.Totals.Totals, expectedTotalsInput{
 			Amount:       6,
 			CreditsTotal: 2,
@@ -6317,7 +6320,7 @@ func (s *CreditThenInvoiceTestSuite) TestDeleteStandardInvoiceWithSingleUsageBas
 	s.NoError(err)
 	s.NotNil(overrideIntent.IntentDeletedAt)
 	s.Require().Len(chargeAfterDelete.Realizations, 1)
-	s.NotNil(chargeAfterDelete.Realizations[0].DeletedAt)
+	s.NotNil(chargeAfterDelete.Realizations[0].GetBase().DeletedAt)
 }
 
 func (s *CreditThenInvoiceTestSuite) TestDeleteStandardInvoiceWithMultipleUsageBasedRunsReturnsProgressiveBillingValidationIssue() {
@@ -7441,7 +7444,7 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedGatheringUpdateDraftInvoice()
 	s.Nil(chargeAfterDelete.State.CurrentRealizationRunID)
 	deletedRun, err := chargeAfterDelete.Realizations.GetByLineID(finalRealizationLine.ID)
 	s.NoError(err)
-	s.NotNil(deletedRun.DeletedAt)
+	s.NotNil(deletedRun.GetBase().DeletedAt)
 }
 
 func (s *CreditThenInvoiceTestSuite) TestUsageBasedGatheringUpdateIssuedInvoice() {
@@ -8380,7 +8383,7 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedUpdateWithLineSplits() {
 	s.Nil(chargeAfterDraftLineDelete.State.CurrentRealizationRunID)
 	deletedRun, err := chargeAfterDraftLineDelete.Realizations.GetByLineID(draftInvoice2Line.ID)
 	s.NoError(err)
-	s.NotNil(deletedRun.DeletedAt)
+	s.NotNil(deletedRun.GetBase().DeletedAt)
 }
 
 func (s *CreditThenInvoiceTestSuite) TestUsageBasedProgressiveStandardInvoiceDeletionDeletesGatheringLine() {
@@ -8547,7 +8550,7 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedProgressiveStandardInvoiceDel
 	s.Nil(chargeAfterInvoiceDelete.State.CurrentRealizationRunID)
 	deletedRun, err := chargeAfterInvoiceDelete.Realizations.GetByLineID(draftLine.ID)
 	s.NoError(err)
-	s.NotNil(deletedRun.DeletedAt)
+	s.NotNil(deletedRun.GetBase().DeletedAt)
 }
 
 func (s *CreditThenInvoiceTestSuite) TestUsageBasedProgressiveGatheringLineManualDeleteShrinksCharge() {
@@ -8729,7 +8732,7 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedProgressiveGatheringLineManua
 		s.Equal(s.mustParseTime("2024-02-01T00:00:00Z"), chargeAfterDelete.Intent.GetBaseIntent().ServicePeriod.To)
 		s.Equal(deletedLine.ServicePeriod.From, chargeAfterDelete.Intent.GetEffectiveServicePeriod().To)
 		s.Require().Len(chargeAfterDelete.Realizations.WithoutVoidedBillingHistory(), 1)
-		keptRun := chargeAfterDelete.Realizations.WithoutVoidedBillingHistory()[0]
+		keptRun := usagebasedtestutils.StoredRun(s.T(), chargeAfterDelete, chargeAfterDelete.Realizations.WithoutVoidedBillingHistory()[0])
 		s.Equal(usagebased.RealizationRunTypeFinalRealization, keptRun.Type)
 		s.Equal(usagebased.RealizationRunTypePartialInvoice, keptRun.InitialType)
 		s.Nil(keptRun.DeletedAt)
@@ -8900,7 +8903,7 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedProgressiveGatheringInvoiceMa
 		s.Equal(remainingLine.ServicePeriod.From, chargeAfterDelete.Intent.GetEffectiveServicePeriod().To)
 		s.True(chargeAfterDelete.Intent.GetEffectiveServicePeriod().To.Equal(*chargeAfterDelete.State.AdvanceAfter))
 		s.Require().Len(chargeAfterDelete.Realizations.WithoutVoidedBillingHistory(), 1)
-		keptRun := chargeAfterDelete.Realizations.WithoutVoidedBillingHistory()[0]
+		keptRun := usagebasedtestutils.StoredRun(s.T(), chargeAfterDelete, chargeAfterDelete.Realizations.WithoutVoidedBillingHistory()[0])
 		s.Equal(usagebased.RealizationRunTypeFinalRealization, keptRun.Type)
 		s.Equal(usagebased.RealizationRunTypePartialInvoice, keptRun.InitialType)
 		s.Nil(keptRun.DeletedAt)

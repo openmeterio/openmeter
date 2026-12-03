@@ -20,6 +20,7 @@ import (
 	chargesmeta "github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
 	chargestestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/testutils"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	"github.com/openmeterio/openmeter/openmeter/billing/worker/subscriptionsync"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
 	currencyadapter "github.com/openmeterio/openmeter/openmeter/currencies/adapter"
@@ -1854,7 +1855,7 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) TestCreditsOnlyUsageBasedMidPe
 		s.Require().NotNil(afterShrinkCharge.State.AdvanceAfter)
 		s.True(afterShrinkCharge.State.AdvanceAfter.Equal(cancelAt.Add(usagebased.InternalCollectionPeriod)))
 		s.Require().Len(afterShrinkCharge.Realizations, 1)
-		finalRun := afterShrinkCharge.Realizations[0]
+		finalRun := usagebasedtestutils.StoredRuns(s.T(), afterShrinkCharge)[0]
 		s.Equal(usagebased.RealizationRunTypeFinalRealization, finalRun.Type)
 		s.Equal(cancelAt, finalRun.StoredAtLT)
 		s.Equal(cancelAt, finalRun.ServicePeriodTo)

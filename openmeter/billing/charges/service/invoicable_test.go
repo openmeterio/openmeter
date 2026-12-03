@@ -12,6 +12,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
 	"github.com/openmeterio/openmeter/openmeter/app"
@@ -28,6 +29,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/payment"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
 	usagebasedservice "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/service"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	billingtotals "github.com/openmeterio/openmeter/openmeter/billing/models/totals"
 	billingratingservice "github.com/openmeterio/openmeter/openmeter/billing/rating/service"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
@@ -3929,8 +3931,9 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditOnlyLifecycle() {
 		s.NotNil(usageBasedFromDB.State.AdvanceAfter)
 		s.True(finalAdvanceAt.Equal(*usageBasedFromDB.State.AdvanceAfter))
 
-		currentRun, err := usageBasedFromDB.Realizations.GetByID(*usageBasedFromDB.State.CurrentRealizationRunID)
+		currentRunUsage, err := usageBasedFromDB.Realizations.GetByID(*usageBasedFromDB.State.CurrentRealizationRunID)
 		s.NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), usageBasedFromDB, currentRunUsage)
 		s.True(finalStoredAtLT.Equal(currentRun.StoredAtLT))
 		s.False(currentRun.StoredAtLT.IsZero())
 		s.True(expectedCollectionEnd.Equal(currentRun.StoredAtLT.UTC()))
@@ -3944,7 +3947,7 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditOnlyLifecycle() {
 
 		s.Len(startedCallbacks, 1)
 		s.Equal(float64(3), startedCallbacks[0].Input.AmountToAllocate.InexactFloat64())
-		s.Equal(usagebased.RealizationRunTypeFinalRealization, startedCallbacks[0].Input.Run.Type)
+		s.Equal(usagebased.RealizationRunTypeFinalRealization, startedCallbacks[0].Input.Run.GetBase().Type)
 		s.True(servicePeriod.To.Equal(startedCallbacks[0].Input.BookedAt))
 	})
 
@@ -4026,7 +4029,7 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditOnlyLifecycle() {
 		s.Nil(usageBasedFromDB.State.CurrentRealizationRunID)
 		s.Nil(usageBasedFromDB.State.AdvanceAfter)
 
-		finalRun := usageBasedFromDB.Realizations[0]
+		finalRun := usagebasedtestutils.StoredRuns(s.T(), usageBasedFromDB)[0]
 		s.True(finalStoredAtLT.Equal(finalRun.StoredAtLT))
 		s.False(finalRun.StoredAtLT.IsZero())
 		s.True(expectedCollectionEnd.Equal(finalRun.StoredAtLT.UTC()))
@@ -4041,7 +4044,7 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditOnlyLifecycle() {
 
 		s.Len(finalizedCallbacks, 1)
 		s.Equal(float64(5), finalizedCallbacks[0].Input.AmountToAllocate.InexactFloat64())
-		s.Equal(usagebased.RealizationRunTypeFinalRealization, finalizedCallbacks[0].Input.Run.Type)
+		s.Equal(usagebased.RealizationRunTypeFinalRealization, finalizedCallbacks[0].Input.Run.GetBase().Type)
 		s.True(servicePeriod.To.Equal(finalizedCallbacks[0].Input.BookedAt))
 	})
 
@@ -4172,15 +4175,17 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditOnlyLifecycleVolumeTier
 
 			s.Equal(usageBasedChargeID.ID, input.Charge.ID)
 			s.Equal(productcatalog.CreditOnlySettlementMode, input.Charge.Intent.GetSettlementMode())
-			s.Equal(usagebased.RealizationRunTypeFinalRealization, input.Run.Type)
+			revenue, err := input.Charge.RecognizedRevenueFor(input.Run)
+			s.Require().NoError(err)
+			s.Equal(usagebased.RealizationRunTypeFinalRealization, input.Run.GetBase().Type)
 			s.True(servicePeriod.To.Equal(input.BookedAt))
 			s.Equal(float64(20), input.AmountToAllocate.InexactFloat64())
-			s.Equal(float64(10), input.Run.MeteredQuantity.InexactFloat64())
+			s.Equal(float64(10), revenue.GetBase().MeteredQuantity.InexactFloat64())
 			s.RequireTotals(billingtest.ExpectedTotals{
 				Amount: 20,
 				Total:  20,
-			}, input.Run.Totals.Totals)
-			s.Empty(input.Run.CreditsAllocated)
+			}, input.Run.GetBase().Totals.Totals)
+			s.Empty(revenue.GetBase().CreditsAllocated)
 
 			return creditrealization.CreateAllocationInputs{
 				{
@@ -4210,8 +4215,9 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditOnlyLifecycleVolumeTier
 		s.Len(startedCallbacks, 1)
 		s.Equal(float64(20), startedCallbacks[0].Input.AmountToAllocate.InexactFloat64())
 
-		currentRun, err := usageBasedFromDB.Realizations.GetByID(*usageBasedFromDB.State.CurrentRealizationRunID)
+		currentRunUsage, err := usageBasedFromDB.Realizations.GetByID(*usageBasedFromDB.State.CurrentRealizationRunID)
 		s.NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), usageBasedFromDB, currentRunUsage)
 		s.True(finalStoredAtLT.Equal(currentRun.StoredAtLT))
 		s.True(expectedCollectionEnd.Equal(currentRun.StoredAtLT.UTC()))
 		s.Equal(float64(10), currentRun.MeteredQuantity.InexactFloat64())
@@ -4224,8 +4230,9 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditOnlyLifecycleVolumeTier
 		s.Equal(float64(20), currentRun.CreditsAllocated[0].Amount.InexactFloat64())
 
 		expandedCharge := s.mustGetUsageBasedChargeByIDWithDetailedLines(usageBasedChargeID)
-		expandedRun, err := expandedCharge.Realizations.GetByID(*expandedCharge.State.CurrentRealizationRunID)
+		expandedRunUsage, err := expandedCharge.Realizations.GetByID(*expandedCharge.State.CurrentRealizationRunID)
 		s.NoError(err)
+		expandedRun := usagebasedtestutils.StoredRun(s.T(), expandedCharge, expandedRunUsage)
 		s.True(expandedRun.DetailedLines.IsPresent())
 		s.Len(expandedRun.DetailedLines.OrEmpty(), 1)
 		s.Equal("volume-tiered-price", expandedRun.DetailedLines.OrEmpty()[0].ChildUniqueReferenceID)
@@ -4241,19 +4248,21 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditOnlyLifecycleVolumeTier
 
 			s.Equal(usageBasedChargeID.ID, input.Charge.ID)
 			s.Equal(productcatalog.CreditOnlySettlementMode, input.Charge.Intent.GetSettlementMode())
-			s.Equal(usagebased.RealizationRunTypeFinalRealization, input.Run.Type)
+			revenue, err := input.Charge.RecognizedRevenueFor(input.Run)
+			s.Require().NoError(err)
+			s.Equal(usagebased.RealizationRunTypeFinalRealization, input.Run.GetBase().Type)
 			s.True(servicePeriod.To.Equal(input.BookedAt))
-			s.Equal(float64(10), input.Run.MeteredQuantity.InexactFloat64())
+			s.Equal(float64(10), revenue.GetBase().MeteredQuantity.InexactFloat64())
 			s.RequireTotals(billingtest.ExpectedTotals{
 				Amount:       20,
 				CreditsTotal: 20,
-			}, input.Run.Totals.Totals)
-			s.Len(input.Run.CreditsAllocated, 1)
-			s.Equal(creditrealization.TypeAllocation, input.Run.CreditsAllocated[0].Type)
-			s.Equal(float64(20), input.Run.CreditsAllocated[0].Amount.InexactFloat64())
+			}, input.Run.GetBase().Totals.Totals)
+			s.Len(revenue.GetBase().CreditsAllocated, 1)
+			s.Equal(creditrealization.TypeAllocation, revenue.GetBase().CreditsAllocated[0].Type)
+			s.Equal(float64(20), revenue.GetBase().CreditsAllocated[0].Amount.InexactFloat64())
 
 			s.Require().Len(input.Corrections, 1)
-			s.Equal(input.Run.CreditsAllocated[0].ID, input.Corrections[0].Allocation.ID)
+			s.Equal(revenue.GetBase().CreditsAllocated[0].ID, input.Corrections[0].Allocation.ID)
 			s.Equal(creditrealization.TypeAllocation, input.Corrections[0].Allocation.Type)
 			s.Equal(float64(20), input.Corrections[0].Allocation.Amount.InexactFloat64())
 			s.Equal(float64(-9), input.Corrections[0].Amount.InexactFloat64())
@@ -4299,7 +4308,7 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditOnlyLifecycleVolumeTier
 		s.Nil(usageBasedFromDB.State.CurrentRealizationRunID)
 		s.Nil(usageBasedFromDB.State.AdvanceAfter)
 
-		finalRun := usageBasedFromDB.Realizations[0]
+		finalRun := usagebasedtestutils.StoredRuns(s.T(), usageBasedFromDB)[0]
 		s.True(finalStoredAtLT.Equal(finalRun.StoredAtLT))
 		s.True(expectedCollectionEnd.Equal(finalRun.StoredAtLT.UTC()))
 		s.Equal(float64(11), finalRun.MeteredQuantity.InexactFloat64())
@@ -4317,11 +4326,11 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditOnlyLifecycleVolumeTier
 
 		expandedCharge := s.mustGetUsageBasedChargeByIDWithDetailedLines(usageBasedChargeID)
 		s.Len(expandedCharge.Realizations, 1)
-		s.True(expandedCharge.Realizations[0].DetailedLines.IsPresent())
-		s.Len(expandedCharge.Realizations[0].DetailedLines.OrEmpty(), 1)
-		s.Equal("volume-tiered-price", expandedCharge.Realizations[0].DetailedLines.OrEmpty()[0].ChildUniqueReferenceID)
-		s.Equal(float64(11), expandedCharge.Realizations[0].DetailedLines.OrEmpty()[0].Quantity.InexactFloat64())
-		s.Equal(float64(1), expandedCharge.Realizations[0].DetailedLines.OrEmpty()[0].PerUnitAmount.InexactFloat64())
+		s.True(usagebasedtestutils.StoredRuns(s.T(), expandedCharge)[0].DetailedLines.IsPresent())
+		s.Len(usagebasedtestutils.StoredRuns(s.T(), expandedCharge)[0].DetailedLines.OrEmpty(), 1)
+		s.Equal("volume-tiered-price", usagebasedtestutils.StoredRuns(s.T(), expandedCharge)[0].DetailedLines.OrEmpty()[0].ChildUniqueReferenceID)
+		s.Equal(float64(11), usagebasedtestutils.StoredRuns(s.T(), expandedCharge)[0].DetailedLines.OrEmpty()[0].Quantity.InexactFloat64())
+		s.Equal(float64(1), usagebasedtestutils.StoredRuns(s.T(), expandedCharge)[0].DetailedLines.OrEmpty()[0].PerUnitAmount.InexactFloat64())
 	})
 }
 
@@ -4447,16 +4456,18 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditThenInvoiceLifecycle() 
 		s.NotNil(usageBasedCharge.State.CurrentRealizationRunID)
 		s.Len(usageBasedCharge.Realizations, 1)
 
-		currentRun, err := usageBasedCharge.GetCurrentRealizationRun()
+		currentRunUsage, err := usageBasedCharge.GetCurrentRealizationRun()
 		s.NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), usageBasedCharge, currentRunUsage)
 		s.Equal(float64(100), currentRun.MeteredQuantity.InexactFloat64())
 		s.Len(currentRun.CreditsAllocated, 1)
 		s.Equal(float64(5), currentRun.CreditsAllocated[0].Amount.InexactFloat64())
 		s.True((*remainingCredits).IsZero())
 
 		expandedCharge := s.mustGetUsageBasedChargeByIDWithDetailedLines(usageBasedChargeID)
-		expandedRun, err := expandedCharge.GetCurrentRealizationRun()
+		expandedRunUsage, err := expandedCharge.GetCurrentRealizationRun()
 		s.NoError(err)
+		expandedRun := usagebasedtestutils.StoredRun(s.T(), expandedCharge, expandedRunUsage)
 		s.True(expandedRun.DetailedLines.IsPresent())
 		s.Len(expandedRun.DetailedLines.OrEmpty(), 1)
 		s.Equal("unit-price-usage", expandedRun.DetailedLines.OrEmpty()[0].ChildUniqueReferenceID)
@@ -4500,8 +4511,9 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditThenInvoiceLifecycle() 
 		s.NotNil(usageBasedCharge.State.CurrentRealizationRunID)
 		s.Len(usageBasedCharge.Realizations, 1)
 
-		currentRun, err := usageBasedCharge.GetCurrentRealizationRun()
+		currentRunUsage, err := usageBasedCharge.GetCurrentRealizationRun()
 		s.NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), usageBasedCharge, currentRunUsage)
 		s.Equal(float64(125), currentRun.MeteredQuantity.InexactFloat64())
 		s.True(currentRun.StoredAtLT.Add(usagebased.InternalCollectionPeriod).Equal(invoice.DefaultCollectionAtForStandardInvoice()))
 		s.NotNil(currentRun.LineID)
@@ -4512,8 +4524,9 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditThenInvoiceLifecycle() 
 		s.True((*remainingCredits).IsZero())
 
 		expandedCharge := s.mustGetUsageBasedChargeByIDWithDetailedLines(usageBasedChargeID)
-		expandedRun, err := expandedCharge.GetCurrentRealizationRun()
+		expandedRunUsage, err := expandedCharge.GetCurrentRealizationRun()
 		s.NoError(err)
+		expandedRun := usagebasedtestutils.StoredRun(s.T(), expandedCharge, expandedRunUsage)
 		s.True(expandedRun.DetailedLines.IsPresent())
 		s.Len(expandedRun.DetailedLines.OrEmpty(), 1)
 		s.Equal("unit-price-usage", expandedRun.DetailedLines.OrEmpty()[0].ChildUniqueReferenceID)
@@ -4530,9 +4543,13 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditThenInvoiceLifecycle() 
 			s.Equal(usageBasedChargeID.ID, input.Charge.ID)
 			s.Equal(expectedLine.Period, input.ServicePeriod)
 			s.Equal(float64(4.5), input.Amount.InexactFloat64())
-			s.Equal(float64(125), input.Run.MeteredQuantity.InexactFloat64())
-			s.NotNil(input.Run.LineID)
-			s.Equal(stdLineID.ID, *input.Run.LineID)
+			revenue, err := input.Charge.RecognizedRevenueFor(input.Run)
+			s.Require().NoError(err)
+			usage, err := input.Run.AsCreditThenInvoice()
+			s.Require().NoError(err)
+			s.Equal(float64(125), revenue.GetBase().MeteredQuantity.InexactFloat64())
+			s.NotNil(usage.LineID)
+			s.Equal(stdLineID.ID, *usage.LineID)
 		})
 
 		invoice, err := s.BillingService.ApproveInvoice(ctx, invoice.GetInvoiceID())
@@ -4546,7 +4563,7 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditThenInvoiceLifecycle() 
 		s.Nil(usageBasedCharge.State.AdvanceAfter)
 		s.Len(usageBasedCharge.Realizations, 1)
 
-		finalRun := usageBasedCharge.Realizations[0]
+		finalRun := usagebasedtestutils.StoredRuns(s.T(), usageBasedCharge)[0]
 		s.True(finalRun.Immutable)
 		s.Equal(float64(125), finalRun.MeteredQuantity.InexactFloat64())
 		s.NotNil(finalRun.LineID)
@@ -4568,10 +4585,16 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditThenInvoiceLifecycle() 
 		authorizedCallback := newCountedLedgerTransactionCallback[usagebased.OnPaymentAuthorizedInput]()
 		s.UsageBasedTestHandler.onPaymentAuthorized = authorizedCallback.Handler(s.T(), func(t *testing.T, input usagebased.OnPaymentAuthorizedInput) {
 			assert.Equal(t, usageBasedChargeID.ID, input.Charge.ID)
-			assert.NotNil(t, input.Run.InvoiceUsage)
-			assert.Nil(t, input.Run.Payment)
-			assert.NotNil(t, input.Run.LineID)
-			assert.Equal(t, stdLineID.ID, *input.Run.LineID)
+			usage, err := input.Run.AsCreditThenInvoice()
+			require.NoError(t, err)
+			revenue, err := input.Charge.RecognizedRevenueFor(input.Run)
+			require.NoError(t, err)
+			invoiced, err := revenue.AsCreditThenInvoice()
+			require.NoError(t, err)
+			assert.NotNil(t, invoiced.InvoiceUsage)
+			assert.Nil(t, usage.Payment)
+			assert.NotNil(t, usage.LineID)
+			assert.Equal(t, stdLineID.ID, *usage.LineID)
 		})
 
 		updatedInvoice, err := s.CustomInvoicingService.HandlePaymentTrigger(ctx, appcustominvoicing.HandlePaymentTriggerInput{
@@ -4586,7 +4609,7 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditThenInvoiceLifecycle() 
 		s.Equal(usagebased.StatusActiveAwaitingPaymentSettlement, usageBasedCharge.Status)
 		s.Len(usageBasedCharge.Realizations, 1)
 
-		finalRun := usageBasedCharge.Realizations[0]
+		finalRun := usagebasedtestutils.StoredRuns(s.T(), usageBasedCharge)[0]
 		s.NotNil(finalRun.Payment)
 		s.NotNil(finalRun.Payment.Authorized)
 		s.Nil(finalRun.Payment.Settled)
@@ -4599,10 +4622,12 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditThenInvoiceLifecycle() 
 		settledCallback := newCountedLedgerTransactionCallback[usagebased.OnPaymentSettledInput]()
 		s.UsageBasedTestHandler.onPaymentSettled = settledCallback.Handler(s.T(), func(t *testing.T, input usagebased.OnPaymentSettledInput) {
 			assert.Equal(t, usageBasedChargeID.ID, input.Charge.ID)
-			assert.NotNil(t, input.Run.Payment)
-			assert.NotNil(t, input.Run.Payment.Authorized)
-			assert.Nil(t, input.Run.Payment.Settled)
-			assert.Equal(t, payment.StatusAuthorized, input.Run.Payment.Status)
+			usage, err := input.Run.AsCreditThenInvoice()
+			require.NoError(t, err)
+			assert.NotNil(t, usage.Payment)
+			assert.NotNil(t, usage.Payment.Authorized)
+			assert.Nil(t, usage.Payment.Settled)
+			assert.Equal(t, payment.StatusAuthorized, usage.Payment.Status)
 		})
 
 		updatedInvoice, err := s.CustomInvoicingService.HandlePaymentTrigger(ctx, appcustominvoicing.HandlePaymentTriggerInput{
@@ -4617,7 +4642,7 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditThenInvoiceLifecycle() 
 		s.Equal(usagebased.StatusFinal, usageBasedCharge.Status)
 		s.Len(usageBasedCharge.Realizations, 1)
 
-		finalRun := usageBasedCharge.Realizations[0]
+		finalRun := usagebasedtestutils.StoredRuns(s.T(), usageBasedCharge)[0]
 		s.NotNil(finalRun.Payment)
 		s.NotNil(finalRun.Payment.Settled)
 		s.Equal(settledCallback.id, finalRun.Payment.Settled.TransactionGroupID)
@@ -4743,8 +4768,9 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditThenInvoiceFullyCredite
 		s.NotNil(usageBasedCharge.State.CurrentRealizationRunID)
 		s.Len(usageBasedCharge.Realizations, 1)
 
-		currentRun, err := usageBasedCharge.GetCurrentRealizationRun()
+		currentRunUsage, err := usageBasedCharge.GetCurrentRealizationRun()
 		s.NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), usageBasedCharge, currentRunUsage)
 		s.Equal(float64(100), currentRun.MeteredQuantity.InexactFloat64())
 		s.Len(currentRun.CreditsAllocated, 1)
 		s.Equal(float64(10), currentRun.CreditsAllocated[0].Amount.InexactFloat64())
@@ -4775,8 +4801,9 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditThenInvoiceFullyCredite
 		s.NotNil(usageBasedCharge.State.CurrentRealizationRunID)
 		s.Len(usageBasedCharge.Realizations, 1)
 
-		currentRun, err := usageBasedCharge.GetCurrentRealizationRun()
+		currentRunUsage, err := usageBasedCharge.GetCurrentRealizationRun()
 		s.NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), usageBasedCharge, currentRunUsage)
 		s.Equal(float64(100), currentRun.MeteredQuantity.InexactFloat64())
 		s.True(currentRun.StoredAtLT.Add(usagebased.InternalCollectionPeriod).Equal(invoice.DefaultCollectionAtForStandardInvoice()))
 		s.NotNil(currentRun.LineID)
@@ -4812,7 +4839,7 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditThenInvoiceFullyCredite
 		s.Nil(usageBasedCharge.State.AdvanceAfter)
 		s.Len(usageBasedCharge.Realizations, 1)
 
-		preparedRun := usageBasedCharge.Realizations[0]
+		preparedRun := usagebasedtestutils.StoredRuns(s.T(), usageBasedCharge)[0]
 		s.False(preparedRun.Immutable)
 		s.Equal(float64(100), preparedRun.MeteredQuantity.InexactFloat64())
 		s.NotNil(preparedRun.LineID)
@@ -4830,7 +4857,7 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditThenInvoiceFullyCredite
 		s.ErrorContains(err, "does not match issued line")
 		usageBasedCharge = s.mustGetUsageBasedChargeByID(usageBasedChargeID)
 		s.Equal(usagebased.StatusActiveRealizationIssuing, usageBasedCharge.Status)
-		s.Nil(usageBasedCharge.Realizations[0].InvoiceUsage)
+		s.Nil(usagebasedtestutils.StoredRuns(s.T(), usageBasedCharge)[0].InvoiceUsage)
 
 		err = lineEngine.OnInvoiceIssued(ctx, billing.OnInvoiceIssuedInput{
 			Invoice: invoice,
@@ -4844,7 +4871,7 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditThenInvoiceFullyCredite
 		s.Nil(usageBasedCharge.State.CurrentRealizationRunID)
 		s.Nil(usageBasedCharge.State.AdvanceAfter)
 
-		finalRun := usageBasedCharge.Realizations[0]
+		finalRun := usagebasedtestutils.StoredRuns(s.T(), usageBasedCharge)[0]
 		s.True(finalRun.Immutable)
 		s.Equal(float64(100), finalRun.MeteredQuantity.InexactFloat64())
 		s.NotNil(finalRun.LineID)
@@ -5036,20 +5063,28 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditThenInvoiceDirectPaidFl
 	authorizedCallback := newCountedLedgerTransactionCallback[usagebased.OnPaymentAuthorizedInput]()
 	s.UsageBasedTestHandler.onPaymentAuthorized = authorizedCallback.Handler(s.T(), func(t *testing.T, input usagebased.OnPaymentAuthorizedInput) {
 		assert.Equal(t, usageBasedChargeID.ID, input.Charge.ID)
-		assert.NotNil(t, input.Run.InvoiceUsage)
-		assert.Nil(t, input.Run.Payment)
-		assert.NotNil(t, input.Run.LineID)
-		assert.Equal(t, stdLineID.ID, *input.Run.LineID)
+		usage, err := input.Run.AsCreditThenInvoice()
+		require.NoError(t, err)
+		revenue, err := input.Charge.RecognizedRevenueFor(input.Run)
+		require.NoError(t, err)
+		invoiced, err := revenue.AsCreditThenInvoice()
+		require.NoError(t, err)
+		assert.NotNil(t, invoiced.InvoiceUsage)
+		assert.Nil(t, usage.Payment)
+		assert.NotNil(t, usage.LineID)
+		assert.Equal(t, stdLineID.ID, *usage.LineID)
 	})
 
 	settledCallback := newCountedLedgerTransactionCallback[usagebased.OnPaymentSettledInput]()
 	s.UsageBasedTestHandler.onPaymentSettled = settledCallback.Handler(s.T(), func(t *testing.T, input usagebased.OnPaymentSettledInput) {
 		assert.Equal(t, usageBasedChargeID.ID, input.Charge.ID)
-		assert.NotNil(t, input.Run.Payment)
-		assert.NotNil(t, input.Run.Payment.Authorized)
-		assert.Equal(t, authorizedCallback.id, input.Run.Payment.Authorized.TransactionGroupID)
-		assert.Nil(t, input.Run.Payment.Settled)
-		assert.Equal(t, payment.StatusAuthorized, input.Run.Payment.Status)
+		usage, err := input.Run.AsCreditThenInvoice()
+		require.NoError(t, err)
+		assert.NotNil(t, usage.Payment)
+		assert.NotNil(t, usage.Payment.Authorized)
+		assert.Equal(t, authorizedCallback.id, usage.Payment.Authorized.TransactionGroupID)
+		assert.Nil(t, usage.Payment.Settled)
+		assert.Equal(t, payment.StatusAuthorized, usage.Payment.Status)
 	})
 
 	invoice, err = s.CustomInvoicingService.HandlePaymentTrigger(ctx, appcustominvoicing.HandlePaymentTriggerInput{
@@ -5065,7 +5100,7 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditThenInvoiceDirectPaidFl
 	s.Equal(usagebased.StatusFinal, usageBasedCharge.Status)
 	s.Len(usageBasedCharge.Realizations, 1)
 
-	finalRun := usageBasedCharge.Realizations[0]
+	finalRun := usagebasedtestutils.StoredRuns(s.T(), usageBasedCharge)[0]
 	s.NotNil(finalRun.Payment)
 	s.NotNil(finalRun.Payment.Authorized)
 	s.NotNil(finalRun.Payment.Settled)
@@ -5168,7 +5203,7 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreateImmediatelyFinal() {
 	s.Nil(returnedCharge.State.CurrentRealizationRunID)
 	s.Len(returnedCharge.Realizations, 1)
 
-	finalRun := returnedCharge.Realizations[0]
+	finalRun := usagebasedtestutils.StoredRuns(s.T(), returnedCharge)[0]
 	s.True(expectedStoredAtLT.Equal(finalRun.StoredAtLT))
 	s.False(finalRun.StoredAtLT.IsZero())
 	s.True(expectedCollectionEnd.Equal(finalRun.StoredAtLT.UTC()))
@@ -5818,7 +5853,7 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditOnlyWithCustomCurrency(
 		s.True(createdCharge.Intent.GetCurrency().IsCustom())
 		s.Equal(customCurrency.ID, createdCharge.Intent.GetCurrency().ID)
 		s.Require().Len(createdCharge.Realizations, 1)
-		finalRun := createdCharge.Realizations[0]
+		finalRun := usagebasedtestutils.StoredRuns(s.T(), createdCharge)[0]
 		s.Equal(float64(8), finalRun.MeteredQuantity.InexactFloat64())
 		s.RequireTotals(billingtest.ExpectedTotals{
 			Amount:       9.872,
@@ -5839,13 +5874,13 @@ func (s *InvoicableChargesTestSuite) TestUsageBasedCreditOnlyWithCustomCurrency(
 		s.True(persisted.Intent.GetCurrency().IsCustom())
 		s.Equal(customCurrency.ID, persisted.Intent.GetCurrency().ID)
 		s.Require().Len(persisted.Realizations, 1)
-		s.Equal(float64(8), persisted.Realizations[0].MeteredQuantity.InexactFloat64())
+		s.Equal(float64(8), usagebasedtestutils.StoredRuns(s.T(), persisted)[0].MeteredQuantity.InexactFloat64())
 		s.RequireTotals(billingtest.ExpectedTotals{
 			Amount:       9.872,
 			CreditsTotal: 9.872,
-		}, persisted.Realizations[0].Totals.Totals)
-		s.Require().Len(persisted.Realizations[0].CreditsAllocated, 1)
-		s.Equal(allocationTransactionGroupID, persisted.Realizations[0].CreditsAllocated[0].LedgerTransaction.TransactionGroupID)
+		}, usagebasedtestutils.StoredRuns(s.T(), persisted)[0].Totals.Totals)
+		s.Require().Len(usagebasedtestutils.StoredRuns(s.T(), persisted)[0].CreditsAllocated, 1)
+		s.Equal(allocationTransactionGroupID, usagebasedtestutils.StoredRuns(s.T(), persisted)[0].CreditsAllocated[0].LedgerTransaction.TransactionGroupID)
 	})
 }
 

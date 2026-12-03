@@ -90,6 +90,68 @@ the shared fields, and a credit-only communicated usage is always a
 - **Customer balance** sums `CreditsAllocated` over non-voided runs. It has to
   read recognized revenue records instead.
 
+### To be double checked
+
+The legacy usage-based charge was replaced by the new shape. These decisions
+were made on the way and should be reviewed.
+
+Storage:
+
+- **The database is unchanged.** One run row still holds everything. The
+  adapter maps each row to one communicated usage and one recognized revenue
+  record. Both share the row's ID and timestamps, so `CommunicatedUsageID`,
+  `RecognizedRevenueID`, and the stored `RealizationRunID` are equal today.
+- **Legacy-shaped storage types remain.** `RealizationRunRow` (the old
+  `RealizationRunBase`) and `StoredRealizationRun` (the old `RealizationRun`)
+  describe a stored run. `Records` splits one into the two records and
+  `NewStoredRealizationRun` joins them back. Production code uses them only at
+  the adapter boundary; tests use them for fixtures and assertions.
+- **Storage inputs are still keyed by the row ID**, including credit
+  allocations, invoiced usage, and payments.
+- **A credit-only stored run that carries a line, invoice, payment, invoiced
+  usage, or fiat overage credits is an error** when split. No production path
+  writes such a row. The `immutable` and fiat-allocation flags of a
+  credit-only row are dropped on read.
+- **`NoFiatTransactionRequired` is still written for credit-only rows**, and
+  reads back as always true, because credits cover a credit-only run in full.
+
+Records:
+
+- **Line and invoice IDs are pointers** on the credit-then-invoice
+  communicated usage, as on the stored row.
+- **Totals and detailed lines are mirrored on both records.** The communicated
+  usage is the source: rating history reads its lines.
+- **A recognized revenue record is voided through its communicated usage.**
+  Both are soft-deleted together. A run kept after an unsupported credit note
+  is only marked on the communicated usage, so everything that sums credits or
+  quantities goes through `RecognizedRevenuesWithoutVoidedBillingHistory`.
+- **`GetBase()` returns no error.** An uninitialized record yields zero
+  values; `Validate` reports that case.
+- **Several recognized revenue records per communicated usage** are read as:
+  the latest one holds the cumulative snapshot and receives new credits and
+  accruals, and the credits of all of them are summed. Storage cannot hold
+  more than one, and writing a row back keeps only that one.
+- **`ChargeV2`-style validation is light.** `Charge.Validate` checks the
+  settlement mode of each record but not the record itself, as before.
+- **The customer balance cannot report a broken pair lazily.** Building an
+  `Impact` now fails when a run has no recognized revenue.
+- **The custom-currency overage handler input carries the recognized
+  revenue**, because the correction reverses its invoiced usage. The other
+  ledger handler inputs still carry only the communicated usage.
+
+Tests:
+
+- **Assertions read runs through a join helper**
+  (`usagebasedtestutils.StoredRun`), so expected values did not move. The
+  helper also checks that every run includes recognized revenue, that the
+  records point at each other, and that the totals match.
+- **One fixture changed its settlement mode.** The adapter's immutable-flag
+  test used a credit-only charge. Only a credit-then-invoice run can be
+  immutable now, so that test creates a credit-then-invoice charge.
+- **Other adapter fixtures keep `partial_invoice` runs on credit-only
+  charges.** They pass because nothing validates those records; the
+  credit-only rule would reject them.
+
 ### Open for the full restructure
 
 - **When is a record created, and can it change?** Options: a new delta record

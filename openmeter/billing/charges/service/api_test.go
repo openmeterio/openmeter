@@ -19,6 +19,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/creditrealization"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/ledgertransaction"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/pkg/clock"
@@ -463,8 +464,8 @@ func (s *CustomerChargeAPIDeleteTestSuite) TestDeleteWithNoPaymentAdjustmentPres
 		usageBased, err := charge.AsUsageBasedCharge()
 		require.NoError(s.T(), err)
 		require.Len(s.T(), usageBased.Realizations, 1)
-		require.Len(s.T(), usageBased.Realizations[0].CreditsAllocated, 1)
-		realizationID = usageBased.Realizations[0].CreditsAllocated[0].ID
+		require.Len(s.T(), usagebasedtestutils.StoredRuns(s.T(), usageBased)[0].CreditsAllocated, 1)
+		realizationID = usagebasedtestutils.StoredRuns(s.T(), usageBased)[0].CreditsAllocated[0].ID
 	})
 
 	s.Run("when deleting with no payment adjustment", func() {
@@ -482,9 +483,9 @@ func (s *CustomerChargeAPIDeleteTestSuite) TestDeleteWithNoPaymentAdjustmentPres
 		require.NoError(s.T(), err)
 		require.Equal(s.T(), usagebased.StatusDeleted, usageBased.Status)
 		require.Len(s.T(), usageBased.Realizations, 1)
-		require.Len(s.T(), usageBased.Realizations[0].CreditsAllocated, 1)
-		require.Equal(s.T(), realizationID, usageBased.Realizations[0].CreditsAllocated[0].ID)
-		require.Equal(s.T(), creditrealization.TypeAllocation, usageBased.Realizations[0].CreditsAllocated[0].Type)
+		require.Len(s.T(), usagebasedtestutils.StoredRuns(s.T(), usageBased)[0].CreditsAllocated, 1)
+		require.Equal(s.T(), realizationID, usagebasedtestutils.StoredRuns(s.T(), usageBased)[0].CreditsAllocated[0].ID)
+		require.Equal(s.T(), creditrealization.TypeAllocation, usagebasedtestutils.StoredRuns(s.T(), usageBased)[0].CreditsAllocated[0].Type)
 	})
 }
 
@@ -2014,7 +2015,7 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetAndClearRebuildUsageBased
 		usageBased, err := charge.AsUsageBasedCharge()
 		require.NoError(s.T(), err)
 		require.Len(s.T(), usageBased.Realizations, 1)
-		runID = usageBased.Realizations[0].ID
+		runID = usagebasedtestutils.StoredRuns(s.T(), usageBased)[0].ID
 	})
 
 	s.Run("when setting a new period and price override", func() {
@@ -2053,8 +2054,10 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetAndClearRebuildUsageBased
 		require.True(s.T(), overrideFields.ServicePeriod.To.Equal(*usageBased.State.AdvanceAfter))
 		require.Equal(s.T(), 1, correctionCalls)
 
-		run, err := usageBased.Realizations.GetByID(runID.ID)
+		runUsage, err := usageBased.Realizations.GetByID(runID.ID)
 		require.NoError(s.T(), err)
+
+		run := usagebasedtestutils.StoredRun(s.T(), usageBased, runUsage)
 		require.NotNil(s.T(), run.DeletedAt)
 	})
 
@@ -2079,8 +2082,10 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetAndClearRebuildUsageBased
 		require.Equal(s.T(), servicePeriod, usageBased.Intent.GetEffectiveServicePeriod())
 		require.NotContains(s.T(), []usagebased.Status{usagebased.StatusActiveClearOverride, usagebased.StatusDeletedClearOverride}, usageBased.Status)
 
-		originalRun, err := usageBased.Realizations.GetByID(runID.ID)
+		originalRunUsage, err := usageBased.Realizations.GetByID(runID.ID)
 		require.NoError(s.T(), err)
+
+		originalRun := usagebasedtestutils.StoredRun(s.T(), usageBased, originalRunUsage)
 		require.NotNil(s.T(), originalRun.DeletedAt)
 	})
 }

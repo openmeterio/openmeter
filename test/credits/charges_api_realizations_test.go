@@ -16,6 +16,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/datetime"
@@ -212,8 +213,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedRealizationsWireShapeAcrossLi
 		s.Equal(billing.StandardInvoiceStatusDraftManualApprovalNeeded, invoice.Status)
 
 		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusActiveRealizationProcessing)
-		currentRun, err := charge.GetCurrentRealizationRun()
+		currentRunUsage, err := charge.GetCurrentRealizationRun()
 		s.NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), charge, currentRunUsage)
 		voidedRunID = currentRun.ID.ID
 
 		s.mustExtendCharge(ctx, cust.GetID(), usageBasedChargeID, firstExtendedTo)

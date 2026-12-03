@@ -22,6 +22,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/costbasis"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/payment"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
@@ -172,7 +173,7 @@ func (s *CustomCurrencyCreditsSuite) TestUsageBasedCreditOnlyAllocatesEligibleBu
 	s.Equal(usagebased.StatusFinal, usageCharge.Status)
 	s.Require().Len(usageCharge.Realizations, 1)
 
-	s.Equal(float64(12), usageCharge.Realizations[0].CreditsAllocated.Sum().InexactFloat64())
+	s.Equal(float64(12), usagebasedtestutils.StoredRuns(s.T(), usageCharge)[0].CreditsAllocated.Sum().InexactFloat64())
 
 	// then:
 	// - only matching and unrestricted TOKENS are consumed
@@ -554,7 +555,7 @@ func (s *CustomCurrencyCreditsSuite) TestUsageBasedCreditOnlyBackfillRespectsFea
 	s.Equal(usagebased.StatusFinal, usageCharge.Status)
 	s.Require().Len(usageCharge.Realizations, 1)
 
-	s.Equal(float64(10), usageCharge.Realizations[0].CreditsAllocated.Sum().InexactFloat64())
+	s.Equal(float64(10), usagebasedtestutils.StoredRuns(s.T(), usageCharge)[0].CreditsAllocated.Sum().InexactFloat64())
 
 	accounts := s.mustCustomerAccounts(customer.GetID())
 	openStatus := ledger.TransactionAuthorizationStatusOpen

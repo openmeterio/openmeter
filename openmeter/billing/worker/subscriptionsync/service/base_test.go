@@ -22,6 +22,7 @@ import (
 	chargepayment "github.com/openmeterio/openmeter/openmeter/billing/charges/models/payment"
 	chargestestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/testutils"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
 	"github.com/openmeterio/openmeter/openmeter/billing/worker/subscriptionsync"
 	"github.com/openmeterio/openmeter/openmeter/billing/worker/subscriptionsync/adapter"
@@ -727,7 +728,7 @@ func (s *SuiteBase) assertChargePaymentLedgerTransactions(ctx context.Context, c
 		usageBasedCharge, err := charge.AsUsageBasedCharge()
 		s.NoError(err)
 
-		for _, run := range usageBasedCharge.Realizations {
+		for _, run := range usagebasedtestutils.StoredRuns(s.T(), usageBasedCharge) {
 			s.assertPaymentLedgerTransactions(ctx, chargeID.Namespace, childID, run.Payment)
 		}
 	}
@@ -904,7 +905,8 @@ func (s *SuiteBase) chargeRealizations(ctx context.Context, charge charges.Charg
 		usageBasedCharge, err := charge.AsUsageBasedCharge()
 		s.NoError(err)
 
-		for _, run := range usageBasedCharge.Realizations {
+		for _, communicatedUsage := range usageBasedCharge.Realizations {
+			run := usagebasedtestutils.StoredRun(s.T(), usageBasedCharge, communicatedUsage)
 			if run.DeletedAt != nil {
 				continue
 			}
@@ -917,7 +919,7 @@ func (s *SuiteBase) chargeRealizations(ctx context.Context, charge charges.Charg
 				Namespace: chargeID.Namespace,
 				ID:        *run.InvoiceID,
 			}, *run.LineID)
-			realization.IsVoided = run.IsVoidedBillingHistory()
+			realization.IsVoided = communicatedUsage.IsVoidedBillingHistory()
 			realization.LedgerTransactionGroups = s.usageBasedRunLedgerTransactionGroups(run)
 
 			out = append(out, realization)
@@ -954,7 +956,7 @@ func (s *SuiteBase) chargeRealizations(ctx context.Context, charge charges.Charg
 	return out
 }
 
-func (s *SuiteBase) usageBasedRunLedgerTransactionGroups(run usagebased.RealizationRun) []actualChargeLedgerTransactionGroup {
+func (s *SuiteBase) usageBasedRunLedgerTransactionGroups(run usagebased.StoredRealizationRun) []actualChargeLedgerTransactionGroup {
 	s.T().Helper()
 
 	out := make([]actualChargeLedgerTransactionGroup, 0, len(run.CreditsAllocated)+1)

@@ -20,6 +20,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/creditrealization"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/payment"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
@@ -404,8 +405,9 @@ func (s *CustomCurrencyLedgerIntegrationTestSuite) finalizeUsageBasedCustomCurre
 	persisted := s.mustGetChargeByID(fixture.ChargeID)
 	charge, err := persisted.AsUsageBasedCharge()
 	s.Require().NoError(err)
-	run, err := charge.GetCurrentRealizationRun()
+	runUsage, err := charge.GetCurrentRealizationRun()
 	s.Require().NoError(err)
+	run := usagebasedtestutils.StoredRun(s.T(), charge, runUsage)
 	s.Require().NotNil(run.InvoiceUsage)
 	s.Require().NotNil(run.InvoiceUsage.LedgerTransaction)
 	s.Require().Len(run.FiatOverageCreditRealizations, 1)
@@ -466,8 +468,9 @@ func (s *CustomCurrencyLedgerIntegrationTestSuite) requireUsageBasedCustomCurren
 	s.Require().NoError(err)
 	s.Equal(usagebased.StatusActiveAwaitingPaymentSettlement, charge.Status)
 	s.Nil(charge.State.CurrentRealizationRunID)
-	run, err := charge.Realizations.GetByID(fixture.RunID)
+	runUsage, err := charge.Realizations.GetByID(fixture.RunID)
 	s.Require().NoError(err)
+	run := usagebasedtestutils.StoredRun(s.T(), charge, runUsage)
 	s.Require().NotNil(run.InvoiceUsage)
 	s.Require().NotNil(run.InvoiceUsage.LedgerTransaction)
 	s.Equal(fixture.GrossTransactionGroup, run.InvoiceUsage.LedgerTransaction.TransactionGroupID)
@@ -524,8 +527,9 @@ func (s *CustomCurrencyLedgerIntegrationTestSuite) requireUsageBasedCustomCurren
 	s.Require().NoError(err)
 	s.Equal(usagebased.StatusFinal, charge.Status)
 	s.Nil(charge.State.CurrentRealizationRunID)
-	run, err := charge.Realizations.GetByID(fixture.RunID)
+	runUsage, err := charge.Realizations.GetByID(fixture.RunID)
 	s.Require().NoError(err)
+	run := usagebasedtestutils.StoredRun(s.T(), charge, runUsage)
 	s.requireSettledCustomCurrencyPayment(requireSettledCustomCurrencyPaymentInput{
 		Namespace:      fixture.Namespace,
 		CustomerID:     fixture.CustomerID,

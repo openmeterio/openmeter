@@ -450,9 +450,9 @@ func (s *CustomerChargeCustomCurrencyListTestSuite) TestUsageBasedCustomCurrency
 	s.Require().Len(item.UsageBasedRealizations, 1)
 	entry := item.UsageBasedRealizations[0]
 	s.Require().NotNil(entry.Run)
-	s.True(entry.Run.DetailedLines.IsPresent())
-	s.Require().Len(entry.Run.DetailedLines.OrEmpty(), 1)
-	s.RequireTotals(billingtest.ExpectedTotals{Amount: 10, Total: 10}, entry.Run.DetailedLines.OrEmpty()[0].Totals)
+	s.True(entry.Run.GetBase().DetailedLines.IsPresent())
+	s.Require().Len(entry.Run.GetBase().DetailedLines.OrEmpty(), 1)
+	s.RequireTotals(billingtest.ExpectedTotals{Amount: 10, Total: 10}, entry.Run.GetBase().DetailedLines.OrEmpty()[0].Totals)
 
 	// ... while the booked invoice carries USD
 	s.Require().NotNil(entry.Invoice)

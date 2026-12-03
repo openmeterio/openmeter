@@ -21,6 +21,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/costbasis"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/payment"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
@@ -289,8 +290,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceCollectionPe
 		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusActiveRealizationWaitingForCollection)
 		s.Empty(charge.ValidationIssues)
 		s.Require().Len(charge.Realizations, 1)
-		currentRun, err := charge.GetCurrentRealizationRun()
+		currentRunUsage, err := charge.GetCurrentRealizationRun()
 		s.NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), charge, currentRunUsage)
 		s.Equal(invoices[0].ID, lo.FromPtr(currentRun.InvoiceID))
 		s.Equal(invoices[0].Lines.OrEmpty()[0].ID, lo.FromPtr(currentRun.LineID))
 		s.Empty(s.mustGatheringLinesForCharge(ns, cust.ID, usageBasedChargeID.ID, false))
@@ -394,8 +396,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceWaitingForCo
 		lineID = invoice.Lines.OrEmpty()[0].GetLineID()
 
 		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusActiveRealizationWaitingForCollection)
-		currentRun, err := charge.GetCurrentRealizationRun()
+		currentRunUsage, err := charge.GetCurrentRealizationRun()
 		s.NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), charge, currentRunUsage)
 		runID = currentRun.ID
 		s.Equal(lineID.ID, lo.FromPtr(currentRun.LineID))
 		s.Equal(invoice.ID, lo.FromPtr(currentRun.InvoiceID))
@@ -440,8 +443,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceWaitingForCo
 		s.Equal(billing.ErrInvoiceLineFeatureHasNoMeters.Code, persistedInvoice.ValidationIssues[0].Code)
 
 		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusActiveRealizationWaitingForCollection)
-		currentRun, err := charge.GetCurrentRealizationRun()
+		currentRunUsage, err := charge.GetCurrentRealizationRun()
 		s.NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), charge, currentRunUsage)
 		s.Equal(runID.ID, currentRun.ID.ID)
 		s.Equal(lineID.ID, lo.FromPtr(currentRun.LineID))
 		s.Equal(invoice.ID, lo.FromPtr(currentRun.InvoiceID))
@@ -469,8 +473,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceWaitingForCo
 		s.NotNil(invoice.QuantitySnapshotedAt)
 
 		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusActiveRealizationProcessing)
-		currentRun, err := charge.GetCurrentRealizationRun()
+		currentRunUsage, err := charge.GetCurrentRealizationRun()
 		s.NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), charge, currentRunUsage)
 		s.Equal(runID.ID, currentRun.ID.ID)
 		s.Equal(lineID.ID, lo.FromPtr(currentRun.LineID))
 		s.Equal(invoice.ID, lo.FromPtr(currentRun.InvoiceID))
@@ -840,8 +845,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceCollectionPe
 		s.Equal(billing.ComponentName("app.sandbox.invoiceCustomers.validate"), partialInvoice.ValidationIssues[0].Component)
 
 		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusActiveRealizationProcessing)
-		currentRun, err := charge.GetCurrentRealizationRun()
+		currentRunUsage, err := charge.GetCurrentRealizationRun()
 		s.NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), charge, currentRunUsage)
 		s.Equal(usagebased.RealizationRunTypePartialInvoice, currentRun.Type)
 		s.Equal(partialInvoice.ID, lo.FromPtr(currentRun.InvoiceID))
 	})
@@ -1012,8 +1018,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceDeletePatchD
 
 		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusActiveRealizationProcessing)
 		s.Len(charge.Realizations, 1)
-		currentRun, err := charge.GetCurrentRealizationRun()
+		currentRunUsage, err := charge.GetCurrentRealizationRun()
 		s.NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), charge, currentRunUsage)
 		runID = currentRun.ID
 		s.Equal(lineID.ID, lo.FromPtr(currentRun.LineID))
 		s.Equal(invoice.ID, lo.FromPtr(currentRun.InvoiceID))
@@ -1056,8 +1063,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceDeletePatchD
 			meta.ExpandRealizations,
 			meta.ExpandDeletedRealizations,
 		})
-		run, err := charge.Realizations.GetByID(runID.ID)
+		runUsage, err := charge.Realizations.GetByID(runID.ID)
 		s.NoError(err)
+		run := usagebasedtestutils.StoredRun(s.T(), charge, runUsage)
 		s.NotNil(run.DeletedAt)
 
 		s.RequireChargeStatus(usageBasedChargeID, usagebased.StatusDeleted)
@@ -1196,7 +1204,7 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceDeletePatchK
 
 		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusFinal)
 		s.Len(charge.Realizations, 1)
-		currentRun := charge.Realizations[0]
+		currentRun := usagebasedtestutils.StoredRuns(s.T(), charge)[0]
 		runID = currentRun.ID
 		s.Equal(lineID.ID, lo.FromPtr(currentRun.LineID))
 		s.Equal(invoice.ID, lo.FromPtr(currentRun.InvoiceID))
@@ -1248,8 +1256,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceDeletePatchK
 			meta.ExpandRealizations,
 			meta.ExpandDeletedRealizations,
 		})
-		run, err := charge.Realizations.GetByID(runID.ID)
+		runUsage, err := charge.Realizations.GetByID(runID.ID)
 		s.NoError(err)
+		run := usagebasedtestutils.StoredRun(s.T(), charge, runUsage)
 		s.Nil(run.DeletedAt)
 
 		s.RequireChargeStatus(usageBasedChargeID, usagebased.StatusDeleted)
@@ -4705,8 +4714,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceExtendPatchD
 		}, line.Totals)
 
 		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusActiveRealizationProcessing)
-		currentRun, err := charge.GetCurrentRealizationRun()
+		currentRunUsage, err := charge.GetCurrentRealizationRun()
 		s.NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), charge, currentRunUsage)
 		runID = currentRun.ID
 		s.Equal(usagebased.RealizationRunTypeFinalRealization, currentRun.Type)
 		s.Equal(lineID.ID, lo.FromPtr(currentRun.LineID))
@@ -4745,8 +4755,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceExtendPatchD
 			meta.ExpandRealizations,
 			meta.ExpandDeletedRealizations,
 		})
-		run, err := charge.Realizations.GetByID(runID.ID)
+		runUsage, err := charge.Realizations.GetByID(runID.ID)
 		s.NoError(err)
+		run := usagebasedtestutils.StoredRun(s.T(), charge, runUsage)
 		s.NotNil(run.DeletedAt)
 
 		s.RequireChargeStatus(usageBasedChargeID, usagebased.StatusActive)
@@ -4891,8 +4902,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceShrinkPatchD
 		}, line.Totals)
 
 		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusActiveRealizationProcessing)
-		currentRun, err := charge.GetCurrentRealizationRun()
+		currentRunUsage, err := charge.GetCurrentRealizationRun()
 		s.NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), charge, currentRunUsage)
 		runID = currentRun.ID
 		s.Equal(usagebased.RealizationRunTypeFinalRealization, currentRun.Type)
 		s.Equal(lineID.ID, lo.FromPtr(currentRun.LineID))
@@ -4932,8 +4944,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceShrinkPatchD
 			meta.ExpandRealizations,
 			meta.ExpandDeletedRealizations,
 		})
-		run, err := charge.Realizations.GetByID(runID.ID)
+		runUsage, err := charge.Realizations.GetByID(runID.ID)
 		s.NoError(err)
+		run := usagebasedtestutils.StoredRun(s.T(), charge, runUsage)
 		s.NotNil(run.DeletedAt)
 
 		s.RequireChargeStatus(usageBasedChargeID, usagebased.StatusActive)
@@ -5084,7 +5097,7 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceShrinkPatchA
 
 		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusFinal)
 		s.Len(charge.Realizations, 1)
-		currentRun := charge.Realizations[0]
+		currentRun := usagebasedtestutils.StoredRuns(s.T(), charge)[0]
 		runID = currentRun.ID
 		s.Equal(lineID.ID, lo.FromPtr(currentRun.LineID))
 		s.Equal(invoice.ID, lo.FromPtr(currentRun.InvoiceID))
@@ -5135,12 +5148,13 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceShrinkPatchA
 			meta.ExpandRealizations,
 			meta.ExpandDeletedRealizations,
 		})
-		run, err := charge.Realizations.GetByID(runID.ID)
+		runUsage, err := charge.Realizations.GetByID(runID.ID)
 		s.NoError(err)
+		run := usagebasedtestutils.StoredRun(s.T(), charge, runUsage)
 		s.Nil(run.DeletedAt)
 		s.Equal(usagebased.RealizationRunTypeInvalidDueToUnsupportedCreditNote, run.Type)
 		s.Equal(usagebased.RealizationRunTypeFinalRealization, run.InitialType)
-		s.True(run.IsVoidedBillingHistory())
+		s.True(runUsage.IsVoidedBillingHistory())
 
 		s.RequireChargeStatus(usageBasedChargeID, usagebased.StatusActive)
 
@@ -5187,8 +5201,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceShrinkPatchA
 		s.Equal(shrunkServicePeriodTo, replacementLine.Period.To)
 
 		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusActiveRealizationWaitingForCollection)
-		currentRun, err := charge.GetCurrentRealizationRun()
+		currentRunUsage, err := charge.GetCurrentRealizationRun()
 		s.NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), charge, currentRunUsage)
 		s.Equal(usagebased.RealizationRunTypeFinalRealization, currentRun.Type)
 		s.Equal(shrunkServicePeriodTo, currentRun.ServicePeriodTo)
 		s.Equal(replacementLineID.ID, lo.FromPtr(currentRun.LineID))
@@ -5215,8 +5230,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceShrinkPatchA
 		}, collectedInvoice.Lines.OrEmpty()[0].Totals)
 
 		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusActiveRealizationProcessing)
-		currentRun, err := charge.GetCurrentRealizationRun()
+		currentRunUsage, err := charge.GetCurrentRealizationRun()
 		s.NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), charge, currentRunUsage)
 		s.Equal(shrunkServicePeriodTo, currentRun.ServicePeriodTo)
 		s.Equal(alpacadecimal.NewFromInt(5), currentRun.MeteredQuantity)
 		s.Equal(alpacadecimal.NewFromInt(5), currentRun.CreditsAllocated.Sum())
@@ -5327,8 +5343,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceExtendPatchD
 		s.True(clock.Now().Before(invoice.DefaultCollectionAtForStandardInvoice()), "test must run inside the invoice collection interval")
 
 		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusActiveRealizationWaitingForCollection)
-		currentRun, err := charge.GetCurrentRealizationRun()
+		currentRunUsage, err := charge.GetCurrentRealizationRun()
 		s.NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), charge, currentRunUsage)
 		deletedRunID = currentRun.ID
 		s.Equal(usagebased.RealizationRunTypeFinalRealization, currentRun.Type)
 		s.Equal(lineID.ID, lo.FromPtr(currentRun.LineID))
@@ -5372,8 +5389,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceExtendPatchD
 			meta.ExpandRealizations,
 			meta.ExpandDeletedRealizations,
 		})
-		deletedRun, err := charge.Realizations.GetByID(deletedRunID.ID)
+		deletedRunUsage, err := charge.Realizations.GetByID(deletedRunID.ID)
 		s.NoError(err)
+		deletedRun := usagebasedtestutils.StoredRun(s.T(), charge, deletedRunUsage)
 		s.NotNil(deletedRun.DeletedAt)
 		s.Nil(charge.State.CurrentRealizationRunID)
 		s.Require().NotNil(charge.State.AdvanceAfter)
@@ -5410,8 +5428,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceExtendPatchD
 			meta.ExpandRealizations,
 			meta.ExpandDeletedRealizations,
 		})
-		currentRun, err := charge.GetCurrentRealizationRun()
+		currentRunUsage, err := charge.GetCurrentRealizationRun()
 		s.NoError(err)
+		currentRun := usagebasedtestutils.StoredRun(s.T(), charge, currentRunUsage)
 		s.Equal(usagebased.RealizationRunTypeFinalRealization, currentRun.Type)
 		s.Nil(currentRun.DeletedAt)
 		s.Equal(extendedServicePeriodTo, currentRun.ServicePeriodTo)
@@ -5433,12 +5452,13 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceExtendPatchD
 			meta.ExpandRealizations,
 			meta.ExpandDeletedRealizations,
 		})
-		currentRun, err = charge.GetCurrentRealizationRun()
+		currentRunUsage, err = charge.GetCurrentRealizationRun()
 		s.NoError(err)
+		currentRun = usagebasedtestutils.StoredRun(s.T(), charge, currentRunUsage)
 		s.Equal(alpacadecimal.NewFromInt(8), currentRun.MeteredQuantity)
 		s.Equal(alpacadecimal.NewFromInt(8), currentRun.CreditsAllocated.Sum())
 
-		nonDeletedFinalRuns := lo.Filter(charge.Realizations, func(run usagebased.RealizationRun, _ int) bool {
+		nonDeletedFinalRuns := lo.Filter(usagebasedtestutils.StoredRuns(s.T(), charge), func(run usagebased.StoredRealizationRun, _ int) bool {
 			return run.DeletedAt == nil && run.Type == usagebased.RealizationRunTypeFinalRealization
 		})
 		s.Len(nonDeletedFinalRuns, 1)
@@ -5563,7 +5583,7 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceExtendPatchA
 
 		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusFinal)
 		s.Len(charge.Realizations, 1)
-		run := charge.Realizations[0]
+		run := usagebasedtestutils.StoredRuns(s.T(), charge)[0]
 		runID = run.ID
 		s.Equal(usagebased.RealizationRunTypeFinalRealization, run.Type)
 		s.Equal(lineID.ID, lo.FromPtr(run.LineID))
@@ -5606,8 +5626,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceExtendPatchA
 			meta.ExpandRealizations,
 			meta.ExpandDeletedRealizations,
 		})
-		run, err := charge.Realizations.GetByID(runID.ID)
+		runUsage, err := charge.Realizations.GetByID(runID.ID)
 		s.NoError(err)
+		run := usagebasedtestutils.StoredRun(s.T(), charge, runUsage)
 		s.Nil(run.DeletedAt)
 		s.Equal(usagebased.RealizationRunTypePartialInvoice, run.Type)
 
@@ -5632,7 +5653,7 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceExtendPatchA
 		s.True(charge.State.AdvanceAfter.Equal(extendedServicePeriodTo), "advance after should match the extended service-period end")
 		s.True(charge.Intent.GetEffectiveServicePeriod().To.Equal(extendedServicePeriodTo), "service-period end should match the extension")
 		s.Len(charge.Realizations, 1)
-		s.Equal(usagebased.RealizationRunTypePartialInvoice, charge.Realizations[0].Type)
+		s.Equal(usagebased.RealizationRunTypePartialInvoice, usagebasedtestutils.StoredRuns(s.T(), charge)[0].Type)
 
 		s.AssertLedgerSnapshotUnchanged(ledgerSnapshotInput, immutableLedger)
 		s.AssertDecimalEqual(alpacadecimal.Zero, s.MustCustomerReceivableBalance(cust.GetID(), USD, mo.None[*alpacadecimal.Decimal](), ledger.TransactionAuthorizationStatusOpen), "aggregate open receivable should stay empty")
@@ -5802,7 +5823,7 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceShrinkExtend
 
 		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusFinal)
 		s.Len(charge.Realizations, 1)
-		firstRun := charge.Realizations[0]
+		firstRun := usagebasedtestutils.StoredRuns(s.T(), charge)[0]
 		firstRunID = firstRun.ID
 		s.Equal(usagebased.RealizationRunTypeFinalRealization, firstRun.Type)
 		s.Equal(firstShrinkTo, firstRun.ServicePeriodTo)
@@ -5830,9 +5851,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceShrinkExtend
 
 		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusActive)
 		s.Len(charge.Realizations, 1)
-		s.Equal(firstRunID.ID, charge.Realizations[0].ID.ID)
-		s.Nil(charge.Realizations[0].DeletedAt)
-		s.Equal(usagebased.RealizationRunTypePartialInvoice, charge.Realizations[0].Type)
+		s.Equal(firstRunID.ID, usagebasedtestutils.StoredRuns(s.T(), charge)[0].ID.ID)
+		s.Nil(usagebasedtestutils.StoredRuns(s.T(), charge)[0].DeletedAt)
+		s.Equal(usagebased.RealizationRunTypePartialInvoice, usagebasedtestutils.StoredRuns(s.T(), charge)[0].Type)
 		s.RequireAllRunsNonDeleted(charge.Realizations)
 
 		activeLine := s.mustSingleActiveGatheringLineForCharge(ns, cust.ID, usageBasedChargeID.ID)
@@ -5884,7 +5905,7 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceShrinkExtend
 
 		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusFinal)
 		s.Len(charge.Realizations, 2)
-		secondRun := lo.MaxBy(charge.Realizations, func(run usagebased.RealizationRun, latest usagebased.RealizationRun) bool {
+		secondRun := lo.MaxBy(usagebasedtestutils.StoredRuns(s.T(), charge), func(run usagebased.StoredRealizationRun, latest usagebased.StoredRealizationRun) bool {
 			return run.ServicePeriodTo.After(latest.ServicePeriodTo)
 		})
 		secondRunID = secondRun.ID
@@ -5921,17 +5942,19 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceShrinkExtend
 		s.Equal(secondShrinkTo, charge.Intent.GetEffectiveServicePeriod().To)
 		s.Len(charge.Realizations, 2)
 
-		firstRun, err := charge.Realizations.GetByID(firstRunID.ID)
+		firstRunUsage, err := charge.Realizations.GetByID(firstRunID.ID)
 		s.NoError(err)
+		firstRun := usagebasedtestutils.StoredRun(s.T(), charge, firstRunUsage)
 		s.Nil(firstRun.DeletedAt)
 		s.Equal(firstShrinkTo, firstRun.ServicePeriodTo)
 
-		secondRun, err := charge.Realizations.GetByID(secondRunID.ID)
+		secondRunUsage, err := charge.Realizations.GetByID(secondRunID.ID)
 		s.NoError(err)
+		secondRun := usagebasedtestutils.StoredRun(s.T(), charge, secondRunUsage)
 		s.Nil(secondRun.DeletedAt)
 		s.Equal(usagebased.RealizationRunTypeInvalidDueToUnsupportedCreditNote, secondRun.Type)
 		s.Equal(usagebased.RealizationRunTypeFinalRealization, secondRun.InitialType)
-		s.True(secondRun.IsVoidedBillingHistory())
+		s.True(secondRunUsage.IsVoidedBillingHistory())
 		s.Equal(extendedServicePeriodTo, secondRun.ServicePeriodTo)
 		s.RequireAllRunsNonDeleted(charge.Realizations)
 
@@ -6008,8 +6031,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceShrinkExtend
 
 		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusFinal)
 		s.Len(charge.Realizations, 3)
-		thirdRun, err := charge.Realizations.GetByLineID(thirdLineID.ID)
+		thirdRunUsage, err := charge.Realizations.GetByLineID(thirdLineID.ID)
 		s.NoError(err)
+		thirdRun := usagebasedtestutils.StoredRun(s.T(), charge, thirdRunUsage)
 		s.Equal(usagebased.RealizationRunTypeFinalRealization, thirdRun.Type)
 		s.Equal(secondShrinkTo, thirdRun.ServicePeriodTo)
 		s.Equal(thirdLineID.ID, lo.FromPtr(thirdRun.LineID))
@@ -6170,7 +6194,7 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedCreditThenInvoiceExtendPatchF
 		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusFinal)
 		s.Len(charge.Realizations, 1)
 
-		run := charge.Realizations[0]
+		run := usagebasedtestutils.StoredRuns(s.T(), charge)[0]
 		s.Equal(usagebased.RealizationRunTypeFinalRealization, run.Type)
 		s.Equal(extendedServicePeriodTo, run.ServicePeriodTo)
 		s.Equal(alpacadecimal.NewFromInt(8), run.CreditsAllocated.Sum())
@@ -6228,7 +6252,7 @@ func (s *CreditThenInvoiceTestSuite) RequireAllRunsNonDeleted(runs usagebased.Re
 	s.T().Helper()
 
 	for _, run := range runs {
-		s.Nil(run.DeletedAt, "run %s should not be deleted", run.ID.ID)
+		s.Nil(run.GetBase().DeletedAt, "run %s should not be deleted", run.GetBase().ID.ID)
 	}
 }
 
@@ -6414,8 +6438,9 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedIssuingSkipsDeletedChargeLine
 	s.False(invoice.HasCriticalValidationIssues())
 	s.RequireTotals(billingtest.ExpectedTotals{Amount: 10, Total: 10}, invoice.Totals)
 	retainedCharge := s.RequireUsageBasedChargeStatus(retainedChargeID, usagebased.StatusActiveAwaitingPaymentSettlement)
-	retainedRun, err := retainedCharge.Realizations.GetByLineID(retainedLine.ID)
+	retainedRunUsage, err := retainedCharge.Realizations.GetByLineID(retainedLine.ID)
 	require.NoError(t, err)
+	retainedRun := usagebasedtestutils.StoredRun(t, retainedCharge, retainedRunUsage)
 	require.True(t, retainedRun.Immutable)
 	require.Nil(t, retainedRun.DeletedAt)
 	require.Equal(t, invoice.ID, lo.FromPtr(retainedRun.InvoiceID))

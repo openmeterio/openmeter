@@ -12,6 +12,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/flatfee"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
 	currenciestestutils "github.com/openmeterio/openmeter/openmeter/currencies/testutils"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
@@ -55,10 +56,10 @@ func newFlatFeeCharge(t *testing.T, status flatfee.Status, servicePeriod timeuti
 // intent's service period is servicePeriod, mirroring the boilerplate
 // api_attach_test.go uses. resolveUsageBasedRealizations neither validates
 // nor reads any other field, so the rest is left at its zero value.
-func newUsageBasedCharge(t *testing.T, status usagebased.Status, servicePeriod timeutil.ClosedPeriod, runs usagebased.RealizationRuns, realtimeQuantity *alpacadecimal.Decimal) usagebased.Charge {
+func newUsageBasedCharge(t *testing.T, status usagebased.Status, servicePeriod timeutil.ClosedPeriod, runs []usagebased.StoredRealizationRun, realtimeQuantity *alpacadecimal.Decimal) usagebased.Charge {
 	t.Helper()
 
-	return usagebased.Charge{
+	charge := usagebased.Charge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{ID: "charge-1"},
 			Status:          status,
@@ -86,9 +87,11 @@ func newUsageBasedCharge(t *testing.T, status usagebased.Status, servicePeriod t
 				RatingEngine: usagebased.RatingEngineDelta,
 			},
 		},
-		Realizations: runs,
-		Expands:      usagebased.Expands{RealtimeQuantity: realtimeQuantity},
+		Expands: usagebased.Expands{RealtimeQuantity: realtimeQuantity},
 	}
+	usagebasedtestutils.SetStoredRuns(t, &charge, runs...)
+
+	return charge
 }
 
 // TestResolveFlatFeeRealizations ports the deleted flatfee.Realizations.Resolve
@@ -213,9 +216,9 @@ func TestResolveFlatFeeRealizations(t *testing.T) {
 	})
 }
 
-func newUsageBasedRealizationRun(id string, typ usagebased.RealizationRunType, servicePeriodTo time.Time, meteredQuantity int64) usagebased.RealizationRun {
-	return usagebased.RealizationRun{
-		RealizationRunBase: usagebased.RealizationRunBase{
+func newUsageBasedRealizationRun(id string, typ usagebased.RealizationRunType, servicePeriodTo time.Time, meteredQuantity int64) usagebased.StoredRealizationRun {
+	return usagebased.StoredRealizationRun{
+		RealizationRunRow: usagebased.RealizationRunRow{
 			ID: usagebased.RealizationRunID{
 				Namespace: "namespace",
 				ID:        id,
@@ -240,7 +243,7 @@ func newUsageBasedRealizationRun(id string, typ usagebased.RealizationRunType, s
 
 // chainAfter links run to prior through the persisted lineage that
 // resolveUsageBasedRealizations derives service periods and deltas from.
-func chainAfter(run usagebased.RealizationRun, prior usagebased.RealizationRun) usagebased.RealizationRun {
+func chainAfter(run usagebased.StoredRealizationRun, prior usagebased.StoredRealizationRun) usagebased.StoredRealizationRun {
 	run.PriorRunID = lo.ToPtr(prior.ID)
 	return run
 }
@@ -263,7 +266,7 @@ func TestResolveUsageBasedRealizations(t *testing.T) {
 
 	deletedAt := periodStart.Add(time.Hour)
 
-	newDeletedRun := func(id string, prior usagebased.RealizationRun, servicePeriodTo time.Time, meteredQuantity int64) usagebased.RealizationRun {
+	newDeletedRun := func(id string, prior usagebased.StoredRealizationRun, servicePeriodTo time.Time, meteredQuantity int64) usagebased.StoredRealizationRun {
 		run := chainAfter(newUsageBasedRealizationRun(id, usagebased.RealizationRunTypePartialInvoice, servicePeriodTo, meteredQuantity), prior)
 		run.DeletedAt = &deletedAt
 
@@ -274,7 +277,7 @@ func TestResolveUsageBasedRealizations(t *testing.T) {
 		// given two live runs supplied out of order plus a deleted one
 		run1 := newUsageBasedRealizationRun("run-1", usagebased.RealizationRunTypePartialInvoice, periodStart.Add(24*time.Hour), 10)
 		run2 := chainAfter(newUsageBasedRealizationRun("run-2", usagebased.RealizationRunTypePartialInvoice, periodStart.Add(48*time.Hour), 25), run1)
-		runs := usagebased.RealizationRuns{
+		runs := []usagebased.StoredRealizationRun{
 			run2,
 			newDeletedRun("deleted-run", run2, periodStart.Add(72*time.Hour), 40),
 			run1,
@@ -290,17 +293,17 @@ func TestResolveUsageBasedRealizations(t *testing.T) {
 		// covered by live runs is projected as outstanding
 		require.Len(t, resolved, 4)
 
-		require.Equal(t, "run-1", resolved[0].Run.ID.ID)
+		require.Equal(t, "run-1", resolved[0].Run.GetBase().ID.ID)
 		require.Equal(t, timeutil.ClosedPeriod{From: periodStart, To: periodStart.Add(24 * time.Hour)}, resolved[0].ServicePeriod)
 		require.Equal(t, float64(10), resolved[0].Quantity.InexactFloat64())
 		require.False(t, resolved[0].Voided)
 
-		require.Equal(t, "run-2", resolved[1].Run.ID.ID)
+		require.Equal(t, "run-2", resolved[1].Run.GetBase().ID.ID)
 		require.Equal(t, timeutil.ClosedPeriod{From: periodStart.Add(24 * time.Hour), To: periodStart.Add(48 * time.Hour)}, resolved[1].ServicePeriod)
 		require.Equal(t, float64(15), resolved[1].Quantity.InexactFloat64(), "quantity is the run's own consumption, not the cumulative one")
 		require.False(t, resolved[1].Voided)
 
-		require.Equal(t, "deleted-run", resolved[2].Run.ID.ID)
+		require.Equal(t, "deleted-run", resolved[2].Run.GetBase().ID.ID)
 		require.Equal(t, timeutil.ClosedPeriod{From: periodStart.Add(48 * time.Hour), To: periodStart.Add(72 * time.Hour)}, resolved[2].ServicePeriod)
 		require.Equal(t, float64(15), resolved[2].Quantity.InexactFloat64())
 		require.True(t, resolved[2].Voided)
@@ -323,14 +326,14 @@ func TestResolveUsageBasedRealizations(t *testing.T) {
 		late.CreatedAt = periodStart.Add(73 * time.Hour)
 		late.UpdatedAt = late.CreatedAt
 
-		charge := newUsageBasedCharge(t, usagebased.StatusActive, servicePeriod, usagebased.RealizationRuns{late, early}, nil)
+		charge := newUsageBasedCharge(t, usagebased.StatusActive, servicePeriod, []usagebased.StoredRealizationRun{late, early}, nil)
 
 		resolved, err := resolveUsageBasedRealizations(charge, map[string]billing.StandardInvoice{})
 		require.NoError(t, err)
 
 		require.Len(t, resolved, 3)
-		require.Equal(t, "run-early", resolved[0].Run.ID.ID)
-		require.Equal(t, "run-late", resolved[1].Run.ID.ID)
+		require.Equal(t, "run-early", resolved[0].Run.GetBase().ID.ID)
+		require.Equal(t, "run-late", resolved[1].Run.GetBase().ID.ID)
 
 		require.Nil(t, resolved[2].Run, "the outstanding projection is not a persisted run")
 		require.Equal(t, timeutil.ClosedPeriod{From: periodStart.Add(72 * time.Hour), To: servicePeriod.To}, resolved[2].ServicePeriod,
@@ -338,7 +341,7 @@ func TestResolveUsageBasedRealizations(t *testing.T) {
 	})
 
 	t.Run("no outstanding projection for final and deleted charges", func(t *testing.T) {
-		runs := usagebased.RealizationRuns{
+		runs := []usagebased.StoredRealizationRun{
 			newUsageBasedRealizationRun("run-1", usagebased.RealizationRunTypeFinalRealization, periodStart.Add(24*time.Hour), 10),
 		}
 
@@ -353,7 +356,7 @@ func TestResolveUsageBasedRealizations(t *testing.T) {
 	})
 
 	t.Run("no outstanding projection once live runs cover the service period", func(t *testing.T) {
-		runs := usagebased.RealizationRuns{
+		runs := []usagebased.StoredRealizationRun{
 			newUsageBasedRealizationRun("run-1", usagebased.RealizationRunTypeFinalRealization, servicePeriod.To, 10),
 		}
 		charge := newUsageBasedCharge(t, usagebased.StatusActive, servicePeriod, runs, nil)
@@ -367,7 +370,7 @@ func TestResolveUsageBasedRealizations(t *testing.T) {
 		// given a downward usage correction: run-2's cumulative snapshot is
 		// smaller than run-1's
 		run1 := newUsageBasedRealizationRun("run-1", usagebased.RealizationRunTypePartialInvoice, periodStart.Add(24*time.Hour), 10)
-		runs := usagebased.RealizationRuns{
+		runs := []usagebased.StoredRealizationRun{
 			run1,
 			chainAfter(newUsageBasedRealizationRun("run-2", usagebased.RealizationRunTypeFinalRealization, periodStart.Add(48*time.Hour), 5), run1),
 		}
@@ -386,7 +389,7 @@ func TestResolveUsageBasedRealizations(t *testing.T) {
 	t.Run("emits a voided run's negative delta signed", func(t *testing.T) {
 		// given a voided run whose quantity snapshot predates the live run's
 		run1 := newUsageBasedRealizationRun("run-1", usagebased.RealizationRunTypePartialInvoice, periodStart.Add(24*time.Hour), 10)
-		runs := usagebased.RealizationRuns{
+		runs := []usagebased.StoredRealizationRun{
 			run1,
 			newDeletedRun("deleted-run", run1, periodStart.Add(48*time.Hour), 4),
 		}
@@ -404,7 +407,7 @@ func TestResolveUsageBasedRealizations(t *testing.T) {
 		// given a booked run (cumulative 10), a voided run, and an outstanding
 		// tail, with a live cumulative read of 14
 		run1 := newUsageBasedRealizationRun("run-1", usagebased.RealizationRunTypePartialInvoice, periodStart.Add(24*time.Hour), 10)
-		runs := usagebased.RealizationRuns{
+		runs := []usagebased.StoredRealizationRun{
 			run1,
 			newDeletedRun("deleted-run", run1, periodStart.Add(48*time.Hour), 12),
 		}
@@ -426,7 +429,7 @@ func TestResolveUsageBasedRealizations(t *testing.T) {
 	})
 
 	t.Run("clamps to zero when booked history is ahead of the live read", func(t *testing.T) {
-		runs := usagebased.RealizationRuns{
+		runs := []usagebased.StoredRealizationRun{
 			newUsageBasedRealizationRun("run-1", usagebased.RealizationRunTypePartialInvoice, periodStart.Add(24*time.Hour), 10),
 		}
 		realtimeQuantity := alpacadecimal.NewFromInt(7)
@@ -440,7 +443,7 @@ func TestResolveUsageBasedRealizations(t *testing.T) {
 	})
 
 	t.Run("no-op without an outstanding projection", func(t *testing.T) {
-		runs := usagebased.RealizationRuns{
+		runs := []usagebased.StoredRealizationRun{
 			newUsageBasedRealizationRun("run-1", usagebased.RealizationRunTypeFinalRealization, servicePeriod.To, 10),
 		}
 		realtimeQuantity := alpacadecimal.NewFromInt(14)
@@ -458,7 +461,7 @@ func TestResolveUsageBasedRealizations(t *testing.T) {
 		// legitimate downward correction): the signed per-entry deltas are 10
 		// and -6, so the booked total telescopes to the last cumulative (4)
 		run1 := newUsageBasedRealizationRun("run-1", usagebased.RealizationRunTypePartialInvoice, periodStart.Add(24*time.Hour), 10)
-		runs := usagebased.RealizationRuns{
+		runs := []usagebased.StoredRealizationRun{
 			run1,
 			chainAfter(newUsageBasedRealizationRun("run-2", usagebased.RealizationRunTypeFinalRealization, periodStart.Add(48*time.Hour), 4), run1),
 		}

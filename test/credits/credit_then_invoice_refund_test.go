@@ -15,6 +15,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/flatfee"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagebasedtestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/testutils"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/pkg/clock"
@@ -137,8 +138,9 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundOnUsageCancellat
 			collectingCharge, err := s.MustGetChargeByID(charge.GetChargeID()).AsUsageBasedCharge()
 			s.Require().NoError(err)
 			s.Equal(usagebased.StatusActiveRealizationWaitingForCollection, collectingCharge.Status)
-			run, err := collectingCharge.GetCurrentRealizationRun()
+			runUsage, err := collectingCharge.GetCurrentRealizationRun()
 			s.Require().NoError(err)
+			run := usagebasedtestutils.StoredRun(s.T(), collectingCharge, runUsage)
 			s.Require().NotNil(run.LineID)
 			s.False(run.Immutable)
 			s.Nil(run.InvoiceUsage)
@@ -174,8 +176,9 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundOnUsageCancellat
 			s.Require().NoError(err)
 			chargeHistory, err := history.AsUsageBasedCharge()
 			s.Require().NoError(err)
-			canceledRun, err := chargeHistory.Realizations.GetByID(run.ID.ID)
+			canceledRunUsage, err := chargeHistory.Realizations.GetByID(run.ID.ID)
 			s.Require().NoError(err)
+			canceledRun := usagebasedtestutils.StoredRun(s.T(), chargeHistory, canceledRunUsage)
 			s.NotNil(canceledRun.DeletedAt, "a canceled provisional run must not remain eligible billing history")
 			s.requireAccountBalance(accounts.FBOAccount, route, float64(tc.grant), "canceling a mutable run restores its initial credit")
 			s.requireAccountBalance(accounts.AccruedAccount, route, 0, "canceled provisional usage has no remaining accrual")
@@ -345,8 +348,9 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundOnFlatFeeCancell
 			siblingCharge, err := s.MustGetChargeByID(siblingChargeID).AsUsageBasedCharge()
 			s.Require().NoError(err)
 			s.Equal(usagebased.StatusActiveRealizationWaitingForCollection, siblingCharge.Status)
-			siblingRun, err := siblingCharge.GetCurrentRealizationRun()
+			siblingRunUsage, err := siblingCharge.GetCurrentRealizationRun()
 			s.Require().NoError(err)
+			siblingRun := usagebasedtestutils.StoredRun(s.T(), siblingCharge, siblingRunUsage)
 			s.Require().NotNil(siblingRun.LineID)
 			siblingLine := standardInvoice.Lines.GetByID(*siblingRun.LineID)
 			s.Require().NotNil(siblingLine)
@@ -903,8 +907,9 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundOnInvoiceDeletio
 				s.Require().NoError(err)
 				s.Equal(usagebased.StatusActiveRealizationWaitingForCollection, collectingCharge.Status)
 				s.Require().Len(collectingCharge.Realizations, 1)
-				run, err := collectingCharge.GetCurrentRealizationRun()
+				runUsage, err := collectingCharge.GetCurrentRealizationRun()
 				s.Require().NoError(err)
+				run := usagebasedtestutils.StoredRun(s.T(), collectingCharge, runUsage)
 				s.Require().NotNil(run.LineID)
 				s.False(run.Immutable)
 				s.Nil(run.InvoiceUsage)
@@ -938,8 +943,9 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundOnInvoiceDeletio
 				s.Require().NoError(err)
 				s.Equal(usagebased.StatusDeleted, deletedCharge.Status)
 				s.Nil(deletedCharge.State.CurrentRealizationRunID)
-				canceledRun, err := deletedCharge.Realizations.GetByID(run.ID.ID)
+				canceledRunUsage, err := deletedCharge.Realizations.GetByID(run.ID.ID)
 				s.Require().NoError(err)
+				canceledRun := usagebasedtestutils.StoredRun(s.T(), deletedCharge, canceledRunUsage)
 				s.NotNil(canceledRun.DeletedAt, "a deleted mutable invoice run must be excluded from billing history")
 				s.requireAccountBalance(accounts.FBOAccount, route, float64(coverage.grant), "public invoice deletion restores paid credit")
 				s.requireAccountBalance(accounts.AccruedAccount, route, 0, "deleted mutable usage has no remaining accrual")
@@ -1080,12 +1086,13 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundAfterThreePaidPa
 	collectingCharge, err := s.MustGetChargeByID(charge.GetChargeID()).AsUsageBasedCharge()
 	s.Require().NoError(err)
 	s.Require().Len(collectingCharge.Realizations, 4)
-	currentRun, err := collectingCharge.GetCurrentRealizationRun()
+	currentRunUsage, err := collectingCharge.GetCurrentRealizationRun()
 	s.Require().NoError(err)
+	currentRun := usagebasedtestutils.StoredRun(s.T(), collectingCharge, currentRunUsage)
 	s.Require().NotNil(currentRun.LineID)
 	s.False(currentRun.Immutable)
 	s.Equal(float64(5), currentRun.CreditsAllocated.Sum().InexactFloat64())
-	for _, run := range collectingCharge.Realizations {
+	for _, run := range usagebasedtestutils.StoredRuns(s.T(), collectingCharge) {
 		if run.ID.ID != currentRun.ID.ID {
 			s.True(run.Immutable, "the first three runs are issued history")
 			s.Require().NotNil(run.Payment)
@@ -1224,21 +1231,23 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundAfterThreePaidPa
 		s.Require().NoError(err)
 		s.Equal(thirdCheckpoint, shrunkCharge.Intent.GetEffectiveServicePeriod().To)
 		s.Nil(shrunkCharge.State.CurrentRealizationRunID)
-		canceledRun, err := shrunkCharge.Realizations.GetByID(currentRun.ID.ID)
+		canceledRunUsage, err := shrunkCharge.Realizations.GetByID(currentRun.ID.ID)
 		s.Require().NoError(err)
+		canceledRun := usagebasedtestutils.StoredRun(s.T(), shrunkCharge, canceledRunUsage)
 		s.NotNil(canceledRun.DeletedAt, "the fourth mutable run must be voided after shrink")
 		s.Len(shrunkCharge.Realizations.WithoutVoidedBillingHistory(), 3)
 		s.requireAccountBalance(accounts.FBOAccount, route, 10, "shrinking away the fourth run restores its five paid TOKENS")
 		s.requireAccountBalance(accounts.AccruedAccount, route, accruedBefore.Sub(alpacadecimal.NewFromInt(5)).InexactFloat64(), "only the fourth run's accrual is reversed")
 
 		// The earlier invoices remain paid, with the same immutable money and ledger references.
-		for _, priorRun := range collectingCharge.Realizations {
+		for _, priorRun := range usagebasedtestutils.StoredRuns(s.T(), collectingCharge) {
 			if priorRun.ID.ID == currentRun.ID.ID {
 				continue
 			}
 
-			preservedRun, err := shrunkCharge.Realizations.GetByID(priorRun.ID.ID)
+			preservedRunUsage, err := shrunkCharge.Realizations.GetByID(priorRun.ID.ID)
 			s.Require().NoError(err)
+			preservedRun := usagebasedtestutils.StoredRun(s.T(), shrunkCharge, preservedRunUsage)
 			s.True(preservedRun.Immutable)
 			s.Nil(preservedRun.DeletedAt)
 			s.Equal(priorRun.Totals, preservedRun.Totals)

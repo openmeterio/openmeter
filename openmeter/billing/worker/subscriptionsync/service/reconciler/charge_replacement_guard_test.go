@@ -121,8 +121,8 @@ func TestChargeReplacementGuard(t *testing.T) {
 		invoiceID := "paid-invoice"
 		chargeService := &chargeReplacementGuardChargesServiceStub{byID: map[string]charges.Charge{
 			"usage-based-charge": charges.NewCharge(chargesusagebased.Charge{Realizations: chargesusagebased.RealizationRuns{
-				{RealizationRunBase: chargesusagebased.RealizationRunBase{}},
-				{RealizationRunBase: chargesusagebased.RealizationRunBase{InvoiceID: &invoiceID}},
+				chargesusagebased.NewRealizationRun(chargesusagebased.CreditThenInvoiceCommunicatedUsage{}),
+				chargesusagebased.NewRealizationRun(chargesusagebased.CreditThenInvoiceCommunicatedUsage{InvoiceID: &invoiceID}),
 			}}),
 		}}
 		billingService := &chargeReplacementGuardBillingServiceStub{byID: map[string]billing.StandardInvoice{
