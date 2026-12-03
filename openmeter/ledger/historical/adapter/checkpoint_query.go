@@ -28,7 +28,6 @@ func (q accountBookingCoverageQuery) SQL() (string, []any) {
 		filter(query)
 	}
 
-	query.AppendSelect(sql.Count("*"))
 	query.AppendSelectExpr(sql.ExprFunc(func(b *sql.Builder) {
 		b.WriteString("MIN(").Ident(bookedAt).WriteString(") FILTER (WHERE ").Join(sql.GT(bookedAt, q.input.AsOf)).WriteByte(')')
 	}))

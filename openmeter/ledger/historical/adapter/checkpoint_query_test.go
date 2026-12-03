@@ -20,7 +20,7 @@ func TestAccountBookingCoverageQuery(t *testing.T) {
 	}}).SQL()
 
 	expected := `
-SELECT COUNT(*), MIN("tx"."booked_at") FILTER (WHERE "tx"."booked_at" > $1),
+SELECT MIN("tx"."booked_at") FILTER (WHERE "tx"."booked_at" > $1),
        COUNT(*) FILTER (WHERE "tx"."booked_at" <= $2),
        COUNT(*) FILTER (WHERE "tx"."booked_at" <= $3)
 FROM "ledger_entries"
