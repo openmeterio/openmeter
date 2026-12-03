@@ -52,6 +52,12 @@ the shared fields, and a credits-only realization run is always a
 - **Run ID.** A realization run keeps the `RealizationRunID` type, so
   `CorrectsRunID` on detailed lines and `CurrentRealizationRunID` on the
   charge state stay valid as they are.
+- **`StoredAtLT` and `MeteredQuantity`** exist only on recognized revenue. The
+  invoice line's collection-period end, its metered quantity, and the API
+  realization quantity reach them through the run. Charge validation
+  therefore requires every realization run to include exactly one recognized
+  revenue record, present on the charge, with the same `ServicePeriodTo`.
+  "Exactly one" loosens once a run includes several records.
 - **Fiat overage credits** sit on the credit-then-invoice realization run,
   next to `FiatOverageCreditAllocationCompleted`. They are allocated once at
   invoice finalization against the gross fiat amount.
@@ -68,11 +74,6 @@ the shared fields, and a credits-only realization run is always a
 - **`DetailedLinesIncludeCreditAllocations`** exists only on the realization
   run. Delta rating strips credits from already-booked lines, which will be
   the recognized revenue lines. Does the flag move, or exist on both?
-- **`StoredAtLT` and `MeteredQuantity`** exist only on recognized revenue. The
-  invoice line's collection-period end, its metered quantity, and the API
-  realization quantity read them from the run today. The pair link makes them
-  reachable, but nothing enforces yet that every realization run has a
-  recognized revenue record ending at the same `ServicePeriodTo`.
 - **`InvoiceUsage`** sits on recognized revenue, but it is booked once per
   invoice line at issuance and checked against the line total. Does it stay
   there in step one?

@@ -163,15 +163,56 @@ func (c ChargeV2) Validate() error {
 
 	settlementMode := c.Intent.GetSettlementMode()
 
-	for idx, run := range c.Realizations {
-		if run.SettlementMode() != settlementMode {
-			errs = append(errs, fmt.Errorf("realizations[%d]: settlement mode %s does not match the charge's %s", idx, run.SettlementMode(), settlementMode))
-		}
-	}
+	revenuesByID := make(map[RecognizedRevenueID]RecognizedRevenueBase, len(c.RevenueRecognitions))
 
 	for idx, revenue := range c.RevenueRecognitions {
 		if revenue.SettlementMode() != settlementMode {
 			errs = append(errs, fmt.Errorf("revenue recognitions[%d]: settlement mode %s does not match the charge's %s", idx, revenue.SettlementMode(), settlementMode))
+		}
+
+		base, err := revenue.GetBase()
+		if err != nil {
+			errs = append(errs, fmt.Errorf("revenue recognitions[%d]: %w", idx, err))
+
+			continue
+		}
+
+		revenuesByID[base.ID] = base
+	}
+
+	for idx, run := range c.Realizations {
+		if run.SettlementMode() != settlementMode {
+			errs = append(errs, fmt.Errorf("realizations[%d]: settlement mode %s does not match the charge's %s", idx, run.SettlementMode(), settlementMode))
+		}
+
+		base, err := run.GetBase()
+		if err != nil {
+			errs = append(errs, fmt.Errorf("realizations[%d]: %w", idx, err))
+
+			continue
+		}
+
+		// The invoice line, the API and re-rating read StoredAtLT and
+		// MeteredQuantity through the run's recognized revenue record, so a run
+		// without one must not pass. Exactly one holds while a stored run maps to
+		// a single record.
+		if len(base.IncludesRecognizedRevenueFrom) != 1 {
+			errs = append(errs, fmt.Errorf("realizations[%d]: must include exactly one recognized revenue record, got %d", idx, len(base.IncludesRecognizedRevenueFrom)))
+
+			continue
+		}
+
+		revenueID := base.IncludesRecognizedRevenueFrom[0]
+
+		revenue, found := revenuesByID[revenueID]
+		if !found {
+			errs = append(errs, fmt.Errorf("realizations[%d]: recognized revenue %s is missing from the charge's revenue recognitions", idx, revenueID.ID))
+
+			continue
+		}
+
+		if !revenue.ServicePeriodTo.Equal(base.ServicePeriodTo) {
+			errs = append(errs, fmt.Errorf("realizations[%d]: service period to %s does not match recognized revenue %s ending at %s", idx, base.ServicePeriodTo, revenueID.ID, revenue.ServicePeriodTo))
 		}
 	}
 
