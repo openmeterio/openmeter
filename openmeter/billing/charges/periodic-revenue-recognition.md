@@ -140,7 +140,22 @@ Records:
   `Impact` now fails when a run has no recognized revenue.
 - **The custom-currency overage handler input carries the recognized
   revenue**, because the correction reverses its invoiced usage. The other
-  ledger handler inputs still carry only the communicated usage.
+  ledger handler inputs still carry only the communicated usage, so a handler
+  that needs credits or quantities has to look them up through the charge.
+
+Paths that are stricter or looser than before, and that no test exercises:
+
+- **Run service inputs validate both records.** A credit-only run that is not
+  a `final_realization` is now rejected there. No production path creates one.
+- **Applying a stored row adds the run when the charge does not hold it.** The
+  old code returned an error in that case. It only differs if the adapter
+  returns a row with an unexpected ID.
+- **Cancelling a run removes its recognized revenue from the loaded charge**
+  together with the run.
+- **Resolving a run's records can fail** where reading a field off the legacy
+  run could not, with new error messages.
+- **An existing smell was kept.** After a failed `MarkInvoiceIssued`, the
+  `InvoiceIssued` error still prints an empty run ID.
 
 Tests:
 
@@ -151,6 +166,15 @@ Tests:
 - **One fixture changed its settlement mode.** The adapter's immutable-flag
   test used a credit-only charge. Only a credit-then-invoice run can be
   immutable now, so that test creates a credit-then-invoice charge.
+- **Fixtures without a charge were given a settlement mode.** Bare runs in the
+  domain tests, the API conversion test, and the run service tests are split
+  as credit-then-invoice, the only mode that can hold their line, invoice, or
+  payment data. The reconciler guard test builds its runs directly as
+  credit-then-invoice communicated usages, without recognized revenue, because
+  the guard never reads it.
+- **Some fixtures now put the run on the charge.** The metered-quantity tests
+  and the custom-currency line mapper tests used to pass a run the charge did
+  not hold. Looking up recognized revenue needs the charge to hold it.
 - **One fixture gained run IDs.** The customer balance test for voided history
   built runs without IDs. Each run now has its own ID, so it joins its own
   recognized revenue record. Amounts and the expected result are unchanged.
