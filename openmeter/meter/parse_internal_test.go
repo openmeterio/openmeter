@@ -19,6 +19,7 @@ func TestRewriteBracketMembers(t *testing.T) {
 		{path: `$."a['b']"`, want: `$."a['b']"`},
 		// The library would strip the leading dot and read another key.
 		{path: `$['.transaction-count']`, want: `$['.transaction-count']`},
+		{path: `$['length()']`, want: `$."length()"`},
 		{path: `$.items[*].price`, want: `$.items[*].price`},
 		{path: `$.items[?(@.name == "x")]`, want: `$.items[?(@.name == "x")]`},
 	}

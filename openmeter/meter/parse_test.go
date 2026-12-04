@@ -87,6 +87,13 @@ func TestParseEvent(t *testing.T) {
 	meterSumLeadingDot.ValueProperty = lo.ToPtr(`$['.transaction-count']`)
 	meterSumLeadingDot.GroupBy = map[string]string{}
 
+	// Names that look like function calls must still be read as literal keys.
+	meterCountFunctionLikeGroupBy := meterCount
+	meterCountFunctionLikeGroupBy.Key = "m6"
+	meterCountFunctionLikeGroupBy.GroupBy = map[string]string{
+		"region": `$['length()']`,
+	}
+
 	tests := []struct {
 		description string
 		meter       meter.Meter
@@ -145,6 +152,15 @@ func TestParseEvent(t *testing.T) {
 			err:         meter.ErrInvalidEvent{},
 			errString:   `invalid event: missing value property: "$['.transaction-count']"`,
 			groupBy:     map[string]string{},
+		},
+		{
+			description: "should read bracket names that look like function calls as literal keys",
+			meter:       meterCountFunctionLikeGroupBy,
+			data:        []byte(`{"length()": "eu", "other": "x"}`),
+			value:       lo.ToPtr(1.0),
+			groupBy: map[string]string{
+				"region": "eu",
+			},
 		},
 		{
 			description: "should parse count as value one",
