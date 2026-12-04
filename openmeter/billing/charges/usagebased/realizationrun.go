@@ -314,6 +314,272 @@ type RealizationRun struct {
 	DetailedLines mo.Option[DetailedLines] `json:"detailedLines,omitzero"`
 }
 
+// RealizationRunV2Base holds the fields every realization run has: what the
+// charge reported to the customer up to a service period end.
+type RealizationRunV2Base struct {
+	ID RealizationRunID
+	models.ManagedModel
+	FeatureID string `json:"featureId"`
+
+	Type        RealizationRunType `json:"type"`
+	InitialType RealizationRunType `json:"initialType"`
+
+	// ServicePeriodTo is the end of the service period for the realization run.
+	ServicePeriodTo time.Time `json:"servicePeriodTo"`
+	// PriorRunID identifies the preceding non-voided realization run. It is nil
+	// for the first effective run.
+	PriorRunID *RealizationRunID `json:"priorRunId,omitempty"`
+
+	IncludesRecognizedRevenueFrom []RecognizedRevenueID
+
+	// Totals includes credit allocations and excludes taxes.
+	Totals totals.DeltaTotals `json:"totals"`
+
+	// DetailedLines excludes taxes. Credit-then-invoice runs include credit
+	// allocations, while credits-only runs retain their gross rated details.
+	DetailedLines mo.Option[DetailedLines] `json:"detailedLines,omitzero"`
+}
+
+func (r RealizationRunV2Base) Validate() error {
+	var errs []error
+
+	if err := r.ID.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("namespaced id: %w", err))
+	}
+
+	if err := r.ManagedModel.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("managed model: %w", err))
+	}
+
+	if r.FeatureID == "" {
+		errs = append(errs, fmt.Errorf("feature id must be set"))
+	}
+
+	if err := r.Type.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("type: %w", err))
+	}
+
+	if err := r.InitialType.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("initial type: %w", err))
+	}
+
+	if r.InitialType == RealizationRunTypeInvalidDueToUnsupportedCreditNote {
+		errs = append(errs, fmt.Errorf("initial type cannot be %s", RealizationRunTypeInvalidDueToUnsupportedCreditNote))
+	}
+
+	if r.ServicePeriodTo.IsZero() {
+		errs = append(errs, fmt.Errorf("service period to must be set"))
+	}
+
+	if r.PriorRunID != nil {
+		if err := r.PriorRunID.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("prior realization run id: %w", err))
+		}
+
+		if r.PriorRunID.Namespace != r.ID.Namespace {
+			errs = append(errs, fmt.Errorf("prior realization run namespace must match realization run namespace"))
+		}
+
+		if *r.PriorRunID == r.ID {
+			errs = append(errs, fmt.Errorf("prior realization run id cannot reference the realization run itself"))
+		}
+	}
+
+	for idx, recognizedRevenueID := range r.IncludesRecognizedRevenueFrom {
+		if err := recognizedRevenueID.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("includes recognized revenue from[%d]: %w", idx, err))
+		}
+
+		if recognizedRevenueID.Namespace != r.ID.Namespace {
+			errs = append(errs, fmt.Errorf("includes recognized revenue from[%d]: namespace must match realization run namespace", idx))
+		}
+	}
+
+	if err := r.Totals.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("totals: %w", err))
+	}
+
+	if r.DetailedLines.IsPresent() {
+		if err := r.DetailedLines.OrEmpty().Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("detailed lines: %w", err))
+		}
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+// IsVoidedBillingHistory reports whether this realization run must be
+// ignored as billing history: it was either deleted, or kept for audit after
+// an unsupported credit note.
+func (r RealizationRunV2Base) IsVoidedBillingHistory() bool {
+	return r.Type.IsVoidedBillingHistory() || r.DeletedAt != nil
+}
+
+// CreditThenInvoiceRealizationRun is the realization run of a credit-then-invoice
+// charge. It always belongs to an invoice line.
+type CreditThenInvoiceRealizationRun struct {
+	RealizationRunV2Base
+
+	LineID    string `json:"lineId"`
+	InvoiceID string `json:"invoiceId"`
+
+	Payment                       *payment.Invoiced              `json:"payment"`
+	FiatOverageCreditRealizations creditrealization.Realizations `json:"fiatOverageCreditRealizations"`
+
+	NoFiatTransactionRequired bool `json:"noFiatTransactionRequired"`
+	// Immutable means the backing invoice crossed the external issuance boundary.
+	Immutable bool `json:"immutable"`
+	// FiatOverageCreditAllocationCompleted distinguishes a successful
+	// zero-allocation result from pending allocation.
+	FiatOverageCreditAllocationCompleted bool `json:"fiatOverageCreditAllocationCompleted"`
+	// DetailedLinesIncludeCreditAllocations describes if credit allocation is applied to the detailed lines.
+	// It is true for all runs (even when 0 credits were allocated), except
+	// legacy runs, as previously we didn't store credit allocations on detailed lines.
+	DetailedLinesIncludeCreditAllocations bool `json:"detailedLinesIncludeCreditAllocations"`
+}
+
+func (r CreditThenInvoiceRealizationRun) Validate() error {
+	var errs []error
+
+	if err := r.RealizationRunV2Base.Validate(); err != nil {
+		errs = append(errs, err)
+	}
+
+	if r.LineID == "" {
+		errs = append(errs, fmt.Errorf("line id must be set"))
+	}
+
+	if r.InvoiceID == "" {
+		errs = append(errs, fmt.Errorf("invoice id must be set"))
+	}
+
+	if r.Payment != nil {
+		if err := r.Payment.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("payment: %w", err))
+		}
+	}
+
+	if err := r.FiatOverageCreditRealizations.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("fiat overage credit realizations: %w", err))
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+// CreditsOnlyRealizationRun is the realization run of a credit-only
+// charge. There is no invoice, so it carries no line, payment, or issuance
+// state.
+type CreditsOnlyRealizationRun struct {
+	RealizationRunV2Base
+}
+
+func (r CreditsOnlyRealizationRun) Validate() error {
+	var errs []error
+
+	if err := r.RealizationRunV2Base.Validate(); err != nil {
+		errs = append(errs, err)
+	}
+
+	if r.Type != RealizationRunTypeFinalRealization {
+		errs = append(errs, fmt.Errorf("type must be %s for a credits only realization run", RealizationRunTypeFinalRealization))
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+// validateRecognizedRevenueLinks checks the pairing between realization runs
+// and the charge's recognized revenue records: every run includes exactly one
+// record, no record is included by two runs, and the run's service period
+// contains the record's period.
+//
+// The invoice line, the API and re-rating read StoredAtLT and MeteredQuantity
+// through that record, so a run without one must not pass.
+//
+// Neither record stores its period start. It is the end of the record's
+// predecessor, or servicePeriodFrom for the first one, so a predecessor that
+// is missing from the charge is an error.
+func validateRecognizedRevenueLinks(servicePeriodFrom time.Time, runs []RealizationRunV2Base, revenues []RecognizedRevenueBase) error {
+	var errs []error
+
+	servicePeriodFrom = meta.NormalizeTimestamp(servicePeriodFrom)
+
+	runsByID := lo.KeyBy(runs, func(run RealizationRunV2Base) RealizationRunID {
+		return run.ID
+	})
+
+	revenuesByID := lo.KeyBy(revenues, func(revenue RecognizedRevenueBase) RecognizedRevenueID {
+		return revenue.ID
+	})
+
+	includingRunIdxByRevenueID := make(map[RecognizedRevenueID]int, len(runs))
+
+	for idx, run := range runs {
+		// TODO temporary check for the first version should be removed
+		// if the run's period can have multiple revenue recognition records
+		if len(run.IncludesRecognizedRevenueFrom) != 1 {
+			errs = append(errs, fmt.Errorf("realizations[%d]: must include exactly one recognized revenue record, got %d", idx, len(run.IncludesRecognizedRevenueFrom)))
+
+			continue
+		}
+
+		revenueID := run.IncludesRecognizedRevenueFrom[0]
+
+		if includingRunIdx, found := includingRunIdxByRevenueID[revenueID]; found {
+			errs = append(errs, fmt.Errorf("realizations[%d]: recognized revenue %s is already included by realizations[%d]", idx, revenueID.ID, includingRunIdx))
+
+			continue
+		}
+
+		includingRunIdxByRevenueID[revenueID] = idx
+
+		revenue, found := revenuesByID[revenueID]
+		if !found {
+			errs = append(errs, fmt.Errorf("realizations[%d]: recognized revenue %s is missing from the charge's revenue recognitions", idx, revenueID.ID))
+
+			continue
+		}
+
+		runFrom := servicePeriodFrom
+		if run.PriorRunID != nil {
+			priorRun, found := runsByID[*run.PriorRunID]
+			if !found {
+				errs = append(errs, fmt.Errorf("realizations[%d]: prior realization run %s is missing from the charge's realizations", idx, run.PriorRunID.ID))
+
+				continue
+			}
+
+			runFrom = meta.NormalizeTimestamp(priorRun.ServicePeriodTo)
+		}
+
+		revenueFrom := servicePeriodFrom
+		if revenue.PriorRecognizedRevenueID != nil {
+			priorRevenue, found := revenuesByID[*revenue.PriorRecognizedRevenueID]
+			if !found {
+				errs = append(errs, fmt.Errorf("realizations[%d]: prior recognized revenue %s of recognized revenue %s is missing from the charge's revenue recognitions", idx, revenue.PriorRecognizedRevenueID.ID, revenueID.ID))
+
+				continue
+			}
+
+			revenueFrom = meta.NormalizeTimestamp(priorRevenue.ServicePeriodTo)
+		}
+
+		runTo := meta.NormalizeTimestamp(run.ServicePeriodTo)
+		revenueTo := meta.NormalizeTimestamp(revenue.ServicePeriodTo)
+
+		if revenueFrom.Before(runFrom) || revenueTo.After(runTo) {
+			errs = append(errs, fmt.Errorf(
+				"realizations[%d]: service period [%s, %s] does not contain the period [%s, %s] of recognized revenue %s",
+				idx,
+				runFrom.Format(time.RFC3339), runTo.Format(time.RFC3339),
+				revenueFrom.Format(time.RFC3339), revenueTo.Format(time.RFC3339),
+				revenueID.ID,
+			))
+		}
+	}
+
+	return errors.Join(errs...)
+}
+
 func (r RealizationRun) Validate() error {
 	var errs []error
 

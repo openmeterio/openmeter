@@ -1,0 +1,142 @@
+# Periodic Revenue Recognition: charge restructure
+
+Design notes and open questions. The [charges README](README.md) remains the
+source for current behavior.
+
+## Goal
+
+Split what a usage-based realization run does today into two records:
+
+- **Realization run** (`RealizationRunV2Base`): what was sent to the customer on
+  an invoice, with its line, payment, and invoice lifecycle state.
+- **Recognized revenue** (`RecognizedRevenueBase`): what was rated and booked for a
+  period, relative to the previous recognized revenue record.
+
+Agreed rules for the full restructure:
+
+- Every invoicing event creates a recognized revenue record.
+- The invoice total equals the total of the recognized revenue records in its
+  period. A mismatch is an error. Delta rating produces the records.
+- The invoice stores references to every recognized revenue record of its
+  service period.
+- A recognized revenue record is relative to the previous one.
+
+## Step one
+
+Move `Charge` to the `ChargeV2` shape without losing data or behavior. Nothing
+else changes yet, so `RevenueRecognitions` can temporarily mean something
+narrower than the rules above.
+
+Every legacy run splits into one realization run and one recognized revenue
+record with the same `ServicePeriodTo`. The run keeps the legacy run's ID. The
+points below must be settled for that split to be lossless.
+
+`ChargeV2` is a union tagged by the charge's settlement mode, which never
+changes during a charge's life. `CreditThenInvoiceCharge` and
+`CreditsOnlyCharge` hold records of their own mode only, so a charge cannot
+mix modes. The credit-then-invoice records hold the invoice line, payment,
+issuance state, fiat overage credits, and invoiced usage. The credits-only
+records hold only the shared fields, and a credits-only realization run is
+always a `final_realization`.
+
+Code that does not depend on the mode calls `AsGenericCharge()` on the union
+and reads the `GenericCharge` interface, the same way invoices offer
+`AsGenericInvoice()`. Both typed charges implement it, and `AsCharge()` turns
+either back into a `ChargeV2`. Its `GetRealizationsBase` and
+`GetRevenueRecognitionsBase` return only the shared fields of the records.
+There is no union on the record level: code that needs the invoice line,
+payment, or invoiced usage takes the typed charge.
+
+### Decided for step one
+
+- **Source of truth.** The realization run owns the totals and detailed
+  lines. Its total must equal the sum of the totals of the recognized revenue
+  records it includes. Recognized revenue records are snapshots inside a
+  realization period, detailed enough to rebuild the run's total or detailed
+  lines.
+- **Pair link.** A realization run lists the recognized revenue records it
+  includes. A recognized revenue record optionally stores the realization run
+  it belongs to.
+- **Current run.** The charge state tracks only the current realization run,
+  which leads to its recognized revenue records.
+- **Run ID.** A realization run keeps the `RealizationRunID` type, so
+  `CorrectsRunID` on detailed lines and `CurrentRealizationRunID` on the
+  charge state stay valid as they are.
+- **`StoredAtLT` and `MeteredQuantity`** exist only on recognized revenue. The
+  invoice line's collection-period end, its metered quantity, and the API
+  realization quantity reach them through the run. Charge validation
+  therefore requires every realization run to include exactly one recognized
+  revenue record, present on the charge and included by no other run. The
+  run's service period must contain the record's period, bounds included. A
+  period starts at the end of the record's predecessor, or at the charge's
+  service period start. "Exactly one" loosens once a run includes several
+  records.
+- **Fiat overage credits** sit on the credit-then-invoice realization run,
+  next to `FiatOverageCreditAllocationCompleted`. They are allocated once at
+  invoice finalization against the gross fiat amount.
+- **Settlement mode.** The charge carries the mode, not its records. Charge
+  validation rejects an intent whose settlement mode differs from the
+  charge's variant.
+
+### Open for step one
+
+- **Voided history.** A legacy run is ignored by rating and by the customer
+  balance when it is deleted or marked `invalid_due_to_unsupported_credit_note`.
+  Recognized revenue has no such state, so a voided run's record would still
+  count in the "already billed" set and the credit sums. This stays open until
+  credit notes are supported. The planned fix is a state on recognized revenue.
+- **`DetailedLinesIncludeCreditAllocations`** exists only on the realization
+  run. Delta rating strips credits from already-booked lines, which will be
+  the recognized revenue lines. Does the flag move, or exist on both?
+- **`InvoiceUsage`** sits on recognized revenue, but it is booked once per
+  invoice line at issuance and checked against the line total. Does it stay
+  there in step one?
+- **Mutable window.** A run is created at invoice creation and re-rated in
+  place at collection completion. In step one, is the recognized revenue
+  record updated in place together with its realization run?
+- **Cancel paths.** Line deletion, shrink, extending a mutable final run, and
+  credit-only override changes correct the credits and soft-delete the run. In
+  step one, is the recognized revenue record soft-deleted with it?
+- **Line and invoice IDs** are required on a credit-then-invoice realization
+  run, but the run columns are nullable and set to null when the invoice or
+  line row is deleted. Can a stored run have lost them? If so, they become
+  nullable again.
+- **Customer balance** sums `CreditsAllocated` over non-voided runs. It has to
+  read recognized revenue records instead.
+
+### Open for the full restructure
+
+- **When is a record created, and can it change?** Options: a new delta record
+  at each snapshot (append-only), one record that stays mutable until the
+  invoice is issued, or one record created only at collection completion.
+- **Cancelling a realization run.** Options for the records it included:
+  book a reversal record, soft-delete them with it, or keep them for the next
+  realization run to include. A shrink needs a reversal for usage past the
+  new end in every case.
+- **Negative deltas.** Late corrections and volume-tier repricing make a
+  record negative. `totals.DeltaTotals` and `ErrChargeTotalIsNegative` reject a
+  negative total today, and a credit correction can only point at an allocation
+  in the same run.
+- **Who allocates credits?** Earlier notes said a recognition run allocates
+  nothing and only stores point-in-time data. Recognized revenue carries
+  `CreditsAllocated` and `InvoiceUsage`.
+- **The equality rule.** The totals must match (see step one). Is the
+  realization run total built from its recognized revenue records, or rated
+  on its own and compared? Rating on its own fails whenever a late event lands
+  between the two snapshots.
+- **Currency of the equality rule.** A custom-currency invoice line is in fiat
+  while recognized revenue is in the charge currency. Fiat conversion rounds
+  per run and keeps no cross-run remainder, so converting per record drifts
+  from one invoice-level conversion.
+- **Ledger overlap.** If a recognized revenue record accrues usage in the
+  ledger, invoice issuance must not accrue the same amount again.
+- **Merged detailed lines.** Delta rating keeps `ChildUniqueReferenceID`
+  unique within one rating only. An invoice line built from several records
+  needs them collapsed or suffixed.
+- **Period-preserving rating** reads prior runs' detailed lines and re-queries
+  their periods. Its behavior on the new chain is undefined.
+- **Discounts and maximum spend** force period-end invoicing today because
+  discount reconciliation between runs is unsupported. The same limit applies
+  between recognized revenue records.
+- **Trigger for credit-only charges.** With no invoicing event, something else
+  has to create their records.
