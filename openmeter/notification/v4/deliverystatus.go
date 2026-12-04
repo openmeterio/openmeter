@@ -43,6 +43,7 @@ type EventDeliveryStatus struct {
 	DispatchGeneration int
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
+	NextAttempt        *time.Time
 	Attempts           []EventDeliveryAttempt
 	ProviderData       map[string]string
 	Annotations        models.Annotations

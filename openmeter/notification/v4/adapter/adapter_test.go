@@ -220,6 +220,16 @@ func TestAdapter(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, v4.EventDeliveryStatusStatePending, status.State)
 			require.Equal(t, 1, status.DispatchGeneration)
+			require.Nil(t, status.NextAttempt)
+
+			listed, err := adapter.ListEventDeliveryStatuses(t.Context(), v4.ListEventDeliveryStatusesInput{
+				ListInput: v4.ListInput{Namespace: namespace},
+				EventID:   &filter.FilterULID{FilterString: filter.FilterString{Eq: new(legacyEvent.ID)}},
+				ChannelID: &filter.FilterULID{FilterString: filter.FilterString{Eq: new(legacyChannel.ID)}},
+			})
+			require.NoError(t, err)
+			require.Len(t, listed.Items, 1)
+			require.Nil(t, listed.Items[0].NextAttempt)
 
 			t.Run("LegacyAttemptsAndScheduling", func(t *testing.T) {
 				// When V1 records an attempt, V4 must preserve its response and normalize only the attempt state.
@@ -250,6 +260,17 @@ func TestAdapter(t *testing.T) {
 				require.Equal(t, before.UpdatedAt.UTC(), actual.UpdatedAt)
 				require.Equal(t, v4.EventDeliveryStatusStateSending, actual.State)
 				require.Equal(t, data, actual.ProviderData)
+				require.Equal(t, &nextAt, actual.NextAttempt)
+
+				listed, err := adapter.ListEventDeliveryStatuses(t.Context(), v4.ListEventDeliveryStatusesInput{
+					ListInput: v4.ListInput{Namespace: namespace},
+					EventID:   &filter.FilterULID{FilterString: filter.FilterString{Eq: new(legacyEvent.ID)}},
+					ChannelID: &filter.FilterULID{FilterString: filter.FilterString{Eq: new(legacyChannel.ID)}},
+				})
+				require.NoError(t, err)
+				require.Len(t, listed.Items, 1)
+				require.Equal(t, &nextAt, listed.Items[0].NextAttempt)
+
 				require.Len(t, actual.Attempts, 1)
 				require.Equal(t, v4.EventDeliveryStatusStateFailed, actual.Attempts[0].State)
 				require.Equal(t, at, actual.Attempts[0].Timestamp)
@@ -277,6 +298,7 @@ func TestAdapter(t *testing.T) {
 				})
 				require.NoError(t, err)
 				require.Equal(t, actual.Attempts[0].ProviderData, updated.Attempts[0].ProviderData)
+				require.Equal(t, &nextAt, updated.NextAttempt)
 				require.JSONEq(t, string(actual.Attempts[0].Response), string(updated.Attempts[0].Response))
 
 				compatible, err := legacy.GetEventDeliveryStatus(t.Context(), notification.GetEventDeliveryStatusInput{NamespacedID: status.NamespacedID})
@@ -2382,6 +2404,54 @@ func TestFromDBNotificationEvent(t *testing.T) {
 }
 
 func TestFromDBNotificationEventDeliveryStatus(t *testing.T) {
+	t.Run("NextAttempt", func(t *testing.T) {
+		at := time.Date(2026, time.December, 4, 10, 0, 0, 123456000, time.FixedZone("test", 3600))
+
+		tests := []struct {
+			name   string
+			stored *time.Time
+			want   *time.Time
+		}{
+			{
+				name: "unset",
+			},
+			{
+				name:   "UTC timestamp",
+				stored: new(at.UTC()),
+				want:   new(at.UTC()),
+			},
+			{
+				name:   "non-UTC timestamp",
+				stored: &at,
+				want:   new(at.UTC()),
+			},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				// Given a stored schedule, when mapped, then its instant is preserved in an independent UTC value.
+				entity := &entdb.NotificationEventDeliveryStatus{
+					State: "pending", DispatchGeneration: 1, NextAttemptAt: tt.stored,
+				}
+
+				actual, err := notificationadapter.FromDBNotificationEventDeliveryStatus(entity)
+				require.NoError(t, err)
+				require.Equal(t, tt.want, actual.NextAttempt)
+
+				if tt.stored == nil {
+					return
+				}
+
+				require.Equal(t, time.UTC, actual.NextAttempt.Location())
+
+				before := *entity.NextAttemptAt
+				*actual.NextAttempt = actual.NextAttempt.Add(time.Hour)
+
+				require.Equal(t, before, *entity.NextAttemptAt)
+			})
+		}
+	})
+
 	// Given malformed persisted fields, when mapped, then structural errors are reported.
 	cases := map[string]struct {
 		entity  *entdb.NotificationEventDeliveryStatus

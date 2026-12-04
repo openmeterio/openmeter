@@ -296,11 +296,17 @@ func FromDBNotificationEventDeliveryStatus(entity *entdb.NotificationEventDelive
 		attempts = append(attempts, mapped)
 	}
 
+	var nextAttempt *time.Time
+	if entity.NextAttemptAt != nil {
+		nextAttempt = new(entity.NextAttemptAt.UTC())
+	}
+
 	return &v4.EventDeliveryStatus{
 		NamespacedID: models.NamespacedID{Namespace: entity.Namespace, ID: entity.ID},
 		EventID:      entity.EventID, ChannelID: entity.ChannelID, State: state, Reason: entity.Reason,
 		DispatchGeneration: entity.DispatchGeneration,
 		CreatedAt:          entity.CreatedAt.UTC(), UpdatedAt: entity.UpdatedAt.UTC(),
-		Attempts: attempts, ProviderData: maps.Clone(entity.ProviderData), Annotations: maps.Clone(entity.Annotations),
+		NextAttempt: nextAttempt,
+		Attempts:    attempts, ProviderData: maps.Clone(entity.ProviderData), Annotations: maps.Clone(entity.Annotations),
 	}, nil
 }

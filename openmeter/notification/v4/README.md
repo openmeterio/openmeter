@@ -392,7 +392,8 @@ Delivery statuses use the shared `notification_event_delivery_status` table.
 Creation validates Event and Channel namespace ownership and maintains the legacy
 Event–delivery join in the same transaction. The shared unique destination index
 rejects duplicates created by either adapter. Partial updates preserve
-`dispatch_queued_at` and `next_attempt_at`; lifecycle scheduling remains separate.
+`dispatch_queued_at` and `next_attempt_at`. Reads expose `next_attempt_at` as the
+optional `NextAttempt` timestamp in UTC; lifecycle scheduling remains separate.
 
 The adapter uses the shared attempt envelope (`state`, `timestamp`, `response`,
 `provider_data`). V4 states are lowercase internally; attempt writes retain the
