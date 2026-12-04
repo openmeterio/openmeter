@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 
 	"github.com/oliveagle/jsonpath"
@@ -111,7 +112,7 @@ func ParseEvent(meter Meter, data []byte) (*ParsedEvent, error) {
 	// Get value from event data by value property
 	var rawValue interface{}
 
-	rawValue, err = jsonpath.JsonPathLookup(event, *meter.ValueProperty)
+	rawValue, err = lookupJSONPath(event, *meter.ValueProperty)
 	if err != nil {
 		return parsedEvent, NewErrInvalidEvent(fmt.Errorf("missing value property: %q", *meter.ValueProperty))
 	}
@@ -184,7 +185,7 @@ func parseGroupBy(meter Meter, data interface{}) map[string]string {
 	for groupByKey, groupByPath := range meter.GroupBy {
 		var groupByValue string
 
-		rawGroupBy, err := jsonpath.JsonPathLookup(data, groupByPath)
+		rawGroupBy, err := lookupJSONPath(data, groupByPath)
 		if err != nil {
 			groupByValue = ""
 		} else {
@@ -195,4 +196,24 @@ func parseGroupBy(meter Meter, data interface{}) map[string]string {
 	}
 
 	return groupBy
+}
+
+// Matches a bracketed, quoted member name such as ['transaction-count'] or
+// ["transaction-count"]. Names containing quotes, brackets or backslashes are
+// left alone because the quoted dot form below can't express them.
+var bracketMemberRegExp = regexp.MustCompile(`\[\s*(?:'([^'"\[\]\\]+)'|"([^'"\[\]\\]+)")\s*\]`)
+
+// lookupJSONPath reads a meter JSONPath from event data the same way ClickHouse
+// does when it aggregates usage. ClickHouse accepts bracket notation like
+// $['transaction-count'], but the jsonpath library treats anything in brackets
+// as an array index. Without this rewrite the events page flags valid events as
+// missing their value property even though the meter counts them.
+func lookupJSONPath(data interface{}, path string) (interface{}, error) {
+	path = bracketMemberRegExp.ReplaceAllStringFunc(path, func(m string) string {
+		groups := bracketMemberRegExp.FindStringSubmatch(m)
+
+		return `."` + groups[1] + groups[2] + `"`
+	})
+
+	return jsonpath.JsonPathLookup(data, path)
 }
