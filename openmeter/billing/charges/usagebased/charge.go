@@ -386,44 +386,6 @@ func (c CreditsOnlyCharge) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-// validateRecognizedRevenueLinks checks that every realization run includes
-// exactly one of the charge's recognized revenue records, ending at the run's
-// service period end.
-//
-// The invoice line, the API and re-rating read StoredAtLT and MeteredQuantity
-// through that record, so a run without one must not pass. Exactly one holds
-// while a stored run maps to a single record.
-func validateRecognizedRevenueLinks(runs []RealizationRunV2Base, revenues []RecognizedRevenueBase) error {
-	var errs []error
-
-	revenuesByID := lo.KeyBy(revenues, func(revenue RecognizedRevenueBase) RecognizedRevenueID {
-		return revenue.ID
-	})
-
-	for idx, run := range runs {
-		if len(run.IncludesRecognizedRevenueFrom) != 1 {
-			errs = append(errs, fmt.Errorf("realizations[%d]: must include exactly one recognized revenue record, got %d", idx, len(run.IncludesRecognizedRevenueFrom)))
-
-			continue
-		}
-
-		revenueID := run.IncludesRecognizedRevenueFrom[0]
-
-		revenue, found := revenuesByID[revenueID]
-		if !found {
-			errs = append(errs, fmt.Errorf("realizations[%d]: recognized revenue %s is missing from the charge's revenue recognitions", idx, revenueID.ID))
-
-			continue
-		}
-
-		if !revenue.ServicePeriodTo.Equal(run.ServicePeriodTo) {
-			errs = append(errs, fmt.Errorf("realizations[%d]: service period to %s does not match recognized revenue %s ending at %s", idx, run.ServicePeriodTo, revenueID.ID, revenue.ServicePeriodTo))
-		}
-	}
-
-	return errors.Join(errs...)
-}
-
 type Charges []Charge
 
 func (c Charge) GetStatus() Status {
