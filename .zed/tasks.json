@@ -4,7 +4,7 @@
     "tags": ["go-package-test"],
     "cwd": "$ZED_DIRNAME",
     "command": "go",
-    "args": ["test", "-tags=dynamic", "."],
+    "args": ["test", "-tags=dynamic", "-count=1", "."],
     "env": {
       "TZ": "UTC",
       "POSTGRES_HOST": "127.0.0.1",
@@ -13,38 +13,12 @@
   },
   {
     "label": "Test $ZED_SYMBOL",
-    "tags": ["go-test", "go-example"],
+    "tags": ["go-test"],
     "cwd": "$ZED_DIRNAME",
     "command": "go",
-    "args": ["test", "-tags=dynamic", "-v", "-run", "\"$GO_TEST_FILTER\"", "."],
+    "args": ["test", "-tags=dynamic", "-count=1", "-v", "-run", "\"$GO_TEST_FILTER\"", "."],
     "env": {
       "GO_TEST_FILTER": "^${ZED_SYMBOL}$",
-      "TZ": "UTC",
-      "POSTGRES_HOST": "127.0.0.1",
-      "OPENMETER_ADDRESS": "http://127.0.0.1:38888"
-    }
-  },
-  {
-    "label": "Test $ZED_SYMBOL/$ZED_CUSTOM_GO_SUBTEST_NAME",
-    "tags": ["go-subtest"],
-    "cwd": "$ZED_DIRNAME",
-    "command": "go",
-    "args": ["test", "-tags=dynamic", "-v", "-run", "\"$GO_TEST_FILTER\"", "."],
-    "env": {
-      "GO_TEST_FILTER": "^${ZED_SYMBOL}$/^${ZED_CUSTOM_GO_SUBTEST_NAME}$",
-      "TZ": "UTC",
-      "POSTGRES_HOST": "127.0.0.1",
-      "OPENMETER_ADDRESS": "http://127.0.0.1:38888"
-    }
-  },
-  {
-    "label": "Test $ZED_SYMBOL/$ZED_CUSTOM_GO_TABLE_TEST_CASE_NAME",
-    "tags": ["go-table-test-case", "go-table-test-case-without-explicit-variable"],
-    "cwd": "$ZED_DIRNAME",
-    "command": "go",
-    "args": ["test", "-tags=dynamic", "-v", "-run", "\"$GO_TEST_FILTER\"", "."],
-    "env": {
-      "GO_TEST_FILTER": "^${ZED_SYMBOL}$/^${ZED_CUSTOM_GO_TABLE_TEST_CASE_NAME}$",
       "TZ": "UTC",
       "POSTGRES_HOST": "127.0.0.1",
       "OPENMETER_ADDRESS": "http://127.0.0.1:38888"
