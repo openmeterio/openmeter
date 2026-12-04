@@ -1425,16 +1425,16 @@ func TestProvider(t *testing.T) {
 						attemptIDs[attemptID] = struct{}{}
 
 						var response struct {
-							StatusCode        int    `json:"status_code"`
-							Body              string `json:"body"`
-							DurationMs        int64  `json:"duration_ms"`
-							URL               string `json:"url"`
-							ResponseTruncated bool   `json:"response_truncated"`
+							StatusCode        int           `json:"status_code"`
+							Body              string        `json:"body"`
+							Duration          time.Duration `json:"duration"`
+							URL               string        `json:"url"`
+							ResponseTruncated bool          `json:"response_truncated"`
 						}
 
 						require.NoError(t, json.Unmarshal(attempt.Response, &response))
 						require.Equal(t, channelURL, response.URL)
-						require.GreaterOrEqual(t, response.DurationMs, int64(0))
+						require.GreaterOrEqual(t, response.Duration, time.Duration(0))
 						require.False(t, response.ResponseTruncated)
 
 						if attempt.State == v4.EventDeliveryStatusStateSuccess {

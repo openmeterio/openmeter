@@ -122,7 +122,9 @@ do not discard other observations. Failed attempts with a scheduled next attempt
 remain `sending`; canceled attempts map to `failed`. Message and attempt IDs are
 returned in their respective ProviderData objects. Attempt response JSON is
 limited to 64 KiB; oversized bodies are omitted with `response_truncated` inside
-the response object.
+the response object. Svix durations are converted from milliseconds to
+`time.Duration` and serialized as nanoseconds under `duration`, matching the V1
+storage format. Notification persists this provider-owned JSON without converting it.
 
 Event operation and destination errors wrap their causes with resource context.
 Callers use `errors.As` to inspect `ProviderError` classification and `errors.Is`
