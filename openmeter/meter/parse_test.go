@@ -70,6 +70,30 @@ func TestParseEvent(t *testing.T) {
 		ValueProperty: lo.ToPtr("$.trace_id"),
 	}
 
+	// Bracket notation is valid ClickHouse JSONPath, so the meter counts these
+	// events and the parser must accept them too.
+	meterSumBracket := meterSum
+	meterSumBracket.Key = "m4"
+	meterSumBracket.ValueProperty = lo.ToPtr(`$['transaction-count']`)
+	meterSumBracket.GroupBy = map[string]string{
+		"region": `$["billing-info"]['region-code']`,
+		"plan":   `$.account["plan.tier"]`,
+	}
+
+	// The library drops a leading dot from member names, so this path must not
+	// be rewritten into a lookup of the plain "transaction-count" key.
+	meterSumLeadingDot := meterSum
+	meterSumLeadingDot.Key = "m5"
+	meterSumLeadingDot.ValueProperty = lo.ToPtr(`$['.transaction-count']`)
+	meterSumLeadingDot.GroupBy = map[string]string{}
+
+	// Names that look like function calls must still be read as literal keys.
+	meterCountFunctionLikeGroupBy := meterCount
+	meterCountFunctionLikeGroupBy.Key = "m6"
+	meterCountFunctionLikeGroupBy.GroupBy = map[string]string{
+		"region": `$['length()']`,
+	}
+
 	tests := []struct {
 		description string
 		meter       meter.Meter
@@ -98,6 +122,44 @@ func TestParseEvent(t *testing.T) {
 			groupBy: map[string]string{
 				"method": "GET",
 				"path":   "/api/v1",
+			},
+		},
+		{
+			description: "should parse value and group by properties in bracket notation",
+			meter:       meterSumBracket,
+			data:        []byte(`{"transaction-count": "1", "billing-info": {"region-code": "eu"}, "account": {"plan.tier": "pro"}}`),
+			value:       lo.ToPtr(1.0),
+			groupBy: map[string]string{
+				"region": "eu",
+				"plan":   "pro",
+			},
+		},
+		{
+			description: "should return error with bracket notation value property not found",
+			meter:       meterSumBracket,
+			data:        []byte(`{"transaction_count": "1"}`),
+			err:         meter.ErrInvalidEvent{},
+			errString:   `invalid event: missing value property: "$['transaction-count']"`,
+			groupBy: map[string]string{
+				"region": "",
+				"plan":   "",
+			},
+		},
+		{
+			description: "should not read a different key for bracket names with a leading dot",
+			meter:       meterSumLeadingDot,
+			data:        []byte(`{".transaction-count": 1, "transaction-count": 99}`),
+			err:         meter.ErrInvalidEvent{},
+			errString:   `invalid event: missing value property: "$['.transaction-count']"`,
+			groupBy:     map[string]string{},
+		},
+		{
+			description: "should read bracket names that look like function calls as literal keys",
+			meter:       meterCountFunctionLikeGroupBy,
+			data:        []byte(`{"length()": "eu", "other": "x"}`),
+			value:       lo.ToPtr(1.0),
+			groupBy: map[string]string{
+				"region": "eu",
 			},
 		},
 		{
