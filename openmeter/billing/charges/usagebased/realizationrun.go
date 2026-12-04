@@ -314,12 +314,6 @@ type RealizationRun struct {
 	DetailedLines mo.Option[DetailedLines] `json:"detailedLines,omitzero"`
 }
 
-type RecognizedRevenueID models.NamespacedID
-
-func (i RecognizedRevenueID) Validate() error {
-	return models.NamespacedID(i).Validate()
-}
-
 // RealizationRunV2Base holds the fields every realization run has: what the
 // charge reported to the customer up to a service period end.
 type RealizationRunV2Base struct {
@@ -493,129 +487,44 @@ func (r CreditsOnlyRealizationRun) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-// RecognizedRevenueBase holds the fields every recognized revenue record has:
-// what was rated and booked up to a service period end.
-type RecognizedRevenueBase struct {
-	ID RecognizedRevenueID
-	models.ManagedModel
-	FeatureID string `json:"featureId"`
-
-	CreditsAllocated creditrealization.Realizations `json:"creditsAllocated"`
-
-	// DetailedLines excludes taxes. Credit-then-invoice runs include credit
-	// allocations, while credits-only runs retain their gross rated details.
-	DetailedLines mo.Option[DetailedLines] `json:"detailedLines,omitzero"`
-	Totals        totals.DeltaTotals       `json:"totals"` // maybe ommit (as delta rating needs the detailed liens)
-
-	ServicePeriodTo          time.Time `json:"servicePeriodTo"`
-	PriorRecognizedRevenueID *RecognizedRevenueID
-	// RealizationRunID is the realization run that includes this record.
-	// It is nil while no realization run has reported the record yet.
-	RealizationRunID *RealizationRunID
-
-	StoredAtLT time.Time `json:"storedAtLT"`
-	// MeteredQuantity is the metered quantity for time IN [intent.servicePeriod.from, servicePeriodTo) capped by stored_at < StoredAtLT.
-	// Warning: this raw value can be negative. Rating clamps negative cumulative
-	// quantities to zero before deriving billable usage.
-	MeteredQuantity alpacadecimal.Decimal `json:"meteredQuantity"`
-}
-
-func (r RecognizedRevenueBase) Validate() error {
+// validateRecognizedRevenueLinks checks that every realization run includes
+// exactly one of the charge's recognized revenue records, ending at the run's
+// service period end.
+//
+// The invoice line, the API and re-rating read StoredAtLT and MeteredQuantity
+// through that record, so a run without one must not pass. Exactly one holds
+// while a stored run maps to a single record.
+func validateRecognizedRevenueLinks(runs []RealizationRunV2Base, revenues []RecognizedRevenueBase) error {
 	var errs []error
 
-	if err := r.ID.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("namespaced id: %w", err))
-	}
+	revenuesByID := lo.KeyBy(revenues, func(revenue RecognizedRevenueBase) RecognizedRevenueID {
+		return revenue.ID
+	})
 
-	if err := r.ManagedModel.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("managed model: %w", err))
-	}
+	for idx, run := range runs {
+		// TODO temporary check for the first version should be removed
+		// if the run's period can have multiple revenue recognition records
+		if len(run.IncludesRecognizedRevenueFrom) != 1 {
+			errs = append(errs, fmt.Errorf("realizations[%d]: must include exactly one recognized revenue record, got %d", idx, len(run.IncludesRecognizedRevenueFrom)))
 
-	if r.FeatureID == "" {
-		errs = append(errs, fmt.Errorf("feature id must be set"))
-	}
+			continue
+		}
 
-	if err := r.CreditsAllocated.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("credits allocated: %w", err))
-	}
+		revenueID := run.IncludesRecognizedRevenueFrom[0]
 
-	if r.DetailedLines.IsPresent() {
-		if err := r.DetailedLines.OrEmpty().Validate(); err != nil {
-			errs = append(errs, fmt.Errorf("detailed lines: %w", err))
+		revenue, found := revenuesByID[revenueID]
+		if !found {
+			errs = append(errs, fmt.Errorf("realizations[%d]: recognized revenue %s is missing from the charge's revenue recognitions", idx, revenueID.ID))
+
+			continue
+		}
+
+		if !revenue.ServicePeriodTo.Equal(run.ServicePeriodTo) {
+			errs = append(errs, fmt.Errorf("realizations[%d]: service period to %s does not match recognized revenue %s ending at %s", idx, run.ServicePeriodTo, revenueID.ID, revenue.ServicePeriodTo))
 		}
 	}
 
-	if err := r.Totals.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("totals: %w", err))
-	}
-
-	if r.ServicePeriodTo.IsZero() {
-		errs = append(errs, fmt.Errorf("service period to must be set"))
-	}
-
-	if r.PriorRecognizedRevenueID != nil {
-		if err := r.PriorRecognizedRevenueID.Validate(); err != nil {
-			errs = append(errs, fmt.Errorf("prior recognized revenue id: %w", err))
-		}
-
-		if r.PriorRecognizedRevenueID.Namespace != r.ID.Namespace {
-			errs = append(errs, fmt.Errorf("prior recognized revenue namespace must match recognized revenue namespace"))
-		}
-
-		if *r.PriorRecognizedRevenueID == r.ID {
-			errs = append(errs, fmt.Errorf("prior recognized revenue id cannot reference the recognized revenue itself"))
-		}
-	}
-
-	if r.RealizationRunID != nil {
-		if err := r.RealizationRunID.Validate(); err != nil {
-			errs = append(errs, fmt.Errorf("realization run id: %w", err))
-		}
-
-		if r.RealizationRunID.Namespace != r.ID.Namespace {
-			errs = append(errs, fmt.Errorf("realization run namespace must match recognized revenue namespace"))
-		}
-	}
-
-	if r.StoredAtLT.IsZero() {
-		errs = append(errs, fmt.Errorf("stored at lt must be set"))
-	}
-
-	return models.NewNillableGenericValidationError(errors.Join(errs...))
-}
-
-// CreditThenInvoiceRecognizedRevenue is the recognized revenue of a credit-then-invoice
-// charge.
-type CreditThenInvoiceRecognizedRevenue struct {
-	RecognizedRevenueBase
-
-	InvoiceUsage *invoicedusage.AccruedUsage `json:"invoicedUsage"`
-}
-
-func (r CreditThenInvoiceRecognizedRevenue) Validate() error {
-	var errs []error
-
-	if err := r.RecognizedRevenueBase.Validate(); err != nil {
-		errs = append(errs, err)
-	}
-
-	if r.InvoiceUsage != nil {
-		if err := r.InvoiceUsage.Validate(); err != nil {
-			errs = append(errs, fmt.Errorf("invoice usage: %w", err))
-		}
-	}
-
-	return models.NewNillableGenericValidationError(errors.Join(errs...))
-}
-
-// CreditsOnlyRecognizedRevenue is the recognized revenue of a credit-only
-// charge. Credits cover the whole rated amount, so nothing is accrued in fiat.
-type CreditsOnlyRecognizedRevenue struct {
-	RecognizedRevenueBase
-}
-
-func (r CreditsOnlyRecognizedRevenue) Validate() error {
-	return r.RecognizedRevenueBase.Validate()
+	return errors.Join(errs...)
 }
 
 func (r RealizationRun) Validate() error {
