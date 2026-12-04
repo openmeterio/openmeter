@@ -133,26 +133,6 @@ func (_u *BillingInvoiceLineUpdate) ClearDescription() *BillingInvoiceLineUpdate
 	return _u
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (_u *BillingInvoiceLineUpdate) SetTaxConfig(v billing.StoredLineTaxConfig) *BillingInvoiceLineUpdate {
-	_u.mutation.SetTaxConfig(v)
-	return _u
-}
-
-// SetNillableTaxConfig sets the "tax_config" field if the given value is not nil.
-func (_u *BillingInvoiceLineUpdate) SetNillableTaxConfig(v *billing.StoredLineTaxConfig) *BillingInvoiceLineUpdate {
-	if v != nil {
-		_u.SetTaxConfig(*v)
-	}
-	return _u
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (_u *BillingInvoiceLineUpdate) ClearTaxConfig() *BillingInvoiceLineUpdate {
-	_u.mutation.ClearTaxConfig()
-	return _u
-}
-
 // SetTaxCodeID sets the "tax_code_id" field.
 func (_u *BillingInvoiceLineUpdate) SetTaxCodeID(v string) *BillingInvoiceLineUpdate {
 	_u.mutation.SetTaxCodeID(v)
@@ -1207,12 +1187,6 @@ func (_u *BillingInvoiceLineUpdate) sqlSave(ctx context.Context) (_node int, err
 	if _u.mutation.DescriptionCleared() {
 		_spec.ClearField(billinginvoiceline.FieldDescription, field.TypeString)
 	}
-	if value, ok := _u.mutation.TaxConfig(); ok {
-		_spec.SetField(billinginvoiceline.FieldTaxConfig, field.TypeJSON, value)
-	}
-	if _u.mutation.TaxConfigCleared() {
-		_spec.ClearField(billinginvoiceline.FieldTaxConfig, field.TypeJSON)
-	}
 	if value, ok := _u.mutation.TaxBehavior(); ok {
 		_spec.SetField(billinginvoiceline.FieldTaxBehavior, field.TypeEnum, value)
 	}
@@ -2026,26 +2000,6 @@ func (_u *BillingInvoiceLineUpdateOne) SetNillableDescription(v *string) *Billin
 // ClearDescription clears the value of the "description" field.
 func (_u *BillingInvoiceLineUpdateOne) ClearDescription() *BillingInvoiceLineUpdateOne {
 	_u.mutation.ClearDescription()
-	return _u
-}
-
-// SetTaxConfig sets the "tax_config" field.
-func (_u *BillingInvoiceLineUpdateOne) SetTaxConfig(v billing.StoredLineTaxConfig) *BillingInvoiceLineUpdateOne {
-	_u.mutation.SetTaxConfig(v)
-	return _u
-}
-
-// SetNillableTaxConfig sets the "tax_config" field if the given value is not nil.
-func (_u *BillingInvoiceLineUpdateOne) SetNillableTaxConfig(v *billing.StoredLineTaxConfig) *BillingInvoiceLineUpdateOne {
-	if v != nil {
-		_u.SetTaxConfig(*v)
-	}
-	return _u
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (_u *BillingInvoiceLineUpdateOne) ClearTaxConfig() *BillingInvoiceLineUpdateOne {
-	_u.mutation.ClearTaxConfig()
 	return _u
 }
 
@@ -3132,12 +3086,6 @@ func (_u *BillingInvoiceLineUpdateOne) sqlSave(ctx context.Context) (_node *Bill
 	}
 	if _u.mutation.DescriptionCleared() {
 		_spec.ClearField(billinginvoiceline.FieldDescription, field.TypeString)
-	}
-	if value, ok := _u.mutation.TaxConfig(); ok {
-		_spec.SetField(billinginvoiceline.FieldTaxConfig, field.TypeJSON, value)
-	}
-	if _u.mutation.TaxConfigCleared() {
-		_spec.ClearField(billinginvoiceline.FieldTaxConfig, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.TaxBehavior(); ok {
 		_spec.SetField(billinginvoiceline.FieldTaxBehavior, field.TypeEnum, value)

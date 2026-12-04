@@ -843,16 +843,6 @@ func EmptyInvoiceModeNotIn(vs ...billing.EmptyInvoiceMode) predicate.BillingWork
 	return predicate.BillingWorkflowConfig(sql.FieldNotIn(FieldEmptyInvoiceMode, v...))
 }
 
-// InvoiceDefaultTaxSettingsIsNil applies the IsNil predicate on the "invoice_default_tax_settings" field.
-func InvoiceDefaultTaxSettingsIsNil() predicate.BillingWorkflowConfig {
-	return predicate.BillingWorkflowConfig(sql.FieldIsNull(FieldInvoiceDefaultTaxSettings))
-}
-
-// InvoiceDefaultTaxSettingsNotNil applies the NotNil predicate on the "invoice_default_tax_settings" field.
-func InvoiceDefaultTaxSettingsNotNil() predicate.BillingWorkflowConfig {
-	return predicate.BillingWorkflowConfig(sql.FieldNotNull(FieldInvoiceDefaultTaxSettings))
-}
-
 // TaxEnabledEQ applies the EQ predicate on the "tax_enabled" field.
 func TaxEnabledEQ(v bool) predicate.BillingWorkflowConfig {
 	return predicate.BillingWorkflowConfig(sql.FieldEQ(FieldTaxEnabled, v))

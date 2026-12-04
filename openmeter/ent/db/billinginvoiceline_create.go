@@ -131,20 +131,6 @@ func (_c *BillingInvoiceLineCreate) SetCurrency(v currencyx.FiatCode) *BillingIn
 	return _c
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (_c *BillingInvoiceLineCreate) SetTaxConfig(v billing.StoredLineTaxConfig) *BillingInvoiceLineCreate {
-	_c.mutation.SetTaxConfig(v)
-	return _c
-}
-
-// SetNillableTaxConfig sets the "tax_config" field if the given value is not nil.
-func (_c *BillingInvoiceLineCreate) SetNillableTaxConfig(v *billing.StoredLineTaxConfig) *BillingInvoiceLineCreate {
-	if v != nil {
-		_c.SetTaxConfig(*v)
-	}
-	return _c
-}
-
 // SetTaxCodeID sets the "tax_code_id" field.
 func (_c *BillingInvoiceLineCreate) SetTaxCodeID(v string) *BillingInvoiceLineCreate {
 	_c.mutation.SetTaxCodeID(v)
@@ -942,10 +928,6 @@ func (_c *BillingInvoiceLineCreate) createSpec() (*BillingInvoiceLine, *sqlgraph
 		_spec.SetField(billinginvoiceline.FieldCurrency, field.TypeString, value)
 		_node.Currency = value
 	}
-	if value, ok := _c.mutation.TaxConfig(); ok {
-		_spec.SetField(billinginvoiceline.FieldTaxConfig, field.TypeJSON, value)
-		_node.TaxConfig = value
-	}
 	if value, ok := _c.mutation.TaxBehavior(); ok {
 		_spec.SetField(billinginvoiceline.FieldTaxBehavior, field.TypeEnum, value)
 		_node.TaxBehavior = &value
@@ -1496,24 +1478,6 @@ func (u *BillingInvoiceLineUpsert) UpdateDescription() *BillingInvoiceLineUpsert
 // ClearDescription clears the value of the "description" field.
 func (u *BillingInvoiceLineUpsert) ClearDescription() *BillingInvoiceLineUpsert {
 	u.SetNull(billinginvoiceline.FieldDescription)
-	return u
-}
-
-// SetTaxConfig sets the "tax_config" field.
-func (u *BillingInvoiceLineUpsert) SetTaxConfig(v billing.StoredLineTaxConfig) *BillingInvoiceLineUpsert {
-	u.Set(billinginvoiceline.FieldTaxConfig, v)
-	return u
-}
-
-// UpdateTaxConfig sets the "tax_config" field to the value that was provided on create.
-func (u *BillingInvoiceLineUpsert) UpdateTaxConfig() *BillingInvoiceLineUpsert {
-	u.SetExcluded(billinginvoiceline.FieldTaxConfig)
-	return u
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (u *BillingInvoiceLineUpsert) ClearTaxConfig() *BillingInvoiceLineUpsert {
-	u.SetNull(billinginvoiceline.FieldTaxConfig)
 	return u
 }
 
@@ -2172,27 +2136,6 @@ func (u *BillingInvoiceLineUpsertOne) UpdateDescription() *BillingInvoiceLineUps
 func (u *BillingInvoiceLineUpsertOne) ClearDescription() *BillingInvoiceLineUpsertOne {
 	return u.Update(func(s *BillingInvoiceLineUpsert) {
 		s.ClearDescription()
-	})
-}
-
-// SetTaxConfig sets the "tax_config" field.
-func (u *BillingInvoiceLineUpsertOne) SetTaxConfig(v billing.StoredLineTaxConfig) *BillingInvoiceLineUpsertOne {
-	return u.Update(func(s *BillingInvoiceLineUpsert) {
-		s.SetTaxConfig(v)
-	})
-}
-
-// UpdateTaxConfig sets the "tax_config" field to the value that was provided on create.
-func (u *BillingInvoiceLineUpsertOne) UpdateTaxConfig() *BillingInvoiceLineUpsertOne {
-	return u.Update(func(s *BillingInvoiceLineUpsert) {
-		s.UpdateTaxConfig()
-	})
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (u *BillingInvoiceLineUpsertOne) ClearTaxConfig() *BillingInvoiceLineUpsertOne {
-	return u.Update(func(s *BillingInvoiceLineUpsert) {
-		s.ClearTaxConfig()
 	})
 }
 
@@ -3102,27 +3045,6 @@ func (u *BillingInvoiceLineUpsertBulk) UpdateDescription() *BillingInvoiceLineUp
 func (u *BillingInvoiceLineUpsertBulk) ClearDescription() *BillingInvoiceLineUpsertBulk {
 	return u.Update(func(s *BillingInvoiceLineUpsert) {
 		s.ClearDescription()
-	})
-}
-
-// SetTaxConfig sets the "tax_config" field.
-func (u *BillingInvoiceLineUpsertBulk) SetTaxConfig(v billing.StoredLineTaxConfig) *BillingInvoiceLineUpsertBulk {
-	return u.Update(func(s *BillingInvoiceLineUpsert) {
-		s.SetTaxConfig(v)
-	})
-}
-
-// UpdateTaxConfig sets the "tax_config" field to the value that was provided on create.
-func (u *BillingInvoiceLineUpsertBulk) UpdateTaxConfig() *BillingInvoiceLineUpsertBulk {
-	return u.Update(func(s *BillingInvoiceLineUpsert) {
-		s.UpdateTaxConfig()
-	})
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (u *BillingInvoiceLineUpsertBulk) ClearTaxConfig() *BillingInvoiceLineUpsertBulk {
-	return u.Update(func(s *BillingInvoiceLineUpsert) {
-		s.ClearTaxConfig()
 	})
 }
 

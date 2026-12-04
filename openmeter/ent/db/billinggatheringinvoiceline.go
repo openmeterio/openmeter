@@ -52,10 +52,6 @@ type BillingGatheringInvoiceLine struct {
 	ServicePeriodStart time.Time `json:"service_period_start,omitempty"`
 	// ServicePeriodEnd holds the value of the "service_period_end" field.
 	ServicePeriodEnd time.Time `json:"service_period_end,omitempty"`
-	// TaxConfig holds the value of the "tax_config" field.
-	//
-	// Deprecated: Field "tax_config" was marked as deprecated in the schema.
-	TaxConfig billing.StoredLineTaxConfig `json:"tax_config,omitempty"`
 	// PriceType holds the value of the "price_type" field.
 	PriceType productcatalog.PriceType `json:"price_type,omitempty"`
 	// FeatureKey holds the value of the "feature_key" field.
@@ -203,7 +199,7 @@ func (*BillingGatheringInvoiceLine) scanValues(columns []string) ([]any, error) 
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case billinggatheringinvoiceline.FieldAnnotations, billinggatheringinvoiceline.FieldMetadata, billinggatheringinvoiceline.FieldTaxConfig:
+		case billinggatheringinvoiceline.FieldAnnotations, billinggatheringinvoiceline.FieldMetadata:
 			values[i] = new([]byte)
 		case billinggatheringinvoiceline.FieldID, billinggatheringinvoiceline.FieldNamespace, billinggatheringinvoiceline.FieldName, billinggatheringinvoiceline.FieldDescription, billinggatheringinvoiceline.FieldCurrency, billinggatheringinvoiceline.FieldPriceType, billinggatheringinvoiceline.FieldFeatureKey, billinggatheringinvoiceline.FieldChildUniqueReferenceID, billinggatheringinvoiceline.FieldSubscriptionID, billinggatheringinvoiceline.FieldSubscriptionPhaseID, billinggatheringinvoiceline.FieldSubscriptionItemID, billinggatheringinvoiceline.FieldTaxCodeID, billinggatheringinvoiceline.FieldTaxBehavior, billinggatheringinvoiceline.FieldInvoiceID, billinggatheringinvoiceline.FieldManagedBy, billinggatheringinvoiceline.FieldEngine, billinggatheringinvoiceline.FieldSplitLineGroupID, billinggatheringinvoiceline.FieldChargeID:
 			values[i] = new(sql.NullString)
@@ -307,14 +303,6 @@ func (_m *BillingGatheringInvoiceLine) assignValues(columns []string, values []a
 				return fmt.Errorf("unexpected type %T for field service_period_end", values[i])
 			} else if value.Valid {
 				_m.ServicePeriodEnd = value.Time
-			}
-		case billinggatheringinvoiceline.FieldTaxConfig:
-			if value, ok := values[i].(*[]byte); !ok {
-				return fmt.Errorf("unexpected type %T for field tax_config", values[i])
-			} else if value != nil && len(*value) > 0 {
-				if err := json.Unmarshal(*value, &_m.TaxConfig); err != nil {
-					return fmt.Errorf("unmarshal field tax_config: %w", err)
-				}
 			}
 		case billinggatheringinvoiceline.FieldPriceType:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -548,9 +536,6 @@ func (_m *BillingGatheringInvoiceLine) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("service_period_end=")
 	builder.WriteString(_m.ServicePeriodEnd.Format(time.ANSIC))
-	builder.WriteString(", ")
-	builder.WriteString("tax_config=")
-	builder.WriteString(fmt.Sprintf("%v", _m.TaxConfig))
 	builder.WriteString(", ")
 	builder.WriteString("price_type=")
 	builder.WriteString(fmt.Sprintf("%v", _m.PriceType))

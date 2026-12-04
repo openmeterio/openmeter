@@ -162,8 +162,8 @@ func TestBillingWorkflowTaxConsistencyMigration(t *testing.T) {
 				direction: directionDown,
 				action: func(t *testing.T, db *sql.DB) {
 					assertBillingWorkflowTaxConstraintsAbsent(t, db)
-					assertWorkflowConfigTax(t, db, wTieBreak, systemSaaS)
-					assertBillingWorkflowBehavior(t, db, wTieBreak, "exclusive")
+					// the legacy JSON column comes back empty, so only the columns are checked
+					assertTaxColumns(t, db, "billing_workflow_configs", wTieBreak, systemSaaS, "exclusive")
 
 					var created int
 					err := db.QueryRowContext(t.Context(), `

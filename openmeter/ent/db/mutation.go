@@ -1825,7 +1825,6 @@ type AddonRateCardMutation struct {
 	feature_key            *string
 	annotations            *models.Annotations
 	entitlement_template   **productcatalog.EntitlementTemplate
-	tax_config             **productcatalog.TaxConfig
 	billing_cadence        *datetime.ISODurationString
 	price                  **productcatalog.Price
 	currency_code          *string
@@ -2557,55 +2556,6 @@ func (m *AddonRateCardMutation) ResetEntitlementTemplate() {
 	delete(m.clearedFields, addonratecard.FieldEntitlementTemplate)
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (m *AddonRateCardMutation) SetTaxConfig(pc *productcatalog.TaxConfig) {
-	m.tax_config = &pc
-}
-
-// TaxConfig returns the value of the "tax_config" field in the mutation.
-func (m *AddonRateCardMutation) TaxConfig() (r *productcatalog.TaxConfig, exists bool) {
-	v := m.tax_config
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldTaxConfig returns the old "tax_config" field's value of the AddonRateCard entity.
-// If the AddonRateCard object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *AddonRateCardMutation) OldTaxConfig(ctx context.Context) (v *productcatalog.TaxConfig, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldTaxConfig is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldTaxConfig requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldTaxConfig: %w", err)
-	}
-	return oldValue.TaxConfig, nil
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (m *AddonRateCardMutation) ClearTaxConfig() {
-	m.tax_config = nil
-	m.clearedFields[addonratecard.FieldTaxConfig] = struct{}{}
-}
-
-// TaxConfigCleared returns if the "tax_config" field was cleared in this mutation.
-func (m *AddonRateCardMutation) TaxConfigCleared() bool {
-	_, ok := m.clearedFields[addonratecard.FieldTaxConfig]
-	return ok
-}
-
-// ResetTaxConfig resets all changes to the "tax_config" field.
-func (m *AddonRateCardMutation) ResetTaxConfig() {
-	m.tax_config = nil
-	delete(m.clearedFields, addonratecard.FieldTaxConfig)
-}
-
 // SetBillingCadence sets the "billing_cadence" field.
 func (m *AddonRateCardMutation) SetBillingCadence(dds datetime.ISODurationString) {
 	m.billing_cadence = &dds
@@ -3140,7 +3090,7 @@ func (m *AddonRateCardMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AddonRateCardMutation) Fields() []string {
-	fields := make([]string, 0, 23)
+	fields := make([]string, 0, 22)
 	if m.namespace != nil {
 		fields = append(fields, addonratecard.FieldNamespace)
 	}
@@ -3182,9 +3132,6 @@ func (m *AddonRateCardMutation) Fields() []string {
 	}
 	if m.entitlement_template != nil {
 		fields = append(fields, addonratecard.FieldEntitlementTemplate)
-	}
-	if m.tax_config != nil {
-		fields = append(fields, addonratecard.FieldTaxConfig)
 	}
 	if m.billing_cadence != nil {
 		fields = append(fields, addonratecard.FieldBillingCadence)
@@ -3246,8 +3193,6 @@ func (m *AddonRateCardMutation) Field(name string) (ent.Value, bool) {
 		return m.Annotations()
 	case addonratecard.FieldEntitlementTemplate:
 		return m.EntitlementTemplate()
-	case addonratecard.FieldTaxConfig:
-		return m.TaxConfig()
 	case addonratecard.FieldBillingCadence:
 		return m.BillingCadence()
 	case addonratecard.FieldPrice:
@@ -3301,8 +3246,6 @@ func (m *AddonRateCardMutation) OldField(ctx context.Context, name string) (ent.
 		return m.OldAnnotations(ctx)
 	case addonratecard.FieldEntitlementTemplate:
 		return m.OldEntitlementTemplate(ctx)
-	case addonratecard.FieldTaxConfig:
-		return m.OldTaxConfig(ctx)
 	case addonratecard.FieldBillingCadence:
 		return m.OldBillingCadence(ctx)
 	case addonratecard.FieldPrice:
@@ -3426,13 +3369,6 @@ func (m *AddonRateCardMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetEntitlementTemplate(v)
 		return nil
-	case addonratecard.FieldTaxConfig:
-		v, ok := value.(*productcatalog.TaxConfig)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetTaxConfig(v)
-		return nil
 	case addonratecard.FieldBillingCadence:
 		v, ok := value.(datetime.ISODurationString)
 		if !ok {
@@ -3543,9 +3479,6 @@ func (m *AddonRateCardMutation) ClearedFields() []string {
 	if m.FieldCleared(addonratecard.FieldEntitlementTemplate) {
 		fields = append(fields, addonratecard.FieldEntitlementTemplate)
 	}
-	if m.FieldCleared(addonratecard.FieldTaxConfig) {
-		fields = append(fields, addonratecard.FieldTaxConfig)
-	}
 	if m.FieldCleared(addonratecard.FieldBillingCadence) {
 		fields = append(fields, addonratecard.FieldBillingCadence)
 	}
@@ -3604,9 +3537,6 @@ func (m *AddonRateCardMutation) ClearField(name string) error {
 		return nil
 	case addonratecard.FieldEntitlementTemplate:
 		m.ClearEntitlementTemplate()
-		return nil
-	case addonratecard.FieldTaxConfig:
-		m.ClearTaxConfig()
 		return nil
 	case addonratecard.FieldBillingCadence:
 		m.ClearBillingCadence()
@@ -3678,9 +3608,6 @@ func (m *AddonRateCardMutation) ResetField(name string) error {
 		return nil
 	case addonratecard.FieldEntitlementTemplate:
 		m.ResetEntitlementTemplate()
-		return nil
-	case addonratecard.FieldTaxConfig:
-		m.ResetTaxConfig()
 		return nil
 	case addonratecard.FieldBillingCadence:
 		m.ResetBillingCadence()
@@ -11815,7 +11742,6 @@ type BillingCustomerOverrideMutation struct {
 	invoice_due_after           *datetime.ISODurationString
 	invoice_collection_method   *billing.CollectionMethod
 	invoice_progressive_billing *bool
-	invoice_default_tax_config  *productcatalog.TaxConfig
 	tax_behavior                *productcatalog.TaxBehavior
 	clearedFields               map[string]struct{}
 	customer                    *string
@@ -12567,55 +12493,6 @@ func (m *BillingCustomerOverrideMutation) ResetInvoiceProgressiveBilling() {
 	delete(m.clearedFields, billingcustomeroverride.FieldInvoiceProgressiveBilling)
 }
 
-// SetInvoiceDefaultTaxConfig sets the "invoice_default_tax_config" field.
-func (m *BillingCustomerOverrideMutation) SetInvoiceDefaultTaxConfig(pc productcatalog.TaxConfig) {
-	m.invoice_default_tax_config = &pc
-}
-
-// InvoiceDefaultTaxConfig returns the value of the "invoice_default_tax_config" field in the mutation.
-func (m *BillingCustomerOverrideMutation) InvoiceDefaultTaxConfig() (r productcatalog.TaxConfig, exists bool) {
-	v := m.invoice_default_tax_config
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldInvoiceDefaultTaxConfig returns the old "invoice_default_tax_config" field's value of the BillingCustomerOverride entity.
-// If the BillingCustomerOverride object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *BillingCustomerOverrideMutation) OldInvoiceDefaultTaxConfig(ctx context.Context) (v productcatalog.TaxConfig, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldInvoiceDefaultTaxConfig is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldInvoiceDefaultTaxConfig requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldInvoiceDefaultTaxConfig: %w", err)
-	}
-	return oldValue.InvoiceDefaultTaxConfig, nil
-}
-
-// ClearInvoiceDefaultTaxConfig clears the value of the "invoice_default_tax_config" field.
-func (m *BillingCustomerOverrideMutation) ClearInvoiceDefaultTaxConfig() {
-	m.invoice_default_tax_config = nil
-	m.clearedFields[billingcustomeroverride.FieldInvoiceDefaultTaxConfig] = struct{}{}
-}
-
-// InvoiceDefaultTaxConfigCleared returns if the "invoice_default_tax_config" field was cleared in this mutation.
-func (m *BillingCustomerOverrideMutation) InvoiceDefaultTaxConfigCleared() bool {
-	_, ok := m.clearedFields[billingcustomeroverride.FieldInvoiceDefaultTaxConfig]
-	return ok
-}
-
-// ResetInvoiceDefaultTaxConfig resets all changes to the "invoice_default_tax_config" field.
-func (m *BillingCustomerOverrideMutation) ResetInvoiceDefaultTaxConfig() {
-	m.invoice_default_tax_config = nil
-	delete(m.clearedFields, billingcustomeroverride.FieldInvoiceDefaultTaxConfig)
-}
-
 // SetTaxCodeID sets the "tax_code_id" field.
 func (m *BillingCustomerOverrideMutation) SetTaxCodeID(s string) {
 	m.tax_code = &s
@@ -12829,7 +12706,7 @@ func (m *BillingCustomerOverrideMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *BillingCustomerOverrideMutation) Fields() []string {
-	fields := make([]string, 0, 17)
+	fields := make([]string, 0, 16)
 	if m.namespace != nil {
 		fields = append(fields, billingcustomeroverride.FieldNamespace)
 	}
@@ -12871,9 +12748,6 @@ func (m *BillingCustomerOverrideMutation) Fields() []string {
 	}
 	if m.invoice_progressive_billing != nil {
 		fields = append(fields, billingcustomeroverride.FieldInvoiceProgressiveBilling)
-	}
-	if m.invoice_default_tax_config != nil {
-		fields = append(fields, billingcustomeroverride.FieldInvoiceDefaultTaxConfig)
 	}
 	if m.tax_code != nil {
 		fields = append(fields, billingcustomeroverride.FieldTaxCodeID)
@@ -12917,8 +12791,6 @@ func (m *BillingCustomerOverrideMutation) Field(name string) (ent.Value, bool) {
 		return m.InvoiceCollectionMethod()
 	case billingcustomeroverride.FieldInvoiceProgressiveBilling:
 		return m.InvoiceProgressiveBilling()
-	case billingcustomeroverride.FieldInvoiceDefaultTaxConfig:
-		return m.InvoiceDefaultTaxConfig()
 	case billingcustomeroverride.FieldTaxCodeID:
 		return m.TaxCodeID()
 	case billingcustomeroverride.FieldTaxBehavior:
@@ -12960,8 +12832,6 @@ func (m *BillingCustomerOverrideMutation) OldField(ctx context.Context, name str
 		return m.OldInvoiceCollectionMethod(ctx)
 	case billingcustomeroverride.FieldInvoiceProgressiveBilling:
 		return m.OldInvoiceProgressiveBilling(ctx)
-	case billingcustomeroverride.FieldInvoiceDefaultTaxConfig:
-		return m.OldInvoiceDefaultTaxConfig(ctx)
 	case billingcustomeroverride.FieldTaxCodeID:
 		return m.OldTaxCodeID(ctx)
 	case billingcustomeroverride.FieldTaxBehavior:
@@ -13073,13 +12943,6 @@ func (m *BillingCustomerOverrideMutation) SetField(name string, value ent.Value)
 		}
 		m.SetInvoiceProgressiveBilling(v)
 		return nil
-	case billingcustomeroverride.FieldInvoiceDefaultTaxConfig:
-		v, ok := value.(productcatalog.TaxConfig)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetInvoiceDefaultTaxConfig(v)
-		return nil
 	case billingcustomeroverride.FieldTaxCodeID:
 		v, ok := value.(string)
 		if !ok {
@@ -13154,9 +13017,6 @@ func (m *BillingCustomerOverrideMutation) ClearedFields() []string {
 	if m.FieldCleared(billingcustomeroverride.FieldInvoiceProgressiveBilling) {
 		fields = append(fields, billingcustomeroverride.FieldInvoiceProgressiveBilling)
 	}
-	if m.FieldCleared(billingcustomeroverride.FieldInvoiceDefaultTaxConfig) {
-		fields = append(fields, billingcustomeroverride.FieldInvoiceDefaultTaxConfig)
-	}
 	if m.FieldCleared(billingcustomeroverride.FieldTaxCodeID) {
 		fields = append(fields, billingcustomeroverride.FieldTaxCodeID)
 	}
@@ -13206,9 +13066,6 @@ func (m *BillingCustomerOverrideMutation) ClearField(name string) error {
 		return nil
 	case billingcustomeroverride.FieldInvoiceProgressiveBilling:
 		m.ClearInvoiceProgressiveBilling()
-		return nil
-	case billingcustomeroverride.FieldInvoiceDefaultTaxConfig:
-		m.ClearInvoiceDefaultTaxConfig()
 		return nil
 	case billingcustomeroverride.FieldTaxCodeID:
 		m.ClearTaxCodeID()
@@ -13265,9 +13122,6 @@ func (m *BillingCustomerOverrideMutation) ResetField(name string) error {
 		return nil
 	case billingcustomeroverride.FieldInvoiceProgressiveBilling:
 		m.ResetInvoiceProgressiveBilling()
-		return nil
-	case billingcustomeroverride.FieldInvoiceDefaultTaxConfig:
-		m.ResetInvoiceDefaultTaxConfig()
 		return nil
 	case billingcustomeroverride.FieldTaxCodeID:
 		m.ResetTaxCodeID()
@@ -13406,7 +13260,6 @@ type BillingGatheringInvoiceLineMutation struct {
 	currency                         *currencyx.FiatCode
 	service_period_start             *time.Time
 	service_period_end               *time.Time
-	tax_config                       *billing.StoredLineTaxConfig
 	price_type                       *productcatalog.PriceType
 	feature_key                      *string
 	price                            **productcatalog.Price
@@ -13989,55 +13842,6 @@ func (m *BillingGatheringInvoiceLineMutation) OldServicePeriodEnd(ctx context.Co
 // ResetServicePeriodEnd resets all changes to the "service_period_end" field.
 func (m *BillingGatheringInvoiceLineMutation) ResetServicePeriodEnd() {
 	m.service_period_end = nil
-}
-
-// SetTaxConfig sets the "tax_config" field.
-func (m *BillingGatheringInvoiceLineMutation) SetTaxConfig(bltc billing.StoredLineTaxConfig) {
-	m.tax_config = &bltc
-}
-
-// TaxConfig returns the value of the "tax_config" field in the mutation.
-func (m *BillingGatheringInvoiceLineMutation) TaxConfig() (r billing.StoredLineTaxConfig, exists bool) {
-	v := m.tax_config
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldTaxConfig returns the old "tax_config" field's value of the BillingGatheringInvoiceLine entity.
-// If the BillingGatheringInvoiceLine object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *BillingGatheringInvoiceLineMutation) OldTaxConfig(ctx context.Context) (v billing.StoredLineTaxConfig, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldTaxConfig is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldTaxConfig requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldTaxConfig: %w", err)
-	}
-	return oldValue.TaxConfig, nil
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (m *BillingGatheringInvoiceLineMutation) ClearTaxConfig() {
-	m.tax_config = nil
-	m.clearedFields[billinggatheringinvoiceline.FieldTaxConfig] = struct{}{}
-}
-
-// TaxConfigCleared returns if the "tax_config" field was cleared in this mutation.
-func (m *BillingGatheringInvoiceLineMutation) TaxConfigCleared() bool {
-	_, ok := m.clearedFields[billinggatheringinvoiceline.FieldTaxConfig]
-	return ok
-}
-
-// ResetTaxConfig resets all changes to the "tax_config" field.
-func (m *BillingGatheringInvoiceLineMutation) ResetTaxConfig() {
-	m.tax_config = nil
-	delete(m.clearedFields, billinggatheringinvoiceline.FieldTaxConfig)
 }
 
 // SetPriceType sets the "price_type" field.
@@ -15129,7 +14933,7 @@ func (m *BillingGatheringInvoiceLineMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *BillingGatheringInvoiceLineMutation) Fields() []string {
-	fields := make([]string, 0, 31)
+	fields := make([]string, 0, 30)
 	if m.annotations != nil {
 		fields = append(fields, billinggatheringinvoiceline.FieldAnnotations)
 	}
@@ -15162,9 +14966,6 @@ func (m *BillingGatheringInvoiceLineMutation) Fields() []string {
 	}
 	if m.service_period_end != nil {
 		fields = append(fields, billinggatheringinvoiceline.FieldServicePeriodEnd)
-	}
-	if m.tax_config != nil {
-		fields = append(fields, billinggatheringinvoiceline.FieldTaxConfig)
 	}
 	if m.price_type != nil {
 		fields = append(fields, billinggatheringinvoiceline.FieldPriceType)
@@ -15253,8 +15054,6 @@ func (m *BillingGatheringInvoiceLineMutation) Field(name string) (ent.Value, boo
 		return m.ServicePeriodStart()
 	case billinggatheringinvoiceline.FieldServicePeriodEnd:
 		return m.ServicePeriodEnd()
-	case billinggatheringinvoiceline.FieldTaxConfig:
-		return m.TaxConfig()
 	case billinggatheringinvoiceline.FieldPriceType:
 		return m.PriceType()
 	case billinggatheringinvoiceline.FieldFeatureKey:
@@ -15324,8 +15123,6 @@ func (m *BillingGatheringInvoiceLineMutation) OldField(ctx context.Context, name
 		return m.OldServicePeriodStart(ctx)
 	case billinggatheringinvoiceline.FieldServicePeriodEnd:
 		return m.OldServicePeriodEnd(ctx)
-	case billinggatheringinvoiceline.FieldTaxConfig:
-		return m.OldTaxConfig(ctx)
 	case billinggatheringinvoiceline.FieldPriceType:
 		return m.OldPriceType(ctx)
 	case billinggatheringinvoiceline.FieldFeatureKey:
@@ -15449,13 +15246,6 @@ func (m *BillingGatheringInvoiceLineMutation) SetField(name string, value ent.Va
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetServicePeriodEnd(v)
-		return nil
-	case billinggatheringinvoiceline.FieldTaxConfig:
-		v, ok := value.(billing.StoredLineTaxConfig)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetTaxConfig(v)
 		return nil
 	case billinggatheringinvoiceline.FieldPriceType:
 		v, ok := value.(productcatalog.PriceType)
@@ -15632,9 +15422,6 @@ func (m *BillingGatheringInvoiceLineMutation) ClearedFields() []string {
 	if m.FieldCleared(billinggatheringinvoiceline.FieldDescription) {
 		fields = append(fields, billinggatheringinvoiceline.FieldDescription)
 	}
-	if m.FieldCleared(billinggatheringinvoiceline.FieldTaxConfig) {
-		fields = append(fields, billinggatheringinvoiceline.FieldTaxConfig)
-	}
 	if m.FieldCleared(billinggatheringinvoiceline.FieldFeatureKey) {
 		fields = append(fields, billinggatheringinvoiceline.FieldFeatureKey)
 	}
@@ -15699,9 +15486,6 @@ func (m *BillingGatheringInvoiceLineMutation) ClearField(name string) error {
 		return nil
 	case billinggatheringinvoiceline.FieldDescription:
 		m.ClearDescription()
-		return nil
-	case billinggatheringinvoiceline.FieldTaxConfig:
-		m.ClearTaxConfig()
 		return nil
 	case billinggatheringinvoiceline.FieldFeatureKey:
 		m.ClearFeatureKey()
@@ -15782,9 +15566,6 @@ func (m *BillingGatheringInvoiceLineMutation) ResetField(name string) error {
 		return nil
 	case billinggatheringinvoiceline.FieldServicePeriodEnd:
 		m.ResetServicePeriodEnd()
-		return nil
-	case billinggatheringinvoiceline.FieldTaxConfig:
-		m.ResetTaxConfig()
 		return nil
 	case billinggatheringinvoiceline.FieldPriceType:
 		m.ResetPriceType()
@@ -21168,7 +20949,6 @@ type BillingInvoiceLineMutation struct {
 	name                                                  *string
 	description                                           *string
 	currency                                              *currencyx.FiatCode
-	tax_config                                            *billing.StoredLineTaxConfig
 	tax_behavior                                          *productcatalog.TaxBehavior
 	amount                                                *alpacadecimal.Decimal
 	taxes_total                                           *alpacadecimal.Decimal
@@ -21719,55 +21499,6 @@ func (m *BillingInvoiceLineMutation) OldCurrency(ctx context.Context) (v currenc
 // ResetCurrency resets all changes to the "currency" field.
 func (m *BillingInvoiceLineMutation) ResetCurrency() {
 	m.currency = nil
-}
-
-// SetTaxConfig sets the "tax_config" field.
-func (m *BillingInvoiceLineMutation) SetTaxConfig(bltc billing.StoredLineTaxConfig) {
-	m.tax_config = &bltc
-}
-
-// TaxConfig returns the value of the "tax_config" field in the mutation.
-func (m *BillingInvoiceLineMutation) TaxConfig() (r billing.StoredLineTaxConfig, exists bool) {
-	v := m.tax_config
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldTaxConfig returns the old "tax_config" field's value of the BillingInvoiceLine entity.
-// If the BillingInvoiceLine object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *BillingInvoiceLineMutation) OldTaxConfig(ctx context.Context) (v billing.StoredLineTaxConfig, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldTaxConfig is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldTaxConfig requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldTaxConfig: %w", err)
-	}
-	return oldValue.TaxConfig, nil
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (m *BillingInvoiceLineMutation) ClearTaxConfig() {
-	m.tax_config = nil
-	m.clearedFields[billinginvoiceline.FieldTaxConfig] = struct{}{}
-}
-
-// TaxConfigCleared returns if the "tax_config" field was cleared in this mutation.
-func (m *BillingInvoiceLineMutation) TaxConfigCleared() bool {
-	_, ok := m.clearedFields[billinginvoiceline.FieldTaxConfig]
-	return ok
-}
-
-// ResetTaxConfig resets all changes to the "tax_config" field.
-func (m *BillingInvoiceLineMutation) ResetTaxConfig() {
-	m.tax_config = nil
-	delete(m.clearedFields, billinginvoiceline.FieldTaxConfig)
 }
 
 // SetTaxCodeID sets the "tax_code_id" field.
@@ -23907,7 +23638,7 @@ func (m *BillingInvoiceLineMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *BillingInvoiceLineMutation) Fields() []string {
-	fields := make([]string, 0, 43)
+	fields := make([]string, 0, 42)
 	if m.annotations != nil {
 		fields = append(fields, billinginvoiceline.FieldAnnotations)
 	}
@@ -23934,9 +23665,6 @@ func (m *BillingInvoiceLineMutation) Fields() []string {
 	}
 	if m.currency != nil {
 		fields = append(fields, billinginvoiceline.FieldCurrency)
-	}
-	if m.tax_config != nil {
-		fields = append(fields, billinginvoiceline.FieldTaxConfig)
 	}
 	if m.tax_code != nil {
 		fields = append(fields, billinginvoiceline.FieldTaxCodeID)
@@ -24063,8 +23791,6 @@ func (m *BillingInvoiceLineMutation) Field(name string) (ent.Value, bool) {
 		return m.Description()
 	case billinginvoiceline.FieldCurrency:
 		return m.Currency()
-	case billinginvoiceline.FieldTaxConfig:
-		return m.TaxConfig()
 	case billinginvoiceline.FieldTaxCodeID:
 		return m.TaxCodeID()
 	case billinginvoiceline.FieldTaxBehavior:
@@ -24158,8 +23884,6 @@ func (m *BillingInvoiceLineMutation) OldField(ctx context.Context, name string) 
 		return m.OldDescription(ctx)
 	case billinginvoiceline.FieldCurrency:
 		return m.OldCurrency(ctx)
-	case billinginvoiceline.FieldTaxConfig:
-		return m.OldTaxConfig(ctx)
 	case billinginvoiceline.FieldTaxCodeID:
 		return m.OldTaxCodeID(ctx)
 	case billinginvoiceline.FieldTaxBehavior:
@@ -24297,13 +24021,6 @@ func (m *BillingInvoiceLineMutation) SetField(name string, value ent.Value) erro
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetCurrency(v)
-		return nil
-	case billinginvoiceline.FieldTaxConfig:
-		v, ok := value.(billing.StoredLineTaxConfig)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetTaxConfig(v)
 		return nil
 	case billinginvoiceline.FieldTaxCodeID:
 		v, ok := value.(string)
@@ -24578,9 +24295,6 @@ func (m *BillingInvoiceLineMutation) ClearedFields() []string {
 	if m.FieldCleared(billinginvoiceline.FieldDescription) {
 		fields = append(fields, billinginvoiceline.FieldDescription)
 	}
-	if m.FieldCleared(billinginvoiceline.FieldTaxConfig) {
-		fields = append(fields, billinginvoiceline.FieldTaxConfig)
-	}
 	if m.FieldCleared(billinginvoiceline.FieldTaxCodeID) {
 		fields = append(fields, billinginvoiceline.FieldTaxCodeID)
 	}
@@ -24657,9 +24371,6 @@ func (m *BillingInvoiceLineMutation) ClearField(name string) error {
 		return nil
 	case billinginvoiceline.FieldDescription:
 		m.ClearDescription()
-		return nil
-	case billinginvoiceline.FieldTaxConfig:
-		m.ClearTaxConfig()
 		return nil
 	case billinginvoiceline.FieldTaxCodeID:
 		m.ClearTaxCodeID()
@@ -24746,9 +24457,6 @@ func (m *BillingInvoiceLineMutation) ResetField(name string) error {
 		return nil
 	case billinginvoiceline.FieldCurrency:
 		m.ResetCurrency()
-		return nil
-	case billinginvoiceline.FieldTaxConfig:
-		m.ResetTaxConfig()
 		return nil
 	case billinginvoiceline.FieldTaxCodeID:
 		m.ResetTaxCodeID()
@@ -36378,7 +36086,6 @@ type BillingWorkflowConfigMutation struct {
 	invoice_progressive_billing     *bool
 	subscription_end_proration_mode *billing.SubscriptionEndProrationMode
 	empty_invoice_mode              *billing.EmptyInvoiceMode
-	invoice_default_tax_settings    *productcatalog.TaxConfig
 	tax_enabled                     *bool
 	tax_enforced                    *bool
 	clearedFields                   map[string]struct{}
@@ -37125,55 +36832,6 @@ func (m *BillingWorkflowConfigMutation) ResetEmptyInvoiceMode() {
 	m.empty_invoice_mode = nil
 }
 
-// SetInvoiceDefaultTaxSettings sets the "invoice_default_tax_settings" field.
-func (m *BillingWorkflowConfigMutation) SetInvoiceDefaultTaxSettings(pc productcatalog.TaxConfig) {
-	m.invoice_default_tax_settings = &pc
-}
-
-// InvoiceDefaultTaxSettings returns the value of the "invoice_default_tax_settings" field in the mutation.
-func (m *BillingWorkflowConfigMutation) InvoiceDefaultTaxSettings() (r productcatalog.TaxConfig, exists bool) {
-	v := m.invoice_default_tax_settings
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldInvoiceDefaultTaxSettings returns the old "invoice_default_tax_settings" field's value of the BillingWorkflowConfig entity.
-// If the BillingWorkflowConfig object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *BillingWorkflowConfigMutation) OldInvoiceDefaultTaxSettings(ctx context.Context) (v productcatalog.TaxConfig, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldInvoiceDefaultTaxSettings is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldInvoiceDefaultTaxSettings requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldInvoiceDefaultTaxSettings: %w", err)
-	}
-	return oldValue.InvoiceDefaultTaxSettings, nil
-}
-
-// ClearInvoiceDefaultTaxSettings clears the value of the "invoice_default_tax_settings" field.
-func (m *BillingWorkflowConfigMutation) ClearInvoiceDefaultTaxSettings() {
-	m.invoice_default_tax_settings = nil
-	m.clearedFields[billingworkflowconfig.FieldInvoiceDefaultTaxSettings] = struct{}{}
-}
-
-// InvoiceDefaultTaxSettingsCleared returns if the "invoice_default_tax_settings" field was cleared in this mutation.
-func (m *BillingWorkflowConfigMutation) InvoiceDefaultTaxSettingsCleared() bool {
-	_, ok := m.clearedFields[billingworkflowconfig.FieldInvoiceDefaultTaxSettings]
-	return ok
-}
-
-// ResetInvoiceDefaultTaxSettings resets all changes to the "invoice_default_tax_settings" field.
-func (m *BillingWorkflowConfigMutation) ResetInvoiceDefaultTaxSettings() {
-	m.invoice_default_tax_settings = nil
-	delete(m.clearedFields, billingworkflowconfig.FieldInvoiceDefaultTaxSettings)
-}
-
 // SetTaxEnabled sets the "tax_enabled" field.
 func (m *BillingWorkflowConfigMutation) SetTaxEnabled(b bool) {
 	m.tax_enabled = &b
@@ -37385,7 +37043,7 @@ func (m *BillingWorkflowConfigMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *BillingWorkflowConfigMutation) Fields() []string {
-	fields := make([]string, 0, 19)
+	fields := make([]string, 0, 18)
 	if m.namespace != nil {
 		fields = append(fields, billingworkflowconfig.FieldNamespace)
 	}
@@ -37434,9 +37092,6 @@ func (m *BillingWorkflowConfigMutation) Fields() []string {
 	if m.empty_invoice_mode != nil {
 		fields = append(fields, billingworkflowconfig.FieldEmptyInvoiceMode)
 	}
-	if m.invoice_default_tax_settings != nil {
-		fields = append(fields, billingworkflowconfig.FieldInvoiceDefaultTaxSettings)
-	}
 	if m.tax_enabled != nil {
 		fields = append(fields, billingworkflowconfig.FieldTaxEnabled)
 	}
@@ -37483,8 +37138,6 @@ func (m *BillingWorkflowConfigMutation) Field(name string) (ent.Value, bool) {
 		return m.SubscriptionEndProrationMode()
 	case billingworkflowconfig.FieldEmptyInvoiceMode:
 		return m.EmptyInvoiceMode()
-	case billingworkflowconfig.FieldInvoiceDefaultTaxSettings:
-		return m.InvoiceDefaultTaxSettings()
 	case billingworkflowconfig.FieldTaxEnabled:
 		return m.TaxEnabled()
 	case billingworkflowconfig.FieldTaxEnforced:
@@ -37530,8 +37183,6 @@ func (m *BillingWorkflowConfigMutation) OldField(ctx context.Context, name strin
 		return m.OldSubscriptionEndProrationMode(ctx)
 	case billingworkflowconfig.FieldEmptyInvoiceMode:
 		return m.OldEmptyInvoiceMode(ctx)
-	case billingworkflowconfig.FieldInvoiceDefaultTaxSettings:
-		return m.OldInvoiceDefaultTaxSettings(ctx)
 	case billingworkflowconfig.FieldTaxEnabled:
 		return m.OldTaxEnabled(ctx)
 	case billingworkflowconfig.FieldTaxEnforced:
@@ -37657,13 +37308,6 @@ func (m *BillingWorkflowConfigMutation) SetField(name string, value ent.Value) e
 		}
 		m.SetEmptyInvoiceMode(v)
 		return nil
-	case billingworkflowconfig.FieldInvoiceDefaultTaxSettings:
-		v, ok := value.(productcatalog.TaxConfig)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetInvoiceDefaultTaxSettings(v)
-		return nil
 	case billingworkflowconfig.FieldTaxEnabled:
 		v, ok := value.(bool)
 		if !ok {
@@ -37720,9 +37364,6 @@ func (m *BillingWorkflowConfigMutation) ClearedFields() []string {
 	if m.FieldCleared(billingworkflowconfig.FieldAnchoredAlignmentDetail) {
 		fields = append(fields, billingworkflowconfig.FieldAnchoredAlignmentDetail)
 	}
-	if m.FieldCleared(billingworkflowconfig.FieldInvoiceDefaultTaxSettings) {
-		fields = append(fields, billingworkflowconfig.FieldInvoiceDefaultTaxSettings)
-	}
 	return fields
 }
 
@@ -37748,9 +37389,6 @@ func (m *BillingWorkflowConfigMutation) ClearField(name string) error {
 		return nil
 	case billingworkflowconfig.FieldAnchoredAlignmentDetail:
 		m.ClearAnchoredAlignmentDetail()
-		return nil
-	case billingworkflowconfig.FieldInvoiceDefaultTaxSettings:
-		m.ClearInvoiceDefaultTaxSettings()
 		return nil
 	}
 	return fmt.Errorf("unknown BillingWorkflowConfig nullable field %s", name)
@@ -37807,9 +37445,6 @@ func (m *BillingWorkflowConfigMutation) ResetField(name string) error {
 		return nil
 	case billingworkflowconfig.FieldEmptyInvoiceMode:
 		m.ResetEmptyInvoiceMode()
-		return nil
-	case billingworkflowconfig.FieldInvoiceDefaultTaxSettings:
-		m.ResetInvoiceDefaultTaxSettings()
 		return nil
 	case billingworkflowconfig.FieldTaxEnabled:
 		m.ResetTaxEnabled()
@@ -117208,7 +116843,6 @@ type PlanRateCardMutation struct {
 	feature_key            *string
 	annotations            *models.Annotations
 	entitlement_template   **productcatalog.EntitlementTemplate
-	tax_config             **productcatalog.TaxConfig
 	billing_cadence        *datetime.ISODurationString
 	price                  **productcatalog.Price
 	currency_code          *string
@@ -117940,55 +117574,6 @@ func (m *PlanRateCardMutation) ResetEntitlementTemplate() {
 	delete(m.clearedFields, planratecard.FieldEntitlementTemplate)
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (m *PlanRateCardMutation) SetTaxConfig(pc *productcatalog.TaxConfig) {
-	m.tax_config = &pc
-}
-
-// TaxConfig returns the value of the "tax_config" field in the mutation.
-func (m *PlanRateCardMutation) TaxConfig() (r *productcatalog.TaxConfig, exists bool) {
-	v := m.tax_config
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldTaxConfig returns the old "tax_config" field's value of the PlanRateCard entity.
-// If the PlanRateCard object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *PlanRateCardMutation) OldTaxConfig(ctx context.Context) (v *productcatalog.TaxConfig, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldTaxConfig is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldTaxConfig requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldTaxConfig: %w", err)
-	}
-	return oldValue.TaxConfig, nil
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (m *PlanRateCardMutation) ClearTaxConfig() {
-	m.tax_config = nil
-	m.clearedFields[planratecard.FieldTaxConfig] = struct{}{}
-}
-
-// TaxConfigCleared returns if the "tax_config" field was cleared in this mutation.
-func (m *PlanRateCardMutation) TaxConfigCleared() bool {
-	_, ok := m.clearedFields[planratecard.FieldTaxConfig]
-	return ok
-}
-
-// ResetTaxConfig resets all changes to the "tax_config" field.
-func (m *PlanRateCardMutation) ResetTaxConfig() {
-	m.tax_config = nil
-	delete(m.clearedFields, planratecard.FieldTaxConfig)
-}
-
 // SetBillingCadence sets the "billing_cadence" field.
 func (m *PlanRateCardMutation) SetBillingCadence(dds datetime.ISODurationString) {
 	m.billing_cadence = &dds
@@ -118523,7 +118108,7 @@ func (m *PlanRateCardMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *PlanRateCardMutation) Fields() []string {
-	fields := make([]string, 0, 23)
+	fields := make([]string, 0, 22)
 	if m.namespace != nil {
 		fields = append(fields, planratecard.FieldNamespace)
 	}
@@ -118565,9 +118150,6 @@ func (m *PlanRateCardMutation) Fields() []string {
 	}
 	if m.entitlement_template != nil {
 		fields = append(fields, planratecard.FieldEntitlementTemplate)
-	}
-	if m.tax_config != nil {
-		fields = append(fields, planratecard.FieldTaxConfig)
 	}
 	if m.billing_cadence != nil {
 		fields = append(fields, planratecard.FieldBillingCadence)
@@ -118629,8 +118211,6 @@ func (m *PlanRateCardMutation) Field(name string) (ent.Value, bool) {
 		return m.Annotations()
 	case planratecard.FieldEntitlementTemplate:
 		return m.EntitlementTemplate()
-	case planratecard.FieldTaxConfig:
-		return m.TaxConfig()
 	case planratecard.FieldBillingCadence:
 		return m.BillingCadence()
 	case planratecard.FieldPrice:
@@ -118684,8 +118264,6 @@ func (m *PlanRateCardMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldAnnotations(ctx)
 	case planratecard.FieldEntitlementTemplate:
 		return m.OldEntitlementTemplate(ctx)
-	case planratecard.FieldTaxConfig:
-		return m.OldTaxConfig(ctx)
 	case planratecard.FieldBillingCadence:
 		return m.OldBillingCadence(ctx)
 	case planratecard.FieldPrice:
@@ -118809,13 +118387,6 @@ func (m *PlanRateCardMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetEntitlementTemplate(v)
 		return nil
-	case planratecard.FieldTaxConfig:
-		v, ok := value.(*productcatalog.TaxConfig)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetTaxConfig(v)
-		return nil
 	case planratecard.FieldBillingCadence:
 		v, ok := value.(datetime.ISODurationString)
 		if !ok {
@@ -118926,9 +118497,6 @@ func (m *PlanRateCardMutation) ClearedFields() []string {
 	if m.FieldCleared(planratecard.FieldEntitlementTemplate) {
 		fields = append(fields, planratecard.FieldEntitlementTemplate)
 	}
-	if m.FieldCleared(planratecard.FieldTaxConfig) {
-		fields = append(fields, planratecard.FieldTaxConfig)
-	}
 	if m.FieldCleared(planratecard.FieldBillingCadence) {
 		fields = append(fields, planratecard.FieldBillingCadence)
 	}
@@ -118987,9 +118555,6 @@ func (m *PlanRateCardMutation) ClearField(name string) error {
 		return nil
 	case planratecard.FieldEntitlementTemplate:
 		m.ClearEntitlementTemplate()
-		return nil
-	case planratecard.FieldTaxConfig:
-		m.ClearTaxConfig()
 		return nil
 	case planratecard.FieldBillingCadence:
 		m.ClearBillingCadence()
@@ -119061,9 +118626,6 @@ func (m *PlanRateCardMutation) ResetField(name string) error {
 		return nil
 	case planratecard.FieldEntitlementTemplate:
 		m.ResetEntitlementTemplate()
-		return nil
-	case planratecard.FieldTaxConfig:
-		m.ResetTaxConfig()
 		return nil
 	case planratecard.FieldBillingCadence:
 		m.ResetBillingCadence()
@@ -128193,7 +127755,6 @@ type SubscriptionItemMutation struct {
 	description                                  *string
 	feature_key                                  *string
 	entitlement_template                         **productcatalog.EntitlementTemplate
-	tax_config                                   **productcatalog.TaxConfig
 	billing_cadence                              *datetime.ISODurationString
 	price                                        **productcatalog.Price
 	currency                                     *string
@@ -129224,55 +128785,6 @@ func (m *SubscriptionItemMutation) ResetEntitlementTemplate() {
 	delete(m.clearedFields, subscriptionitem.FieldEntitlementTemplate)
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (m *SubscriptionItemMutation) SetTaxConfig(pc *productcatalog.TaxConfig) {
-	m.tax_config = &pc
-}
-
-// TaxConfig returns the value of the "tax_config" field in the mutation.
-func (m *SubscriptionItemMutation) TaxConfig() (r *productcatalog.TaxConfig, exists bool) {
-	v := m.tax_config
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldTaxConfig returns the old "tax_config" field's value of the SubscriptionItem entity.
-// If the SubscriptionItem object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SubscriptionItemMutation) OldTaxConfig(ctx context.Context) (v *productcatalog.TaxConfig, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldTaxConfig is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldTaxConfig requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldTaxConfig: %w", err)
-	}
-	return oldValue.TaxConfig, nil
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (m *SubscriptionItemMutation) ClearTaxConfig() {
-	m.tax_config = nil
-	m.clearedFields[subscriptionitem.FieldTaxConfig] = struct{}{}
-}
-
-// TaxConfigCleared returns if the "tax_config" field was cleared in this mutation.
-func (m *SubscriptionItemMutation) TaxConfigCleared() bool {
-	_, ok := m.clearedFields[subscriptionitem.FieldTaxConfig]
-	return ok
-}
-
-// ResetTaxConfig resets all changes to the "tax_config" field.
-func (m *SubscriptionItemMutation) ResetTaxConfig() {
-	m.tax_config = nil
-	delete(m.clearedFields, subscriptionitem.FieldTaxConfig)
-}
-
 // SetBillingCadence sets the "billing_cadence" field.
 func (m *SubscriptionItemMutation) SetBillingCadence(dds datetime.ISODurationString) {
 	m.billing_cadence = &dds
@@ -130033,7 +129545,7 @@ func (m *SubscriptionItemMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SubscriptionItemMutation) Fields() []string {
-	fields := make([]string, 0, 27)
+	fields := make([]string, 0, 26)
 	if m.namespace != nil {
 		fields = append(fields, subscriptionitem.FieldNamespace)
 	}
@@ -130093,9 +129605,6 @@ func (m *SubscriptionItemMutation) Fields() []string {
 	}
 	if m.entitlement_template != nil {
 		fields = append(fields, subscriptionitem.FieldEntitlementTemplate)
-	}
-	if m.tax_config != nil {
-		fields = append(fields, subscriptionitem.FieldTaxConfig)
 	}
 	if m.billing_cadence != nil {
 		fields = append(fields, subscriptionitem.FieldBillingCadence)
@@ -130163,8 +129672,6 @@ func (m *SubscriptionItemMutation) Field(name string) (ent.Value, bool) {
 		return m.FeatureKey()
 	case subscriptionitem.FieldEntitlementTemplate:
 		return m.EntitlementTemplate()
-	case subscriptionitem.FieldTaxConfig:
-		return m.TaxConfig()
 	case subscriptionitem.FieldBillingCadence:
 		return m.BillingCadence()
 	case subscriptionitem.FieldPrice:
@@ -130226,8 +129733,6 @@ func (m *SubscriptionItemMutation) OldField(ctx context.Context, name string) (e
 		return m.OldFeatureKey(ctx)
 	case subscriptionitem.FieldEntitlementTemplate:
 		return m.OldEntitlementTemplate(ctx)
-	case subscriptionitem.FieldTaxConfig:
-		return m.OldTaxConfig(ctx)
 	case subscriptionitem.FieldBillingCadence:
 		return m.OldBillingCadence(ctx)
 	case subscriptionitem.FieldPrice:
@@ -130389,13 +129894,6 @@ func (m *SubscriptionItemMutation) SetField(name string, value ent.Value) error 
 		}
 		m.SetEntitlementTemplate(v)
 		return nil
-	case subscriptionitem.FieldTaxConfig:
-		v, ok := value.(*productcatalog.TaxConfig)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetTaxConfig(v)
-		return nil
 	case subscriptionitem.FieldBillingCadence:
 		v, ok := value.(datetime.ISODurationString)
 		if !ok {
@@ -130507,9 +130005,6 @@ func (m *SubscriptionItemMutation) ClearedFields() []string {
 	if m.FieldCleared(subscriptionitem.FieldEntitlementTemplate) {
 		fields = append(fields, subscriptionitem.FieldEntitlementTemplate)
 	}
-	if m.FieldCleared(subscriptionitem.FieldTaxConfig) {
-		fields = append(fields, subscriptionitem.FieldTaxConfig)
-	}
 	if m.FieldCleared(subscriptionitem.FieldBillingCadence) {
 		fields = append(fields, subscriptionitem.FieldBillingCadence)
 	}
@@ -130580,9 +130075,6 @@ func (m *SubscriptionItemMutation) ClearField(name string) error {
 		return nil
 	case subscriptionitem.FieldEntitlementTemplate:
 		m.ClearEntitlementTemplate()
-		return nil
-	case subscriptionitem.FieldTaxConfig:
-		m.ClearTaxConfig()
 		return nil
 	case subscriptionitem.FieldBillingCadence:
 		m.ClearBillingCadence()
@@ -130669,9 +130161,6 @@ func (m *SubscriptionItemMutation) ResetField(name string) error {
 		return nil
 	case subscriptionitem.FieldEntitlementTemplate:
 		m.ResetEntitlementTemplate()
-		return nil
-	case subscriptionitem.FieldTaxConfig:
-		m.ResetTaxConfig()
 		return nil
 	case subscriptionitem.FieldBillingCadence:
 		m.ResetBillingCadence()

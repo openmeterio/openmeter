@@ -155,12 +155,6 @@ func (BillingWorkflowConfig) Fields() []ent.Field {
 			GoType(billing.EmptyInvoiceMode("")).
 			Default(string(billing.EmptyInvoiceModeCreate)),
 
-		// Nothing writes or reads this legacy JSON anymore: tax_code_id and tax_behavior are the
-		// only representation. The column is dropped in a later release.
-		field.JSON("invoice_default_tax_settings", productcatalog.TaxConfig{}).
-			Optional().
-			Deprecated("legacy JSON, replaced by tax_code_id and tax_behavior; the column is dropped in a later release"),
-
 		// Enable automatic tax calculation when tax is supported by the app.
 		field.Bool("tax_enabled").Default(true),
 
@@ -264,10 +258,6 @@ func (BillingCustomerOverride) Fields() []ent.Field {
 			Nillable().
 			Deprecated("customer workflow overrides are no longer supported; assign a billing profile instead"),
 
-		field.JSON("invoice_default_tax_config", productcatalog.TaxConfig{}).
-			Optional().
-			Deprecated("customer workflow overrides are no longer supported; assign a billing profile instead"),
-
 		field.String("tax_code_id").
 			Optional().
 			Nillable().
@@ -324,13 +314,6 @@ func (InvoiceLineBaseMixin) Fields() []ent.Field {
 			SchemaType(map[string]string{
 				dialect.Postgres: "varchar(3)",
 			}),
-
-		field.JSON("tax_config", billing.StoredLineTaxConfig{}).
-			SchemaType(map[string]string{
-				dialect.Postgres: "jsonb",
-			}).
-			Optional().
-			Deprecated("frozen legacy column, never written or read; the billed code is invoicing_app_tax_code and the Tax Code is tax_code_id"),
 	}
 }
 
@@ -364,13 +347,6 @@ func (StandardInvoiceLineIntentMixin) Fields() []ent.Field {
 
 		field.Time("service_period_start"),
 		field.Time("service_period_end"),
-
-		field.JSON("tax_config", billing.StoredLineTaxConfig{}).
-			SchemaType(map[string]string{
-				dialect.Postgres: "jsonb",
-			}).
-			Optional().
-			Deprecated("frozen legacy column, never written or read; the billed code is invoicing_app_tax_code and the Tax Code is tax_code_id"),
 
 		field.Enum("price_type").
 			GoType(productcatalog.PriceType("")),
