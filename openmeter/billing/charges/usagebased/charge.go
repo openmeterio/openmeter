@@ -3,7 +3,6 @@ package usagebased
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
@@ -27,8 +26,6 @@ import (
 
 var (
 	_ meta.ChargeAccessor                        = (*ChargeBase)(nil)
-	_ billingfeaturemeter.FeatureReferenceGetter = Charge{}
-	_ billingfeaturemeter.FeatureReferenceOwner  = Charge{}
 	_ billingfeaturemeter.FeatureReferenceGetter = Intent{}
 	_ models.Equaler[Intent]                     = Intent{}
 )
@@ -136,15 +133,6 @@ func (c ChargeBase) ErrorAttributes() models.Attributes {
 	}
 }
 
-var _ meta.ChargeAccessor = (*Charge)(nil)
-
-type Charge struct {
-	ChargeBase
-
-	Realizations RealizationRuns `json:"realizations"`
-	Expands      Expands         `json:"expands"`
-}
-
 var (
 	_ GenericCharge = CreditThenInvoiceCharge{}
 	_ GenericCharge = CreditsOnlyCharge{}
@@ -163,45 +151,45 @@ type GenericCharge interface {
 	// GetRealizationsBase and GetRevenueRecognitionsBase return the shared
 	// fields of the charge's records. Code that needs the invoice line, payment
 	// or invoiced usage takes the typed charge.
-	GetRealizationsBase() []RealizationRunV2Base
+	GetRealizationsBase() []RealizationRunBase
 	GetRevenueRecognitionsBase() []RecognizedRevenueBase
 
-	AsCharge() ChargeV2
+	AsCharge() Charge
 	Validate() error
 }
 
-// ChargeV2 is a usage-based charge of either settlement mode. Code that only
+// Charge is a usage-based charge of either settlement mode. Code that only
 // needs the shared fields reads it through AsGenericCharge; code that depends
 // on the settlement mode takes the typed charge.
-type ChargeV2 struct {
+type Charge struct {
 	t productcatalog.SettlementMode
 
 	creditThenInvoice *CreditThenInvoiceCharge
 	creditsOnly       *CreditsOnlyCharge
 }
 
-func NewChargeV2[T CreditThenInvoiceCharge | CreditsOnlyCharge](charge T) ChargeV2 {
+func NewCharge[T CreditThenInvoiceCharge | CreditsOnlyCharge](charge T) Charge {
 	switch v := any(charge).(type) {
 	case CreditThenInvoiceCharge:
-		return ChargeV2{
+		return Charge{
 			t:                 productcatalog.CreditThenInvoiceSettlementMode,
 			creditThenInvoice: &v,
 		}
 	case CreditsOnlyCharge:
-		return ChargeV2{
+		return Charge{
 			t:           productcatalog.CreditOnlySettlementMode,
 			creditsOnly: &v,
 		}
 	}
 
-	return ChargeV2{}
+	return Charge{}
 }
 
-func (c ChargeV2) SettlementMode() productcatalog.SettlementMode {
+func (c Charge) SettlementMode() productcatalog.SettlementMode {
 	return c.t
 }
 
-func (c ChargeV2) Validate() error {
+func (c Charge) Validate() error {
 	switch c.t {
 	case productcatalog.CreditThenInvoiceSettlementMode:
 		if c.creditThenInvoice == nil {
@@ -220,7 +208,7 @@ func (c ChargeV2) Validate() error {
 	return models.NewGenericValidationError(fmt.Errorf("invalid charge settlement mode: %s", c.t))
 }
 
-func (c ChargeV2) AsCreditThenInvoice() (CreditThenInvoiceCharge, error) {
+func (c Charge) AsCreditThenInvoice() (CreditThenInvoiceCharge, error) {
 	if c.t != productcatalog.CreditThenInvoiceSettlementMode {
 		return CreditThenInvoiceCharge{}, fmt.Errorf("charge is not a credit then invoice charge")
 	}
@@ -232,7 +220,7 @@ func (c ChargeV2) AsCreditThenInvoice() (CreditThenInvoiceCharge, error) {
 	return *c.creditThenInvoice, nil
 }
 
-func (c ChargeV2) AsCreditsOnly() (CreditsOnlyCharge, error) {
+func (c Charge) AsCreditsOnly() (CreditsOnlyCharge, error) {
 	if c.t != productcatalog.CreditOnlySettlementMode {
 		return CreditsOnlyCharge{}, fmt.Errorf("charge is not a credits only charge")
 	}
@@ -244,7 +232,7 @@ func (c ChargeV2) AsCreditsOnly() (CreditsOnlyCharge, error) {
 	return *c.creditsOnly, nil
 }
 
-func (c ChargeV2) AsGenericCharge() (GenericCharge, error) {
+func (c Charge) AsGenericCharge() (GenericCharge, error) {
 	switch c.t {
 	case productcatalog.CreditThenInvoiceSettlementMode:
 		if c.creditThenInvoice == nil {
@@ -274,8 +262,8 @@ type CreditThenInvoiceCharge struct {
 	Expands Expands `json:"expands"`
 }
 
-func (c CreditThenInvoiceCharge) AsCharge() ChargeV2 {
-	return NewChargeV2(c)
+func (c CreditThenInvoiceCharge) AsCharge() Charge {
+	return NewCharge(c)
 }
 
 func (c CreditThenInvoiceCharge) GetSettlementMode() productcatalog.SettlementMode {
@@ -290,9 +278,9 @@ func (c CreditThenInvoiceCharge) GetExpands() Expands {
 	return c.Expands
 }
 
-func (c CreditThenInvoiceCharge) GetRealizationsBase() []RealizationRunV2Base {
-	return lo.Map(c.Realizations, func(run CreditThenInvoiceRealizationRun, _ int) RealizationRunV2Base {
-		return run.RealizationRunV2Base
+func (c CreditThenInvoiceCharge) GetRealizationsBase() []RealizationRunBase {
+	return lo.Map(c.Realizations, func(run CreditThenInvoiceRealizationRun, _ int) RealizationRunBase {
+		return run.RealizationRunBase
 	})
 }
 
@@ -336,8 +324,8 @@ type CreditsOnlyCharge struct {
 	Expands Expands `json:"expands"`
 }
 
-func (c CreditsOnlyCharge) AsCharge() ChargeV2 {
-	return NewChargeV2(c)
+func (c CreditsOnlyCharge) AsCharge() Charge {
+	return NewCharge(c)
 }
 
 func (c CreditsOnlyCharge) GetSettlementMode() productcatalog.SettlementMode {
@@ -352,9 +340,9 @@ func (c CreditsOnlyCharge) GetExpands() Expands {
 	return c.Expands
 }
 
-func (c CreditsOnlyCharge) GetRealizationsBase() []RealizationRunV2Base {
-	return lo.Map(c.Realizations, func(run CreditsOnlyRealizationRun, _ int) RealizationRunV2Base {
-		return run.RealizationRunV2Base
+func (c CreditsOnlyCharge) GetRealizationsBase() []RealizationRunBase {
+	return lo.Map(c.Realizations, func(run CreditsOnlyRealizationRun, _ int) RealizationRunBase {
+		return run.RealizationRunBase
 	})
 }
 
@@ -387,154 +375,6 @@ func (c CreditsOnlyCharge) Validate() error {
 }
 
 type Charges []Charge
-
-func (c Charge) GetStatus() Status {
-	return c.Status
-}
-
-func (c Charge) WithStatus(status Status) Charge {
-	c.Status = status
-	return c
-}
-
-func (c Charge) GetBase() ChargeBase {
-	return c.ChargeBase
-}
-
-func (c Charge) WithBase(base ChargeBase) Charge {
-	c.ChargeBase = base
-	return c
-}
-
-func (c Charge) Validate() error {
-	var errs []error
-
-	if err := c.ChargeBase.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("charge base: %w", err))
-	}
-
-	if err := c.Expands.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("expands: %w", err))
-	}
-
-	return models.NewNillableGenericValidationError(errors.Join(errs...))
-}
-
-func (c Charge) GetCurrentRealizationRun() (RealizationRun, error) {
-	if c.State.CurrentRealizationRunID == nil {
-		return RealizationRun{}, fmt.Errorf("no current realization run")
-	}
-
-	return c.Realizations.GetByID(*c.State.CurrentRealizationRunID)
-}
-
-// ServicePeriodFor returns the nominal service period of a realization run.
-// A run starts at its referenced predecessor's persisted end, or at the
-// effective intent's service-period start when it has no predecessor.
-func (c Charge) ServicePeriodFor(currentRun RealizationRun) (timeutil.ClosedPeriod, error) {
-	periodTo := meta.NormalizeTimestamp(currentRun.ServicePeriodTo)
-	if currentRun.PriorRunID == nil {
-		return timeutil.ClosedPeriod{
-			From: meta.NormalizeTimestamp(c.Intent.GetEffectiveServicePeriod().From),
-			To:   periodTo,
-		}, nil
-	}
-
-	priorRun, err := c.Realizations.GetByID(currentRun.PriorRunID.ID)
-	if err != nil {
-		return timeutil.ClosedPeriod{}, fmt.Errorf("resolve prior realization run %s for run %s: %w", currentRun.PriorRunID.ID, currentRun.ID.ID, err)
-	}
-
-	if priorRun.ID.Namespace != currentRun.ID.Namespace {
-		return timeutil.ClosedPeriod{}, fmt.Errorf("prior realization run %s namespace does not match run %s namespace", priorRun.ID.ID, currentRun.ID.ID)
-	}
-
-	if priorRun.ID == currentRun.ID {
-		return timeutil.ClosedPeriod{}, fmt.Errorf("prior realization run cannot reference run %s itself", currentRun.ID.ID)
-	}
-
-	return timeutil.ClosedPeriod{
-		From: meta.NormalizeTimestamp(priorRun.ServicePeriodTo),
-		To:   periodTo,
-	}, nil
-}
-
-// BisectRealizationRunsByTimestamp splits non-voided realization runs by their
-// nominal service period relative to at.
-//
-// The returned before slice contains every non-voided run whose derived
-// service period ends at or before at. The returned containingOrAfter slice
-// contains every non-voided run whose derived service period contains at, or
-// whose nominal service period starts after at. Both returned slices are sorted
-// by ServicePeriodTo and then CreatedAt.
-func (c Charge) BisectRealizationRunsByTimestamp(at time.Time) (before RealizationRuns, containingOrAfter RealizationRuns, err error) {
-	at = meta.NormalizeTimestamp(at)
-
-	nonVoidedRuns := c.Realizations.WithoutVoidedBillingHistory()
-	slices.SortStableFunc(nonVoidedRuns, func(a RealizationRun, b RealizationRun) int {
-		if comparison := meta.NormalizeTimestamp(a.ServicePeriodTo).Compare(meta.NormalizeTimestamp(b.ServicePeriodTo)); comparison != 0 {
-			return comparison
-		}
-
-		return a.CreatedAt.Compare(b.CreatedAt)
-	})
-
-	for _, run := range nonVoidedRuns {
-		runPeriod, err := c.ServicePeriodFor(run)
-		if err != nil {
-			return nil, nil, err
-		}
-
-		containsAt := !at.Before(runPeriod.From) && at.Before(runPeriod.To)
-		startsAfterAt := runPeriod.From.After(at)
-		if containsAt || startsAfterAt {
-			containingOrAfter = append(containingOrAfter, run)
-		} else {
-			before = append(before, run)
-		}
-	}
-
-	return before, containingOrAfter, nil
-}
-
-func (c Charge) ConvertCustomCurrencyOverageToFiat(creditCurrencyTotals totals.Totals) (meta.FiatOverage, error) {
-	return meta.ConvertCustomCurrencyOverageToFiat(meta.ConvertCustomCurrencyOverageToFiatInput{
-		Currency:          c.Intent.GetCurrency(),
-		CostBasisIntent:   c.Intent.GetCostBasisIntent(),
-		ResolvedCostBasis: c.State.ResolvedCostBasis,
-		Totals:            creditCurrencyTotals,
-	})
-}
-
-func (c Charge) GetCustomerID() customer.CustomerID {
-	return customer.CustomerID{
-		Namespace: c.Namespace,
-		ID:        c.Intent.GetCustomerID(),
-	}
-}
-
-func (c Charge) GetFeatureMeterRef() *billingfeaturemeter.FeatureMeterRef {
-	featureRef := ref.IDOrKey{ID: c.State.FeatureID}
-	if featureRef.ID == "" {
-		featureRef = ref.IDOrKey{Key: c.Intent.GetBaseIntent().FeatureKey}
-	}
-
-	if lo.IsEmpty(featureRef) {
-		return nil
-	}
-
-	return &billingfeaturemeter.FeatureMeterRef{
-		IDOrKey:      featureRef,
-		RequireMeter: true,
-	}
-}
-
-func (c Charge) GetFeatureMeterOwner() billingfeaturemeter.FeatureReferenceIdentity {
-	return billingfeaturemeter.FeatureReferenceIdentity{
-		Kind: billingfeaturemeter.FeatureReferenceKindCharges,
-		ID:   c.ID,
-	}
-}
 
 type Intent struct {
 	meta.Intent
