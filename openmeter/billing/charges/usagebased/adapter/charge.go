@@ -342,6 +342,51 @@ func (a *adapter) GetByIDs(ctx context.Context, input usagebased.GetByIDsInput) 
 	})
 }
 
+func (a *adapter) ListByCustomer(ctx context.Context, input usagebased.ListByCustomerInput) ([]usagebased.Charge, error) {
+	if err := input.Validate(); err != nil {
+		return nil, err
+	}
+
+	return entutils.TransactingRepo(ctx, a, func(ctx context.Context, tx *adapter) ([]usagebased.Charge, error) {
+		query := tx.db.ChargeUsageBased.Query().
+			Where(dbchargeusagebased.Namespace(input.Namespace)).
+			Where(dbchargeusagebased.CustomerID(input.CustomerID)).
+			Where(dbchargeusagebased.DeletedAtIsNil()).
+			WithIntentOverride().
+			WithCustomCurrency().
+			WithCostBasis().
+			Order(dbchargeusagebased.ByCreatedAt(), dbchargeusagebased.ByID())
+
+		if len(input.StatusNotIn) > 0 {
+			query = query.Where(dbchargeusagebased.StatusNotIn(input.StatusNotIn...))
+		}
+
+		if input.Expands.Has(meta.ExpandRealizations) {
+			query = expandRealizations(query, input.Namespace, input.Expands)
+		}
+
+		entities, err := query.All(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		out, err := slicesx.MapWithErr(entities, func(entity *db.ChargeUsageBased) (usagebased.Charge, error) {
+			return FromDB(entity, input.Expands)
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		if input.Expands.Has(meta.ExpandDetailedLines) {
+			return slicesx.MapWithErr(out, func(charge usagebased.Charge) (usagebased.Charge, error) {
+				return tx.FetchDetailedLines(ctx, charge)
+			})
+		}
+
+		return out, nil
+	})
+}
+
 func (a *adapter) GetByID(ctx context.Context, input usagebased.GetByIDInput) (usagebased.Charge, error) {
 	if err := input.Validate(); err != nil {
 		return usagebased.Charge{}, err

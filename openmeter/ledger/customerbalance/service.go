@@ -14,6 +14,7 @@ import (
 
 	"github.com/openmeterio/openmeter/openmeter/billing/charges"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/creditpurchase"
+	"github.com/openmeterio/openmeter/openmeter/billing/charges/flatfee"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
@@ -57,8 +58,13 @@ type spendableBalanceQuerier interface {
 	GetSpendableBalanceBuckets(ctx context.Context, query fbo.SpendableBalanceBucketQuery) ([]ledger.BalanceBucket, error)
 }
 
-type usageBasedTotalsService interface {
+type usageBasedService interface {
 	GetCurrentTotals(ctx context.Context, input usagebased.GetCurrentTotalsInput) (usagebased.GetCurrentTotalsResult, error)
+	ListByCustomer(ctx context.Context, input usagebased.ListByCustomerInput) ([]usagebased.Charge, error)
+}
+
+type flatFeeService interface {
+	ListByCustomer(ctx context.Context, input flatfee.ListByCustomerInput) ([]flatfee.Charge, error)
 }
 
 type currencyLister interface {
@@ -78,7 +84,8 @@ type service struct {
 	AccountResolver   ledger.AccountResolver
 	FBO               spendableBalanceQuerier
 	ChargesService    chargesService
-	UsageBasedService usageBasedTotalsService
+	FlatFeeService    flatFeeService
+	UsageBasedService usageBasedService
 	Currencies        currencyLister
 	Ledger            ledger.Ledger
 	BalanceQuerier    ledger.BalanceQuerier
@@ -94,7 +101,8 @@ type Config struct {
 	AccountResolver   ledger.AccountResolver
 	FBO               spendableBalanceQuerier
 	ChargesService    chargesService
-	UsageBasedService usageBasedTotalsService
+	FlatFeeService    flatFeeService
+	UsageBasedService usageBasedService
 	Currencies        currencyLister
 	Ledger            ledger.Ledger
 	BalanceQuerier    ledger.BalanceQuerier
@@ -242,6 +250,10 @@ func (c Config) Validate() error {
 		errs = append(errs, errors.New("charges service is required"))
 	}
 
+	if c.FlatFeeService == nil {
+		errs = append(errs, errors.New("flat fee service is required"))
+	}
+
 	if c.UsageBasedService == nil {
 		errs = append(errs, errors.New("usage based service is required"))
 	}
@@ -280,6 +292,7 @@ func New(config Config) (*service, error) {
 		AccountResolver:   config.AccountResolver,
 		FBO:               config.FBO,
 		ChargesService:    config.ChargesService,
+		FlatFeeService:    config.FlatFeeService,
 		UsageBasedService: config.UsageBasedService,
 		Currencies:        config.Currencies,
 		Ledger:            config.Ledger,
@@ -840,28 +853,64 @@ func (s *service) getChargeLiveBalanceCurrencies(ctx context.Context, customerID
 }
 
 func (s *service) listChargeLiveBalanceCandidates(ctx context.Context, customerID customer.CustomerID) ([]charges.Charge, error) {
-	items, err := pagination.CollectAll(
-		ctx,
-		pagination.NewPaginator(func(ctx context.Context, page pagination.Page) (pagination.Result[charges.Charge], error) {
-			return s.ChargesService.ListCharges(ctx, charges.ListChargesInput{
-				Page:        page,
-				Namespace:   customerID.Namespace,
-				CustomerIDs: []string{customerID.ID},
-				ChargeTypes: []meta.ChargeType{
-					meta.ChargeTypeFlatFee,
-					meta.ChargeTypeUsageBased,
-				},
-				Status:  &filter.FilterString{Nin: &[]string{string(meta.ChargeStatusFinal)}},
-				Expands: meta.Expands{meta.ExpandRealizations},
-			})
-		}),
-		chargeListPageSize,
-	)
+	// Live balance candidates come from the per-type charge tables, not the
+	// charges_search_v1s union view: a balance read must not pay a COUNT and a
+	// full-row select over every charge type on each page (#5274). The partial
+	// (namespace, customer_id) index covers exactly this filter shape.
+	expands := meta.Expands{meta.ExpandRealizations}
+	statusNotIn := []meta.ChargeStatus{meta.ChargeStatusFinal}
+
+	flatFeeCharges, err := s.FlatFeeService.ListByCustomer(ctx, flatfee.ListByCustomerInput{
+		Namespace:   customerID.Namespace,
+		CustomerID:  customerID.ID,
+		StatusNotIn: statusNotIn,
+		Expands:     expands,
+	})
 	if err != nil {
-		return nil, fmt.Errorf("list charges: %w", err)
+		return nil, fmt.Errorf("list flat fee charges: %w", err)
+	}
+
+	usageBasedCharges, err := s.UsageBasedService.ListByCustomer(ctx, usagebased.ListByCustomerInput{
+		Namespace:   customerID.Namespace,
+		CustomerID:  customerID.ID,
+		StatusNotIn: statusNotIn,
+		Expands:     expands,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list usage based charges: %w", err)
+	}
+
+	// The search view ordered candidates by creation time; merge the two
+	// per-type lists so live impacts keep that order.
+	items := make([]charges.Charge, 0, len(flatFeeCharges)+len(usageBasedCharges))
+	flatIdx, usageIdx := 0, 0
+	for flatIdx < len(flatFeeCharges) && usageIdx < len(usageBasedCharges) {
+		flatCharge := flatFeeCharges[flatIdx]
+		usageCharge := usageBasedCharges[usageIdx]
+		if compareChargeCandidates(flatCharge.CreatedAt, flatCharge.ID, usageCharge.CreatedAt, usageCharge.ID) <= 0 {
+			items = append(items, charges.NewCharge(flatCharge))
+			flatIdx++
+		} else {
+			items = append(items, charges.NewCharge(usageCharge))
+			usageIdx++
+		}
+	}
+	for ; flatIdx < len(flatFeeCharges); flatIdx++ {
+		items = append(items, charges.NewCharge(flatFeeCharges[flatIdx]))
+	}
+	for ; usageIdx < len(usageBasedCharges); usageIdx++ {
+		items = append(items, charges.NewCharge(usageBasedCharges[usageIdx]))
 	}
 
 	return items, nil
+}
+
+func compareChargeCandidates(leftCreatedAt time.Time, leftID string, rightCreatedAt time.Time, rightID string) int {
+	if c := leftCreatedAt.Compare(rightCreatedAt); c != 0 {
+		return c
+	}
+
+	return cmp.Compare(leftID, rightID)
 }
 
 func (s *service) chargeCurrencyReference(charge charges.Charge) (currencies.CurrencyReference, error) {
