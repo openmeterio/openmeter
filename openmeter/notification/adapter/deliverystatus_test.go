@@ -1064,6 +1064,15 @@ func TestDeliveryStatusDispatchQueuedAtMigration(t *testing.T) {
 	t.Cleanup(func() { testdb.Close(t) })
 
 	db := testdb.PGDriver.DB()
+	client := testdb.EntDriver.Client()
+	adapter, err := notificationadapter.New(notificationadapter.Config{Client: client, Logger: testutils.NewDiscardLogger(t)})
+	require.NoError(t, err)
+
+	env := &eventTestEnv{db: client, sqlDB: db, adapter: adapter}
+	namespace := ulid.Make().String()
+	rule := seedRule(t, env, namespace, notification.EventTypeBalanceThreshold)
+	event := seedEvent(t, env, namespace, rule, clock.Now(), nil)
+
 	applyMigration := func(direction string) {
 		t.Helper()
 
@@ -1095,7 +1104,7 @@ func TestDeliveryStatusDispatchQueuedAtMigration(t *testing.T) {
 		_, err := db.ExecContext(t.Context(), `INSERT INTO notification_event_delivery_status
 			(id, namespace, event_id, channel_id, state, next_attempt_at, created_at, updated_at)
 			VALUES ($1, $2, $3, $4, $5, $6, now(), now())`,
-			tt.id, ulid.Make().String(), ulid.Make().String(), ulid.Make().String(), tt.state, tt.nextAttempt)
+			tt.id, namespace, event.ID, seedChannel(t, env, namespace).ID, tt.state, tt.nextAttempt)
 		require.NoError(t, err)
 	}
 
@@ -1128,6 +1137,15 @@ func TestDeliveryStatusStateDefaultMigration(t *testing.T) {
 	t.Cleanup(func() { testdb.Close(t) })
 
 	db := testdb.PGDriver.DB()
+	client := testdb.EntDriver.Client()
+	adapter, err := notificationadapter.New(notificationadapter.Config{Client: client, Logger: testutils.NewDiscardLogger(t)})
+	require.NoError(t, err)
+
+	env := &eventTestEnv{db: client, sqlDB: db, adapter: adapter}
+	namespace := ulid.Make().String()
+	rule := seedRule(t, env, namespace, notification.EventTypeBalanceThreshold)
+	event := seedEvent(t, env, namespace, rule, clock.Now(), nil)
+
 	applyMigration := func(direction string) {
 		t.Helper()
 
@@ -1153,7 +1171,7 @@ func TestDeliveryStatusStateDefaultMigration(t *testing.T) {
 				(id, namespace, event_id, channel_id, state, reason, next_attempt_at, attempts, created_at, updated_at)
 			VALUES ($1, $2, $3, $4, $5, 'preserve', '2026-11-18T12:00:00Z', '[]', now(), now())
 			RETURNING to_jsonb(s)::text`,
-			id, ulid.Make().String(), ulid.Make().String(), ulid.Make().String(), state).Scan(&snapshot)
+			id, namespace, event.ID, seedChannel(t, env, namespace).ID, state).Scan(&snapshot)
 		require.NoError(t, err)
 
 		snapshots[id] = snapshot
@@ -1190,7 +1208,7 @@ func TestDeliveryStatusStateDefaultMigration(t *testing.T) {
 					(id, namespace, event_id, channel_id, created_at, updated_at)
 				VALUES ($1, $2, $3, $4, now(), now())
 				RETURNING state, to_jsonb(s)::text`,
-				id, ulid.Make().String(), ulid.Make().String(), ulid.Make().String()).Scan(&state, &snapshot)
+				id, namespace, event.ID, seedChannel(t, env, namespace).ID).Scan(&state, &snapshot)
 			require.NoError(t, err)
 
 			assert.Equal(t, tt.wantDefault, state)

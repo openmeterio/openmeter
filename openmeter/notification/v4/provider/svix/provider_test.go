@@ -1425,16 +1425,16 @@ func TestProvider(t *testing.T) {
 						attemptIDs[attemptID] = struct{}{}
 
 						var response struct {
-							StatusCode        int    `json:"status_code"`
-							Body              string `json:"body"`
-							DurationMs        int64  `json:"duration_ms"`
-							URL               string `json:"url"`
-							ResponseTruncated bool   `json:"response_truncated"`
+							StatusCode        int           `json:"status_code"`
+							Body              string        `json:"body"`
+							Duration          time.Duration `json:"duration"`
+							URL               string        `json:"url"`
+							ResponseTruncated bool          `json:"response_truncated"`
 						}
 
 						require.NoError(t, json.Unmarshal(attempt.Response, &response))
 						require.Equal(t, channelURL, response.URL)
-						require.GreaterOrEqual(t, response.DurationMs, int64(0))
+						require.GreaterOrEqual(t, response.Duration, time.Duration(0))
 						require.False(t, response.ResponseTruncated)
 
 						if attempt.State == v4.EventDeliveryStatusStateSuccess {
@@ -2493,10 +2493,10 @@ func TestProvider(t *testing.T) {
 				})
 			})
 
-			t.Run("CatchAll", func(t *testing.T) {
-				// Given two registered Event types, catch-all routing must accept both.
+			t.Run("EmptyFilters", func(t *testing.T) {
+				// Given two registered Event types, empty filters must forward neither.
 				otherEventType := v4.EventType{
-					Name:    "test.ns_" + strings.ToLower(namespaceID) + ".catch_all",
+					Name:    "test.ns_" + strings.ToLower(namespaceID) + ".empty_filter",
 					Version: 1,
 				}
 
@@ -2512,8 +2512,16 @@ func TestProvider(t *testing.T) {
 
 				_, err := env.Client.EventType().Create(t.Context(), svix.EventTypeIn{
 					Name:        otherEventType.String(),
-					Description: "Catch-all routing integration test",
+					Description: "Empty-filter routing integration test",
 				}, nil)
+				require.NoError(t, err)
+
+				// The control receives both types so absence at the candidate is meaningful.
+				_, err = provider.UpdateChannel(t.Context(), notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{
+					Namespace:  namespaceID,
+					ChannelID:  channelID,
+					EventTypes: new([]v4.EventType{eventType, otherEventType}),
+				})
 				require.NoError(t, err)
 
 				filterCases := []struct {
@@ -2548,14 +2556,14 @@ func TestProvider(t *testing.T) {
 						})
 
 						config := v4.WebhookConfig{
-							URL:           candidateReceiver.URL + "/catch-all",
+							URL:           candidateReceiver.URL + "/empty-filter",
 							SigningSecret: signingSecret,
 						}
 
 						candidate, err := provider.CreateChannel(t.Context(), notificationprovider.CreateChannelInput[v4.WebhookConfig]{
 							Namespace:  namespaceID,
 							ChannelID:  candidateID,
-							Name:       "Catch-all receiver",
+							Name:       "Empty-filter receiver",
 							Config:     config,
 							EventTypes: tc.eventTypes,
 						})
@@ -2567,7 +2575,7 @@ func TestProvider(t *testing.T) {
 						input := notificationprovider.CreateChannelInput[v4.WebhookConfig]{
 							Namespace:    namespaceID,
 							ChannelID:    candidateID,
-							Name:         "Catch-all receiver",
+							Name:         "Empty-filter receiver",
 							Config:       config,
 							EventTypes:   tc.eventTypes,
 							ProviderData: candidate.ProviderData,
@@ -2587,18 +2595,13 @@ func TestProvider(t *testing.T) {
 								},
 								EventType: sentType,
 								CreatedAt: time.Now().UTC(),
-								Payload:   json.RawMessage(`{"invoice_id":"invoice-catch-all"}`),
+								Payload:   json.RawMessage(`{"invoice_id":"invoice-empty-filter"}`),
 							}
 
-							var destinations []notificationprovider.EventDestination
-
-							// The existing control subscribes only to the primary Event type.
-							if sentType == eventType {
-								destinations = append(destinations, notificationprovider.EventDestination{
-									ChannelID:           channelID,
-									ChannelProviderData: channel.ProviderData,
-								})
-							}
+							destinations := []notificationprovider.EventDestination{{
+								ChannelID:           channelID,
+								ChannelProviderData: channel.ProviderData,
+							}}
 
 							if accepts {
 								destinations = append(destinations, notificationprovider.EventDestination{
@@ -2646,13 +2649,11 @@ func TestProvider(t *testing.T) {
 							require.Empty(t, remaining)
 							waitForDelivery(t, getInput)
 
-							if sentType == eventType {
-								require.Eventually(t, func() bool {
-									return slices.ContainsFunc(receiver.Requests(), func(request testutils.WebhookRequest) bool {
-										return request.Header.Get("svix-id") == messageID
-									})
-								}, 5*time.Second, 100*time.Millisecond)
-							}
+							require.Eventually(t, func() bool {
+								return slices.ContainsFunc(receiver.Requests(), func(request testutils.WebhookRequest) bool {
+									return request.Header.Get("svix-id") == messageID
+								})
+							}, 5*time.Second, 100*time.Millisecond)
 
 							candidateReceived := func() bool {
 								return slices.ContainsFunc(candidateReceiver.Requests(), func(request testutils.WebhookRequest) bool {
@@ -2669,12 +2670,79 @@ func TestProvider(t *testing.T) {
 							require.Never(t, candidateReceived, time.Second, 100*time.Millisecond)
 						}
 
-						// When Events of both types are sent, then the catch-all Channel receives both.
-						assertRouting(t, eventType, true)
-						assertRouting(t, otherEventType, true)
+						// When Events of both types are sent, then the empty-filter Channel receives neither.
+						assertRouting(t, eventType, false)
+						assertRouting(t, otherEventType, false)
+
+						t.Run("UnrelatedUpdates", func(t *testing.T) {
+							// Given an empty filter, unrelated fields must not remove its routing sentinel.
+							cases := []struct {
+								name   string
+								update notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]
+							}{
+								{
+									name: "Name",
+									update: notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{
+										Name: new("Renamed empty receiver"),
+									},
+								},
+								{
+									name: "Headers",
+									update: notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{
+										Config: v4.WebhookConfigUpdate{CustomHeaders: new(map[string]string{"x-test": "empty"})},
+									},
+								},
+								{
+									name: "Secret",
+									update: notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{
+										Config: v4.WebhookConfigUpdate{SigningSecret: new(signingSecret)},
+									},
+								},
+							}
+
+							for _, tc := range cases {
+								t.Run(tc.name, func(t *testing.T) {
+									// When routing is omitted from the update.
+									update := tc.update
+									update.Namespace = namespaceID
+									update.ChannelID = candidateID
+
+									_, err := provider.UpdateChannel(t.Context(), update)
+									require.NoError(t, err)
+
+									// Then both remote filters remain unchanged and no Event is forwarded.
+									endpoint, err := env.Client.Endpoint().Get(t.Context(), namespaceID, candidateID)
+									require.NoError(t, err)
+									require.Empty(t, endpoint.EventTypes)
+									require.Equal(t, []string{"__null_channel"}, endpoint.Channels)
+
+									assertRouting(t, eventType, false)
+								})
+							}
+						})
+
+						t.Run("CreateConflictConvergesRouting", func(t *testing.T) {
+							// Given an existing UID, each retry must apply the supplied routing configuration.
+							for _, types := range [][]v4.EventType{{eventType}, tc.eventTypes} {
+								desired := input
+								desired.EventTypes = types
+
+								// When Create recovers the UID conflict without an idempotency key.
+								retried, err := provider.CreateChannel(t.Context(), desired)
+								require.NoError(t, err)
+								AssertChannel(t, retried, *candidate)
+
+								// Then the same endpoint converges in both directions.
+								endpoint, err := env.Client.Endpoint().Get(t.Context(), namespaceID, candidateID)
+								require.NoError(t, err)
+								AssertChannelWithEndpoint(t, endpoint, desired)
+
+								assertRouting(t, eventType, len(types) > 0)
+							}
+						})
 
 						t.Run("RestrictFilter", func(t *testing.T) {
-							// Given a catch-all Channel, when a concrete filter is applied.
+							// Given an empty-filter Channel, when a concrete filter is applied.
 							restricted := input
 							restricted.EventTypes = []v4.EventType{otherEventType}
 
@@ -2697,7 +2765,13 @@ func TestProvider(t *testing.T) {
 									require.NoError(t, err)
 									AssertChannel(t, updated, *candidate)
 
-									// When nil or an empty slice clears it, the same endpoint becomes catch-all.
+									// Legacy Rule-ID routing must also be replaced, not retained alongside the sentinel.
+									_, err = env.Client.Endpoint().Patch(t.Context(), namespaceID, candidateID, svix.EndpointPatch{
+										Channels: svixutils.NewNullable([]string{"legacy-rule"}),
+									})
+									require.NoError(t, err)
+
+									// When nil or an empty slice clears it, the same endpoint stops forwarding.
 									cleared := input
 									cleared.EventTypes = clearCase.eventTypes
 
@@ -2709,15 +2783,25 @@ func TestProvider(t *testing.T) {
 									require.NoError(t, err)
 									AssertChannelWithEndpoint(t, endpoint, cleared)
 
-									// Then fresh Events of both types are delivered again.
-									assertRouting(t, eventType, true)
+									// Then neither type is forwarded until a subscription is restored.
+									assertRouting(t, eventType, false)
+									assertRouting(t, otherEventType, false)
+
+									// When a concrete subscription is restored, the sentinel is removed.
+									_, err = provider.UpdateChannel(t.Context(), ToUpdateChannelInput(restricted))
+									require.NoError(t, err)
+
+									endpoint, err = env.Client.Endpoint().Get(t.Context(), namespaceID, candidateID)
+									require.NoError(t, err)
+									AssertChannelWithEndpoint(t, endpoint, restricted)
+
 									assertRouting(t, otherEventType, true)
 								})
 							}
 						})
 
-						t.Run("DisableCatchAll", func(t *testing.T) {
-							// Given a catch-all configuration, when it is explicitly disabled.
+						t.Run("DisableEmptyFilters", func(t *testing.T) {
+							// Given an empty-filter configuration, when it is explicitly disabled.
 							disabled := input
 							disabled.Disabled = true
 
@@ -2729,12 +2813,16 @@ func TestProvider(t *testing.T) {
 							require.NoError(t, err)
 							AssertChannelWithEndpoint(t, endpoint, disabled)
 
-							// Then disabling takes precedence over catch-all routing.
+							// Then disabling takes precedence over empty-filter routing.
 							assertRouting(t, eventType, false)
 
 							t.Run("Reenable", func(t *testing.T) {
-								// Given the disabled catch-all Channel, when it is enabled again.
-								updated, err := provider.UpdateChannel(t.Context(), ToUpdateChannelInput(input))
+								// Given the disabled empty-filter Channel, when it is enabled again.
+								updated, err := provider.UpdateChannel(t.Context(), notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{
+									Namespace: namespaceID,
+									ChannelID: candidateID,
+									Disabled:  new(false),
+								})
 								require.NoError(t, err)
 								AssertChannel(t, updated, *candidate)
 
@@ -2742,9 +2830,9 @@ func TestProvider(t *testing.T) {
 								require.NoError(t, err)
 								AssertChannelWithEndpoint(t, endpoint, input)
 
-								// Then both Event types are delivered without re-creating the Channel.
-								assertRouting(t, eventType, true)
-								assertRouting(t, otherEventType, true)
+								// Then enabling alone still forwards neither Event type.
+								assertRouting(t, eventType, false)
+								assertRouting(t, otherEventType, false)
 							})
 						})
 					})
@@ -3013,7 +3101,13 @@ func AssertChannelWithEndpoint(t *testing.T, actual *svix.EndpointOut, expected 
 	require.Equal(t, expected.Name, actual.Description)
 	require.Equal(t, expected.Config.URL, actual.Url)
 	require.Empty(t, actual.Metadata)
-	require.Empty(t, actual.Channels)
+
+	switch {
+	case len(expected.EventTypes) == 0:
+		require.Equal(t, []string{"__null_channel"}, actual.Channels)
+	default:
+		require.Empty(t, actual.Channels)
+	}
 
 	disabled := actual.Disabled != nil && *actual.Disabled
 	require.Equal(t, expected.Disabled, disabled)
