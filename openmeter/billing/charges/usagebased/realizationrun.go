@@ -487,19 +487,31 @@ func (r CreditsOnlyRealizationRun) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-// validateRecognizedRevenueLinks checks that every realization run includes
-// exactly one of the charge's recognized revenue records, ending at the run's
-// service period end.
+// validateRecognizedRevenueLinks checks the pairing between realization runs
+// and the charge's recognized revenue records: every run includes exactly one
+// record, no record is included by two runs, and the run's service period
+// contains the record's period.
 //
 // The invoice line, the API and re-rating read StoredAtLT and MeteredQuantity
-// through that record, so a run without one must not pass. Exactly one holds
-// while a stored run maps to a single record.
-func validateRecognizedRevenueLinks(runs []RealizationRunV2Base, revenues []RecognizedRevenueBase) error {
+// through that record, so a run without one must not pass.
+//
+// Neither record stores its period start. It is the end of the record's
+// predecessor, or servicePeriodFrom for the first one, so a predecessor that
+// is missing from the charge is an error.
+func validateRecognizedRevenueLinks(servicePeriodFrom time.Time, runs []RealizationRunV2Base, revenues []RecognizedRevenueBase) error {
 	var errs []error
+
+	servicePeriodFrom = meta.NormalizeTimestamp(servicePeriodFrom)
+
+	runsByID := lo.KeyBy(runs, func(run RealizationRunV2Base) RealizationRunID {
+		return run.ID
+	})
 
 	revenuesByID := lo.KeyBy(revenues, func(revenue RecognizedRevenueBase) RecognizedRevenueID {
 		return revenue.ID
 	})
+
+	includingRunIdxByRevenueID := make(map[RecognizedRevenueID]int, len(runs))
 
 	for idx, run := range runs {
 		// TODO temporary check for the first version should be removed
@@ -512,6 +524,14 @@ func validateRecognizedRevenueLinks(runs []RealizationRunV2Base, revenues []Reco
 
 		revenueID := run.IncludesRecognizedRevenueFrom[0]
 
+		if includingRunIdx, found := includingRunIdxByRevenueID[revenueID]; found {
+			errs = append(errs, fmt.Errorf("realizations[%d]: recognized revenue %s is already included by realizations[%d]", idx, revenueID.ID, includingRunIdx))
+
+			continue
+		}
+
+		includingRunIdxByRevenueID[revenueID] = idx
+
 		revenue, found := revenuesByID[revenueID]
 		if !found {
 			errs = append(errs, fmt.Errorf("realizations[%d]: recognized revenue %s is missing from the charge's revenue recognitions", idx, revenueID.ID))
@@ -519,8 +539,41 @@ func validateRecognizedRevenueLinks(runs []RealizationRunV2Base, revenues []Reco
 			continue
 		}
 
-		if !revenue.ServicePeriodTo.Equal(run.ServicePeriodTo) {
-			errs = append(errs, fmt.Errorf("realizations[%d]: service period to %s does not match recognized revenue %s ending at %s", idx, run.ServicePeriodTo, revenueID.ID, revenue.ServicePeriodTo))
+		runFrom := servicePeriodFrom
+		if run.PriorRunID != nil {
+			priorRun, found := runsByID[*run.PriorRunID]
+			if !found {
+				errs = append(errs, fmt.Errorf("realizations[%d]: prior realization run %s is missing from the charge's realizations", idx, run.PriorRunID.ID))
+
+				continue
+			}
+
+			runFrom = meta.NormalizeTimestamp(priorRun.ServicePeriodTo)
+		}
+
+		revenueFrom := servicePeriodFrom
+		if revenue.PriorRecognizedRevenueID != nil {
+			priorRevenue, found := revenuesByID[*revenue.PriorRecognizedRevenueID]
+			if !found {
+				errs = append(errs, fmt.Errorf("realizations[%d]: prior recognized revenue %s of recognized revenue %s is missing from the charge's revenue recognitions", idx, revenue.PriorRecognizedRevenueID.ID, revenueID.ID))
+
+				continue
+			}
+
+			revenueFrom = meta.NormalizeTimestamp(priorRevenue.ServicePeriodTo)
+		}
+
+		runTo := meta.NormalizeTimestamp(run.ServicePeriodTo)
+		revenueTo := meta.NormalizeTimestamp(revenue.ServicePeriodTo)
+
+		if revenueFrom.Before(runFrom) || revenueTo.After(runTo) {
+			errs = append(errs, fmt.Errorf(
+				"realizations[%d]: service period [%s, %s] does not contain the period [%s, %s] of recognized revenue %s",
+				idx,
+				runFrom.Format(time.RFC3339), runTo.Format(time.RFC3339),
+				revenueFrom.Format(time.RFC3339), revenueTo.Format(time.RFC3339),
+				revenueID.ID,
+			))
 		}
 	}
 

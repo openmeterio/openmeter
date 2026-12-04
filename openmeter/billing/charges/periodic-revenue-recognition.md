@@ -66,8 +66,11 @@ payment, or invoiced usage takes the typed charge.
   invoice line's collection-period end, its metered quantity, and the API
   realization quantity reach them through the run. Charge validation
   therefore requires every realization run to include exactly one recognized
-  revenue record, present on the charge, with the same `ServicePeriodTo`.
-  "Exactly one" loosens once a run includes several records.
+  revenue record, present on the charge and included by no other run. The
+  run's service period must contain the record's period, bounds included. A
+  period starts at the end of the record's predecessor, or at the charge's
+  service period start. "Exactly one" loosens once a run includes several
+  records.
 - **Fiat overage credits** sit on the credit-then-invoice realization run,
   next to `FiatOverageCreditAllocationCompleted`. They are allocated once at
   invoice finalization against the gross fiat amount.

@@ -313,7 +313,7 @@ func (c CreditThenInvoiceCharge) Validate() error {
 		errs = append(errs, fmt.Errorf("intent settlement mode %s does not match a credit then invoice charge", settlementMode))
 	}
 
-	if err := validateRecognizedRevenueLinks(c.GetRealizationsBase(), c.GetRevenueRecognitionsBase()); err != nil {
+	if err := validateRecognizedRevenueLinks(c.Intent.GetEffectiveServicePeriod().From, c.GetRealizationsBase(), c.GetRevenueRecognitionsBase()); err != nil {
 		errs = append(errs, err)
 	}
 
@@ -375,7 +375,7 @@ func (c CreditsOnlyCharge) Validate() error {
 		errs = append(errs, fmt.Errorf("intent settlement mode %s does not match a credits only charge", settlementMode))
 	}
 
-	if err := validateRecognizedRevenueLinks(c.GetRealizationsBase(), c.GetRevenueRecognitionsBase()); err != nil {
+	if err := validateRecognizedRevenueLinks(c.Intent.GetEffectiveServicePeriod().From, c.GetRealizationsBase(), c.GetRevenueRecognitionsBase()); err != nil {
 		errs = append(errs, err)
 	}
 
