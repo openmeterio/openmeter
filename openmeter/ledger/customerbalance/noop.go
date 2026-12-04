@@ -36,6 +36,10 @@ func (NoopService) GetBalance(context.Context, GetBalanceServiceInput) (Balance,
 	return noopBalance{}, nil
 }
 
+func (NoopService) CalculateBalanceFromLedger(context.Context, CalculateBalanceFromLedgerInput) (Balance, error) {
+	return noopBalance{}, nil
+}
+
 func (NoopService) GetBookedBalance(context.Context, GetBalanceServiceInput) (alpacadecimal.Decimal, error) {
 	return alpacadecimal.Zero, nil
 }
