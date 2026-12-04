@@ -7,6 +7,7 @@ import (
 	"math"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/oliveagle/jsonpath"
 	"github.com/samber/lo"
@@ -199,21 +200,52 @@ func parseGroupBy(meter Meter, data interface{}) map[string]string {
 }
 
 // Matches a bracketed, quoted member name such as ['transaction-count'] or
-// ["transaction-count"]. Names containing quotes, brackets or backslashes are
-// left alone because the quoted dot form below can't express them.
-var bracketMemberRegExp = regexp.MustCompile(`\[\s*(?:'([^'"\[\]\\]+)'|"([^'"\[\]\\]+)")\s*\]`)
+// ["transaction-count"] at the start of the input. Names containing quotes,
+// brackets or backslashes are left alone because the quoted dot form can't
+// express them.
+var bracketMemberRegExp = regexp.MustCompile(`^\[\s*(?:'([^'"\[\]\\]+)'|"([^'"\[\]\\]+)")\s*\]`)
 
 // lookupJSONPath reads a meter JSONPath from event data the same way ClickHouse
 // does when it aggregates usage. ClickHouse accepts bracket notation like
 // $['transaction-count'], but the jsonpath library treats anything in brackets
-// as an array index. Without this rewrite the events page flags valid events as
+// as an array index. Without the rewrite the events page flags valid events as
 // missing their value property even though the meter counts them.
 func lookupJSONPath(data interface{}, path string) (interface{}, error) {
-	path = bracketMemberRegExp.ReplaceAllStringFunc(path, func(m string) string {
-		groups := bracketMemberRegExp.FindStringSubmatch(m)
+	return jsonpath.JsonPathLookup(data, rewriteBracketMembers(path))
+}
 
-		return `."` + groups[1] + groups[2] + `"`
-	})
+// rewriteBracketMembers turns ['name'] and ["name"] into the library's quoted
+// dot form ."name". Text already inside double quotes is copied as is, because
+// it's part of a literal member name. Names starting with a dot are left in
+// bracket form: the library strips that dot and would read a different key, so
+// failing the lookup is safer than returning the wrong value.
+func rewriteBracketMembers(path string) string {
+	var b strings.Builder
 
-	return jsonpath.JsonPathLookup(data, path)
+	inQuotes := false
+
+	for i := 0; i < len(path); {
+		c := path[i]
+
+		if c == '"' {
+			inQuotes = !inQuotes
+		}
+
+		if !inQuotes && c == '[' {
+			if m := bracketMemberRegExp.FindStringSubmatch(path[i:]); m != nil {
+				name := m[1] + m[2]
+				if !strings.HasPrefix(name, ".") {
+					b.WriteString(`."` + name + `"`)
+					i += len(m[0])
+
+					continue
+				}
+			}
+		}
+
+		b.WriteByte(c)
+		i++
+	}
+
+	return b.String()
 }

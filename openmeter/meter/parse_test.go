@@ -80,6 +80,13 @@ func TestParseEvent(t *testing.T) {
 		"plan":   `$.account["plan.tier"]`,
 	}
 
+	// The library drops a leading dot from member names, so this path must not
+	// be rewritten into a lookup of the plain "transaction-count" key.
+	meterSumLeadingDot := meterSum
+	meterSumLeadingDot.Key = "m5"
+	meterSumLeadingDot.ValueProperty = lo.ToPtr(`$['.transaction-count']`)
+	meterSumLeadingDot.GroupBy = map[string]string{}
+
 	tests := []struct {
 		description string
 		meter       meter.Meter
@@ -130,6 +137,14 @@ func TestParseEvent(t *testing.T) {
 				"region": "",
 				"plan":   "",
 			},
+		},
+		{
+			description: "should not read a different key for bracket names with a leading dot",
+			meter:       meterSumLeadingDot,
+			data:        []byte(`{".transaction-count": 1, "transaction-count": 99}`),
+			err:         meter.ErrInvalidEvent{},
+			errString:   `invalid event: missing value property: "$['.transaction-count']"`,
+			groupBy:     map[string]string{},
 		},
 		{
 			description: "should parse count as value one",
