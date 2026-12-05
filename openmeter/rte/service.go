@@ -8,7 +8,8 @@ import (
 )
 
 type Service interface {
-	// RefreshDemand executes a claimed calculation. Only this path uses checkpoints.
+	// RefreshDemand runs the calculation for a claimed demand. Only this path
+	// uses checkpoints.
 	RefreshDemand(context.Context, RefreshDemandInput) error
 
 	CreditBalances() Calculation[creditbalance.Key, creditbalance.Balance]
@@ -16,6 +17,10 @@ type Service interface {
 }
 
 type RefreshDemandInput struct {
-	Target         CalculationTarget
+	Target CalculationTarget
+
+	// UseCheckpoints allows the calculation to start from saved checkpoints.
+	// Leave it unset when the context carries a transaction with uncommitted
+	// postings: checkpoint reads use their own connection and would miss them.
 	UseCheckpoints bool
 }

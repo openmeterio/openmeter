@@ -15,10 +15,10 @@ type CalculationOutcome string
 type CalculationMethod string
 
 const (
-	CalculationMethodFull     CalculationMethod = "full"
-	CalculationMethodHit      CalculationMethod = "checkpoint_hit"
-	CalculationMethodAdvanced CalculationMethod = "checkpoint_advanced"
-	CalculationMethodMiss     CalculationMethod = "checkpoint_miss"
+	CalculationMethodFull               CalculationMethod = "full"
+	CalculationMethodCheckpointHit      CalculationMethod = "checkpoint_hit"
+	CalculationMethodCheckpointAdvanced CalculationMethod = "checkpoint_advanced"
+	CalculationMethodCheckpointMiss     CalculationMethod = "checkpoint_miss"
 )
 
 const (

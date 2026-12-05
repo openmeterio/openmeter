@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/samber/lo"
+
 	"github.com/openmeterio/openmeter/openmeter/ledger"
 	"github.com/openmeterio/openmeter/openmeter/ledger/checkpoint"
 	"github.com/openmeterio/openmeter/openmeter/ledger/customerbalance"
@@ -69,10 +71,13 @@ type incrementalCalculator struct {
 	config IncrementalConfig
 }
 
+// ledgerRead is what one pass over the ledger produced.
 type ledgerRead struct {
-	input   customerbalance.CalculateBalanceFromLedgerInput
-	opening *fboCheckpoint
-	use     rte.CheckpointUse
+	input customerbalance.CalculateBalanceFromLedgerInput
+
+	// checkpoint is set when the read produced amounts worth saving.
+	checkpoint *fboCheckpoint
+	use        rte.CheckpointUse
 }
 
 func (c *incrementalCalculator) CalculateIncremental(ctx context.Context, input rte.CalculateInput[creditbalance.Key], history []rte.Checkpoint) (rte.IncrementalResult[creditbalance.Balance], error) {
@@ -81,10 +86,10 @@ func (c *incrementalCalculator) CalculateIncremental(ctx context.Context, input 
 		return result, err
 	}
 
-	var journal ledgerRead
-	read, err := c.config.Snapshot.ReadSnapshot(ctx, func(ctx context.Context) error {
+	var read ledgerRead
+	usedSnapshot, err := c.config.Snapshot.ReadSnapshot(ctx, func(ctx context.Context) error {
 		var err error
-		journal, err = c.readLedger(ctx, input, history)
+		read, err = c.readLedger(ctx, input, history)
 
 		return err
 	})
@@ -92,22 +97,22 @@ func (c *incrementalCalculator) CalculateIncremental(ctx context.Context, input 
 		return result, fmt.Errorf("read credit ledger snapshot: %w", err)
 	}
 
-	if !read {
+	if !usedSnapshot {
 		result.Value, err = c.Calculate(ctx, input)
 		return result, err
 	}
 
 	// Charge state and usage follow the same current-read semantics as GetBalance.
 	// The booking cutoff belongs only to the ledger reads above.
-	balance, err := c.config.Projector.CalculateBalanceFromLedger(ctx, journal.input)
+	balance, err := c.config.Projector.CalculateBalanceFromLedger(ctx, read.input)
 	if err != nil {
 		return result, err
 	}
 
 	result.Value = mapBalance(balance)
-	result.Use = journal.use
-	if journal.opening != nil {
-		data, err := json.Marshal(journal.opening)
+	result.Use = read.use
+	if read.checkpoint != nil {
+		data, err := json.Marshal(read.checkpoint)
 		if err != nil {
 			return result, fmt.Errorf("encode credit ledger checkpoint: %w", err)
 		}
@@ -134,11 +139,12 @@ func (c *incrementalCalculator) readLedger(ctx context.Context, input rte.Calcul
 		Currency:      input.Key.Currency,
 		FeatureFilter: input.Key.FeatureFilter,
 	}
-	read, err := c.readFBO(ctx, request, scope, input.At, history)
+	read, err := c.readFBO(ctx, request, scope, input.At, decodeCheckpoints(history, scope, input.At))
 	if err != nil {
 		return ledgerRead{}, err
 	}
 
+	// Advance debt isn't part of the checkpoint. Read it every time.
 	read.input.Advance, err = c.config.Balances.GetAccountBalance(ctx, accounts.ReceivableAccount, request.AdvanceRoute(), ledger.BalanceQuery{AsOf: &input.At})
 	if err != nil {
 		return ledgerRead{}, fmt.Errorf("get advance balance: %w", err)
@@ -147,85 +153,110 @@ func (c *incrementalCalculator) readLedger(ctx context.Context, input rte.Calcul
 	return read, nil
 }
 
-// readFBO checks the saved booked amounts and future draws independently.
-// A backdated posting changes the opening balance but can leave future draws intact.
-func (c *incrementalCalculator) readFBO(ctx context.Context, request customerbalance.GetBalanceServiceInput, scope checkpointScope, at time.Time, history []rte.Checkpoint) (ledgerRead, error) {
-	candidates := decodeCheckpoints(history, scope, at)
-	coverageInput := checkpoint.AccountBookingCoverageInput{
-		AccountID: scope.Account, Route: request.BookedRoute(), AsOf: at,
-	}
-	for _, candidate := range candidates {
-		coverageInput.Earlier = append(coverageInput.Earlier, candidate.At)
-	}
+// readFBO returns the FBO amounts at the cutoff, reusing as much of the saved
+// checkpoints as the ledger still agrees with. Candidates arrive newest first.
+//
+// Booked amounts and future drawdowns are checked separately: a backdated
+// posting changes what was booked but can leave the future bookings as they were.
+func (c *incrementalCalculator) readFBO(ctx context.Context, request customerbalance.GetBalanceServiceInput, scope checkpointScope, at time.Time, candidates []fboCheckpoint) (ledgerRead, error) {
+	route := request.BookedRoute()
 
-	coverage, err := c.config.Bookings.GetAccountBookingCoverage(ctx, coverageInput)
+	coverage, err := c.config.Bookings.GetAccountBookingCoverage(ctx, checkpoint.AccountBookingCoverageInput{
+		AccountID: scope.Account,
+		Route:     route,
+		AsOf:      at,
+		Earlier:   lo.Map(candidates, func(cp fboCheckpoint, _ int) time.Time { return cp.At }),
+	})
 	if err != nil {
 		return ledgerRead{}, fmt.Errorf("get booked entry counts: %w", err)
 	}
 
 	future, err := c.config.Bookings.ListFutureBookings(ctx, checkpoint.FutureBookingsInput{
-		AccountID: scope.Account, Route: coverageInput.Route, AsOf: at,
+		AccountID: scope.Account,
+		Route:     route,
+		AsOf:      at,
 	})
 	if err != nil {
 		return ledgerRead{}, fmt.Errorf("get future bookings: %w", err)
 	}
 
-	// An equal count through the original cutoff proves no backdated posting
-	// was added to the opening. Candidates arrive newest first.
-	var previous *fboCheckpoint
+	// The opening is the newest checkpoint whose booked amounts still hold. If
+	// the ledger counts the same entries through its cutoff as it saved, nothing
+	// was backdated into it.
+	var opening *fboCheckpoint
 	for i, count := range coverage.EffectiveEarlier {
 		if candidates[i].BookedCount == count {
-			previous = &candidates[i]
+			opening = &candidates[i]
 			break
 		}
 	}
 
+	// Nothing was booked since the opening and no future booking changed, so
+	// every saved amount is still correct.
+	if opening != nil && opening.BookedCount == coverage.EffectiveAtAsOf && opening.sameSchedules(at, future) {
+		return ledgerRead{input: opening.ledgerInput(request), use: rte.CheckpointUseReused}, nil
+	}
+
 	perSource := ledger.BalanceBucketQuery{
 		Namespace: scope.Account.Namespace,
-		Filters:   ledger.Filters{AccountID: &scope.Account.ID, Route: coverageInput.Route, AsOf: &at},
+		Filters:   ledger.Filters{AccountID: &scope.Account.ID, Route: route, AsOf: &at},
 		GroupBy:   []string{ledger.BalanceBucketGroupBySourceChargeID},
 	}
-
-	var read ledgerRead
-	if previous != nil && previous.BookedCount == coverage.EffectiveAtAsOf && previous.sameSchedules(at, future) {
-		input, _ := previous.ledgerInputs(request)
-		return ledgerRead{input: input, use: rte.CheckpointUseReused}, nil
-	}
-
-	next := fboCheckpoint{
-		Version: checkpointVersion, Scope: scope, At: at, BookedCount: coverage.EffectiveAtAsOf,
-	}
-	next.Sources, err = c.readSources(ctx, perSource, previous, candidates, future, coverage.EffectiveAtAsOf)
+	newest, _ := lo.First(candidates)
+	sources, err := c.readSources(ctx, readSourcesInput{
+		Query:       perSource,
+		Opening:     opening,
+		Newest:      newest,
+		BookedCount: coverage.EffectiveAtAsOf,
+		Future:      future,
+	})
 	if err != nil {
 		return ledgerRead{}, err
 	}
 
-	read.opening = &next
-	var negative bool
-	read.input, negative = next.ledgerInputs(request)
-	if previous != nil {
+	next := fboCheckpoint{
+		Version:     checkpointVersion,
+		Scope:       scope,
+		At:          at,
+		BookedCount: coverage.EffectiveAtAsOf,
+		Sources:     sources,
+	}
+	read := ledgerRead{input: next.ledgerInput(request), checkpoint: &next}
+	if opening != nil {
 		read.use = rte.CheckpointUseAdvanced
 	}
 
-	if negative {
-		// A rebuilt overdrawn source needs FBO's normal spendability read.
-		// It reports the signed minimum before excluding the source.
-		buckets, err := c.config.FBO.GetSpendableBalanceBuckets(ctx, fbo.SpendableBalanceBucketQuery{
-			Namespace: perSource.Namespace, Filters: perSource.Filters,
-		})
+	if next.hasOverdrawnSource() {
+		// FBO's own read logs and counts an overdrawn source before leaving it
+		// out. Use it here so a rebuilt overdraft is reported the usual way.
+		read.input.SpendableSources, err = c.readSpendableSources(ctx, perSource)
 		if err != nil {
-			return ledgerRead{}, fmt.Errorf("get spendable credit: %w", err)
-		}
-
-		read.input.SpendableSources = nil
-		for _, bucket := range buckets {
-			route := bucket.Address.Route().Route()
-			read.input.SpendableSources = append(read.input.SpendableSources, customerbalance.SpendableSource{
-				SubAccountID: bucket.Address.SubAccountID(), Amount: bucket.SettledAmount,
-				Filters: route.Filters, CreditPriority: route.CreditPriority,
-			})
+			return ledgerRead{}, err
 		}
 	}
 
 	return read, nil
+}
+
+func (c *incrementalCalculator) readSpendableSources(ctx context.Context, query ledger.BalanceBucketQuery) ([]customerbalance.SpendableSource, error) {
+	buckets, err := c.config.FBO.GetSpendableBalanceBuckets(ctx, fbo.SpendableBalanceBucketQuery{
+		Namespace: query.Namespace,
+		Filters:   query.Filters,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("get spendable credit: %w", err)
+	}
+
+	var sources []customerbalance.SpendableSource
+	for _, bucket := range buckets {
+		route := bucket.Address.Route().Route()
+		sources = append(sources, customerbalance.SpendableSource{
+			SubAccountID:   bucket.Address.SubAccountID(),
+			Filters:        route.Filters,
+			CreditPriority: route.CreditPriority,
+			Amount:         bucket.SettledAmount,
+		})
+	}
+
+	return sources, nil
 }
