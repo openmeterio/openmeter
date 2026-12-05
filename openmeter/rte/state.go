@@ -20,8 +20,8 @@ type StoreInput[K Key, Result any] struct {
 	Key   K
 	State State[Result]
 
-	// A nil Checkpoints leaves the timeline untouched. An accepted write
-	// replaces it when supplied, including when discarding the last boundary.
+	// Nil leaves the saved checkpoints as they are. Otherwise an accepted
+	// write replaces them, and an empty list clears them.
 	Checkpoints *Checkpoints
 }
 

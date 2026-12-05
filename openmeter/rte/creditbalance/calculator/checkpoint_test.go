@@ -3,10 +3,13 @@ package calculator
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
+	"github.com/samber/lo"
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
@@ -20,43 +23,79 @@ import (
 )
 
 func TestDecodeCheckpoints(t *testing.T) {
-	// Given one current checkpoint and several incompatible records in the same history.
 	at := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
-	scope := checkpointScope{Account: models.NamespacedID{Namespace: "ns", ID: "fbo"}, Currency: "USD", FeatureScope: "all"}
-	stored := fboCheckpoint{
-		Version: checkpointVersion, At: at, Scope: scope, BookedCount: 1,
+	scope := checkpointScope{
+		Account:      models.NamespacedID{Namespace: "ns", ID: "fbo"},
+		Currency:     "USD",
+		FeatureScope: "all",
+	}
+	usable := fboCheckpoint{
+		Version:     checkpointVersion,
+		At:          at,
+		Scope:       scope,
+		BookedCount: 1,
 		Sources: []sourceCheckpoint{{
-			SourceKey: ledger.SourceKey{SubAccountID: "sub"}, Booked: alpacadecimal.NewFromInt(15),
-			Filters: ledger.CreditFilters{Version: ledger.CreditFiltersVersion1},
+			SourceKey: ledger.SourceKey{SubAccountID: "sub"},
+			Booked:    alpacadecimal.NewFromInt(15),
+			Filters:   ledger.CreditFilters{Version: ledger.CreditFiltersVersion1},
 		}},
 	}
-	encode := func(value fboCheckpoint) rte.Checkpoint {
+
+	encode := func(cp fboCheckpoint) rte.Checkpoint {
 		t.Helper()
-		data, err := json.Marshal(value)
+		data, err := json.Marshal(cp)
 		require.NoError(t, err)
 
-		return rte.Checkpoint{At: value.At, Data: data}
+		return rte.Checkpoint{At: cp.At, Data: data}
 	}
 
-	otherScope := stored
-	otherScope.Scope.FeatureScope = "unrestricted"
-	missingSources := stored
-	missingSources.Sources = []sourceCheckpoint{}
-	invalidPriority := stored
-	priority := 0
-	invalidPriority.Sources = []sourceCheckpoint{{SourceKey: ledger.SourceKey{SubAccountID: "sub"}, Priority: &priority}}
-	expiredAtCapture := stored
-	expiredAtCapture.Sources = []sourceCheckpoint{{SourceKey: ledger.SourceKey{SubAccountID: "sub"}, FutureCount: 1, NextBooking: at}}
-	mismatchedTime := encode(stored)
-	mismatchedTime.At = at.Add(-time.Hour)
-	history := []rte.Checkpoint{
-		{At: at, Data: json.RawMessage(`{"version":2,"journal":{}}`)},
-		encode(otherScope), encode(expiredAtCapture), mismatchedTime, encode(missingSources), encode(invalidPriority), encode(stored),
+	// Each rejected case differs from the usable checkpoint in one way.
+	changed := func(change func(*fboCheckpoint)) rte.Checkpoint {
+		cp := usable
+		cp.Sources = slices.Clone(usable.Sources)
+		change(&cp)
+
+		return encode(cp)
 	}
 
-	// When reading the history, only an opening for this exact route and cutoff can be used.
-	require.Equal(t, []fboCheckpoint{stored}, decodeCheckpoints(history, scope, at))
-	require.Empty(t, decodeCheckpoints(history, scope, at.Add(-time.Minute)))
+	storedUnderAnotherTime := encode(usable)
+	storedUnderAnotherTime.At = at.Add(-time.Hour)
+
+	rejected := map[string]rte.Checkpoint{
+		"older format": changed(func(cp *fboCheckpoint) {
+			cp.Version = checkpointVersion - 1
+		}),
+		"another feature scope": changed(func(cp *fboCheckpoint) {
+			cp.Scope.FeatureScope = "unrestricted"
+		}),
+		"booked entries without sources": changed(func(cp *fboCheckpoint) {
+			cp.Sources = []sourceCheckpoint{}
+		}),
+		"invalid priority": changed(func(cp *fboCheckpoint) {
+			cp.Sources[0].Priority = lo.ToPtr(0)
+		}),
+		"next booking not after the cutoff": changed(func(cp *fboCheckpoint) {
+			cp.Sources[0].FutureCount = 1
+			cp.Sources[0].NextBooking = at
+		}),
+		"stored under another time": storedUnderAnotherTime,
+	}
+
+	for name, stored := range rejected {
+		t.Run(name, func(t *testing.T) {
+			require.Empty(t, decodeCheckpoints([]rte.Checkpoint{stored}, scope, at))
+		})
+	}
+
+	t.Run("taken after the requested time", func(t *testing.T) {
+		require.Empty(t, decodeCheckpoints([]rte.Checkpoint{encode(usable)}, scope, at.Add(-time.Minute)))
+	})
+
+	t.Run("keeps the usable checkpoint from a mixed history", func(t *testing.T) {
+		history := append(slices.Collect(maps.Values(rejected)), encode(usable))
+
+		require.Equal(t, []fboCheckpoint{usable}, decodeCheckpoints(history, scope, at))
+	})
 }
 
 func TestSourceCheckpointRequiresBothAmounts(t *testing.T) {
@@ -136,7 +175,13 @@ func TestReadSourcesRescansOnlyChangedSchedules(t *testing.T) {
 	// When the matured posting is added to the opening, only the affected schedules
 	// need fresh minima. The new source starts from a zero booked amount.
 	query := ledger.BalanceBucketQuery{Filters: ledger.Filters{AsOf: &at}}
-	sources, err := calculator.readSources(t.Context(), query, &opening, []fboCheckpoint{opening}, future, opening.BookedCount+1)
+	sources, err := calculator.readSources(t.Context(), readSourcesInput{
+		Query:       query,
+		Opening:     &opening,
+		Newest:      opening,
+		BookedCount: opening.BookedCount + 1,
+		Future:      future,
+	})
 	require.NoError(t, err)
 	require.Len(t, sources, 3)
 

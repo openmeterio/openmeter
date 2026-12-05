@@ -10,7 +10,6 @@ import (
 
 	"github.com/openmeterio/openmeter/openmeter/rte"
 	rtemetrics "github.com/openmeterio/openmeter/openmeter/rte/metrics"
-	"github.com/openmeterio/openmeter/pkg/framework/transaction"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
@@ -20,10 +19,9 @@ type Config struct {
 	Logger      *slog.Logger
 	MetricMeter metric.Meter
 
-	CalculationTimeout      time.Duration
-	IncrementalCalculations bool
-	RetryMinDelay           time.Duration
-	RetryMaxDelay           time.Duration
+	CalculationTimeout time.Duration
+	RetryMinDelay      time.Duration
+	RetryMaxDelay      time.Duration
 }
 
 func (c Config) Validate() error {
@@ -145,18 +143,9 @@ func (s *service) Process(ctx context.Context) (bool, error) {
 }
 
 func (s *service) process(ctx context.Context, target *rte.CalculationTarget) (bool, error) {
-	// A business transaction may have uncommitted postings. Use its connection
-	// for the full calculation so the caller sees its own writes.
-	callerTx, _ := transaction.GetDriverFromContext(ctx)
-	useCheckpoints := s.config.IncrementalCalculations && callerTx == nil
-
 	result, err := s.config.Repository.Process(ctx, rte.ProcessDemandInput{
 		Target: target, CalculationTimeout: s.config.CalculationTimeout, RetryMinDelay: s.config.RetryMinDelay, RetryMaxDelay: s.config.RetryMaxDelay,
-	}, func(ctx context.Context, target rte.CalculationTarget) error {
-		return s.config.Service.RefreshDemand(ctx, rte.RefreshDemandInput{
-			Target: target, UseCheckpoints: useCheckpoints,
-		})
-	})
+	}, s.config.Service.RefreshDemand)
 	outcome := rtemetrics.DemandOutcomeEmpty
 	switch {
 	case err != nil:

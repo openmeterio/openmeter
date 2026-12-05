@@ -8,8 +8,9 @@ import (
 	"time"
 )
 
-// Checkpoint holds calculator-private inputs at a domain-selected boundary.
-// Data includes the information the calculator needs to verify it against the source.
+// Checkpoint is working data a calculator saved at one point in time so a
+// later calculation can start from it. Only that calculator reads Data, which
+// must hold enough for it to check the checkpoint is still correct.
 type Checkpoint struct {
 	At   time.Time       `json:"at"`
 	Data json.RawMessage `json:"data"`
@@ -17,14 +18,16 @@ type Checkpoint struct {
 
 type Checkpoints []Checkpoint
 
-// A large balance must still be calculable when its working data is too large to cache.
+// Keep a few recent checkpoints and skip any that are too large to be worth
+// storing. A balance can always be calculated without one.
 const (
 	maxCheckpoints    = 4
 	maxCheckpointSize = 64 << 10
 )
 
-// Candidates returns the newest eligible boundaries first. A retry or clock change
-// may place the requested time before the newest stored boundary.
+// Candidates returns the usable checkpoints at or before the requested time,
+// newest first, one per time. Later ones can exist: a retry or a clock change
+// may ask for a time before the newest stored checkpoint.
 func (history Checkpoints) Candidates(at time.Time) Checkpoints {
 	var candidates Checkpoints
 	for _, cp := range history {
@@ -73,7 +76,8 @@ const (
 type IncrementalResult[V any] struct {
 	Value V
 
-	// Checkpoint is optional. Reusing an existing boundary need not create another one.
+	// Checkpoint is optional. A calculation that reused a saved checkpoint as it
+	// was has nothing new to save.
 	Checkpoint *Checkpoint
 
 	// Use distinguishes reuse of an unchanged input from advancing an opening

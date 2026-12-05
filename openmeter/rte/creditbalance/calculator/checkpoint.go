@@ -3,6 +3,7 @@ package calculator
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/openmeterio/openmeter/openmeter/ledger"
@@ -17,6 +18,8 @@ import (
 // accounts and included advance debt, which we now read on every refresh.
 const checkpointVersion = 3
 
+// checkpointScope says which balance a checkpoint was saved for. A checkpoint
+// is only reused for the same account, currency and feature scope.
 type checkpointScope struct {
 	Account      models.NamespacedID `json:"account"`
 	Currency     string              `json:"currency"`
@@ -36,9 +39,16 @@ func newCheckpointScope(key creditbalance.Key, account models.NamespacedID) (che
 		return checkpointScope{}, err
 	}
 
-	return checkpointScope{Account: account, Currency: string(currency), FeatureScope: key.FeatureScope()}, nil
+	return checkpointScope{
+		Account:      account,
+		Currency:     string(currency),
+		FeatureScope: key.FeatureScope(),
+	}, nil
 }
 
+// fboCheckpoint is what we save about the customer's FBO account at one
+// booking cutoff: how many entries were booked by then, and each funding
+// source's amounts.
 type fboCheckpoint struct {
 	Version     int                `json:"version"`
 	Scope       checkpointScope    `json:"scope"`
@@ -47,6 +57,8 @@ type fboCheckpoint struct {
 	Sources     []sourceCheckpoint `json:"sources"`
 }
 
+// sourceCheckpoint holds one funding source's booked amount at the cutoff and
+// how far its future bookings pull the balance below that amount.
 type sourceCheckpoint struct {
 	ledger.SourceKey
 	Booked      ledger.Balance       `json:"booked"`
@@ -74,11 +86,27 @@ func (s *sourceCheckpoint) UnmarshalJSON(data []byte) error {
 		return errors.New("source checkpoint requires booked balance and drawdown")
 	}
 
-	s.Booked, s.Drawdown = *decoded.Booked, *decoded.Drawdown
+	s.Booked = *decoded.Booked
+	s.Drawdown = *decoded.Drawdown
 
 	return nil
 }
 
+// minimum is the lowest balance the source reaches from the cutoff onward.
+func (s sourceCheckpoint) minimum() ledger.Balance {
+	return s.Booked.Sub(s.Drawdown)
+}
+
+// setRoute copies the spending rules from the route of the bucket's subaccount.
+func (s *sourceCheckpoint) setRoute(bucket ledger.BalanceBucket) {
+	route := bucket.Address.Route().Route()
+	s.Filters = route.Filters
+	s.Priority = route.CreditPriority
+}
+
+// decodeCheckpoints returns the saved checkpoints this calculator can use for
+// the requested balance and cutoff. Anything it can't read is skipped: the
+// balance can always be calculated without a checkpoint.
 func decodeCheckpoints(history []rte.Checkpoint, scope checkpointScope, at time.Time) []fboCheckpoint {
 	var candidates []fboCheckpoint
 	for _, stored := range history {
@@ -87,7 +115,16 @@ func decodeCheckpoints(history []rte.Checkpoint, scope checkpointScope, at time.
 			continue
 		}
 
-		if cp.Version == checkpointVersion && cp.Scope == scope && cp.At.Equal(stored.At) && !cp.At.After(at) && cp.valid() {
+		if cp.Version != checkpointVersion || cp.Scope != scope {
+			continue
+		}
+
+		// The payload must agree with the time it was stored under.
+		if !cp.At.Equal(stored.At) || cp.At.After(at) {
+			continue
+		}
+
+		if cp.valid() {
 			candidates = append(candidates, cp)
 		}
 	}
@@ -96,46 +133,86 @@ func decodeCheckpoints(history []rte.Checkpoint, scope checkpointScope, at time.
 }
 
 func (cp fboCheckpoint) valid() bool {
-	if cp.At.IsZero() || cp.BookedCount < 0 || cp.Sources == nil || (cp.BookedCount > 0 && len(cp.Sources) == 0) {
+	if cp.At.IsZero() || cp.BookedCount < 0 {
+		return false
+	}
+
+	// A checkpoint without sources is saved as an empty list. Null means the
+	// field is missing.
+	if cp.Sources == nil {
+		return false
+	}
+
+	// Every booked entry belongs to a source.
+	if cp.BookedCount > 0 && len(cp.Sources) == 0 {
 		return false
 	}
 
 	seen := make(map[ledger.SourceKey]struct{}, len(cp.Sources))
 	for _, source := range cp.Sources {
-		if source.SubAccountID == "" || (source.SourceChargeID.IsPresent() && source.SourceChargeID.OrEmpty() == "") {
-			return false
-		}
-
-		if source.Filters.Version == 0 || (source.Priority != nil && ledger.ValidateCreditPriority(*source.Priority) != nil) {
-			return false
-		}
-
-		if cp.BookedCount == 0 && !source.Booked.IsZero() {
-			return false
-		}
-
-		if source.FutureCount < 0 || source.Drawdown.IsNegative() ||
-			(source.FutureCount == 0 && (!source.NextBooking.IsZero() || !source.Drawdown.IsZero())) ||
-			(source.FutureCount > 0 && !source.NextBooking.After(cp.At)) {
-			return false
-		}
-
 		if _, duplicate := seen[source.SourceKey]; duplicate {
 			return false
 		}
 
 		seen[source.SourceKey] = struct{}{}
+
+		if !source.validIn(cp) {
+			return false
+		}
 	}
 
 	return true
 }
 
-// Before the first future booking takes effect, a source's append-only
-// schedule can only grow. Once that time passes, two different schedules
-// may have the same count.
+func (s sourceCheckpoint) validIn(cp fboCheckpoint) bool {
+	if s.SubAccountID == "" {
+		return false
+	}
+
+	if id, ok := s.SourceChargeID.Get(); ok && id == "" {
+		return false
+	}
+
+	if s.Filters.Version == 0 {
+		return false
+	}
+
+	if s.Priority != nil && ledger.ValidateCreditPriority(*s.Priority) != nil {
+		return false
+	}
+
+	// Without booked entries no source can hold a booked amount.
+	if cp.BookedCount == 0 && !s.Booked.IsZero() {
+		return false
+	}
+
+	if s.FutureCount < 0 || s.Drawdown.IsNegative() {
+		return false
+	}
+
+	// Without future bookings there is nothing to draw down.
+	if s.FutureCount == 0 {
+		return s.NextBooking.IsZero() && s.Drawdown.IsZero()
+	}
+
+	// The next booking was still ahead when the checkpoint was taken.
+	return s.NextBooking.After(cp.At)
+}
+
+// sameSchedule reports whether the source's future bookings are the ones the
+// drawdown was calculated from. Bookings are append-only, so before the first
+// one takes effect an equal count means nothing was added. After that, one
+// booking may have matured while another was added, leaving the count the same.
 func (s sourceCheckpoint) sameSchedule(at time.Time, current checkpoint.FutureBookings) bool {
-	return s.FutureCount == current.Count && (s.FutureCount == 0 ||
-		(at.Before(s.NextBooking) && s.NextBooking.Equal(current.Next)))
+	if s.FutureCount != current.Count {
+		return false
+	}
+
+	if s.FutureCount == 0 {
+		return true
+	}
+
+	return at.Before(s.NextBooking) && s.NextBooking.Equal(current.Next)
 }
 
 func (cp fboCheckpoint) sameSchedules(at time.Time, future map[ledger.SourceKey]checkpoint.FutureBookings) bool {
@@ -150,27 +227,36 @@ func (cp fboCheckpoint) sameSchedules(at time.Time, future map[ledger.SourceKey]
 		}
 	}
 
-	// A future-only source may be entirely absent from the previous opening.
+	// A source that only has future bookings may be missing from the checkpoint.
 	return withBookings == len(future)
 }
 
-func (cp fboCheckpoint) ledgerInputs(request customerbalance.GetBalanceServiceInput) (customerbalance.CalculateBalanceFromLedgerInput, bool) {
+// ledgerInput turns the saved sources into the amounts customerbalance
+// calculates from: the booked total and what each source can still spend.
+// A source that ends up at or below zero supplies nothing.
+func (cp fboCheckpoint) ledgerInput(request customerbalance.GetBalanceServiceInput) customerbalance.CalculateBalanceFromLedgerInput {
 	input := customerbalance.CalculateBalanceFromLedgerInput{GetBalanceServiceInput: request}
-	var hasNegative bool
 	for _, source := range cp.Sources {
 		input.BookedFBO = input.BookedFBO.Add(source.Booked)
-		minimum := source.Booked.Sub(source.Drawdown)
-		if minimum.IsPositive() {
-			input.SpendableSources = append(input.SpendableSources, customerbalance.SpendableSource{
-				SubAccountID:   source.SubAccountID,
-				Filters:        source.Filters,
-				CreditPriority: source.Priority,
-				Amount:         minimum,
-			})
-		} else if minimum.IsNegative() {
-			hasNegative = true
+
+		spendable := source.minimum()
+		if !spendable.IsPositive() {
+			continue
 		}
+
+		input.SpendableSources = append(input.SpendableSources, customerbalance.SpendableSource{
+			SubAccountID:   source.SubAccountID,
+			Filters:        source.Filters,
+			CreditPriority: source.Priority,
+			Amount:         spendable,
+		})
 	}
 
-	return input, hasNegative
+	return input
+}
+
+func (cp fboCheckpoint) hasOverdrawnSource() bool {
+	return slices.ContainsFunc(cp.Sources, func(source sourceCheckpoint) bool {
+		return source.minimum().IsNegative()
+	})
 }
