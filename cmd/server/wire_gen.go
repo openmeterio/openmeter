@@ -640,7 +640,20 @@ func initializeApplication(ctx context.Context, conf config.Configuration) (Appl
 		cleanup()
 		return Application{}, nil, err
 	}
-	customerbalanceService, err := common.NewCustomerBalanceService(creditsConfiguration, logger, meter, ledger, balanceQuerier, accountResolver, accountService, billingRegistry, currenciesService, breakageService, creditvoidService)
+	fboService, err := common.NewLedgerFBOService(creditsConfiguration, logger, meter, ledger, balanceQuerier, accountResolver, accountService, breakageService)
+	if err != nil {
+		cleanup9()
+		cleanup8()
+		cleanup7()
+		cleanup6()
+		cleanup5()
+		cleanup4()
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return Application{}, nil, err
+	}
+	customerbalanceService, err := common.NewCustomerBalanceService(creditsConfiguration, ledger, balanceQuerier, accountResolver, fboService, billingRegistry, currenciesService, breakageService, creditvoidService)
 	if err != nil {
 		cleanup9()
 		cleanup8()

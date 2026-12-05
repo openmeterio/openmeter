@@ -24,4 +24,9 @@ and `Pending`. The calculation time belongs to the enclosing RTE state. See
 [customer credit balance semantics](../../ledger/customerbalance/README.md) for allocation,
 advance debt and the difference between amounts.
 
-RTE requests a current calculation so live usage is included. Each run reads fresh usage.
+## Incremental credit calculations
+
+On a demand refresh, the RTE credit calculator can resume from a saved booked balance and
+check the future drawdown for each funding source independently. It sends the verified amounts
+to the customer balance service, which applies current usage, charges and pending grants.
+See [how RTE verifies and advances a checkpoint](../service/checkpoints.md#what-a-credit-checkpoint-saves).

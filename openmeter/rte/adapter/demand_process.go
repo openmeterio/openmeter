@@ -22,7 +22,7 @@ import (
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
-func (r *demandRepository) Process(ctx context.Context, input rte.ProcessDemandInput, calculate func(context.Context, rte.CalculationTarget) error) (rte.DemandWorkResult, error) {
+func (r *demandRepository) Process(ctx context.Context, input rte.ProcessDemandInput, calculate func(context.Context, rte.RefreshDemandInput) error) (rte.DemandWorkResult, error) {
 	if err := input.Validate(); err != nil {
 		return rte.DemandWorkResult{}, err
 	}
@@ -63,8 +63,13 @@ func (r *demandRepository) Process(ctx context.Context, input rte.ProcessDemandI
 				attemptCtx, cancel := context.WithTimeout(ctx, input.CalculationTimeout)
 				defer cancel()
 
-				target := rte.CalculationTarget{Kind: rte.CalculationKind(pending.row.Kind), Key: pending.row.Key}
-				if err := calculate(attemptCtx, target); err != nil {
+				err := calculate(attemptCtx, rte.RefreshDemandInput{
+					Target: rte.CalculationTarget{Kind: rte.CalculationKind(pending.row.Kind), Key: pending.row.Key},
+					// A caller's transaction can hold postings it hasn't committed
+					// yet, so only use checkpoints when the transaction is ours.
+					UseCheckpoints: ownsTransaction,
+				})
+				if err != nil {
 					return err
 				}
 
