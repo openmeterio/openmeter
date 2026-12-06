@@ -21,6 +21,9 @@ import (
 
 const providerDataEndpointID = "svix.endpoint_id"
 
+// No Notification message uses this channel, so it blocks initial delivery.
+const nullChannel = "__null_channel"
+
 func (p *Provider) GetChannel(ctx context.Context, input notificationprovider.GetChannelInput) (*notificationprovider.GetChannelResult, error) {
 	fn := func(ctx context.Context) (*notificationprovider.GetChannelResult, error) {
 		if err := input.Validate(); err != nil {
@@ -92,6 +95,11 @@ func (p *Provider) CreateChannel(ctx context.Context, input notificationprovider
 			eventTypes = append(eventTypes, eventType.String())
 		}
 
+		var channels []string
+		if len(eventTypes) == 0 {
+			channels = []string{nullChannel}
+		}
+
 		headers := config.CustomHeaders
 		if headers == nil {
 			headers = map[string]string{}
@@ -103,6 +111,7 @@ func (p *Provider) CreateChannel(ctx context.Context, input notificationprovider
 			Url:         config.URL,
 			Disabled:    &input.Disabled,
 			EventTypes:  eventTypes,
+			Channels:    channels,
 			Headers:     &headers,
 			Secret:      lo.EmptyableToPtr(config.SigningSecret),
 		}, &svix.EndpointCreateOptions{IdempotencyKey: input.IdempotencyKey})
@@ -217,14 +226,17 @@ func (p *Provider) UpdateChannel(ctx context.Context, input notificationprovider
 				eventTypes = append(eventTypes, eventType.String())
 			}
 
-			// Svix rejects [] on PATCH; explicit null selects catch-all. Legacy
-			// Rule-ID routing is cleared only when routing is explicitly updated.
+			// Svix rejects [] on PATCH. Pair null with the sentinel to prevent
+			// catch-all routing, replacing legacy Rule-ID filters atomically.
 			patch.EventTypes = svixutils.NewNullableFromPtr[[]string](nil)
-			if len(eventTypes) > 0 {
+			patch.Channels = svixutils.NewNullableFromPtr[[]string](nil)
+
+			switch {
+			case len(eventTypes) == 0:
+				patch.Channels = svixutils.NewNullable([]string{nullChannel})
+			default:
 				patch.EventTypes = svixutils.NewNullable(eventTypes)
 			}
-
-			patch.Channels = svixutils.NewNullableFromPtr[[]string](nil)
 		}
 
 		appID := input.Namespace

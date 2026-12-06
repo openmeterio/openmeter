@@ -2,6 +2,7 @@ package svix
 
 import (
 	"maps"
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -11,7 +12,7 @@ import (
 
 func TestResolveResendBaseline(t *testing.T) {
 	type testCase struct {
-		generation uint64
+		generation int
 		data       map[string]string
 		baseline   []string
 		wantError  string
@@ -59,6 +60,30 @@ func TestResolveResendBaseline(t *testing.T) {
 				providerDataResendBaseline:     `[]`,
 			},
 			baseline: []string{},
+		},
+		"maximum generation uses previous observation": {
+			generation: math.MaxInt32,
+			data: map[string]string{
+				providerDataDispatchGeneration: "2147483646",
+				providerDataObservedAttempts:   `["a"]`,
+			},
+			baseline: []string{"a"},
+		},
+		"maximum generation preserves baseline": {
+			generation: math.MaxInt32,
+			data: map[string]string{
+				providerDataDispatchGeneration: "2147483647",
+				providerDataResendBaseline:     `["a"]`,
+			},
+			baseline: []string{"a"},
+		},
+		"negative generation": {
+			generation: -1,
+			wantError:  "invalid resend generation",
+		},
+		"overflow generation": {
+			generation: math.MaxInt32 + 1,
+			wantError:  "invalid resend generation",
 		},
 		"zero generation": {
 			wantError: "invalid resend generation",
