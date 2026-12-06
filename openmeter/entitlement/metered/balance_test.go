@@ -2150,6 +2150,9 @@ func TestBalanceSnapshotEligibilitySkipsDatabaseWork(t *testing.T) {
 
 				resumed, err := credits.GetBalanceAt(credit.WithoutBalanceSnapshotWrites(t.Context()), ownerID, at)
 				require.NoError(t, err)
+				// Snapshot persistence can change the time location without changing the instant.
+				result.Snapshot.Usage.Since = result.Snapshot.Usage.Since.UTC()
+				resumed.Snapshot.Usage.Since = resumed.Snapshot.Usage.Since.UTC()
 				require.Equal(t, result.Snapshot, resumed.Snapshot)
 			}
 		})
