@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alpacahq/alpacadecimal"
 	"github.com/oklog/ulid/v2"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
@@ -74,16 +75,18 @@ func TestMockStreamingConnector(t *testing.T) {
 				To:   convert.ToPointer(testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z")),
 			},
 			Expected: []meter.MeterQueryRow{{
-				Value:       1,
-				WindowStart: testutils.GetRFC3339Time(t, "2023-12-31T23:00:00Z"),
-				WindowEnd:   testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
-				GroupBy:     map[string]*string{},
+				Value:        1,
+				ValueDecimal: alpacadecimal.NewFromFloat(1),
+				WindowStart:  testutils.GetRFC3339Time(t, "2023-12-31T23:00:00Z"),
+				WindowEnd:    testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
+				GroupBy:      map[string]*string{},
 			}},
 			Rows: []meter.MeterQueryRow{{
-				Value:       1,
-				WindowStart: testutils.GetRFC3339Time(t, "2023-12-31T23:00:00Z"),
-				WindowEnd:   testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
-				GroupBy:     map[string]*string{},
+				Value:        1,
+				ValueDecimal: alpacadecimal.NewFromFloat(1),
+				WindowStart:  testutils.GetRFC3339Time(t, "2023-12-31T23:00:00Z"),
+				WindowEnd:    testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
+				GroupBy:      map[string]*string{},
 			}},
 		},
 		{
@@ -93,10 +96,11 @@ func TestMockStreamingConnector(t *testing.T) {
 				To:   convert.ToPointer(testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z")),
 			},
 			Expected: []meter.MeterQueryRow{{
-				Value:       5,
-				WindowStart: testutils.GetRFC3339Time(t, "2023-12-31T23:00:00Z"),
-				WindowEnd:   testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
-				GroupBy:     map[string]*string{},
+				Value:        5,
+				ValueDecimal: alpacadecimal.NewFromFloat(5),
+				WindowStart:  testutils.GetRFC3339Time(t, "2023-12-31T23:00:00Z"),
+				WindowEnd:    testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
+				GroupBy:      map[string]*string{},
 			}},
 			Events: []SimpleEvent{
 				{MeterSlug: defaultMeterSlug, Value: 2, Time: testutils.GetRFC3339Time(t, "2023-12-31T23:59:00Z")},
@@ -111,10 +115,11 @@ func TestMockStreamingConnector(t *testing.T) {
 				WindowSize: convert.ToPointer(meter.WindowSizeMinute), // Force 1 minute window (even if this is not a valid api call on the main api)
 			},
 			Expected: []meter.MeterQueryRow{{
-				Value:       2,
-				WindowStart: testutils.GetRFC3339Time(t, "2023-12-31T23:58:30Z"),
-				WindowEnd:   testutils.GetRFC3339Time(t, "2024-01-01T00:00:30Z"),
-				GroupBy:     map[string]*string{},
+				Value:        2,
+				ValueDecimal: alpacadecimal.NewFromFloat(2),
+				WindowStart:  testutils.GetRFC3339Time(t, "2023-12-31T23:58:30Z"),
+				WindowEnd:    testutils.GetRFC3339Time(t, "2024-01-01T00:00:30Z"),
+				GroupBy:      map[string]*string{},
 			}},
 			Events: []SimpleEvent{
 				// period start
@@ -146,10 +151,11 @@ func TestMockStreamingConnector(t *testing.T) {
 				WindowSize: convert.ToPointer(meter.WindowSizeSecond), // Force 1 minute window (even if this is not a valid api call on the main api)
 			},
 			Expected: []meter.MeterQueryRow{{
-				Value:       3,
-				WindowStart: testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
-				WindowEnd:   testutils.GetRFC3339Time(t, "2024-01-01T00:00:30Z"),
-				GroupBy:     map[string]*string{},
+				Value:        3,
+				ValueDecimal: alpacadecimal.NewFromFloat(3),
+				WindowStart:  testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
+				WindowEnd:    testutils.GetRFC3339Time(t, "2024-01-01T00:00:30Z"),
+				GroupBy:      map[string]*string{},
 			}},
 			Events: []SimpleEvent{
 				// event before periodstart
@@ -178,22 +184,25 @@ func TestMockStreamingConnector(t *testing.T) {
 			},
 			Expected: []meter.MeterQueryRow{
 				{
-					Value:       1,
-					WindowStart: testutils.GetRFC3339Time(t, "2023-12-31T23:57:00Z"),
-					WindowEnd:   testutils.GetRFC3339Time(t, "2023-12-31T23:58:00Z"),
-					GroupBy:     map[string]*string{},
+					Value:        1,
+					ValueDecimal: alpacadecimal.NewFromFloat(1),
+					WindowStart:  testutils.GetRFC3339Time(t, "2023-12-31T23:57:00Z"),
+					WindowEnd:    testutils.GetRFC3339Time(t, "2023-12-31T23:58:00Z"),
+					GroupBy:      map[string]*string{},
 				},
 				{
-					Value:       2,
-					WindowStart: testutils.GetRFC3339Time(t, "2023-12-31T23:58:00Z"),
-					WindowEnd:   testutils.GetRFC3339Time(t, "2023-12-31T23:59:00Z"),
-					GroupBy:     map[string]*string{},
+					Value:        2,
+					ValueDecimal: alpacadecimal.NewFromFloat(2),
+					WindowStart:  testutils.GetRFC3339Time(t, "2023-12-31T23:58:00Z"),
+					WindowEnd:    testutils.GetRFC3339Time(t, "2023-12-31T23:59:00Z"),
+					GroupBy:      map[string]*string{},
 				},
 				{
-					Value:       5,
-					WindowStart: testutils.GetRFC3339Time(t, "2023-12-31T23:59:00Z"),
-					WindowEnd:   testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
-					GroupBy:     map[string]*string{},
+					Value:        5,
+					ValueDecimal: alpacadecimal.NewFromFloat(5),
+					WindowStart:  testutils.GetRFC3339Time(t, "2023-12-31T23:59:00Z"),
+					WindowEnd:    testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
+					GroupBy:      map[string]*string{},
 				},
 			},
 			Events: []SimpleEvent{
@@ -213,22 +222,25 @@ func TestMockStreamingConnector(t *testing.T) {
 			},
 			Expected: []meter.MeterQueryRow{
 				{
-					Value:       1,
-					WindowStart: testutils.GetRFC3339Time(t, "2023-12-31T23:57:00Z"),
-					WindowEnd:   testutils.GetRFC3339Time(t, "2023-12-31T23:58:00Z"),
-					GroupBy:     map[string]*string{},
+					Value:        1,
+					ValueDecimal: alpacadecimal.NewFromFloat(1),
+					WindowStart:  testutils.GetRFC3339Time(t, "2023-12-31T23:57:00Z"),
+					WindowEnd:    testutils.GetRFC3339Time(t, "2023-12-31T23:58:00Z"),
+					GroupBy:      map[string]*string{},
 				},
 				{
-					Value:       2,
-					WindowStart: testutils.GetRFC3339Time(t, "2023-12-31T23:58:00Z"),
-					WindowEnd:   testutils.GetRFC3339Time(t, "2023-12-31T23:59:00Z"),
-					GroupBy:     map[string]*string{},
+					Value:        2,
+					ValueDecimal: alpacadecimal.NewFromFloat(2),
+					WindowStart:  testutils.GetRFC3339Time(t, "2023-12-31T23:58:00Z"),
+					WindowEnd:    testutils.GetRFC3339Time(t, "2023-12-31T23:59:00Z"),
+					GroupBy:      map[string]*string{},
 				},
 				{
-					Value:       5,
-					WindowStart: testutils.GetRFC3339Time(t, "2023-12-31T23:59:00Z"),
-					WindowEnd:   testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
-					GroupBy:     map[string]*string{},
+					Value:        5,
+					ValueDecimal: alpacadecimal.NewFromFloat(5),
+					WindowStart:  testutils.GetRFC3339Time(t, "2023-12-31T23:59:00Z"),
+					WindowEnd:    testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
+					GroupBy:      map[string]*string{},
 				},
 			},
 			Events: []SimpleEvent{
@@ -248,16 +260,18 @@ func TestMockStreamingConnector(t *testing.T) {
 			},
 			Expected: []meter.MeterQueryRow{
 				{
-					Value:       1,
-					WindowStart: testutils.GetRFC3339Time(t, "2023-12-31T23:57:00Z"),
-					WindowEnd:   testutils.GetRFC3339Time(t, "2023-12-31T23:58:00Z"),
-					GroupBy:     map[string]*string{},
+					Value:        1,
+					ValueDecimal: alpacadecimal.NewFromFloat(1),
+					WindowStart:  testutils.GetRFC3339Time(t, "2023-12-31T23:57:00Z"),
+					WindowEnd:    testutils.GetRFC3339Time(t, "2023-12-31T23:58:00Z"),
+					GroupBy:      map[string]*string{},
 				},
 				{
-					Value:       5,
-					WindowStart: testutils.GetRFC3339Time(t, "2023-12-31T23:59:00Z"),
-					WindowEnd:   testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
-					GroupBy:     map[string]*string{},
+					Value:        5,
+					ValueDecimal: alpacadecimal.NewFromFloat(5),
+					WindowStart:  testutils.GetRFC3339Time(t, "2023-12-31T23:59:00Z"),
+					WindowEnd:    testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
+					GroupBy:      map[string]*string{},
 				},
 			},
 			Events: []SimpleEvent{
@@ -276,10 +290,11 @@ func TestMockStreamingConnector(t *testing.T) {
 			},
 			Expected: []meter.MeterQueryRow{
 				{
-					Value:       8,
-					WindowStart: testutils.GetRFC3339Time(t, "2023-12-31T23:00:00Z"),
-					WindowEnd:   testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
-					GroupBy:     map[string]*string{},
+					Value:        8,
+					ValueDecimal: alpacadecimal.NewFromFloat(8),
+					WindowStart:  testutils.GetRFC3339Time(t, "2023-12-31T23:00:00Z"),
+					WindowEnd:    testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
+					GroupBy:      map[string]*string{},
 				},
 			},
 			Events: []SimpleEvent{
@@ -301,10 +316,11 @@ func TestMockStreamingConnector(t *testing.T) {
 			},
 			Expected: []meter.MeterQueryRow{
 				{
-					Value:       3,
-					WindowStart: testutils.GetRFC3339Time(t, "2023-12-31T23:57:00Z"),
-					WindowEnd:   testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
-					GroupBy:     map[string]*string{},
+					Value:        3,
+					ValueDecimal: alpacadecimal.NewFromFloat(3),
+					WindowStart:  testutils.GetRFC3339Time(t, "2023-12-31T23:57:00Z"),
+					WindowEnd:    testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
+					GroupBy:      map[string]*string{},
 				},
 			},
 			Events: []SimpleEvent{
@@ -330,10 +346,11 @@ func TestMockStreamingConnector(t *testing.T) {
 				},
 			},
 			Expected: []meter.MeterQueryRow{{
-				Value:       1,
-				WindowStart: testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
-				WindowEnd:   testutils.GetRFC3339Time(t, "2024-01-01T01:00:00Z"),
-				GroupBy:     map[string]*string{},
+				Value:        1,
+				ValueDecimal: alpacadecimal.NewFromFloat(1),
+				WindowStart:  testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
+				WindowEnd:    testutils.GetRFC3339Time(t, "2024-01-01T01:00:00Z"),
+				GroupBy:      map[string]*string{},
 			}},
 			Events: []SimpleEvent{
 				// No StoredAt set → AddSimpleEvent defaults it to Time (00:00), passes Lte filter
@@ -354,10 +371,11 @@ func TestMockStreamingConnector(t *testing.T) {
 				},
 			},
 			Expected: []meter.MeterQueryRow{{
-				Value:       1,
-				WindowStart: testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
-				WindowEnd:   testutils.GetRFC3339Time(t, "2024-01-01T01:00:00Z"),
-				GroupBy:     map[string]*string{},
+				Value:        1,
+				ValueDecimal: alpacadecimal.NewFromFloat(1),
+				WindowStart:  testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
+				WindowEnd:    testutils.GetRFC3339Time(t, "2024-01-01T01:00:00Z"),
+				GroupBy:      map[string]*string{},
 			}},
 			Events: []SimpleEvent{
 				// StoredAt 00:00 < Lt 00:30 → included
@@ -378,10 +396,11 @@ func TestMockStreamingConnector(t *testing.T) {
 				},
 			},
 			Expected: []meter.MeterQueryRow{{
-				Value:       2,
-				WindowStart: testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
-				WindowEnd:   testutils.GetRFC3339Time(t, "2024-01-01T01:00:00Z"),
-				GroupBy:     map[string]*string{},
+				Value:        2,
+				ValueDecimal: alpacadecimal.NewFromFloat(2),
+				WindowStart:  testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
+				WindowEnd:    testutils.GetRFC3339Time(t, "2024-01-01T01:00:00Z"),
+				GroupBy:      map[string]*string{},
 			}},
 			Events: []SimpleEvent{
 				// StoredAt 00:00 < Gte 01:00 → excluded
@@ -406,10 +425,11 @@ func TestMockStreamingConnector(t *testing.T) {
 				},
 			},
 			Expected: []meter.MeterQueryRow{{
-				Value:       2,
-				WindowStart: testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
-				WindowEnd:   testutils.GetRFC3339Time(t, "2024-01-01T02:00:00Z"),
-				GroupBy:     map[string]*string{},
+				Value:        2,
+				ValueDecimal: alpacadecimal.NewFromFloat(2),
+				WindowStart:  testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
+				WindowEnd:    testutils.GetRFC3339Time(t, "2024-01-01T02:00:00Z"),
+				GroupBy:      map[string]*string{},
 			}},
 			Events: []SimpleEvent{
 				// StoredAt 00:00: fails Gte 00:30 → excluded
@@ -436,10 +456,11 @@ func TestMockStreamingConnector(t *testing.T) {
 				},
 			},
 			Expected: []meter.MeterQueryRow{{
-				Value:       5,
-				WindowStart: testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
-				WindowEnd:   testutils.GetRFC3339Time(t, "2024-01-01T02:00:00Z"),
-				GroupBy:     map[string]*string{},
+				Value:        5,
+				ValueDecimal: alpacadecimal.NewFromFloat(5),
+				WindowStart:  testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
+				WindowEnd:    testutils.GetRFC3339Time(t, "2024-01-01T02:00:00Z"),
+				GroupBy:      map[string]*string{},
 			}},
 			Events: []SimpleEvent{
 				// StoredAt 00:00: passes Lt 00:30 → included
@@ -464,16 +485,18 @@ func TestMockStreamingConnector(t *testing.T) {
 			},
 			Expected: []meter.MeterQueryRow{
 				{
-					Value:       3,
-					WindowStart: testutils.GetRFC3339Time(t, "2023-12-31T22:00:00Z"),
-					WindowEnd:   testutils.GetRFC3339Time(t, "2023-12-31T23:00:00Z"),
-					GroupBy:     map[string]*string{},
+					Value:        3,
+					ValueDecimal: alpacadecimal.NewFromFloat(3),
+					WindowStart:  testutils.GetRFC3339Time(t, "2023-12-31T22:00:00Z"),
+					WindowEnd:    testutils.GetRFC3339Time(t, "2023-12-31T23:00:00Z"),
+					GroupBy:      map[string]*string{},
 				},
 				{
-					Value:       5,
-					WindowStart: testutils.GetRFC3339Time(t, "2023-12-31T23:00:00Z"),
-					WindowEnd:   testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
-					GroupBy:     map[string]*string{},
+					Value:        5,
+					ValueDecimal: alpacadecimal.NewFromFloat(5),
+					WindowStart:  testutils.GetRFC3339Time(t, "2023-12-31T23:00:00Z"),
+					WindowEnd:    testutils.GetRFC3339Time(t, "2024-01-01T00:00:00Z"),
+					GroupBy:      map[string]*string{},
 				},
 			},
 			Events: []SimpleEvent{

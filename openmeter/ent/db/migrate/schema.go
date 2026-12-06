@@ -5695,6 +5695,47 @@ var (
 			},
 		},
 	}
+	// StreamingCacheColumns holds the columns for the "streaming_cache" table.
+	StreamingCacheColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "char(26)"}},
+		{Name: "namespace", Type: field.TypeString},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "deleted_at", Type: field.TypeTime, Nullable: true},
+		{Name: "identifier", Type: field.TypeString},
+		{Name: "query_hash", Type: field.TypeString, Size: 64},
+		{Name: "from", Type: field.TypeTime},
+		{Name: "cached_event_time_to", Type: field.TypeTime},
+		{Name: "stored_at_cutoff", Type: field.TypeTime},
+		{Name: "value", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric"}},
+		{Name: "version", Type: field.TypeInt64, Default: 1},
+	}
+	// StreamingCacheTable holds the schema information for the "streaming_cache" table.
+	StreamingCacheTable = &schema.Table{
+		Name:       "streaming_cache",
+		Columns:    StreamingCacheColumns,
+		PrimaryKey: []*schema.Column{StreamingCacheColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "streamingcache_id",
+				Unique:  true,
+				Columns: []*schema.Column{StreamingCacheColumns[0]},
+			},
+			{
+				Name:    "streamingcache_namespace",
+				Unique:  false,
+				Columns: []*schema.Column{StreamingCacheColumns[1]},
+			},
+			{
+				Name:    "streaming_cache_identity",
+				Unique:  true,
+				Columns: []*schema.Column{StreamingCacheColumns[1], StreamingCacheColumns[5], StreamingCacheColumns[6], StreamingCacheColumns[7]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "deleted_at IS NULL",
+				},
+			},
+		},
+	}
 	// SubjectsColumns holds the columns for the "subjects" table.
 	SubjectsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "char(26)"}},
@@ -6462,6 +6503,7 @@ var (
 		RteDemandsTable,
 		RteDemandLocksTable,
 		RteMeteredEntitlementBalancesTable,
+		StreamingCacheTable,
 		SubjectsTable,
 		SubscriptionsTable,
 		SubscriptionAddonsTable,
@@ -6737,6 +6779,9 @@ func init() {
 		"plan_rate_card_feature_reference":    "(feature_key IS NULL AND feature_id IS NULL) OR (feature_key IS NOT NULL AND feature_key <> '' AND feature_id IS NOT NULL AND feature_id <> '')",
 	}
 	RteDemandLocksTable.ForeignKeys[0].RefTable = RteDemandsTable
+	StreamingCacheTable.Annotation = &entsql.Annotation{
+		Table: "streaming_cache",
+	}
 	SubscriptionsTable.ForeignKeys[0].RefTable = CustomersTable
 	SubscriptionsTable.ForeignKeys[1].RefTable = PlansTable
 	SubscriptionAddonsTable.ForeignKeys[0].RefTable = AddonsTable

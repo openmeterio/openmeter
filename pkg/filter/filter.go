@@ -101,6 +101,43 @@ type FilterString struct {
 	Or        *[]FilterString `json:"$or,omitempty"`
 }
 
+// Clone copies all operands, including nested conditions, for independent edits.
+func (f FilterString) Clone() FilterString {
+	for _, operand := range []**string{&f.Eq, &f.Ne, &f.Like, &f.Nlike, &f.Ilike, &f.Nilike, &f.Contains, &f.Ncontains, &f.Gt, &f.Gte, &f.Lt, &f.Lte} {
+		if *operand != nil {
+			*operand = lo.ToPtr(**operand)
+		}
+	}
+
+	if f.Exists != nil {
+		f.Exists = lo.ToPtr(*f.Exists)
+	}
+
+	if f.In != nil {
+		f.In = lo.ToPtr(slices.Clone(*f.In))
+	}
+
+	if f.Nin != nil {
+		f.Nin = lo.ToPtr(slices.Clone(*f.Nin))
+	}
+
+	if f.And != nil {
+		f.And = lo.ToPtr(slices.Clone(*f.And))
+		for i := range *f.And {
+			(*f.And)[i] = (*f.And)[i].Clone()
+		}
+	}
+
+	if f.Or != nil {
+		f.Or = lo.ToPtr(slices.Clone(*f.Or))
+		for i := range *f.Or {
+			(*f.Or)[i] = (*f.Or)[i].Clone()
+		}
+	}
+
+	return f
+}
+
 // Validate validates the filter.
 func (f FilterString) Validate() error {
 	return models.NewNillableGenericValidationError(f.validateWithComplexity(math.MaxInt))
@@ -694,6 +731,35 @@ type FilterTime struct {
 	Lte    *time.Time    `json:"$lte,omitempty"`
 	And    *[]FilterTime `json:"$and,omitempty"`
 	Or     *[]FilterTime `json:"$or,omitempty"`
+}
+
+// Clone copies time bounds and nested conditions for independent edits.
+func (f FilterTime) Clone() FilterTime {
+	for _, operand := range []**time.Time{&f.Eq, &f.Gt, &f.Gte, &f.Lt, &f.Lte} {
+		if *operand != nil {
+			*operand = lo.ToPtr(**operand)
+		}
+	}
+
+	if f.Exists != nil {
+		f.Exists = lo.ToPtr(*f.Exists)
+	}
+
+	if f.And != nil {
+		f.And = lo.ToPtr(slices.Clone(*f.And))
+		for i := range *f.And {
+			(*f.And)[i] = (*f.And)[i].Clone()
+		}
+	}
+
+	if f.Or != nil {
+		f.Or = lo.ToPtr(slices.Clone(*f.Or))
+		for i := range *f.Or {
+			(*f.Or)[i] = (*f.Or)[i].Clone()
+		}
+	}
+
+	return f
 }
 
 // NewFilterTime converts optional before/after time boundaries from primitive time.Time values into

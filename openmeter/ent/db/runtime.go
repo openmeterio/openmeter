@@ -93,6 +93,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/ent/db/rtecreditbalance"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/rtedemand"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/rtemeteredentitlementbalance"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/streamingcache"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subject"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subscription"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subscriptionaddon"
@@ -3289,6 +3290,61 @@ func init() {
 	// rtemeteredentitlementbalanceDescBalance is the schema descriptor for balance field.
 	rtemeteredentitlementbalanceDescBalance := rtemeteredentitlementbalanceFields[2].Descriptor()
 	rtemeteredentitlementbalance.ValueScanner.Balance = rtemeteredentitlementbalanceDescBalance.ValueScanner.(field.TypeValueScanner[jsontext.Value])
+	streamingcacheMixin := schema.StreamingCache{}.Mixin()
+	streamingcacheMixinFields0 := streamingcacheMixin[0].Fields()
+	_ = streamingcacheMixinFields0
+	streamingcacheMixinFields1 := streamingcacheMixin[1].Fields()
+	_ = streamingcacheMixinFields1
+	streamingcacheMixinFields2 := streamingcacheMixin[2].Fields()
+	_ = streamingcacheMixinFields2
+	streamingcacheFields := schema.StreamingCache{}.Fields()
+	_ = streamingcacheFields
+	// streamingcacheDescNamespace is the schema descriptor for namespace field.
+	streamingcacheDescNamespace := streamingcacheMixinFields1[0].Descriptor()
+	// streamingcache.NamespaceValidator is a validator for the "namespace" field. It is called by the builders before save.
+	streamingcache.NamespaceValidator = streamingcacheDescNamespace.Validators[0].(func(string) error)
+	// streamingcacheDescCreatedAt is the schema descriptor for created_at field.
+	streamingcacheDescCreatedAt := streamingcacheMixinFields2[0].Descriptor()
+	// streamingcache.DefaultCreatedAt holds the default value on creation for the created_at field.
+	streamingcache.DefaultCreatedAt = streamingcacheDescCreatedAt.Default.(func() time.Time)
+	// streamingcacheDescUpdatedAt is the schema descriptor for updated_at field.
+	streamingcacheDescUpdatedAt := streamingcacheMixinFields2[1].Descriptor()
+	// streamingcache.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	streamingcache.DefaultUpdatedAt = streamingcacheDescUpdatedAt.Default.(func() time.Time)
+	// streamingcache.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	streamingcache.UpdateDefaultUpdatedAt = streamingcacheDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// streamingcacheDescIdentifier is the schema descriptor for identifier field.
+	streamingcacheDescIdentifier := streamingcacheFields[0].Descriptor()
+	// streamingcache.IdentifierValidator is a validator for the "identifier" field. It is called by the builders before save.
+	streamingcache.IdentifierValidator = streamingcacheDescIdentifier.Validators[0].(func(string) error)
+	// streamingcacheDescQueryHash is the schema descriptor for query_hash field.
+	streamingcacheDescQueryHash := streamingcacheFields[1].Descriptor()
+	// streamingcache.QueryHashValidator is a validator for the "query_hash" field. It is called by the builders before save.
+	streamingcache.QueryHashValidator = func() func(string) error {
+		validators := streamingcacheDescQueryHash.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(query_hash string) error {
+			for _, fn := range fns {
+				if err := fn(query_hash); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// streamingcacheDescVersion is the schema descriptor for version field.
+	streamingcacheDescVersion := streamingcacheFields[6].Descriptor()
+	// streamingcache.DefaultVersion holds the default value on creation for the version field.
+	streamingcache.DefaultVersion = streamingcacheDescVersion.Default.(int64)
+	// streamingcache.VersionValidator is a validator for the "version" field. It is called by the builders before save.
+	streamingcache.VersionValidator = streamingcacheDescVersion.Validators[0].(func(int64) error)
+	// streamingcacheDescID is the schema descriptor for id field.
+	streamingcacheDescID := streamingcacheMixinFields0[0].Descriptor()
+	// streamingcache.DefaultID holds the default value on creation for the id field.
+	streamingcache.DefaultID = streamingcacheDescID.Default.(func() string)
 	subjectMixin := schema.Subject{}.Mixin()
 	subjectMixinFields0 := subjectMixin[0].Fields()
 	_ = subjectMixinFields0

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alpacahq/alpacadecimal"
 	"github.com/oklog/ulid/v2"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/suite"
@@ -370,10 +371,11 @@ func (s *ConnectorTestSuite) TestConnectorQueryMeter() {
 
 			s.Equal([]meter.MeterQueryRow{
 				{
-					WindowStart: tt.from,
-					WindowEnd:   tt.to,
-					Value:       *tt.wantValue,
-					GroupBy:     map[string]*string{},
+					WindowStart:  tt.from,
+					WindowEnd:    tt.to,
+					Value:        *tt.wantValue,
+					ValueDecimal: alpacadecimal.NewFromFloat(*tt.wantValue),
+					GroupBy:      map[string]*string{},
 				},
 			}, rows)
 		})

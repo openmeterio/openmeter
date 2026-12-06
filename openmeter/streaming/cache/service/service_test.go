@@ -1,0 +1,770 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/alpacahq/alpacadecimal"
+	"github.com/oklog/ulid/v2"
+	"github.com/samber/lo"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric/noop"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+
+	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
+	"github.com/openmeterio/openmeter/openmeter/meter"
+	"github.com/openmeterio/openmeter/openmeter/streaming"
+	"github.com/openmeterio/openmeter/openmeter/streaming/cache"
+	cacheadapter "github.com/openmeterio/openmeter/openmeter/streaming/cache/adapter"
+	cachemetrics "github.com/openmeterio/openmeter/openmeter/streaming/cache/metrics"
+	streamingtestutils "github.com/openmeterio/openmeter/openmeter/streaming/testutils"
+	"github.com/openmeterio/openmeter/openmeter/testutils"
+	"github.com/openmeterio/openmeter/pkg/clock"
+	"github.com/openmeterio/openmeter/pkg/filter"
+	"github.com/openmeterio/openmeter/pkg/framework/entutils"
+	"github.com/openmeterio/openmeter/pkg/framework/transaction"
+)
+
+func TestUsageCache(t *testing.T) {
+	testDB := testutils.InitPostgresDB(t, testutils.PostgresDBStateEntMigrated)
+	client := testDB.EntDriver.Client()
+	t.Cleanup(func() {
+		_ = client.Close()
+		testDB.Close(t)
+	})
+
+	t.Run("configured visibility delay and refresh interval", func(t *testing.T) {
+		// Given a cache with a longer visibility delay and shorter refresh interval.
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+		config := Config{
+			Adapter:         fixture.adapter,
+			Querier:         fixture.source,
+			Logger:          testutils.NewDiscardLogger(t),
+			Meter:           noop.NewMeterProvider().Meter("cache-test"),
+			RefreshInterval: 30 * time.Minute,
+			VisibilityDelay: 5 * time.Minute,
+		}
+		svc, err := New(config)
+		require.NoError(t, err)
+		fixture.source.AddSimpleEvent("usage", 10, *fixture.input.Params.From)
+
+		// When the first query stores a prefix, the configured delay sets its bounds.
+		_, err = svc.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		entry, err := fixture.adapter.Get(t.Context(), queryKey(fixture.input))
+		require.NoError(t, err)
+		require.NotNil(t, entry)
+		require.Equal(t, fixture.now.Add(-5*time.Minute), entry.StoredAtCutoff)
+		require.Equal(t, entry.StoredAtCutoff, entry.CachedEventTimeTo)
+		fixture.source.AddSimpleEvent("usage", 7, fixture.input.Params.From.Add(time.Minute))
+
+		// Then expiry is measured from the cutoff: this entry refreshes after
+		// 25 minutes, since its cutoff was already five minutes old when created.
+		clock.FreezeTime(entry.StoredAtCutoff.Add(config.RefreshInterval - time.Nanosecond))
+		defer clock.UnFreeze()
+		rows, err := svc.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Equal(t, 10.0, rows[0].Value)
+		clock.FreezeTime(entry.StoredAtCutoff.Add(config.RefreshInterval))
+		defer clock.UnFreeze()
+		rows, err = svc.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Equal(t, 17.0, rows[0].Value)
+
+		for _, tc := range []struct {
+			name  string
+			setup func(*Config)
+			want  string
+		}{
+			{name: "zero refresh interval", setup: func(c *Config) { c.RefreshInterval = 0 }, want: "refresh interval must be positive"},
+			{name: "negative refresh interval", setup: func(c *Config) { c.RefreshInterval = -time.Second }, want: "refresh interval must be positive"},
+			{name: "zero visibility delay", setup: func(c *Config) { c.VisibilityDelay = 0 }, want: "visibility delay must be positive"},
+			{name: "negative visibility delay", setup: func(c *Config) { c.VisibilityDelay = -time.Second }, want: "visibility delay must be positive"},
+			{name: "visibility delay equals refresh interval", setup: func(c *Config) { c.VisibilityDelay = c.RefreshInterval }, want: "visibility delay must be shorter than refresh interval"},
+			{name: "visibility delay exceeds refresh interval", setup: func(c *Config) { c.VisibilityDelay = c.RefreshInterval + time.Second }, want: "visibility delay must be shorter than refresh interval"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				invalidConfig := config
+				tc.setup(&invalidConfig)
+				_, err := New(invalidConfig)
+				require.ErrorContains(t, err, tc.want)
+			})
+		}
+	})
+
+	t.Run("visibility delay leaves no cacheable prefix", func(t *testing.T) {
+		// Given a query whose start is newer than the cache's visibility cutoff.
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+		fixture.input.Params.From = lo.ToPtr(fixture.now.Truncate(time.Minute))
+		fixture.source.AddSimpleEvent("usage", 5, *fixture.input.Params.From)
+
+		// When refresh cannot build a prefix, QueryMeter uses the full source query.
+		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+
+		// Then no entry is required and the source is queried only once.
+		require.Len(t, rows, 1)
+		require.Equal(t, 5.0, rows[0].Value)
+		require.Equal(t, []streaming.QueryParams{fixture.input.Params}, fixture.source.MeterQueries())
+		entry, err := fixture.adapter.Get(t.Context(), queryKey(fixture.input))
+		require.NoError(t, err)
+		require.Nil(t, entry)
+	})
+
+	t.Run("decimal prefix survives cache storage and reuse", func(t *testing.T) {
+		// Given equal decimal aggregates for the prefix and late-arrival queries,
+		// both beyond float64 precision, and no event-time extension to query.
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+		fixture.input.Params.To = lo.ToPtr(fixture.now.Add(-2 * time.Minute))
+		fixture.source.AddRow("usage", meter.MeterQueryRow{
+			Value:        1,
+			ValueDecimal: alpacadecimal.RequireFromString("9007199254740993.123456789"),
+			WindowStart:  *fixture.input.Params.From,
+			WindowEnd:    *fixture.input.Params.To,
+		})
+
+		// When the first query rebuilds and persists the decimal prefix.
+		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.Equal(t, "18014398509481986.246913578", rows[0].ValueDecimal.String())
+		entry, err := fixture.adapter.Get(t.Context(), queryKey(fixture.input))
+		require.NoError(t, err)
+		require.NotNil(t, entry)
+		require.Equal(t, "9007199254740993.123456789", entry.Value.String())
+		require.Len(t, fixture.source.MeterQueries(), 2)
+
+		// Then a cache hit reloads the same exact prefix and only queries late usage.
+		rows, err = fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.Equal(t, "18014398509481986.246913578", rows[0].ValueDecimal.String())
+		require.Len(t, fixture.source.MeterQueries(), 3)
+	})
+
+	t.Run("live tails preserve decimal query values", func(t *testing.T) {
+		// Given a cached prefix and live decimal values beyond float64 precision.
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+		fixture.source.AddSimpleEvent("usage", 10, *fixture.input.Params.From)
+		_, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		entry, err := fixture.adapter.Get(t.Context(), queryKey(fixture.input))
+		require.NoError(t, err)
+		require.NotNil(t, entry)
+		fixture.source.AddRow("usage", meter.MeterQueryRow{
+			Value:        1,
+			ValueDecimal: alpacadecimal.RequireFromString("9007199254740993.123456789"),
+			WindowStart:  *fixture.input.Params.From,
+			WindowEnd:    entry.CachedEventTimeTo,
+		})
+		fixture.source.AddRow("usage", meter.MeterQueryRow{
+			Value:        2,
+			ValueDecimal: alpacadecimal.RequireFromString("0.000000001"),
+			WindowStart:  entry.CachedEventTimeTo,
+			WindowEnd:    *fixture.input.Params.To,
+		})
+
+		// When querying both tails, their legacy float values must not be used.
+		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+
+		// Then the result retains the exact sum through decimal query and addition.
+		require.Len(t, rows, 1)
+		require.Equal(t, "9007199254741003.12345679", rows[0].ValueDecimal.String())
+		require.Equal(t, rows[0].ValueDecimal.InexactFloat64(), rows[0].Value)
+	})
+
+	t.Run("second-aligned prefix and moving end include every boundary once", func(t *testing.T) {
+		// Given events on both stored-at and event-time boundaries, including a
+		// future event that was already stored before the first query.
+		fixture := newCacheFixture(t, client)
+		fixture.now = fixture.now.Add(456 * time.Millisecond)
+		fixture.input.Params.From = lo.ToPtr(fixture.input.Params.From.Add(17 * time.Second))
+		fixture.input.Params.To = lo.ToPtr(fixture.input.Params.To.Add(43 * time.Second))
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+
+		cutoff := fixture.now.Add(-time.Minute).Truncate(time.Second)
+		boundary := cutoff
+		fixture.source.AddSimpleEvent("usage", 99, fixture.input.Params.From.Add(-time.Second))
+		fixture.source.AddSimpleEvent("usage", 10, *fixture.input.Params.From)
+		fixture.source.AddSimpleEvent("usage", 20, boundary.Add(-time.Second), streamingtestutils.WithStoredAt(cutoff))
+		fixture.source.AddSimpleEvent("usage", 30, boundary, streamingtestutils.WithStoredAt(*fixture.input.Params.From))
+		fixture.source.AddSimpleEvent("usage", 40, *fixture.input.Params.To, streamingtestutils.WithStoredAt(*fixture.input.Params.From))
+
+		// When the first read creates the prefix, its requested end is exclusive.
+		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Equal(t, 60.0, rows[0].Value)
+		require.Len(t, fixture.source.MeterQueries(), 3)
+		key := queryKey(fixture.input)
+		entry, err := fixture.adapter.Get(t.Context(), key)
+		require.NoError(t, err)
+		require.Equal(t, 10.0, entry.Value.InexactFloat64())
+		require.Equal(t, *fixture.input.Params.From, entry.From)
+		require.Equal(t, cutoff, entry.StoredAtCutoff)
+		require.Equal(t, cutoff, entry.CachedEventTimeTo)
+
+		// Then advancing the end reads the stored future event without rebuilding.
+		fixture.input.Params.To = lo.ToPtr(fixture.input.Params.To.Add(time.Second))
+		rows, err = fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Equal(t, 100.0, rows[0].Value)
+		require.Len(t, fixture.source.MeterQueries(), 5)
+		unchanged, err := fixture.adapter.Get(t.Context(), key)
+		require.NoError(t, err)
+		require.Equal(t, entry, unchanged)
+
+		fixture.input.Params.To = lo.ToPtr(boundary.Add(-time.Second))
+		rows, err = fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Equal(t, 10.0, rows[0].Value)
+		require.Len(t, fixture.source.MeterQueries(), 6, "earlier historical query must pass through")
+		requireUncacheableReason(t, fixture.reader, cachemetrics.UncacheableReasonHistoricalRange)
+	})
+
+	t.Run("live queries run concurrently and cancel on failure", func(t *testing.T) {
+		for _, tc := range []struct {
+			name          string
+			failLate      bool
+			failExtension bool
+			wantError     string
+		}{
+			{name: "parallel success"},
+			{name: "late query fails", failLate: true, wantError: "query late meter usage"},
+			{name: "extension query fails", failExtension: true, wantError: "query extended meter usage"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				// Given a cached prefix plus usage in both live query regions.
+				fixture := newCacheFixture(t, client)
+				clock.FreezeTime(fixture.now)
+				defer clock.UnFreeze()
+				fixture.source.AddSimpleEvent("usage", 10, *fixture.input.Params.From)
+				_, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+				require.NoError(t, err)
+				fixture.source.AddSimpleEvent("usage", 7, *fixture.input.Params.From, streamingtestutils.WithStoredAt(fixture.now))
+				fixture.source.AddSimpleEvent("usage", 3, fixture.now)
+				lateStarted := make(chan struct{})
+				extensionStarted := make(chan struct{})
+				queryErr := errors.New("live query failed")
+				fixture.service.querier = &interceptQuerier{
+					MeterQuerier: fixture.source,
+					beforeQuery: func(ctx context.Context, params streaming.QueryParams) error {
+						// Neither query can finish until its sibling has started.
+						if params.FilterStoredAt != nil {
+							close(lateStarted)
+							select {
+							case <-extensionStarted:
+							case <-ctx.Done():
+								return ctx.Err()
+							}
+						} else {
+							close(extensionStarted)
+							select {
+							case <-lateStarted:
+							case <-ctx.Done():
+								return ctx.Err()
+							}
+						}
+
+						if params.FilterStoredAt != nil && tc.failLate {
+							return queryErr
+						}
+
+						if params.FilterStoredAt == nil && tc.failExtension {
+							return queryErr
+						}
+
+						if tc.failLate || tc.failExtension {
+							<-ctx.Done()
+							return ctx.Err()
+						}
+
+						return nil
+					},
+				}
+
+				// When querying the cached result with a bounded wait for both tails.
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				defer cancel()
+				rows, err := fixture.service.QueryMeter(ctx, fixture.input)
+
+				// Then both values are added, or the original failure cancels its sibling.
+				if tc.wantError != "" {
+					require.ErrorIs(t, err, queryErr)
+					require.ErrorContains(t, err, tc.wantError)
+					require.Nil(t, rows)
+
+					return
+				}
+
+				require.NoError(t, err)
+				require.Len(t, rows, 1)
+				require.Equal(t, 20.0, rows[0].ValueDecimal.InexactFloat64())
+				require.Len(t, fixture.source.MeterQueries(), 5)
+			})
+		}
+	})
+
+	t.Run("expiry rebuild repairs delayed visibility", func(t *testing.T) {
+		// Given a cached prefix, a batch with an older stored-at becomes visible.
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+
+		fixture.source.AddSimpleEvent("usage", 10, *fixture.input.Params.From)
+		_, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		fixture.source.AddSimpleEvent("usage", 7, fixture.input.Params.From.Add(time.Minute))
+
+		// When only the live tails are queried, the delayed prefix row is absent.
+		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Equal(t, 10.0, rows[0].Value)
+
+		// Then expiry replaces the entire prefix and repairs the omission.
+		clock.FreezeTime(fixture.now.Add(2 * time.Hour))
+		defer clock.UnFreeze()
+		rows, err = fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Equal(t, 17.0, rows[0].Value)
+		key := queryKey(fixture.input)
+		entry, err := fixture.adapter.Get(t.Context(), key)
+		require.NoError(t, err)
+		require.Equal(t, int64(2), entry.Version)
+		require.Equal(t, 17.0, entry.Value.InexactFloat64())
+	})
+
+	t.Run("future stored-at cutoff passes through without replacing the entry", func(t *testing.T) {
+		// Given a prefix written by a caller whose clock is ahead of this reader.
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+
+		fixture.source.AddSimpleEvent("usage", 5, *fixture.input.Params.From)
+		key := queryKey(fixture.input)
+		created, err := fixture.adapter.Replace(t.Context(), cache.ReplaceInput{
+			Entry: cache.Entry{
+				Key:               key,
+				CachedEventTimeTo: fixture.now.Add(-time.Hour).Truncate(time.Minute),
+				StoredAtCutoff:    fixture.now.Add(time.Hour),
+				Value:             alpacadecimal.NewFromInt(999),
+				Version:           1,
+			},
+		})
+		require.NoError(t, err)
+		require.True(t, created)
+		before, err := fixture.adapter.Get(t.Context(), key)
+		require.NoError(t, err)
+
+		// When querying usage, only the original unrestricted query should run.
+		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Equal(t, 5.0, rows[0].Value)
+		require.Equal(t, []streaming.QueryParams{fixture.input.Params}, fixture.source.MeterQueries())
+
+		// Then the other writer's prefix remains untouched.
+		after, err := fixture.adapter.Get(t.Context(), key)
+		require.NoError(t, err)
+		require.Equal(t, before, after)
+		requireUncacheableReason(t, fixture.reader, cachemetrics.UncacheableReasonFutureStoredAtCutoff)
+	})
+
+	t.Run("cache read failure does not abort the caller transaction", func(t *testing.T) {
+		// Given a caller transaction in which the cache table cannot be queried.
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+
+		fixture.source.AddSimpleEvent("usage", 5, *fixture.input.Params.From)
+		rollback := errors.New("restore test cache table")
+		err := transaction.RunWithNoValue(t.Context(), fixture.adapter, func(ctx context.Context) error {
+			driver, err := entutils.GetDriverFromContext(ctx)
+			require.NoError(t, err)
+			txClient := entdb.NewTxClientFromRawConfig(ctx, *driver.GetConfig()).Client()
+			_, err = txClient.ExecContext(ctx, "ALTER TABLE streaming_cache RENAME TO unavailable_streaming_cache")
+			require.NoError(t, err)
+
+			// When the lookup raises a PostgreSQL error, QueryMeter uses the source.
+			rows, err := fixture.service.QueryMeter(ctx, fixture.input)
+			require.NoError(t, err)
+			require.Equal(t, 5.0, rows[0].Value)
+			require.Equal(t, []streaming.QueryParams{fixture.input.Params}, fixture.source.MeterQueries())
+
+			// Then the caller can still issue SQL before deciding to roll back.
+			_, err = txClient.ExecContext(ctx, "SELECT 1")
+			require.NoError(t, err)
+
+			return rollback
+		})
+		require.ErrorIs(t, err, rollback)
+		entry, err := fixture.adapter.Get(t.Context(), queryKey(fixture.input))
+		require.NoError(t, err)
+		require.Nil(t, entry)
+	})
+
+	t.Run("newly stored old events are included without refresh", func(t *testing.T) {
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+
+		fixture.source.AddSimpleEvent("usage", 10, *fixture.input.Params.From)
+		_, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		fixture.source.AddSimpleEvent("usage", -3, fixture.input.Params.From.Add(time.Minute), streamingtestutils.WithStoredAt(fixture.now))
+		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Equal(t, 7.0, rows[0].Value)
+	})
+
+	t.Run("count and zero prefixes are reused", func(t *testing.T) {
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+
+		fixture.input.Meter.Aggregation = meter.MeterAggregationCount
+		fixture.source.AddSimpleEvent("usage", 1, fixture.now.Truncate(time.Minute))
+		for range 2 {
+			rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+			require.NoError(t, err)
+			require.Equal(t, 1.0, rows[0].Value)
+		}
+
+		require.Len(t, fixture.source.MeterQueries(), 5)
+		key := queryKey(fixture.input)
+		entry, err := fixture.adapter.Get(t.Context(), key)
+		require.NoError(t, err)
+		require.Equal(t, 0.0, entry.Value.InexactFloat64())
+	})
+
+	t.Run("unsupported queries and bypass policy pass through", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			setup func(*cache.QueryMeterInput)
+		}{
+			{name: "default policy", setup: func(i *cache.QueryMeterInput) { i.Policy = cache.DisabledCachePolicy }},
+			{name: "latest", setup: func(i *cache.QueryMeterInput) { i.Meter.Aggregation = meter.MeterAggregationLatest }},
+			{name: "unique count", setup: func(i *cache.QueryMeterInput) { i.Meter.Aggregation = meter.MeterAggregationUniqueCount }},
+			{name: "grouped", setup: func(i *cache.QueryMeterInput) { i.Params.GroupBy = []string{"subject"} }},
+			{name: "windowed", setup: func(i *cache.QueryMeterInput) { i.Params.WindowSize = lo.ToPtr(meter.WindowSizeHour) }},
+			{name: "stored at filter", setup: func(i *cache.QueryMeterInput) {
+				i.Params.FilterStoredAt = &filter.FilterTimeUnix{FilterTime: filter.FilterTime{Gte: i.Params.From}}
+			}},
+			{name: "progress", setup: func(i *cache.QueryMeterInput) { i.Params.ClientID = lo.ToPtr("progress") }},
+			{name: "partial second", setup: func(i *cache.QueryMeterInput) { i.Params.To = lo.ToPtr(i.Params.To.Add(time.Millisecond)) }},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				fixture := newCacheFixture(t, client)
+				clock.FreezeTime(fixture.now)
+				defer clock.UnFreeze()
+
+				fixture.source.AddSimpleEvent("usage", 5, *fixture.input.Params.From)
+				tc.setup(&fixture.input)
+				rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+				require.NoError(t, err)
+				require.Equal(t, 5.0, rows[0].Value)
+				require.Equal(t, []streaming.QueryParams{fixture.input.Params}, fixture.source.MeterQueries())
+			})
+		}
+	})
+
+	t.Run("cache errors use original query", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			getErr  error
+			saveErr error
+		}{
+			{name: "read failure", getErr: errors.New("read failed")},
+			{name: "write failure", saveErr: errors.New("write failed")},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				fixture := newCacheFixture(t, client)
+				clock.FreezeTime(fixture.now)
+				defer clock.UnFreeze()
+
+				fixture.service.adapter = &failingAdapter{Adapter: fixture.adapter, getErr: tc.getErr, saveErr: tc.saveErr}
+				fixture.source.AddSimpleEvent("usage", 5, *fixture.input.Params.From)
+				rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+				require.NoError(t, err)
+				require.Equal(t, 5.0, rows[0].Value)
+				queries := fixture.source.MeterQueries()
+				require.Equal(t, fixture.input.Params, queries[len(queries)-1])
+			})
+		}
+	})
+
+	t.Run("expired prefix is not served when refresh fails", func(t *testing.T) {
+		// Given a prefix that missed a delayed row, expiry requires reconciliation.
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+
+		fixture.source.AddSimpleEvent("usage", 10, *fixture.input.Params.From)
+		_, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		fixture.source.AddSimpleEvent("usage", 7, fixture.input.Params.From.Add(time.Minute))
+		clock.FreezeTime(fixture.now.Add(2 * time.Hour))
+		defer clock.UnFreeze()
+
+		// When rebuilding fails, the original unrestricted query still succeeds.
+		fixture.service.querier = &interceptQuerier{
+			MeterQuerier: fixture.source,
+			beforeQuery: func(_ context.Context, params streaming.QueryParams) error {
+				if params.FilterStoredAt != nil {
+					return errors.New("prefix query failed")
+				}
+
+				return nil
+			},
+		}
+		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Equal(t, 17.0, rows[0].Value, "must not return the expired value")
+	})
+
+	t.Run("losing refresh reloads winning prefix", func(t *testing.T) {
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+
+		fixture.source.AddSimpleEvent("usage", 10, *fixture.input.Params.From)
+		fixture.service.adapter = &interceptAdapter{
+			Adapter: fixture.adapter,
+			replace: func(ctx context.Context, input cache.ReplaceInput) (bool, error) {
+				// Another refresh sees a row that became visible after our scan.
+				fixture.source.AddSimpleEvent("usage", 7, fixture.input.Params.From.Add(time.Minute))
+				input.Value = input.Value.Add(alpacadecimal.NewFromInt(7))
+				_, err := fixture.adapter.Replace(ctx, input)
+
+				return false, err
+			},
+		}
+		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Equal(t, 17.0, rows[0].Value)
+	})
+
+	t.Run("losing refresh bypasses a winner with a future stored-at cutoff", func(t *testing.T) {
+		// Given another writer that saves a future cutoff while this query rebuilds.
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+		fixture.source.AddSimpleEvent("usage", 10, *fixture.input.Params.From)
+		fixture.service.adapter = &interceptAdapter{
+			Adapter: fixture.adapter,
+			replace: func(ctx context.Context, input cache.ReplaceInput) (bool, error) {
+				input.StoredAtCutoff = fixture.now.Add(time.Hour)
+				input.Value = alpacadecimal.NewFromInt(999)
+				_, err := fixture.adapter.Replace(ctx, input)
+
+				return false, err
+			},
+		}
+
+		// When the losing refresh reloads that prefix, it cannot use its value.
+		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+
+		// Then the full source query supplies usage and records the cutoff bypass.
+		require.Equal(t, 10.0, rows[0].Value)
+		queries := fixture.source.MeterQueries()
+		require.Len(t, queries, 2)
+		require.Equal(t, fixture.input.Params, queries[1])
+		requireUncacheableReason(t, fixture.reader, cachemetrics.UncacheableReasonFutureStoredAtCutoff)
+	})
+
+	t.Run("concurrent requests rebuild independently and persist one prefix", func(t *testing.T) {
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+
+		fixture.source.AddSimpleEvent("usage", 10, *fixture.input.Params.From)
+		entered := make(chan struct{}, 10)
+		release := make(chan struct{})
+		fixture.service.querier = &interceptQuerier{
+			MeterQuerier: fixture.source,
+			beforeQuery: func(ctx context.Context, params streaming.QueryParams) error {
+				if params.FilterStoredAt != nil && params.FilterStoredAt.Lt != nil {
+					entered <- struct{}{}
+					select {
+					case <-release:
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
+
+				return nil
+			},
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		var workers sync.WaitGroup
+		for range 10 {
+			workers.Go(func() {
+				rows, err := fixture.service.QueryMeter(ctx, fixture.input)
+				if err != nil {
+					t.Errorf("query usage: %v", err)
+					return
+				}
+
+				if len(rows) != 1 || rows[0].Value != 10 {
+					t.Errorf("unexpected usage: %+v", rows)
+				}
+			})
+		}
+
+		for range 10 {
+			select {
+			case <-entered:
+			case <-ctx.Done():
+				t.Fatal("parallel prefix queries did not start")
+			}
+		}
+
+		close(release)
+		workers.Wait()
+		prefixQueries := lo.Filter(fixture.source.MeterQueries(), func(params streaming.QueryParams, _ int) bool {
+			return params.FilterStoredAt != nil && params.FilterStoredAt.Lt != nil
+		})
+		require.Len(t, prefixQueries, 10)
+		entry, err := fixture.adapter.Get(t.Context(), queryKey(fixture.input))
+		require.NoError(t, err)
+		require.NotNil(t, entry)
+		require.Equal(t, int64(1), entry.Version)
+		require.Equal(t, 10.0, entry.Value.InexactFloat64())
+	})
+}
+
+type cacheFixture struct {
+	service *Service
+	adapter cache.Adapter
+	source  *streamingtestutils.MockStreamingConnector
+	input   cache.QueryMeterInput
+	now     time.Time
+	reader  *sdkmetric.ManualReader
+}
+
+func newCacheFixture(t *testing.T, client *entdb.Client) cacheFixture {
+	t.Helper()
+	logger := testutils.NewDiscardLogger(t)
+	adapter, err := cacheadapter.New(cacheadapter.Config{Client: client, Logger: logger})
+	require.NoError(t, err)
+	source := streamingtestutils.NewMockStreamingConnector(t)
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	t.Cleanup(func() {
+		require.NoError(t, provider.Shutdown(t.Context()))
+	})
+
+	svc, err := New(Config{
+		Adapter:         adapter,
+		Querier:         source,
+		Logger:          logger,
+		Meter:           provider.Meter("cache-test"),
+		RefreshInterval: 2 * time.Hour,
+		VisibilityDelay: time.Minute,
+	})
+	require.NoError(t, err)
+	now := time.Date(2025, 1, 2, 12, 0, 30, 0, time.UTC)
+
+	return cacheFixture{
+		service: svc,
+		adapter: adapter,
+		source:  source,
+		now:     now,
+		reader:  reader,
+		input: cache.QueryMeterInput{
+			Namespace:  ulid.Make().String(),
+			Identifier: "entitlements/test-entitlement",
+			Policy:     cache.EnabledCachePolicy,
+			Meter: meter.Meter{
+				Key:           "usage",
+				Aggregation:   meter.MeterAggregationSum,
+				EventType:     "usage",
+				ValueProperty: lo.ToPtr("$.value"),
+			},
+			Params: streaming.QueryParams{
+				From: lo.ToPtr(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)),
+				To:   lo.ToPtr(now.Truncate(time.Minute).Add(time.Minute)),
+			},
+		},
+	}
+}
+
+func requireUncacheableReason(t *testing.T, reader *sdkmetric.ManualReader, expected cachemetrics.UncacheableReason) {
+	t.Helper()
+	var collected metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(t.Context(), &collected))
+	observed := make(map[string]int64)
+	for _, scope := range collected.ScopeMetrics {
+		for _, metric := range scope.Metrics {
+			require.Equal(t, "openmeter.streaming.cache.uncacheable_queries", metric.Name)
+			counter, ok := metric.Data.(metricdata.Sum[int64])
+			require.True(t, ok)
+			for _, point := range counter.DataPoints {
+				reason, ok := point.Attributes.Value(attribute.Key("reason"))
+				require.True(t, ok)
+				observed[reason.AsString()] += point.Value
+			}
+		}
+	}
+
+	require.Equal(t, map[string]int64{string(expected): 1}, observed)
+}
+
+type failingAdapter struct {
+	cache.Adapter
+	getErr  error
+	saveErr error
+}
+
+func (a *failingAdapter) Get(ctx context.Context, key cache.Key) (*cache.Entry, error) {
+	if a.getErr != nil {
+		return nil, a.getErr
+	}
+
+	return a.Adapter.Get(ctx, key)
+}
+
+func (a *failingAdapter) Replace(ctx context.Context, input cache.ReplaceInput) (bool, error) {
+	if a.saveErr != nil {
+		return false, a.saveErr
+	}
+
+	return a.Adapter.Replace(ctx, input)
+}
+
+type interceptQuerier struct {
+	cache.MeterQuerier
+	beforeQuery func(context.Context, streaming.QueryParams) error
+}
+
+func (q *interceptQuerier) QueryMeter(ctx context.Context, namespace string, m meter.Meter, params streaming.QueryParams) ([]meter.MeterQueryRow, error) {
+	if err := q.beforeQuery(ctx, params); err != nil {
+		return nil, err
+	}
+
+	return q.MeterQuerier.QueryMeter(ctx, namespace, m, params)
+}
+
+type interceptAdapter struct {
+	cache.Adapter
+	replace func(context.Context, cache.ReplaceInput) (bool, error)
+}
+
+func (a *interceptAdapter) Replace(ctx context.Context, input cache.ReplaceInput) (bool, error) {
+	return a.replace(ctx, input)
+}
