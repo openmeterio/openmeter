@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -389,7 +390,7 @@ type GetEventDestination struct {
 	EventDeliveryStatusProviderData map[string]string
 	// DispatchGeneration is 1 for initial dispatch and increments only on an
 	// explicit resend, never for automatic retries or Provider attempts.
-	DispatchGeneration uint64
+	DispatchGeneration int
 }
 
 type ResendEventInput struct {
@@ -465,8 +466,8 @@ func (i GetEventInput) Validate() error {
 
 		seen[destination.ChannelID] = struct{}{}
 
-		if destination.DispatchGeneration == 0 {
-			errs = append(errs, fmt.Errorf("destinations[%d]: dispatch generation must be positive", idx))
+		if destination.DispatchGeneration < 1 || destination.DispatchGeneration > math.MaxInt32 {
+			errs = append(errs, fmt.Errorf("destinations[%d]: dispatch generation must be positive and at most 2147483647", idx))
 		}
 	}
 
