@@ -190,12 +190,11 @@ type CreateChannelInput[C v4.ChannelConfig] struct {
 	Name      string
 	Config    C
 
-	// Disabled is the effective state supplied by Notification, including when
-	// a nonempty user filter currently resolves to no Event types.
+	// Disabled is independent of the Event-type filter.
 	Disabled bool
 
 	// EventTypes contains concrete types; Providers do not expand wildcards.
-	// Nil or empty means catch-all. Disabled takes precedence over filtering.
+	// Nil or empty means no forwarding. Disabled takes precedence over filtering.
 	EventTypes   []v4.EventType
 	ProviderData map[string]string
 
@@ -242,12 +241,11 @@ type UpdateChannelInput[U v4.ChannelConfigUpdate] struct {
 	// Config contains independently optional configuration fields.
 	Config U
 
-	// Disabled is the effective state supplied by Notification, including when
-	// a nonempty user filter currently resolves to no Event types.
+	// Disabled is independent of the Event-type filter.
 	Disabled *bool
 
 	// EventTypes replaces the concrete routing filter when provided. A pointer
-	// to a nil or empty slice enables catch-all routing; nil preserves filtering.
+	// to a nil or empty slice stops forwarding; nil preserves filtering.
 	EventTypes   *[]v4.EventType
 	ProviderData map[string]string
 }

@@ -35,14 +35,17 @@ not implemented by these configuration types.
 
 The Channel name becomes the endpoint description. Routing uses canonical
 Event types supplied by Notification; the provider neither expands wildcards
-nor registers Event types. Nil or empty `EventTypes` on creation means catch-all
-within the application. On update, an omitted pointer preserves filtering;
-a pointer to a nil or empty slice selects catch-all. The provider honors
+nor registers Event types. Nil or empty `EventTypes` on creation means no
+forwarding. On update, an omitted pointer preserves filtering;
+a pointer to a nil or empty slice stops forwarding. The provider honors
 `Disabled` independently of filtering; an omitted update pointer preserves it.
-Notification must supply an effective disabled state when a nonempty user filter
-resolves to no types, without changing the user's desired disabled state.
-Updates clear filters using explicit `eventTypes: null` (Svix rejects `[]` on
-PATCH) and also clear legacy Rule-ID channel filters in the same request.
+Notification supplies the stored resolved Event types; no pattern resolution
+occurs in the service or provider.
+Empty filters use unset `eventTypes` and `channels: ["__null_channel"]`: no
+Notification message targets that Svix channel. Updates use explicit
+`eventTypes: null` (Svix rejects `[]` on PATCH) and install the sentinel in the
+same request. Nonempty filters set `eventTypes` and clear `channels`, removing
+the sentinel or legacy Rule IDs. No intermediate catch-all state is introduced.
 Unrelated updates leave both routing filters unchanged.
 
 Create retries recover UID conflicts by applying the desired configuration to
