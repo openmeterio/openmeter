@@ -5,19 +5,28 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alpacahq/alpacadecimal"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	metricnoop "go.opentelemetry.io/otel/metric/noop"
+	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/openmeterio/openmeter/openmeter/credit"
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
 	dbbalancesnapshot "github.com/openmeterio/openmeter/openmeter/ent/db/balancesnapshot"
+	enttx "github.com/openmeterio/openmeter/openmeter/ent/tx"
 	"github.com/openmeterio/openmeter/openmeter/entitlement"
 	meteredentitlement "github.com/openmeterio/openmeter/openmeter/entitlement/metered"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/feature"
 	"github.com/openmeterio/openmeter/openmeter/streaming"
+	cacheadapter "github.com/openmeterio/openmeter/openmeter/streaming/cache/adapter"
+	cacheservice "github.com/openmeterio/openmeter/openmeter/streaming/cache/service"
+	streamingtestutils "github.com/openmeterio/openmeter/openmeter/streaming/testutils"
 	"github.com/openmeterio/openmeter/openmeter/testutils"
+	"github.com/openmeterio/openmeter/openmeter/watermill/eventbus"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/convert"
 	"github.com/openmeterio/openmeter/pkg/datetime"
@@ -914,6 +923,145 @@ func TestGetEntitlementBalance(t *testing.T) {
 
 			tc.run(t, connector, deps)
 		})
+	}
+}
+
+func TestEntitlementUsageCachePreservesCheckpointAndResetCalculations(t *testing.T) {
+	// Given a metered entitlement with an old measurement start and real cache storage.
+	now := clock.Now().UTC().Truncate(time.Minute)
+	clock.FreezeTime(now)
+	defer clock.UnFreeze()
+	_, deps := setupConnector(t)
+	defer deps.Teardown()
+	logger := testutils.NewDiscardLogger(t)
+	tracer := tracenoop.NewTracerProvider().Tracer("cache-test")
+	publisher := eventbus.NewMock(t)
+	adapter, err := cacheadapter.New(cacheadapter.Config{Client: deps.dbClient, Logger: logger})
+	require.NoError(t, err)
+	usageCache, err := cacheservice.New(cacheservice.Config{
+		Adapter:         adapter,
+		Querier:         deps.streamingConnector,
+		Logger:          logger,
+		Meter:           metricnoop.NewMeterProvider().Meter("cache-test"),
+		RefreshInterval: time.Hour,
+		VisibilityDelay: time.Minute,
+	})
+	require.NoError(t, err)
+	credits := credit.NewCreditConnector(credit.CreditConnectorConfig{
+		GrantRepo:              deps.grantRepo,
+		BalanceSnapshotService: deps.balanceSnapshotService,
+		OwnerConnector:         deps.ownerConnector,
+		StreamingConnector:     deps.streamingConnector,
+		UsageCache:             usageCache,
+		Logger:                 logger,
+		Tracer:                 tracer,
+		Publisher:              publisher,
+		TransactionManager:     enttx.NewCreator(deps.dbClient),
+		Granularity:            time.Minute,
+		SnapshotGracePeriod:    datetime.MustParseDuration(t, "P7D"),
+	})
+	connector := meteredentitlement.NewMeteredEntitlementConnector(deps.streamingConnector, deps.ownerConnector, credits, credits, deps.grantRepo, deps.entitlementRepo, publisher, logger, tracer)
+	feat, err := deps.featureRepo.CreateFeature(t.Context(), feature.CreateFeatureInputs{
+		Name:      "cache-test",
+		Key:       "cache-test",
+		MeterID:   &deps.meterID,
+		Namespace: namespace,
+	})
+	require.NoError(t, err)
+	cust := createCustomerAndSubject(t, deps.subjectService, deps.customerService, namespace, "cache-customer", "Cache customer")
+	start := now.Add(-10 * 24 * time.Hour)
+	period := timeutil.ClosedPeriod{From: start, To: start.AddDate(1, 0, 0)}
+	ent, err := deps.entitlementRepo.CreateEntitlement(t.Context(), entitlement.CreateEntitlementRepoInputs{
+		Namespace:        namespace,
+		FeatureID:        feat.ID,
+		FeatureKey:       feat.Key,
+		UsageAttribution: cust.GetUsageAttribution(),
+		MeasureUsageFrom: &start,
+		EntitlementType:  entitlement.EntitlementTypeMetered,
+		IssueAfterReset:  lo.ToPtr(0.0),
+		IsSoftLimit:      lo.ToPtr(false),
+		UnitConfig: &productcatalog.UnitConfig{
+			Operation:        productcatalog.UnitConfigOperationMultiply,
+			ConversionFactor: alpacadecimal.NewFromInt(2),
+		},
+		UsagePeriod:        lo.ToPtr(entitlement.NewUsagePeriodInputFromRecurrence(timeutil.Recurrence{Anchor: start, Interval: timeutil.RecurrencePeriodYear})),
+		CurrentUsagePeriod: &period,
+	})
+	require.NoError(t, err)
+	ownerID := models.NamespacedID{Namespace: namespace, ID: ent.ID}
+	_, err = credits.CreateGrant(t.Context(), ownerID, credit.CreateGrantInput{Amount: 100, EffectiveAt: start, ResetMaxRollover: 100})
+	require.NoError(t, err)
+	deps.streamingConnector.AddSimpleEvent(meterSlug, 10, start.Add(time.Hour))
+	// Shadow reads before a production read must not create cache entries.
+	shadowContext := credit.WithoutBalanceSnapshotWrites(t.Context())
+	shadowMiss, err := connector.GetEntitlementBalance(shadowContext, ownerID, now)
+	require.NoError(t, err)
+	require.Equal(t, 80.0, shadowMiss.Balance)
+	cacheCount, err := deps.dbClient.StreamingCache.Query().Count(t.Context())
+	require.NoError(t, err)
+	require.Zero(t, cacheCount)
+
+	first, err := connector.GetEntitlementBalance(t.Context(), ownerID, now)
+	require.NoError(t, err)
+	require.Equal(t, 80.0, first.Balance)
+	entries, err := deps.dbClient.StreamingCache.Query().All(t.Context())
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.Equal(t, "entitlements/"+ent.ID, entries[0].Identifier)
+	require.Equal(t, start, entries[0].From.UTC())
+	// The cache stores raw usage; entitlement unit conversion happens once per read.
+	require.Equal(t, 10.0, entries[0].Value.InexactFloat64())
+	initialQueries := len(deps.streamingConnector.MeterQueries())
+
+	// When an old stored-at event becomes visible, ordinary and shadow reads
+	// reuse the same prefix and run the same live-tail queries.
+	deps.streamingConnector.AddSimpleEvent(meterSlug, 7, start.Add(time.Hour))
+	cached, err := connector.GetEntitlementBalance(t.Context(), ownerID, now)
+	require.NoError(t, err)
+	require.Equal(t, 80.0, cached.Balance)
+	require.Len(t, deps.streamingConnector.MeterQueries(), initialQueries+2)
+	shadow, err := connector.GetEntitlementBalance(shadowContext, ownerID, now)
+	require.NoError(t, err)
+	require.Equal(t, cached.Balance, shadow.Balance)
+	require.Len(t, deps.streamingConnector.MeterQueries(), initialQueries+4)
+
+	// An expired entry falls back to the source for shadow reads without refresh.
+	clock.FreezeTime(now.Add(time.Hour))
+	defer clock.UnFreeze()
+	beforeExpiredShadow := len(deps.streamingConnector.MeterQueries())
+	expiredShadow, err := connector.GetEntitlementBalance(shadowContext, ownerID, now)
+	require.NoError(t, err)
+	require.Equal(t, 66.0, expiredShadow.Balance)
+	require.Len(t, deps.streamingConnector.MeterQueries(), beforeExpiredShadow+1)
+	require.Nil(t, deps.streamingConnector.MeterQueries()[beforeExpiredShadow].FilterStoredAt)
+	unchangedEntry, err := deps.dbClient.StreamingCache.Get(t.Context(), entries[0].ID)
+	require.NoError(t, err)
+	require.Equal(t, entries[0].Version, unchangedEntry.Version)
+	require.Equal(t, entries[0].StoredAtCutoff, unchangedEntry.StoredAtCutoff)
+	clock.FreezeTime(now)
+	defer clock.UnFreeze()
+
+	// Then introducing a past grant boundary recalculates the earlier segment
+	// without caching, so its checkpoint contains the newly visible usage.
+	boundary := start.Add(24 * time.Hour)
+	_, err = credits.CreateGrant(t.Context(), ownerID, credit.CreateGrantInput{Amount: 50, EffectiveAt: boundary, ResetMaxRollover: 50})
+	require.NoError(t, err)
+	updated, err := connector.GetEntitlementBalance(t.Context(), ownerID, now)
+	require.NoError(t, err)
+	require.Equal(t, 116.0, updated.Balance)
+	snapshot, err := credits.GetLastValidSnapshotAt(t.Context(), ownerID, now)
+	require.NoError(t, err)
+	require.Equal(t, boundary, snapshot.At.UTC())
+	require.Equal(t, 34.0, snapshot.UsageSnapshot.Usage)
+
+	// Explicit resets must ignore a cached prefix that now misses another event.
+	deps.streamingConnector.AddSimpleEvent(meterSlug, 5, boundary.Add(time.Hour), streamingtestutils.WithStoredAt(boundary.Add(time.Hour)))
+	beforeReset := len(deps.streamingConnector.MeterQueries())
+	reset, err := credits.ResetUsageForOwner(t.Context(), ownerID, credit.ResetUsageForOwnerParams{At: now})
+	require.NoError(t, err)
+	require.Equal(t, 106.0, reset.Balance())
+	for _, query := range deps.streamingConnector.MeterQueries()[beforeReset:] {
+		require.Nil(t, query.FilterStoredAt)
 	}
 }
 

@@ -38,6 +38,65 @@ func TestUsageCache(t *testing.T) {
 		testDB.Close(t)
 	})
 
+	t.Run("read-only policy reuses fresh entries without creating or refreshing", func(t *testing.T) {
+		// Given a missing cache entry and a count of every attempted cache write.
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+		writes := 0
+		fixture.service.adapter = &interceptAdapter{
+			Adapter: fixture.adapter,
+			replace: func(ctx context.Context, input cache.ReplaceInput) (bool, error) {
+				writes++
+				return fixture.adapter.Replace(ctx, input)
+			},
+		}
+		fixture.source.AddSimpleEvent("usage", 10, *fixture.input.Params.From)
+		fixture.input.Policy = cache.ReadOnlyCachePolicy
+
+		// When a shadow query misses, it queries the source without warming the cache.
+		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Equal(t, 10.0, rows[0].Value)
+		require.Equal(t, []streaming.QueryParams{fixture.input.Params}, fixture.source.MeterQueries())
+		require.Zero(t, writes)
+		entry, err := fixture.adapter.Get(t.Context(), queryKey(fixture.input))
+		require.NoError(t, err)
+		require.Nil(t, entry)
+
+		// A normal query populates the shared cache before an old write becomes visible.
+		fixture.input.Policy = cache.EnabledCachePolicy
+		_, err = fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Equal(t, 1, writes)
+		entry, err = fixture.adapter.Get(t.Context(), queryKey(fixture.input))
+		require.NoError(t, err)
+		require.NotNil(t, entry)
+		fixture.source.AddSimpleEvent("usage", 7, *fixture.input.Params.From)
+		beforeHit := len(fixture.source.MeterQueries())
+
+		// Then a shadow hit uses the same prefix and live tails as a normal hit.
+		fixture.input.Policy = cache.ReadOnlyCachePolicy
+		rows, err = fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Equal(t, 10.0, rows[0].Value)
+		require.Len(t, fixture.source.MeterQueries(), beforeHit+2)
+		require.Equal(t, 1, writes)
+
+		// At expiry, the shadow query reads all usage without replacing the prefix.
+		clock.FreezeTime(entry.StoredAtCutoff.Add(fixture.service.refreshInterval))
+		defer clock.UnFreeze()
+		beforeExpiry := len(fixture.source.MeterQueries())
+		rows, err = fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Equal(t, 17.0, rows[0].Value)
+		require.Equal(t, []streaming.QueryParams{fixture.input.Params}, fixture.source.MeterQueries()[beforeExpiry:])
+		require.Equal(t, 1, writes)
+		unchanged, err := fixture.adapter.Get(t.Context(), queryKey(fixture.input))
+		require.NoError(t, err)
+		require.Equal(t, entry, unchanged)
+	})
+
 	t.Run("configured visibility delay and refresh interval", func(t *testing.T) {
 		// Given a cache with a longer visibility delay and shorter refresh interval.
 		fixture := newCacheFixture(t, client)

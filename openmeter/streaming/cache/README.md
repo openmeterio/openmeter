@@ -1,14 +1,20 @@
 # Streaming meter query cache
 
 This package caches raw, ungrouped SUM/COUNT meter usage. Metered entitlements
-are the intended first consumer, but the service is not wired into any caller
-yet. Entries are stored in the `streaming_cache` table.
+can opt in for the final phase of balance reads; see
+[entitlement configuration](../../entitlement/README.md#usage-cache).
+Entries are stored in the `streaming_cache` table.
 
-Callers must explicitly select `EnabledCachePolicy`. The default policy and
-unsupported query shapes pass through to the streaming connector. Queries with
+Callers must explicitly select `EnabledCachePolicy` or `ReadOnlyCachePolicy`.
+The default policy and unsupported query shapes pass through to the streaming connector. Queries with
 windows, grouping, progress tracking, stored-at filters, missing bounds or
 non-second-aligned bounds are not cached. Unit conversion remains the caller's
 responsibility, after querying raw usage.
+
+`ReadOnlyCachePolicy` runs the same prefix-and-tail calculation for fresh entries,
+but queries the source when an entry is missing or expired. It never creates or
+refreshes entries, allowing entitlement shadow reads to exercise caching without
+changing production cache state.
 
 The service config requires positive `RefreshInterval` and `VisibilityDelay`
 durations, with `VisibilityDelay < RefreshInterval`. Freshness is measured
@@ -60,8 +66,9 @@ to the original meter query if reading, rebuilding or saving the cache fails.
 Errors querying live tails are returned to the caller.
 
 Cached results must not feed durable credit checkpoints or explicit resets.
-Refreshing raw usage cannot repair an already-persisted balance. Any future
-entitlement integration must select the bypass policy for those calculations.
+Refreshing raw usage cannot repair an already-persisted balance. Entitlement
+integration only caches the final phase, whose usage is excluded from all
+persisted start-of-segment checkpoints. Explicit resets query uncached usage.
 This package does not change credit snapshot creation or invalidation.
 
 ## Persistence

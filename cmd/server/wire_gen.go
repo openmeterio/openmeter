@@ -357,7 +357,7 @@ func initializeApplication(ctx context.Context, conf config.Configuration) (Appl
 		cleanup()
 		return Application{}, nil, err
 	}
-	entitlement, err := common.NewEntitlementRegistryWithRTEReplay(logger, client, tracer, entitlementsConfiguration, connector, service, eventbusPublisher, locker, customerService, recorder)
+	entitlement, err := common.NewEntitlementRegistryWithRTEReplay(logger, client, tracer, entitlementsConfiguration, connector, service, eventbusPublisher, locker, customerService, meter, recorder)
 	if err != nil {
 		cleanup9()
 		cleanup8()

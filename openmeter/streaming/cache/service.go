@@ -23,9 +23,13 @@ type CachePolicy string
 
 const (
 	DisabledCachePolicy CachePolicy = ""
-	// EnabledCachePolicy must not be used by calculations that persist credit
+	// EnabledCachePolicy must not supply usage contributing to durable credit
 	// checkpoints or resets: rebuilding this cache cannot repair those balances.
 	EnabledCachePolicy CachePolicy = "enabled"
+	// ReadOnlyCachePolicy reuses fresh entries without creating or refreshing them.
+	// Missing or expired entries query the source. Like EnabledCachePolicy, its
+	// results must not contribute to durable credit checkpoints or resets.
+	ReadOnlyCachePolicy CachePolicy = "read_only"
 )
 
 type QueryMeterInput struct {
@@ -50,7 +54,7 @@ func (i QueryMeterInput) Validate() error {
 		errs = append(errs, errors.New("identifier is required"))
 	}
 
-	if i.Policy != DisabledCachePolicy && i.Policy != EnabledCachePolicy {
+	if i.Policy != DisabledCachePolicy && i.Policy != EnabledCachePolicy && i.Policy != ReadOnlyCachePolicy {
 		errs = append(errs, errors.New("invalid cache policy"))
 	}
 

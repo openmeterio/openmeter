@@ -66,6 +66,10 @@ type QueryUsageFn func(ctx context.Context, from, to time.Time) (float64, error)
 
 type EngineConfig struct {
 	QueryUsage QueryUsageFn
+	// QueryFinalPhaseUsage may reuse cached usage only for the final history
+	// segment. Earlier segments contribute to persisted credit checkpoints.
+	// Callers persisting the ending balance, including resets, must leave it nil.
+	QueryFinalPhaseUsage QueryUsageFn
 }
 
 func NewEngine(conf EngineConfig) Engine {

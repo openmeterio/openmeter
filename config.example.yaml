@@ -95,6 +95,10 @@ server:
 
 # entitlements:
 #   gracePeriod: P1D
+#   usageCache:
+#     enabled: false
+#     refreshInterval: 24h
+#     visibilityDelay: 30m
 
 billing:
   # Always log invoice sanity failures; also block invoice app calls when true.

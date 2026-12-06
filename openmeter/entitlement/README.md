@@ -65,6 +65,25 @@ entitlement balances.
 See [Credit](../credit/README.md) for grant consumption, reset, history, and
 snapshot semantics.
 
+## Usage cache
+
+`entitlements.usageCache.enabled` opts metered balance reads into the
+[streaming cache](../streaming/cache/README.md). It defaults to `false`;
+`refreshInterval` defaults to `24h` and `visibilityDelay` to `30m`. Both durations
+must be positive, with visibility delay shorter than the refresh interval.
+Freshness is measured from the stored-at cutoff, so the visibility delay
+consumes part of the refresh interval.
+
+Only SUM/COUNT usage in the final credit phase is cached. Usage contributing to
+persisted checkpoints or explicit resets is queried without caching. Shadow
+reads reuse fresh cache entries but never create or refresh them; missing or
+expired entries query the source. Entries use `entitlements/<id>` as the entity
+scope; resolved customer attribution is part of the query fingerprint, and the phase
+start is part of the key. Unit conversion is applied after reading raw usage.
+An event whose old stored-at timestamp becomes visible after the prefix scan
+can be absent from balance reads until refresh; this can also affect the
+entitlement's access decision during that interval.
+
 ## Value events
 
 Notification Rule validators for balance thresholds and usage-period resets

@@ -272,7 +272,7 @@ func Initialize(ctx context.Context, conf config.Configuration, metadata common.
 	}
 	billingConfiguration := conf.Billing
 	entitlementsConfiguration := conf.Entitlements
-	entitlement, err := common.NewEntitlementRegistry(logger, client, tracer, entitlementsConfiguration, connector, meterService, eventbusPublisher, locker, customerService)
+	entitlement, err := common.NewEntitlementRegistry(logger, client, tracer, entitlementsConfiguration, connector, meterService, eventbusPublisher, locker, customerService, meter)
 	if err != nil {
 		cleanup10()
 		cleanup9()

@@ -115,6 +115,11 @@ func (s *Service) QueryMeter(ctx context.Context, input cache.QueryMeterInput) (
 	}
 
 	if !s.isEntryFresh(entry, clock.Now()) {
+		if input.Policy == cache.ReadOnlyCachePolicy {
+			// Shadow reads must not warm or refresh production cache entries.
+			return s.querier.QueryMeter(ctx, input.Namespace, input.Meter, input.Params)
+		}
+
 		var err error
 		entry, err = s.refresh(ctx, input, key, entry)
 		if err != nil {
@@ -324,7 +329,7 @@ func (s *Service) isEntryFresh(entry *cache.Entry, now time.Time) bool {
 // and additive live tails without losing query bounds, dimensions or progress.
 // Only the first reason a query cannot use the cache is recorded.
 func (s *Service) cacheable(ctx context.Context, input cache.QueryMeterInput) bool {
-	if input.Policy != cache.EnabledCachePolicy {
+	if input.Policy == cache.DisabledCachePolicy {
 		// Callers must opt into reuse because delayed writes can be absent from
 		// the cached prefix until its next full rebuild.
 		s.metrics.RecordUncacheable(ctx, cachemetrics.UncacheableReasonPolicyDisabled)

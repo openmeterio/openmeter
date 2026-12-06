@@ -9,6 +9,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
 	"github.com/openmeterio/openmeter/openmeter/streaming"
+	"github.com/openmeterio/openmeter/openmeter/streaming/cache"
 	"github.com/openmeterio/openmeter/openmeter/watermill/eventbus"
 	"github.com/openmeterio/openmeter/pkg/datetime"
 	"github.com/openmeterio/openmeter/pkg/framework/transaction"
@@ -29,6 +30,7 @@ type CreditConnectorConfig struct {
 	BalanceSnapshotService balance.SnapshotService
 	OwnerConnector         grant.OwnerConnector
 	StreamingConnector     streaming.Connector
+	UsageCache             cache.Service
 	Logger                 *slog.Logger
 	Tracer                 trace.Tracer
 	Publisher              eventbus.Publisher

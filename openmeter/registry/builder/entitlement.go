@@ -25,6 +25,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/feature"
 	"github.com/openmeterio/openmeter/openmeter/registry"
 	"github.com/openmeterio/openmeter/openmeter/streaming"
+	"github.com/openmeterio/openmeter/openmeter/streaming/cache"
 	"github.com/openmeterio/openmeter/openmeter/watermill/eventbus"
 	"github.com/openmeterio/openmeter/pkg/framework/lockr"
 )
@@ -35,6 +36,7 @@ type EntitlementOptions struct {
 	DatabaseClient            *db.Client
 	EntitlementsConfiguration config.EntitlementsConfiguration
 	StreamingConnector        streaming.Connector
+	UsageCache                cache.Service
 	Logger                    *slog.Logger
 	MeterService              meter.Service
 	CustomerService           customer.Service
@@ -74,6 +76,7 @@ func GetEntitlementRegistry(opts EntitlementOptions) *registry.Entitlement {
 			BalanceSnapshotService: balanceSnapshotService,
 			OwnerConnector:         entitlementOwnerConnector,
 			StreamingConnector:     opts.StreamingConnector,
+			UsageCache:             opts.UsageCache,
 			Logger:                 opts.Logger,
 			Tracer:                 opts.Tracer,
 			Granularity:            time.Minute,

@@ -3,17 +3,47 @@ package config
 import (
 	"errors"
 	"log/slog"
+	"time"
 
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
 
 	"github.com/openmeterio/openmeter/pkg/datetime"
+	"github.com/openmeterio/openmeter/pkg/models"
 )
 
 type EntitlementsConfiguration struct {
 	// GracePeriod represents a period of time in the current usage period during which values will not be snapshotted.
 	// This in effect results in late events being included during this period.
 	GracePeriod datetime.ISODurationString
+	UsageCache  EntitlementUsageCacheConfiguration
+}
+
+type EntitlementUsageCacheConfiguration struct {
+	Enabled         bool
+	RefreshInterval time.Duration
+	VisibilityDelay time.Duration
+}
+
+func (c EntitlementUsageCacheConfiguration) Validate() error {
+	if !c.Enabled {
+		return nil
+	}
+
+	var errs []error
+	if c.RefreshInterval <= 0 {
+		errs = append(errs, errors.New("usage cache refresh interval must be positive"))
+	}
+
+	if c.VisibilityDelay <= 0 {
+		errs = append(errs, errors.New("usage cache visibility delay must be positive"))
+	}
+
+	if c.VisibilityDelay >= c.RefreshInterval {
+		errs = append(errs, errors.New("usage cache visibility delay must be shorter than refresh interval"))
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
 // Validate validates the configuration.
@@ -28,7 +58,7 @@ func (c EntitlementsConfiguration) Validate() error {
 		return errors.New("gracePeriod must be positive")
 	}
 
-	return nil
+	return c.UsageCache.Validate()
 }
 
 func (c *EntitlementsConfiguration) GetGracePeriod() datetime.ISODuration {
@@ -44,4 +74,7 @@ func (c *EntitlementsConfiguration) GetGracePeriod() datetime.ISODuration {
 func ConfigureEntitlements(v *viper.Viper, flags *pflag.FlagSet) {
 	// Let's set the default grace period to 1 day so late events can arrive up to a day late and be included in balance calculations
 	v.SetDefault("entitlements.gracePeriod", "P1D")
+	v.SetDefault("entitlements.usageCache.enabled", false)
+	v.SetDefault("entitlements.usageCache.refreshInterval", 24*time.Hour)
+	v.SetDefault("entitlements.usageCache.visibilityDelay", 30*time.Minute)
 }

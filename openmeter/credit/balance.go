@@ -44,6 +44,7 @@ type skipBalanceSnapshotWrite struct{}
 
 // WithoutBalanceSnapshotWrites lets a shadow reader reuse existing snapshots without
 // taking the owner lock or saving checkpoints that would change later production reads.
+// It also permits usage cache reads while preventing cache creation and refresh.
 func WithoutBalanceSnapshotWrites(ctx context.Context) context.Context {
 	return context.WithValue(ctx, skipBalanceSnapshotWrite{}, true)
 }
@@ -86,6 +87,7 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.
 		owner:                 owner,
 		queryBounds:           period,
 		inbetweenPeriodStarts: resetTimesInclusive,
+		cacheFinalPhase:       true,
 	})
 	if err != nil {
 		return def, err

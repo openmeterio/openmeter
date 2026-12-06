@@ -27,9 +27,9 @@ type Adapter interface {
 type Key struct {
 	Namespace string
 	// Identifier is the caller-defined entity scope within the namespace, e.g.
-	// entitlements/<entitlement-id>/attributionhash/<phase-id>. It keeps separate
-	// entitlements and attribution phases from sharing entries even when their
-	// queries match. QueryHash identifies the meter definition and query filters.
+	// entitlements/<entitlement-id>. It keeps separate entitlements from sharing
+	// entries even when their queries match. QueryHash isolates resolved customer
+	// attribution, meter definitions and filters; From isolates phase starts.
 	Identifier string
 	QueryHash  string
 	From       time.Time

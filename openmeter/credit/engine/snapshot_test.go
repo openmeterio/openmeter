@@ -354,3 +354,70 @@ func TestEnginePreservesUnitConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestFinalPhaseUsageDoesNotEnterCheckpoints(t *testing.T) {
+	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name      string
+		until     time.Time
+		resets    []time.Time
+		finalFrom time.Time
+	}{
+		{name: "after recurrence", until: start.Add(25 * time.Hour), finalFrom: start.Add(24 * time.Hour)},
+		{name: "terminal recurrence", until: start.Add(24 * time.Hour), finalFrom: start.Add(24 * time.Hour)},
+		{name: "terminal reset", until: start.Add(12 * time.Hour), resets: []time.Time{start.Add(12 * time.Hour)}, finalFrom: start.Add(12 * time.Hour)},
+		{name: "reset before final phase", until: start.Add(25 * time.Hour), resets: []time.Time{start.Add(12 * time.Hour)}, finalFrom: start.Add(24 * time.Hour)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a recurring grant and a distinct usage source for the last phase.
+			g := makeGrant(grant.Grant{
+				ID:               "grant",
+				Amount:           1000,
+				EffectiveAt:      start,
+				ResetMaxRollover: 1000,
+				Recurrence:       lo.ToPtr(timeutil.Recurrence{Anchor: start, Interval: timeutil.RecurrencePeriodDaily}),
+			})
+			var finalQueries []timeutil.ClosedPeriod
+			eng := engine.NewEngine(engine.EngineConfig{
+				QueryUsage: func(_ context.Context, from, to time.Time) (float64, error) {
+					if from.Equal(to) {
+						return 0, nil
+					}
+
+					return 1, nil
+				},
+				QueryFinalPhaseUsage: func(_ context.Context, from, to time.Time) (float64, error) {
+					finalQueries = append(finalQueries, timeutil.ClosedPeriod{From: from, To: to})
+					if from.Equal(to) {
+						return 0, nil
+					}
+
+					return 100, nil
+				},
+			})
+
+			// When the run crosses recurrences and, optionally, a usage reset.
+			result, err := eng.Run(t.Context(), engine.RunParams{
+				Meter:  meter.Meter{Aggregation: meter.MeterAggregationSum},
+				Grants: []grant.Grant{g},
+				StartingSnapshot: balance.Snapshot{
+					At:            start,
+					Balances:      balance.Map{g.ID: g.Amount},
+					UsageSnapshot: zeroUsageSnapshot(),
+				},
+				Until:  tc.until,
+				Resets: timeutil.NewSimpleTimeline(tc.resets),
+			})
+			require.NoError(t, err)
+
+			// Then only the final segment uses the alternate source, and no
+			// start-of-segment checkpoint includes its synthetic usage of 100.
+			require.Equal(t, []timeutil.ClosedPeriod{{From: tc.finalFrom, To: tc.until}}, finalQueries)
+			for i := range result.History.Segments() {
+				snapshot, err := result.History.GetSnapshotAtStartOfSegment(i)
+				require.NoError(t, err)
+				require.Less(t, snapshot.UsageSnapshot.Usage, 100.0)
+			}
+		})
+	}
+}

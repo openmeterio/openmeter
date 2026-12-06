@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/google/wire"
+	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/openmeterio/openmeter/app/config"
@@ -17,6 +18,8 @@ import (
 	registrybuilder "github.com/openmeterio/openmeter/openmeter/registry/builder"
 	"github.com/openmeterio/openmeter/openmeter/rte/shadow"
 	"github.com/openmeterio/openmeter/openmeter/streaming"
+	cacheadapter "github.com/openmeterio/openmeter/openmeter/streaming/cache/adapter"
+	cacheservice "github.com/openmeterio/openmeter/openmeter/streaming/cache/service"
 	"github.com/openmeterio/openmeter/openmeter/watermill/eventbus"
 	"github.com/openmeterio/openmeter/pkg/framework/lockr"
 )
@@ -33,8 +36,9 @@ func NewEntitlementRegistry(
 	eventPublisher eventbus.Publisher,
 	locker *lockr.Locker,
 	customerService customer.Service,
+	metricMeter metric.Meter,
 ) (*registry.Entitlement, error) {
-	return NewEntitlementRegistryWithRTEReplay(logger, db, tracer, entitlementConfig, streamingConnector, meterService, eventPublisher, locker, customerService, nil)
+	return NewEntitlementRegistryWithRTEReplay(logger, db, tracer, entitlementConfig, streamingConnector, meterService, eventPublisher, locker, customerService, metricMeter, nil)
 }
 
 // NewEntitlementRegistryWithRTEReplay records sampled metered reads and recalculations for the RTE worker to replay.
@@ -48,6 +52,7 @@ func NewEntitlementRegistryWithRTEReplay(
 	eventPublisher eventbus.Publisher,
 	locker *lockr.Locker,
 	customerService customer.Service,
+	metricMeter metric.Meter,
 	recorder *shadow.Recorder,
 ) (*registry.Entitlement, error) {
 	opts := registrybuilder.EntitlementOptions{
@@ -61,6 +66,27 @@ func NewEntitlementRegistryWithRTEReplay(
 		Tracer:                    tracer,
 		Locker:                    locker,
 	}
+	if entitlementConfig.UsageCache.Enabled {
+		adapter, err := cacheadapter.New(cacheadapter.Config{Client: db, Logger: logger})
+		if err != nil {
+			return nil, fmt.Errorf("initialize entitlement usage cache adapter: %w", err)
+		}
+
+		usageCache, err := cacheservice.New(cacheservice.Config{
+			Adapter:         adapter,
+			Querier:         streamingConnector,
+			Logger:          logger,
+			Meter:           metricMeter,
+			RefreshInterval: entitlementConfig.UsageCache.RefreshInterval,
+			VisibilityDelay: entitlementConfig.UsageCache.VisibilityDelay,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("initialize entitlement usage cache: %w", err)
+		}
+
+		opts.UsageCache = usageCache
+	}
+
 	if recorder != nil {
 		opts.WrapMeteredConnector = func(connector meteredentitlement.Connector) meteredentitlement.Connector {
 			return shadow.ObserveMeteredValues(connector, recorder)

@@ -10,6 +10,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
 	"github.com/openmeterio/openmeter/openmeter/meter"
 	"github.com/openmeterio/openmeter/openmeter/streaming"
+	"github.com/openmeterio/openmeter/openmeter/streaming/cache"
 	"github.com/openmeterio/openmeter/pkg/models"
 	"github.com/openmeterio/openmeter/pkg/timeutil"
 )
@@ -21,6 +22,8 @@ type UsageQuerier interface {
 
 type UsageQuerierConfig struct {
 	StreamingConnector    streaming.Connector
+	UsageCache            cache.Service
+	UsageCachePolicy      cache.CachePolicy
 	DescribeOwner         func(ctx context.Context, id models.NamespacedID) (grant.Owner, error)
 	GetUsagePeriodStartAt func(ctx context.Context, ownerID models.NamespacedID, at time.Time) (time.Time, error)
 }
@@ -43,7 +46,7 @@ func (u *usageQuerier) QueryUsage(ctx context.Context, ownerID models.Namespaced
 		return 0.0, err
 	}
 
-	params := owner.DefaultQueryParams
+	params := owner.DefaultQueryParams.Clone()
 
 	// Let's query the meter based on the aggregation
 	switch owner.Meter.Aggregation {
@@ -109,7 +112,19 @@ func (u *usageQuerier) QueryUsage(ctx context.Context, ownerID models.Namespaced
 		params.To = &period.To
 
 		// Let's query the meter
-		rows, err := u.StreamingConnector.QueryMeter(ctx, ownerID.Namespace, owner.Meter, params)
+		var rows []meter.MeterQueryRow
+		if u.UsageCache != nil && owner.UsageCacheIdentifier != "" {
+			rows, err = u.UsageCache.QueryMeter(ctx, cache.QueryMeterInput{
+				Namespace:  ownerID.Namespace,
+				Identifier: owner.UsageCacheIdentifier,
+				Meter:      owner.Meter,
+				Params:     params,
+				Policy:     u.UsageCachePolicy,
+			})
+		} else {
+			rows, err = u.StreamingConnector.QueryMeter(ctx, ownerID.Namespace, owner.Meter, params)
+		}
+
 		if err != nil {
 			return 0.0, fmt.Errorf("failed to query meter %s: %w", owner.Meter.Key, err)
 		}

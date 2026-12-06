@@ -20,6 +20,9 @@ type Owner struct {
 	DefaultQueryParams streaming.QueryParams
 	ResetBehavior      ResetBehavior
 	StreamingCustomer  streaming.Customer
+	// UsageCacheIdentifier opts an owner into its own meter-cache scope.
+	// Resolved attribution and phase bounds are part of the remaining cache key.
+	UsageCacheIdentifier string
 
 	// UnitConfig, when set, is the rate card's UnitConfig snapshotted onto this
 	// owner's entitlement. ConvertUsage uses it to map raw metered usage into the
