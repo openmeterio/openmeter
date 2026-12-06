@@ -286,15 +286,13 @@ func (w *Worker) eventHandler(metricMeter metric.Meter) (message.NoPublishHandle
 
 		// Metered entitlement reset event v3
 		grouphandler.NewGroupEventHandler(func(ctx context.Context, event *meteredentitlement.EntitlementResetEventV3) error {
-			return w.opts.EventBus.
-				WithContext(ctx).
-				PublishIfNoError(w.handleEntitlementEvent(
-					ctx,
-					pkgmodels.NamespacedID{Namespace: event.Namespace.ID, ID: event.EntitlementID},
-					WithSource(metadata.ComposeResourcePath(event.Namespace.ID, metadata.EntityEntitlement, event.EntitlementID)),
-					WithEventAt(event.ResetAt),
-					WithSourceOperation(snapshot.ValueOperationReset),
-				))
+			return w.publishEntitlementEvent(
+				ctx,
+				pkgmodels.NamespacedID{Namespace: event.Namespace.ID, ID: event.EntitlementID},
+				WithSource(metadata.ComposeResourcePath(event.Namespace.ID, metadata.EntityEntitlement, event.EntitlementID)),
+				WithEventAt(event.ResetAt),
+				WithSourceOperation(snapshot.ValueOperationReset),
+			)
 		}),
 
 		// Ingest batched event
@@ -331,13 +329,11 @@ func (w *Worker) eventHandler(metricMeter metric.Meter) (message.NoPublishHandle
 				options = append(options, WithRawIngestedEvents(event.RawIngestedEvents))
 			}
 
-			return w.opts.EventBus.
-				WithContext(ctx).
-				PublishIfNoError(w.handleEntitlementEvent(
-					ctx,
-					pkgmodels.NamespacedID{Namespace: event.Entitlement.Namespace, ID: event.Entitlement.ID},
-					options...,
-				))
+			return w.publishEntitlementEvent(
+				ctx,
+				pkgmodels.NamespacedID{Namespace: event.Entitlement.Namespace, ID: event.Entitlement.ID},
+				options...,
+			)
 		}),
 	)
 	if err != nil {

@@ -83,22 +83,22 @@ func getOptions(opts ...handleOption) handleEntitlementEventOptions {
 
 // BalanceWorker simply calculates the entitlement value when a relevant lifecycle change occurs (e.g. granting, voiding, entitlement creation, etc...), thus we can have a unified handler for multiple event types.
 // The handler usually fetches the live state of dependent resources which helps with migration across event versions.
-func (w *Worker) handleEntitlementEvent(ctx context.Context, entitlementID pkgmodels.NamespacedID, options ...handleOption) (marshaler.Event, error) {
+func (w *Worker) handleEntitlementEvent(ctx context.Context, entitlementID pkgmodels.NamespacedID, options ...handleOption) (marshaler.Event, *filters.RecordLastCalculationRequest, error) {
 	calculatedAt := time.Now()
 
 	opts := getOptions(options...)
 
 	if err := opts.Validate(); err != nil {
-		return nil, fmt.Errorf("handling entitlement event: %w", err)
+		return nil, nil, fmt.Errorf("handling entitlement event: %w", err)
 	}
 
 	inScope, err := w.filters.IsNamespaceInScope(ctx, entitlementID.Namespace)
 	if err != nil {
-		return nil, fmt.Errorf("failed to check if entitlement is in scope: %w", err)
+		return nil, nil, fmt.Errorf("failed to check if entitlement is in scope: %w", err)
 	}
 
 	if !inScope {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	entitlements, err := w.opts.Entitlement.Entitlement.ListEntitlements(ctx, entitlement.ListEntitlementsParams{
@@ -107,18 +107,18 @@ func (w *Worker) handleEntitlementEvent(ctx context.Context, entitlementID pkgmo
 		IncludeDeleted: true,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to get entitlement: %w", err)
+		return nil, nil, fmt.Errorf("failed to get entitlement: %w", err)
 	}
 
 	if len(entitlements.Items) == 0 {
 		// Given that rolled back transactions also fire events, we can expect that sometimes the entitlement is not found
 		// we still need to retry, as if the originating transaction is running for a while, the entitlement might
 		// appear after the transaction is committed.
-		return nil, router.NewWarningLogSeverityError(fmt.Errorf("entitlement not found: %s", entitlementID.ID))
+		return nil, nil, router.NewWarningLogSeverityError(fmt.Errorf("entitlement not found: %s", entitlementID.ID))
 	}
 
 	if len(entitlements.Items) > 1 {
-		return nil, fmt.Errorf("multiple entitlements found: %s", entitlementID.ID)
+		return nil, nil, fmt.Errorf("multiple entitlements found: %s", entitlementID.ID)
 	}
 
 	entitlementEntity := entitlements.Items[0]
@@ -129,26 +129,26 @@ func (w *Worker) handleEntitlementEvent(ctx context.Context, entitlementID pkgmo
 		Operation:   lo.FromPtrOr(opts.sourceOperation, snapshot.ValueOperationUpdate),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to check if entitlement is in scope: %w", err)
+		return nil, nil, fmt.Errorf("failed to check if entitlement is in scope: %w", err)
 	}
 
 	if !inScope {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	return w.processEntitlementEntity(ctx, &entitlementEntity, calculatedAt, options...)
 }
 
-func (w *Worker) processEntitlementEntity(ctx context.Context, entitlementEntity *entitlement.Entitlement, calculatedAt time.Time, options ...handleOption) (marshaler.Event, error) {
+func (w *Worker) processEntitlementEntity(ctx context.Context, entitlementEntity *entitlement.Entitlement, calculatedAt time.Time, options ...handleOption) (marshaler.Event, *filters.RecordLastCalculationRequest, error) {
 	if entitlementEntity == nil {
-		return nil, fmt.Errorf("entitlement entity is nil")
+		return nil, nil, fmt.Errorf("entitlement entity is nil")
 	}
 
 	opts := getOptions(options...)
 
 	if entitlementEntity.ActiveFrom != nil && entitlementEntity.ActiveFrom.After(calculatedAt) {
 		// Not yet active entitlement we don't need to process it yet
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	if entitlementEntity.DeletedAt != nil ||
@@ -156,36 +156,29 @@ func (w *Worker) processEntitlementEntity(ctx context.Context, entitlementEntity
 		// entitlement got deleted while processing changes => let's create a delete event so that we are not working
 		snap, err := w.createDeletedSnapshotEvent(ctx, entitlementEntity, calculatedAt)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create entitlement delete snapshot event: %w", err)
+			return nil, nil, fmt.Errorf("failed to create entitlement delete snapshot event: %w", err)
 		}
 
-		err = w.filters.RecordLastCalculation(ctx, filters.RecordLastCalculationRequest{
+		return snap, &filters.RecordLastCalculationRequest{
 			Entitlement:  *entitlementEntity,
 			CalculatedAt: calculatedAt,
 			IsDeleted:    true,
-		})
-		if err != nil {
-			// This is not critical, as worst case we are going to unnecessarily recalculate the entitlement
-			// for the next event
-			w.opts.Logger.WarnContext(ctx, "failed to record last calculation for deleted entitlement", "error", err, "entitlement", entitlementEntity.ID)
-		}
-
-		return snap, nil
+		}, nil
 	}
 
 	// Reset events are always recalculated asOf the time of reset, so that we have a snapshot of initial grants
 	// and overages.
 	if lo.FromPtr(opts.sourceOperation) == snapshot.ValueOperationReset {
 		if entitlementEntity.CurrentUsagePeriod == nil {
-			return nil, fmt.Errorf("entitlement has no current usage period, cannot create snapshot event")
+			return nil, nil, fmt.Errorf("entitlement has no current usage period, cannot create snapshot event")
 		}
 
 		snap, err := w.createSnapshotEvent(ctx, entitlementEntity, entitlementEntity.CurrentUsagePeriod.From, opts)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create entitlement update snapshot event: %w", err)
+			return nil, nil, fmt.Errorf("failed to create entitlement update snapshot event: %w", err)
 		}
 
-		return snap, nil
+		return snap, nil, nil
 	}
 
 	metricsCtx := entitlementmetrics.WithMetricsContext(ctx, entitlementmetrics.MetricsContext{
@@ -193,20 +186,32 @@ func (w *Worker) processEntitlementEntity(ctx context.Context, entitlementEntity
 	})
 	snap, err := w.createSnapshotEvent(metricsCtx, entitlementEntity, calculatedAt, opts)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create entitlement update snapshot event: %w", err)
+		return nil, nil, fmt.Errorf("failed to create entitlement update snapshot event: %w", err)
 	}
 
-	err = w.filters.RecordLastCalculation(ctx, filters.RecordLastCalculationRequest{
+	return snap, &filters.RecordLastCalculationRequest{
 		Entitlement:  *entitlementEntity,
 		CalculatedAt: calculatedAt,
-	})
-	if err != nil {
-		// This is not critical, as worst case we are going to unnecessarily recalculate the entitlement
-		// for the next event
-		w.opts.Logger.WarnContext(ctx, "failed to record last calculation for entitlement", "error", err, "entitlement", entitlementEntity.ID)
+	}, nil
+}
+
+// publishEntitlementEvent publishes the snapshot and only then records the last calculation, so that a failed
+// publish does not make the redelivered event out of scope.
+func (w *Worker) publishEntitlementEvent(ctx context.Context, entitlementID pkgmodels.NamespacedID, options ...handleOption) error {
+	event, lastCalculation, err := w.handleEntitlementEvent(ctx, entitlementID, options...)
+	if err := w.opts.EventBus.WithContext(ctx).PublishIfNoError(event, err); err != nil {
+		return err
 	}
 
-	return snap, nil
+	if lastCalculation != nil {
+		if err := w.filters.RecordLastCalculation(ctx, *lastCalculation); err != nil {
+			// This is not critical, as worst case we are going to unnecessarily recalculate the entitlement
+			// for the next event
+			w.opts.Logger.WarnContext(ctx, "failed to record last calculation for entitlement", "error", err, "entitlement", lastCalculation.Entitlement.ID)
+		}
+	}
+
+	return nil
 }
 
 type snapshotToEventInput struct {
