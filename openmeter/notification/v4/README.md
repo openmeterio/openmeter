@@ -2,8 +2,8 @@
 
 Package `v4` holds the Notification vNext model. It is built next to the
 existing [Notifications](../README.md) domain, which keeps serving V1. This
-README covers Event types and the Event Registry. Providers are documented in
-[Svix](provider/svix/README.md) and [no-op](provider/noop/README.md).
+README covers Event types, the Event Registry, and the Channel model. Providers
+are documented in [Svix](provider/svix/README.md) and [no-op](provider/noop/README.md).
 
 Producing domains import `v4` for `EventType`, so `v4` must not import
 Notification or any domain package; doing so would create an import cycle.
@@ -151,7 +151,8 @@ matches at least one further segment. `*` alone, `v*`, and wildcards before the
 last segment are rejected. A parsed pattern's `String` returns the same
 canonical text, so a stored filter reads back unchanged. Parsing never consults
 the registry, because a pattern may select types that only a newer release
-registers. Channel Event type filters are meant to use the same grammar.
+registers. Channel filters accept only resolved exact Event types; registry
+patterns must be resolved before constructing a Channel filter.
 
 ## Limitations
 
@@ -162,3 +163,21 @@ registers. Channel Event type filters are meant to use the same grammar.
   is safe is decided in review. Nothing checks what a given database has
   already seen.
 - Listing is not paginated; the list is small and held in memory.
+
+## Channels
+
+A Channel carries its namespace and identity, lifecycle timestamps, user metadata,
+system annotations, and provider-owned data. Provider data is excluded from its
+JSON representation. Configuration is specific to the Channel type.
+
+`EventTypeFilter` contains exact canonical versioned Event types. Nil and empty
+filters match nothing; wildcard patterns and unversioned names are rejected.
+Validation does not consult the registry, so a resolved type can be retained even
+when it is unknown to the current process. Different versions match separately.
+
+Webhook configuration updates preserve omitted attributes. Supplied headers
+replace the whole map; a pointer to a nil or empty map clears it. `WithUpdate`
+returns configuration that does not share header maps with either input, allowing
+callers to validate the merged state before storing it. `IsEmpty` checks whether
+attributes were supplied, so explicit clearing is still an update. It does not
+replace validation of the supplied values or the merged configuration.
