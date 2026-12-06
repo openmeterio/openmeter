@@ -941,15 +941,20 @@ func TestEntitlementUsageCacheSupportsCheckpointsAndResets(t *testing.T) {
 	publisher := eventbus.NewMock(t)
 	adapter, err := cacheadapter.New(cacheadapter.Config{Client: deps.dbClient, Logger: logger})
 	require.NoError(t, err)
-	usageCache, err := cacheservice.New(cacheservice.Config{
-		Adapter:         adapter,
-		Querier:         deps.streamingConnector,
-		Logger:          logger,
-		Meter:           metricnoop.NewMeterProvider().Meter("cache-test"),
-		RefreshInterval: time.Hour,
-		VisibilityDelay: time.Minute,
+	usageCache, err := cacheservice.New(t.Context(), cacheservice.Config{
+		MinimumCachePeriod: 24 * time.Hour,
+		RefreshTimeout:     time.Minute,
+		RefreshWorkers:     16,
+		RefreshQueueSize:   8192,
+		Adapter:            adapter,
+		Querier:            deps.streamingConnector,
+		Logger:             logger,
+		Meter:              metricnoop.NewMeterProvider().Meter("cache-test"),
+		RefreshInterval:    time.Hour,
+		VisibilityDelay:    time.Minute,
 	})
 	require.NoError(t, err)
+	defer usageCache.Close()
 	credits := credit.NewCreditConnector(credit.CreditConnectorConfig{
 		GrantRepo:              deps.grantRepo,
 		BalanceSnapshotService: deps.balanceSnapshotService,
@@ -1038,15 +1043,14 @@ func TestEntitlementUsageCacheSupportsCheckpointsAndResets(t *testing.T) {
 	require.Equal(t, cached.Balance, shadow.Balance)
 	require.Len(t, deps.streamingConnector.MeterQueries(), initialQueries+6)
 
-	// An expired entry falls back to the source for shadow reads without refresh.
+	// Shadow reads keep using old entries without scheduling a refresh.
 	clock.FreezeTime(now.Add(time.Hour))
 	defer clock.UnFreeze()
 	beforeExpiredShadow := len(deps.streamingConnector.MeterQueries())
 	expiredShadow, err := connector.GetEntitlementBalance(shadowContext, ownerID, now)
 	require.NoError(t, err)
 	require.Equal(t, 116.0, expiredShadow.Balance)
-	require.Len(t, deps.streamingConnector.MeterQueries(), beforeExpiredShadow+2)
-	require.Nil(t, deps.streamingConnector.MeterQueries()[beforeExpiredShadow].FilterStoredAt)
+	require.Len(t, deps.streamingConnector.MeterQueries(), beforeExpiredShadow+3)
 	for _, entry := range entries {
 		unchangedEntry, err := deps.dbClient.StreamingCache.Get(t.Context(), entry.ID)
 		require.NoError(t, err)

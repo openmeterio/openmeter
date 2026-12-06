@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"sync"
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
@@ -27,11 +28,16 @@ type Config struct {
 	Querier cache.MeterQuerier
 	Logger  *slog.Logger
 	Meter   metric.Meter
-	// RefreshInterval limits the age of the cached stored-at cutoff.
+	// RefreshInterval is the stored-at cutoff age that schedules a rebuild.
 	RefreshInterval time.Duration
 	// VisibilityDelay holds recent stored-at timestamps out of the cached prefix
 	// to give ClickHouse writes time to become visible.
 	VisibilityDelay time.Duration
+	// MinimumCachePeriod is the minimum event-time coverage worth caching.
+	MinimumCachePeriod time.Duration
+	RefreshTimeout     time.Duration
+	RefreshWorkers     int
+	RefreshQueueSize   int
 }
 
 func (c Config) Validate() error {
@@ -64,10 +70,26 @@ func (c Config) Validate() error {
 		errs = append(errs, errors.New("visibility delay must be shorter than refresh interval"))
 	}
 
+	if c.MinimumCachePeriod <= 0 {
+		errs = append(errs, errors.New("minimum cache period must be positive"))
+	}
+
+	if c.RefreshTimeout <= 0 {
+		errs = append(errs, errors.New("refresh timeout must be positive"))
+	}
+
+	if c.RefreshWorkers <= 0 {
+		errs = append(errs, errors.New("refresh workers must be positive"))
+	}
+
+	if c.RefreshQueueSize <= 0 {
+		errs = append(errs, errors.New("refresh queue size must be positive"))
+	}
+
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-func New(config Config) (*Service, error) {
+func New(ctx context.Context, config Config) (*Service, error) {
 	if err := config.Validate(); err != nil {
 		return nil, fmt.Errorf("usage cache config: %w", err)
 	}
@@ -77,23 +99,45 @@ func New(config Config) (*Service, error) {
 		return nil, fmt.Errorf("initialize cache metrics: %w", err)
 	}
 
-	return &Service{
-		adapter:         config.Adapter,
-		querier:         config.Querier,
-		logger:          config.Logger,
-		metrics:         metrics,
-		refreshInterval: config.RefreshInterval,
-		visibilityDelay: config.VisibilityDelay,
-	}, nil
+	workerCtx, cancel := context.WithCancel(ctx)
+	s := &Service{
+		adapter:            config.Adapter,
+		querier:            config.Querier,
+		logger:             config.Logger,
+		metrics:            metrics,
+		refreshInterval:    config.RefreshInterval,
+		visibilityDelay:    config.VisibilityDelay,
+		minimumCachePeriod: config.MinimumCachePeriod,
+		refreshTimeout:     config.RefreshTimeout,
+		ctx:                workerCtx,
+		cancel:             cancel,
+		queue:              make(chan *refreshJob, config.RefreshQueueSize),
+	}
+	for range config.RefreshWorkers {
+		s.workers.Go(s.runRefreshWorker)
+	}
+
+	return s, nil
 }
 
 type Service struct {
-	adapter         cache.Adapter
-	querier         cache.MeterQuerier
-	logger          *slog.Logger
-	metrics         *cachemetrics.Metrics
-	refreshInterval time.Duration
-	visibilityDelay time.Duration
+	adapter            cache.Adapter
+	querier            cache.MeterQuerier
+	logger             *slog.Logger
+	metrics            *cachemetrics.Metrics
+	refreshInterval    time.Duration
+	visibilityDelay    time.Duration
+	minimumCachePeriod time.Duration
+	refreshTimeout     time.Duration
+	ctx                context.Context
+	cancel             context.CancelFunc
+	queue              chan *refreshJob
+	// lifecycleMu prevents queue admission and WaitGroup.Add from racing with Close.
+	lifecycleMu sync.RWMutex
+	pending     sync.Map // cache.Key -> struct{}, queued and running rebuilds
+	closed      bool     // guarded by lifecycleMu
+	workers     sync.WaitGroup
+	builds      sync.WaitGroup
 }
 
 var _ cache.Service = (*Service)(nil)
@@ -114,18 +158,19 @@ func (s *Service) QueryMeter(ctx context.Context, input cache.QueryMeterInput) (
 		return s.querier.QueryMeter(ctx, input.Namespace, input.Meter, input.Params)
 	}
 
-	if !s.isEntryFresh(entry, clock.Now()) {
+	if entry == nil {
 		if input.Policy == cache.ReadOnlyCachePolicy {
-			// Shadow reads must not warm or refresh production cache entries.
 			return s.querier.QueryMeter(ctx, input.Namespace, input.Meter, input.Params)
 		}
 
 		var err error
-		entry, err = s.refresh(ctx, input, key, entry)
+		entry, err = s.rebuild(ctx, newRefreshJob(input, key))
 		if err != nil {
-			s.logger.WarnContext(ctx, "usage cache refresh failed", "error", err)
+			s.logger.WarnContext(ctx, "usage cache initial build failed", "error", err)
 			return s.querier.QueryMeter(ctx, input.Namespace, input.Meter, input.Params)
 		}
+	} else if !s.isEntryFresh(entry, clock.Now()) && input.Policy == cache.EnabledCachePolicy {
+		s.enqueueRefresh(ctx, input, key)
 	}
 
 	if entry == nil {
@@ -177,6 +222,13 @@ func (s *Service) queryWithCache(ctx context.Context, input cache.QueryMeterInpu
 	if input.Params.To.Before(entry.CachedEventTimeTo) {
 		// A concurrent refresh may have extended the prefix past this query's end.
 		s.metrics.RecordUncacheable(ctx, cachemetrics.UncacheableReasonHistoricalRange)
+		return s.querier.QueryMeter(ctx, input.Namespace, input.Meter, input.Params)
+	}
+
+	if entry.CachedEventTimeTo.Sub(entry.From) < s.minimumCachePeriod {
+		// An entry created with a smaller configured minimum may not save enough
+		// scanning to justify the extra live queries. Its normal refresh can grow it.
+		s.metrics.RecordUncacheable(ctx, cachemetrics.UncacheableReasonMinimumCachePeriod)
 		return s.querier.QueryMeter(ctx, input.Namespace, input.Meter, input.Params)
 	}
 
@@ -233,20 +285,14 @@ func (s *Service) queryWithCache(ctx context.Context, input cache.QueryMeterInpu
 }
 
 func (s *Service) refresh(ctx context.Context, input cache.QueryMeterInput, key cache.Key, previous *cache.Entry) (*cache.Entry, error) {
-	now := clock.Now().UTC()
-	cutoff := now.Add(-s.visibilityDelay).Truncate(time.Second)
-	cachedEventTimeTo := cutoff
-	if input.Params.To.Before(cachedEventTimeTo) {
-		cachedEventTimeTo = input.Params.To.UTC()
-	}
-
-	if !cachedEventTimeTo.After(key.From) {
+	coverage := s.calculateCacheCoverage(*input.Params.To, clock.Now())
+	if coverage.CachedEventTimeTo.Sub(key.From) < s.minimumCachePeriod {
 		return nil, nil
 	}
 
 	params := input.Params.Clone()
-	params.To = &cachedEventTimeTo
-	params.FilterStoredAt = &filter.FilterTimeUnix{FilterTime: filter.FilterTime{Lt: &cutoff}}
+	params.To = &coverage.CachedEventTimeTo
+	params.FilterStoredAt = &filter.FilterTimeUnix{FilterTime: filter.FilterTime{Lt: &coverage.StoredAtCutoff}}
 	value, err := s.queryValue(ctx, input, params)
 	if err != nil {
 		return nil, fmt.Errorf("rebuild meter usage prefix: %w", err)
@@ -259,8 +305,8 @@ func (s *Service) refresh(ctx context.Context, input cache.QueryMeterInput, key 
 
 	entry := cache.Entry{
 		Key:               key,
-		CachedEventTimeTo: cachedEventTimeTo,
-		StoredAtCutoff:    cutoff,
+		CachedEventTimeTo: coverage.CachedEventTimeTo,
+		StoredAtCutoff:    coverage.StoredAtCutoff,
 		Value:             value,
 		Version:           expectedVersion + 1,
 	}
@@ -317,12 +363,32 @@ func (s *Service) isEntryFresh(entry *cache.Entry, now time.Time) bool {
 	}
 
 	if !now.Before(entry.StoredAtCutoff.Add(s.refreshInterval)) {
-		// Delayed writes with old stored-at timestamps can be missing from the
-		// prefix. Limit the cutoff's age so a full rebuild picks up those rows.
+		// Rebuilding moves the cutoff forward and bounds the work in live tails.
+		// The old prefix remains usable while its background refresh is pending.
 		return false
 	}
 
 	return true
+}
+
+type cacheCoverage struct {
+	StoredAtCutoff    time.Time
+	CachedEventTimeTo time.Time
+}
+
+// calculateCacheCoverage returns second-aligned boundaries for eligibility and rebuilds.
+// A future query end cannot extend the cached prefix past that cutoff.
+func (s *Service) calculateCacheCoverage(queryTo, now time.Time) cacheCoverage {
+	cutoff := now.UTC().Add(-s.visibilityDelay).Truncate(time.Second)
+	cachedEventTimeTo := cutoff
+	if queryTo.Before(cutoff) {
+		cachedEventTimeTo = queryTo.UTC().Truncate(time.Second)
+	}
+
+	return cacheCoverage{
+		StoredAtCutoff:    cutoff,
+		CachedEventTimeTo: cachedEventTimeTo,
+	}
 }
 
 // cacheable accepts queries that can be split into one cached scalar prefix
@@ -385,6 +451,14 @@ func (s *Service) cacheable(ctx context.Context, input cache.QueryMeterInput) bo
 		// Progress tracking describes one connector query; split queries cannot
 		// report a single coherent progress value under the same client ID.
 		s.metrics.RecordUncacheable(ctx, cachemetrics.UncacheableReasonProgressTracking)
+		return false
+	}
+
+	coverage := s.calculateCacheCoverage(*params.To, clock.Now())
+	if coverage.CachedEventTimeTo.Sub(*params.From) < s.minimumCachePeriod {
+		// Entitlement phases with little cacheable history cost less as a single
+		// source query. Exclude the live visibility tail from the cached duration.
+		s.metrics.RecordUncacheable(ctx, cachemetrics.UncacheableReasonMinimumCachePeriod)
 		return false
 	}
 

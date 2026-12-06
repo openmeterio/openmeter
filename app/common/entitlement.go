@@ -1,6 +1,7 @@
 package common
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 
@@ -27,6 +28,7 @@ import (
 var Entitlement = wire.NewSet(NewEntitlementRegistryWithRTEReplay)
 
 func NewEntitlementRegistry(
+	ctx context.Context,
 	logger *slog.Logger,
 	db *entdb.Client,
 	tracer trace.Tracer,
@@ -37,12 +39,13 @@ func NewEntitlementRegistry(
 	locker *lockr.Locker,
 	customerService customer.Service,
 	metricMeter metric.Meter,
-) (*registry.Entitlement, error) {
-	return NewEntitlementRegistryWithRTEReplay(logger, db, tracer, entitlementConfig, streamingConnector, meterService, eventPublisher, locker, customerService, metricMeter, nil)
+) (*registry.Entitlement, func(), error) {
+	return NewEntitlementRegistryWithRTEReplay(ctx, logger, db, tracer, entitlementConfig, streamingConnector, meterService, eventPublisher, locker, customerService, metricMeter, nil)
 }
 
 // NewEntitlementRegistryWithRTEReplay records sampled metered reads and recalculations for the RTE worker to replay.
 func NewEntitlementRegistryWithRTEReplay(
+	ctx context.Context,
 	logger *slog.Logger,
 	db *entdb.Client,
 	tracer trace.Tracer,
@@ -54,7 +57,7 @@ func NewEntitlementRegistryWithRTEReplay(
 	customerService customer.Service,
 	metricMeter metric.Meter,
 	recorder *shadow.Recorder,
-) (*registry.Entitlement, error) {
+) (*registry.Entitlement, func(), error) {
 	opts := registrybuilder.EntitlementOptions{
 		DatabaseClient:            db,
 		StreamingConnector:        streamingConnector,
@@ -66,22 +69,27 @@ func NewEntitlementRegistryWithRTEReplay(
 		Tracer:                    tracer,
 		Locker:                    locker,
 	}
+	var usageCache *cacheservice.Service
 	if entitlementConfig.UsageCache.Enabled {
 		adapter, err := cacheadapter.New(cacheadapter.Config{Client: db, Logger: logger})
 		if err != nil {
-			return nil, fmt.Errorf("initialize entitlement usage cache adapter: %w", err)
+			return nil, nil, fmt.Errorf("initialize entitlement usage cache adapter: %w", err)
 		}
 
-		usageCache, err := cacheservice.New(cacheservice.Config{
-			Adapter:         adapter,
-			Querier:         streamingConnector,
-			Logger:          logger,
-			Meter:           metricMeter,
-			RefreshInterval: entitlementConfig.UsageCache.RefreshInterval,
-			VisibilityDelay: entitlementConfig.UsageCache.VisibilityDelay,
+		usageCache, err = cacheservice.New(ctx, cacheservice.Config{
+			Adapter:            adapter,
+			Querier:            streamingConnector,
+			Logger:             logger,
+			Meter:              metricMeter,
+			RefreshInterval:    entitlementConfig.UsageCache.RefreshInterval,
+			MinimumCachePeriod: entitlementConfig.UsageCache.MinimumCachePeriod,
+			VisibilityDelay:    entitlementConfig.UsageCache.VisibilityDelay,
+			RefreshTimeout:     entitlementConfig.UsageCache.RefreshTimeout,
+			RefreshWorkers:     entitlementConfig.UsageCache.RefreshWorkers,
+			RefreshQueueSize:   entitlementConfig.UsageCache.RefreshQueueSize,
 		})
 		if err != nil {
-			return nil, fmt.Errorf("initialize entitlement usage cache: %w", err)
+			return nil, nil, fmt.Errorf("initialize entitlement usage cache: %w", err)
 		}
 
 		opts.UsageCache = usageCache
@@ -98,10 +106,11 @@ func NewEntitlementRegistryWithRTEReplay(
 	// Create and register the entitlement validator
 	validator, err := entitlementvalidator.NewValidator(entRegistry.EntitlementRepo)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create entitlement validator: %w", err)
+		usageCache.Close()
+		return nil, nil, fmt.Errorf("failed to create entitlement validator: %w", err)
 	}
 
 	customerService.RegisterRequestValidator(validator)
 
-	return entRegistry, nil
+	return entRegistry, usageCache.Close, nil
 }

@@ -27,8 +27,8 @@ const (
 	// persist derived balances rely on writes older than the visibility cutoff
 	// already being visible to the prefix query.
 	EnabledCachePolicy CachePolicy = "enabled"
-	// ReadOnlyCachePolicy reuses fresh entries without creating or refreshing them.
-	// Missing or expired entries query the source.
+	// ReadOnlyCachePolicy reuses compatible entries without creating or refreshing them.
+	// Missing entries query the source; old entries still use their live tails.
 	ReadOnlyCachePolicy CachePolicy = "read_only"
 )
 

@@ -11,14 +11,24 @@ windows, grouping, progress tracking, stored-at filters, missing bounds or
 non-second-aligned bounds are not cached. Unit conversion remains the caller's
 responsibility, after querying raw usage.
 
-`ReadOnlyCachePolicy` runs the same prefix-and-tail calculation for fresh entries,
-but queries the source when an entry is missing or expired. It never creates or
-refreshes entries, allowing entitlement shadow reads to exercise caching without
-changing production cache state.
+`MinimumCachePeriod` requires positive event-time coverage and defaults to `24h`
+for entitlements. Eligibility uses `min(To, now - VisibilityDelay) - From`, with
+the cutoff truncated to seconds. A shorter prefix passes through before cache
+lookup or queue submission; equality qualifies. Future query ends cannot extend
+this coverage. Existing prefixes shorter than the configured minimum also pass
+through until their regular refresh grows them.
+
+`ReadOnlyCachePolicy` runs the same prefix-and-tail calculation for compatible
+entries, including old ones, but queries the source when an entry is missing.
+It never creates, refreshes or enqueues entries, allowing entitlement shadow
+reads to exercise caching without changing production cache state.
 
 The service config requires positive `RefreshInterval` and `VisibilityDelay`
 durations, with `VisibilityDelay < RefreshInterval`. Freshness is measured
 from `StoredAtCutoff`, so the visibility delay consumes part of that interval.
+`RefreshWorkers`, `RefreshQueueSize` and `RefreshTimeout` must also be positive.
+Entitlement defaults are 16 workers, 8192 waiting jobs and a 60-second timeout.
+Worker and queue limits apply per service instance, not across replicas.
 
 ## Cached coverage
 
@@ -58,14 +68,31 @@ caching assumes writes with `stored_at < W` are already visible to the prefix
 query. The configured visibility delay must cover the interval from that
 timestamp assignment to query visibility; it is not a committed-data watermark.
 
-Entries expire at `StoredAtCutoff + RefreshInterval`. The next request rebuilds
-the whole prefix, never adds a delta to the old value. This repairs delayed
-visibility on refresh; it does not guarantee that each read equals an uncached
-query. The refresh decision is made before querying with the cached prefix;
-crossing expiry during the query does not trigger a second full scan.
-Expired entries are not served on cache failures. The service falls back
-to the original meter query if reading, rebuilding or saving the cache fails.
-Errors querying live tails are returned to the caller.
+Entries become due for refresh at `StoredAtCutoff + RefreshInterval`. A request
+with an old compatible entry enqueues a full prefix rebuild and immediately
+queries live tails using that old entry. Age alone does not make an entry
+unusable. A full queue or a failed rebuild leaves the old prefix available;
+a subsequent request can retry. Rebuilds replace the whole prefix, never add a
+delta to the old value. This repairs delayed visibility when refresh succeeds;
+it does not guarantee that each read equals an uncached query.
+
+Missing entries are built synchronously. Concurrent misses build independently;
+each build re-reads the database record and skips the scan if another writer has
+already refreshed it. Version checks protect replacement when scans overlap.
+Background admission deduplicates queued and running keys within a service
+instance so a hot key cannot fill the queue. Every caller queries its own live
+tails.
+
+Jobs copy query inputs and resolved customer attribution. Rebuilds use the
+application context, independent of request database transactions. Initial builds
+also respect their caller's cancellation; queued jobs outlive the originating
+request. The timeout starts when the rebuild executes, excluding queue wait,
+and covers both database operations and the prefix query. Service
+shutdown stops admission, cancels builds, abandons waiting jobs and waits for
+active work before dependencies close.
+
+Cache read failures and failed initial builds fall back to the original meter
+query. Errors querying live tails are returned to the caller.
 
 Entitlement integration uses the cache for all supported phases, including
 calculations that persist credit checkpoints or reset balances. If an old
@@ -78,8 +105,7 @@ or invalidation.
 
 Refreshes replace the value, coverage and timestamps atomically using the row
 identity and expected version. Losing writers reload the winner or fall back
-to the source. Concurrent requests rebuild prefixes independently and query
-their own tails. The service does not open a transaction around meter
+to the source. The service does not open a transaction around meter
 queries. Adapter operations use `entutils.TransactingRepo` to join a caller's
 transaction when one is present; otherwise they use the base client. Competing
 inserts use `ON CONFLICT DO NOTHING` so losing a refresh does not abort the
@@ -99,10 +125,22 @@ The service requires an OpenTelemetry meter. The `metrics` package records
 `openmeter.streaming.cache.uncacheable_queries` with a single `reason` label:
 `policy_disabled`, `unsupported_aggregation`, `missing_bounds`, `zero_from`,
 `unaligned_bounds`, `group_by`, `windowed`, `stored_at_filter`, or
-`progress_tracking`, `historical_range`, or `future_stored_at_cutoff`.
+`progress_tracking`, `historical_range`, `future_stored_at_cutoff`, or
+`minimum_cache_period`.
 
 Each query that bypasses caching because of an eligibility check, an earlier
 requested end, or a future stored-at cutoff increments only its first matching
 reason. Input validation errors, cache misses and ordinary expiry do not
 increment this counter. Customer, namespace and query identifiers
 are not metric labels.
+
+Refresh instruments use the `openmeter.streaming.cache.` prefix:
+
+- `refresh_queue`: submission counts by `outcome` (`queued`, `duplicate`, `full`, `stopped`).
+- `refresh_queue_depth`: waiting jobs, excluding active workers.
+- `refreshes` and `refresh_duration`: completed rebuild attempts and duration in seconds,
+  by `outcome` (`success`, `skipped`, `failed`). Timeouts count as failures.
+  Each rebuild attempt records once. Duration
+  includes the database lookup and replacement, but excludes queue wait.
+
+Queue failures do not change the result of reads using an existing prefix.

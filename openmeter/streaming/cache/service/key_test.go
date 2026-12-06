@@ -144,3 +144,43 @@ type testCustomer struct {
 func (c testCustomer) GetUsageAttribution() streaming.CustomerUsageAttribution {
 	return c.CustomerUsageAttribution
 }
+
+func TestRefreshJobOwnsQueryInputs(t *testing.T) {
+	// Given mutable query parameters and customer attribution owned by a request.
+	from := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	customer := &testCustomer{streaming.NewCustomerUsageAttribution("customer", lo.ToPtr("key"), []string{"subject"})}
+	input := cache.QueryMeterInput{
+		Namespace:  "test",
+		Identifier: "entitlements/test",
+		Meter: meter.Meter{
+			Key:           "usage",
+			EventFrom:     lo.ToPtr(from),
+			ValueProperty: lo.ToPtr("$.value"),
+			GroupBy:       map[string]string{"region": "$.region"},
+		},
+		Params: streaming.QueryParams{
+			From:           lo.ToPtr(from),
+			To:             lo.ToPtr(from.Add(time.Hour)),
+			FilterCustomer: []streaming.Customer{customer},
+			FilterSubject:  []string{"subject"},
+			FilterGroupBy:  map[string]filter.FilterString{"region": {Eq: lo.ToPtr("us")}},
+		},
+	}
+	key := queryKey(input)
+	job := newRefreshJob(input, key)
+
+	// When the request mutates its objects after submitting background work.
+	*input.Params.From = from.Add(time.Minute)
+	*input.Params.To = from.Add(2 * time.Hour)
+	*input.Meter.EventFrom = from.Add(time.Minute)
+	*input.Meter.ValueProperty = "$.changed"
+	input.Meter.GroupBy["region"] = "$.changed"
+	input.Params.FilterSubject[0] = "changed"
+	*input.Params.FilterGroupBy["region"].Eq = "changed"
+	*customer.CustomerUsageAttribution.Key = "changed"
+	customer.CustomerUsageAttribution.SubjectKeys[0] = "changed"
+
+	// Then the queued query still matches its original cache key and end bound.
+	require.Equal(t, key, queryKey(job.input))
+	require.Equal(t, from.Add(time.Hour), *job.input.Params.To)
+}

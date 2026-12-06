@@ -69,15 +69,21 @@ snapshot semantics.
 
 `entitlements.usageCache.enabled` opts metered balance reads into the
 [streaming cache](../streaming/cache/README.md). It defaults to `false`;
+`minimumCachePeriod` defaults to `24h`: shorter cached event-time prefixes pass
+through, excluding the visibility delay from that duration.
 `refreshInterval` defaults to `24h` and `visibilityDelay` to `30m`. Both durations
 must be positive, with visibility delay shorter than the refresh interval.
 Freshness is measured from the stored-at cutoff, so the visibility delay
-consumes part of the refresh interval.
+consumes part of the refresh interval. Missing entries build synchronously;
+old entries remain usable while a background worker rebuilds them. The defaults
+are `refreshWorkers: 16`, `refreshQueueSize: 8192` and `refreshTimeout: 60s`, all
+positive. Queue capacity and worker count apply per process. The queue suppresses
+duplicate keys, and workers re-read each record before deciding whether to rebuild.
 
 Supported SUM/COUNT usage is cached across all credit phases, including
-checkpoint, history and reset calculations. Shadow reads reuse fresh cache
-entries but never create or refresh them; missing or
-expired entries query the source. Entries use `entitlements/<id>` as the entity
+checkpoint, history and reset calculations. Shadow reads reuse compatible cache
+entries, including old ones, but never create, refresh or enqueue them; missing
+entries query the source. Entries use `entitlements/<id>` as the entity
 scope; resolved customer attribution is part of the query fingerprint, and the
 phase start is part of the key. Unit conversion is applied after reading raw usage.
 Enabling this cache assumes writes older than the stored-at cutoff are visible

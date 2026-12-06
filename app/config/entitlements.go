@@ -20,9 +20,13 @@ type EntitlementsConfiguration struct {
 }
 
 type EntitlementUsageCacheConfiguration struct {
-	Enabled         bool
-	RefreshInterval time.Duration
-	VisibilityDelay time.Duration
+	Enabled            bool
+	MinimumCachePeriod time.Duration
+	RefreshInterval    time.Duration
+	VisibilityDelay    time.Duration
+	RefreshTimeout     time.Duration
+	RefreshWorkers     int
+	RefreshQueueSize   int
 }
 
 func (c EntitlementUsageCacheConfiguration) Validate() error {
@@ -31,6 +35,10 @@ func (c EntitlementUsageCacheConfiguration) Validate() error {
 	}
 
 	var errs []error
+	if c.MinimumCachePeriod <= 0 {
+		errs = append(errs, errors.New("usage cache minimum cache period must be positive"))
+	}
+
 	if c.RefreshInterval <= 0 {
 		errs = append(errs, errors.New("usage cache refresh interval must be positive"))
 	}
@@ -41,6 +49,18 @@ func (c EntitlementUsageCacheConfiguration) Validate() error {
 
 	if c.VisibilityDelay >= c.RefreshInterval {
 		errs = append(errs, errors.New("usage cache visibility delay must be shorter than refresh interval"))
+	}
+
+	if c.RefreshTimeout <= 0 {
+		errs = append(errs, errors.New("usage cache refresh timeout must be positive"))
+	}
+
+	if c.RefreshWorkers <= 0 {
+		errs = append(errs, errors.New("usage cache refresh workers must be positive"))
+	}
+
+	if c.RefreshQueueSize <= 0 {
+		errs = append(errs, errors.New("usage cache refresh queue size must be positive"))
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
@@ -75,6 +95,10 @@ func ConfigureEntitlements(v *viper.Viper, flags *pflag.FlagSet) {
 	// Let's set the default grace period to 1 day so late events can arrive up to a day late and be included in balance calculations
 	v.SetDefault("entitlements.gracePeriod", "P1D")
 	v.SetDefault("entitlements.usageCache.enabled", false)
+	v.SetDefault("entitlements.usageCache.minimumCachePeriod", 24*time.Hour)
 	v.SetDefault("entitlements.usageCache.refreshInterval", 24*time.Hour)
 	v.SetDefault("entitlements.usageCache.visibilityDelay", 30*time.Minute)
+	v.SetDefault("entitlements.usageCache.refreshTimeout", time.Minute)
+	v.SetDefault("entitlements.usageCache.refreshWorkers", 16)
+	v.SetDefault("entitlements.usageCache.refreshQueueSize", 8192)
 }

@@ -94,9 +94,9 @@ its own event-time start in the cache key. This relies on the
 writes older than the configured stored-at cutoff must already be visible.
 Ordinary late events have recent stored-at timestamps and enter the live tails.
 If the visibility assumption fails, refreshing raw usage does not repair an
-already-persisted checkpoint or reset balance. Shadow reads reuse fresh entries
-through the same query path but never create or refresh entries; missing or
-expired entries fall back to uncached usage. Shadow reads still skip checkpoint
+already-persisted checkpoint or reset balance. Shadow reads reuse compatible
+entries, including old ones, through the same query path but never create, refresh or enqueue entries; missing
+entries fall back to uncached usage. Shadow reads still skip checkpoint
 writes.
 
 ### Use
