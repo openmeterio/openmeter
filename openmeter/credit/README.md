@@ -54,6 +54,11 @@ The engine burns usage from active grants in priority order. Usage that cannot
 be covered becomes overage. The result contains the remaining grant balances,
 overage, and the usage-period state needed to continue the calculation.
 
+Each balance, history, or reset calculation resolves its owner once and reuses
+that metering, conversion, and customer attribution configuration for snapshot
+validation and usage queries. Separate calculations resolve the owner again;
+this reuse does not replace the owner lock when persisting a snapshot or reset.
+
 An engine run also produces a contiguous burn-down history anchored to its
 starting balance. The anchor is part of the history's meaning: the segments
 alone are not enough to reconstruct balances.

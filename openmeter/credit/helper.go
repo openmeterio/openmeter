@@ -34,6 +34,19 @@ func (m *connector) listActiveGrantsBetween(ctx context.Context, owner models.Na
 // GetLastValidSnapshotAt fetches the last valid snapshot for an owner.
 // If no usable snapshot exists returns a default snapshot for measurement start to recalculate the entire history.
 func (m *connector) GetLastValidSnapshotAt(ctx context.Context, owner models.NamespacedID, at time.Time) (balance.Snapshot, error) {
+	return m.getLastValidSnapshotAt(ctx, snapshotLookupParams{ownerID: owner, at: at})
+}
+
+type snapshotLookupParams struct {
+	ownerID models.NamespacedID
+	at      time.Time
+	// Balance and reset calculations supply their resolved owner. Standalone
+	// snapshot lookups resolve it only when a saved snapshot needs validation.
+	owner *grant.Owner
+}
+
+func (m *connector) getLastValidSnapshotAt(ctx context.Context, params snapshotLookupParams) (balance.Snapshot, error) {
+	owner, at := params.ownerID, params.at
 	ctx, span := m.Tracer.Start(ctx, "credit.GetLastValidSnapshotAt", cTrace.WithOwner(owner), trace.WithAttributes(attribute.String("at", at.String())))
 	defer span.End()
 
@@ -55,12 +68,17 @@ func (m *connector) GetLastValidSnapshotAt(ctx context.Context, owner models.Nam
 	// state with converted incremental usage. Recompute from the start of measurement in
 	// the current regime instead. This is the enforced invariant behind Option A's
 	// "an entitlement converts for its whole life or never" (it also covers a flag flip).
-	regime, err := m.OwnerConnector.DescribeOwner(ctx, owner)
-	if err != nil {
-		return bal, fmt.Errorf("failed to describe owner %s: %w", owner.ID, err)
+	resolvedOwner := params.owner
+	if resolvedOwner == nil {
+		describedOwner, err := m.OwnerConnector.DescribeOwner(ctx, owner)
+		if err != nil {
+			return bal, fmt.Errorf("failed to describe owner %s: %w", owner.ID, err)
+		}
+
+		resolvedOwner = &describedOwner
 	}
 
-	if !bal.UnitConfig.Equal(regime.UnitConfig) {
+	if !bal.UnitConfig.Equal(resolvedOwner.UnitConfig) {
 		m.Logger.WarnContext(ctx, "balance snapshot unit_config regime does not match owner; recomputing from start of measurement",
 			"owner", owner.ID, "at", at)
 
