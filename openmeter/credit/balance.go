@@ -12,6 +12,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/engine"
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
+	"github.com/openmeterio/openmeter/openmeter/meter"
 	"github.com/openmeterio/openmeter/openmeter/streaming/cache"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/framework/transaction"
@@ -109,6 +110,18 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, owner grant.Own
 	}
 
 	if ctx.Value(skipBalanceSnapshotWrite{}) == true {
+		return result, nil
+	}
+
+	// LATEST usage cannot resume from a cumulative checkpoint. Avoid the
+	// snapshot-only period lookup as well as persistence work for these meters.
+	if owner.Meter.Aggregation == meter.MeterAggregationLatest {
+		return result, nil
+	}
+
+	// Segment zero starts at the existing checkpoint. Without another segment
+	// there is no new breakpoint to persist, regardless of the snapshot cutoff.
+	if len(result.History.Segments()) < 2 {
 		return result, nil
 	}
 

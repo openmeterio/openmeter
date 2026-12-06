@@ -89,6 +89,10 @@ Snapshots are kept behind a configurable grace window so recent usage remains
 recalculable when events arrive late. A reset saves the balance at the reset
 boundary as part of the reset transaction.
 
+Balance reads check for an eligible breakpoint before opening the snapshot
+transaction or attempting the owner lock. `LATEST` results and histories with
+no new breakpoint also skip the snapshot-only usage-period lookup.
+
 `LATEST` balances are not persisted as snapshots because a latest value is not
 reusable cumulative state.
 

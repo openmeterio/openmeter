@@ -239,13 +239,6 @@ func (m *connector) snapshotEngineResult(ctx context.Context, snapParams snapsho
 	ctx, span := m.Tracer.Start(ctx, "credit.snapshotEngineResult", cTrace.WithOwner(snapParams.owner))
 	defer span.End()
 
-	if err := transaction.RunWithNoValue(ctx, m.GrantRepo, func(ctx context.Context) error {
-		return m.OwnerConnector.LockOwnerForTx(ctx, snapParams.owner, false)
-	}); err != nil {
-		// If we failed to acquire the lock we simply don't save the snapshot
-		return nil
-	}
-
 	// Skip snapshotting for LATEST type entitlements as the values fluctuate and snapshots can't be used
 	if snapParams.meter.Aggregation == meter.MeterAggregationLatest {
 		m.Logger.Debug("skipping snapshot for LATEST aggregation type entitlement", "owner", snapParams.owner, "meter", snapParams.meter.Key)
@@ -261,6 +254,15 @@ func (m *connector) snapshotEngineResult(ctx context.Context, snapParams snapsho
 
 		// We can save a segment if its not after the current period start (this way backfilling, granting, resetting, etc... will work for the current UsagePeriod)
 		if !seg.From.After(snapParams.notAfter) {
+			// Acquire the owner lock only when there is a new eligible checkpoint;
+			// balance reads without one need no snapshot transaction or locking read.
+			if err := transaction.RunWithNoValue(ctx, m.GrantRepo, func(ctx context.Context) error {
+				return m.OwnerConnector.LockOwnerForTx(ctx, snapParams.owner, false)
+			}); err != nil {
+				// If we failed to acquire the lock we simply don't save the snapshot.
+				return nil
+			}
+
 			snap, err := runRes.History.GetSnapshotAtStartOfSegment(i)
 			if err != nil {
 				return fmt.Errorf("failed to get snapshot at start of segment: %w", err)

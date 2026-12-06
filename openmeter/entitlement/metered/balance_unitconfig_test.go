@@ -284,7 +284,7 @@ func TestCreditCalculationReusesResolvedOwner(t *testing.T) {
 			}
 
 			owners := &trackingCreditOwnerConnector{OwnerConnector: deps.ownerConnector}
-			snapshots := &failingOwnerLookupSnapshots{SnapshotService: deps.balanceSnapshotService}
+			snapshots := &trackingCreditSnapshots{SnapshotService: deps.balanceSnapshotService}
 			credits := credit.NewCreditConnector(credit.CreditConnectorConfig{
 				GrantRepo:              deps.grantRepo,
 				BalanceSnapshotService: snapshots,
@@ -400,9 +400,10 @@ func TestCreditCalculationReusesResolvedOwner(t *testing.T) {
 
 type trackingCreditOwnerConnector struct {
 	grant.OwnerConnector
-	descriptions int
-	locks        int
-	describeErr  error
+	descriptions  int
+	locks         int
+	describeErr   error
+	periodLookups []time.Time
 }
 
 func (c *trackingCreditOwnerConnector) DescribeOwner(ctx context.Context, id models.NamespacedID) (grant.Owner, error) {
@@ -419,15 +420,26 @@ func (c *trackingCreditOwnerConnector) LockOwnerForTx(ctx context.Context, id mo
 	return c.OwnerConnector.LockOwnerForTx(ctx, id, wait)
 }
 
-type failingOwnerLookupSnapshots struct {
-	balance.SnapshotService
-	getErr error
+func (c *trackingCreditOwnerConnector) GetUsagePeriodStartAt(ctx context.Context, id models.NamespacedID, at time.Time) (time.Time, error) {
+	c.periodLookups = append(c.periodLookups, at)
+	return c.OwnerConnector.GetUsagePeriodStartAt(ctx, id, at)
 }
 
-func (s *failingOwnerLookupSnapshots) GetLatestValidAt(ctx context.Context, owner models.NamespacedID, at time.Time) (balance.Snapshot, error) {
+type trackingCreditSnapshots struct {
+	balance.SnapshotService
+	getErr error
+	writes int
+}
+
+func (s *trackingCreditSnapshots) GetLatestValidAt(ctx context.Context, owner models.NamespacedID, at time.Time) (balance.Snapshot, error) {
 	if s.getErr != nil {
 		return balance.Snapshot{}, s.getErr
 	}
 
 	return s.SnapshotService.GetLatestValidAt(ctx, owner, at)
+}
+
+func (s *trackingCreditSnapshots) Save(ctx context.Context, owner models.NamespacedID, snapshots []balance.Snapshot) error {
+	s.writes++
+	return s.SnapshotService.Save(ctx, owner, snapshots)
 }

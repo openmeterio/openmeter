@@ -1992,3 +1992,176 @@ func (c *countingUsageCache) QueryMeter(ctx context.Context, input cache.QueryMe
 	c.calls++
 	return c.Service.QueryMeter(ctx, input)
 }
+
+func TestBalanceSnapshotEligibilitySkipsDatabaseWork(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		aggregation           meter.MeterAggregation
+		extraGrantAfter       *time.Duration
+		shadow                bool
+		expectedPeriodLookups int
+		expectedSnapshotAfter *time.Duration
+	}{
+		{
+			name:                  "latest aggregation",
+			aggregation:           meter.MeterAggregationLatest,
+			extraGrantAfter:       lo.ToPtr(24 * time.Hour),
+			expectedPeriodLookups: 1,
+		},
+		{
+			name:                  "only the starting checkpoint",
+			aggregation:           meter.MeterAggregationSum,
+			expectedPeriodLookups: 1,
+		},
+		{
+			name:                  "breakpoint after cutoff",
+			aggregation:           meter.MeterAggregationSum,
+			extraGrantAfter:       lo.ToPtr(9 * 24 * time.Hour),
+			expectedPeriodLookups: 2,
+		},
+		{
+			name:                  "breakpoint exactly at cutoff",
+			aggregation:           meter.MeterAggregationSum,
+			extraGrantAfter:       lo.ToPtr(3 * 24 * time.Hour),
+			expectedPeriodLookups: 2,
+			expectedSnapshotAfter: lo.ToPtr(3 * 24 * time.Hour),
+		},
+		{
+			name:                  "shadow read with eligible breakpoint",
+			aggregation:           meter.MeterAggregationSum,
+			extraGrantAfter:       lo.ToPtr(24 * time.Hour),
+			shadow:                true,
+			expectedPeriodLookups: 1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a real entitlement whose grant timing controls the available history breakpoints.
+			start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+			at := start.Add(10 * 24 * time.Hour)
+			clock.FreezeTime(at)
+			defer clock.UnFreeze()
+			_, deps := setupConnector(t)
+			defer deps.Teardown()
+			met, err := deps.meterAdapter.GetMeterByIDOrSlug(t.Context(), meter.GetMeterInput{Namespace: namespace, IDOrSlug: deps.meterID})
+			require.NoError(t, err)
+			met.Aggregation = tc.aggregation
+			require.NoError(t, deps.meterAdapter.ReplaceMeters(t.Context(), []meter.Meter{met}))
+			feat, err := deps.featureRepo.CreateFeature(t.Context(), feature.CreateFeatureInputs{
+				Namespace: namespace,
+				Name:      "snapshot-eligibility",
+				Key:       "snapshot-eligibility",
+				MeterID:   &deps.meterID,
+			})
+			require.NoError(t, err)
+			cust := createCustomerAndSubject(t, deps.subjectService, deps.customerService, namespace, "snapshot-customer", "Snapshot customer")
+			input := entitlement.CreateEntitlementRepoInputs{
+				Namespace:        namespace,
+				FeatureID:        feat.ID,
+				FeatureKey:       feat.Key,
+				UsageAttribution: cust.GetUsageAttribution(),
+				MeasureUsageFrom: &start,
+				EntitlementType:  entitlement.EntitlementTypeMetered,
+				IssueAfterReset:  lo.ToPtr(0.0),
+				IsSoftLimit:      lo.ToPtr(false),
+				UsagePeriod: lo.ToPtr(entitlement.NewUsagePeriodInputFromRecurrence(timeutil.Recurrence{
+					Anchor:   start,
+					Interval: timeutil.RecurrencePeriodYear,
+				})),
+			}
+			period, err := input.UsagePeriod.GetValue().GetPeriodAt(start)
+			require.NoError(t, err)
+			input.CurrentUsagePeriod = &period
+			ent, err := deps.entitlementRepo.CreateEntitlement(t.Context(), input)
+			require.NoError(t, err)
+			ownerID := models.NamespacedID{Namespace: namespace, ID: ent.ID}
+			grantTimes := []time.Time{start}
+			if tc.extraGrantAfter != nil {
+				grantTimes = append(grantTimes, start.Add(*tc.extraGrantAfter))
+			}
+
+			for _, grantAt := range grantTimes {
+				_, err := deps.grantRepo.CreateGrant(t.Context(), grant.RepoCreateInput{
+					OwnerID:     ent.ID,
+					Namespace:   namespace,
+					Amount:      100,
+					EffectiveAt: grantAt,
+					ExpiresAt:   lo.ToPtr(start.AddDate(1, 0, 0)),
+				})
+				require.NoError(t, err)
+			}
+
+			deps.streamingConnector.AddSimpleEvent(meterSlug, 20, start.Add(2*24*time.Hour))
+			deps.streamingConnector.AddSimpleEvent(meterSlug, 30, start.Add(9*24*time.Hour+time.Minute))
+			owners := &trackingCreditOwnerConnector{OwnerConnector: deps.ownerConnector}
+			snapshots := &trackingCreditSnapshots{SnapshotService: deps.balanceSnapshotService}
+			grants := &trackingSnapshotGrantRepo{Repo: deps.grantRepo}
+			credits := credit.NewCreditConnector(credit.CreditConnectorConfig{
+				GrantRepo:              grants,
+				BalanceSnapshotService: snapshots,
+				OwnerConnector:         owners,
+				StreamingConnector:     deps.streamingConnector,
+				UsageCache:             deps.usageCache,
+				Logger:                 testutils.NewDiscardLogger(t),
+				Tracer:                 tracenoop.NewTracerProvider().Tracer("snapshot-eligibility"),
+				Publisher:              eventbus.NewMock(t),
+				TransactionManager:     enttx.NewCreator(deps.dbClient),
+				Granularity:            time.Minute,
+				SnapshotGracePeriod:    datetime.MustParseDuration(t, "P7D"),
+			})
+
+			// When calculating the same balance with and without checkpoint writes.
+			baseline, err := credits.GetBalanceAt(credit.WithoutBalanceSnapshotWrites(t.Context()), ownerID, at)
+			require.NoError(t, err)
+			require.Len(t, owners.periodLookups, 1, "engine construction still resolves its starting usage period")
+			require.Zero(t, owners.locks)
+			require.Zero(t, grants.transactions)
+			require.Zero(t, snapshots.writes)
+			owners.periodLookups = nil
+			ctx := t.Context()
+			if tc.shadow {
+				ctx = credit.WithoutBalanceSnapshotWrites(ctx)
+			}
+
+			result, err := credits.GetBalanceAt(ctx, ownerID, at)
+			require.NoError(t, err)
+
+			// Then eligibility changes only snapshot database work, not the calculated balance.
+			require.Equal(t, baseline.Snapshot, result.Snapshot)
+			require.Len(t, owners.periodLookups, tc.expectedPeriodLookups)
+			require.True(t, start.Equal(owners.periodLookups[0]))
+			if tc.extraGrantAfter == nil {
+				require.Len(t, result.History.Segments(), 1)
+			} else {
+				require.GreaterOrEqual(t, len(result.History.Segments()), 2)
+			}
+
+			saved, err := deps.balanceSnapshotService.GetLatestValidAt(t.Context(), ownerID, at)
+			if tc.expectedSnapshotAfter == nil {
+				require.ErrorAs(t, err, new(*balance.NoSavedBalanceForOwnerError))
+				require.Zero(t, grants.transactions)
+				require.Zero(t, owners.locks)
+				require.Zero(t, snapshots.writes)
+			} else {
+				require.NoError(t, err)
+				require.True(t, start.Add(*tc.expectedSnapshotAfter).Equal(saved.At))
+				require.Equal(t, 1, grants.transactions)
+				require.Equal(t, 1, owners.locks)
+				require.Equal(t, 1, snapshots.writes)
+
+				resumed, err := credits.GetBalanceAt(credit.WithoutBalanceSnapshotWrites(t.Context()), ownerID, at)
+				require.NoError(t, err)
+				require.Equal(t, result.Snapshot, resumed.Snapshot)
+			}
+		})
+	}
+}
+
+type trackingSnapshotGrantRepo struct {
+	grant.Repo
+	transactions int
+}
+
+func (r *trackingSnapshotGrantRepo) Tx(ctx context.Context) (context.Context, transaction.Driver, error) {
+	r.transactions++
+	return r.Repo.Tx(ctx)
+}
