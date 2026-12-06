@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cloudevents/sdk-go/v2/event"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 
@@ -55,6 +56,15 @@ func (h *lookupHook) ProcessHook(_ redis.ProcessHook) redis.ProcessHook {
 			}
 
 			cmd.SetVal(count)
+		case *redis.StatusCmd:
+			key := cmd.Args()[1].(string)
+			if h.keys[key] {
+				cmd.SetErr(redis.Nil)
+				return redis.Nil
+			}
+
+			h.keys[key] = true
+			cmd.SetVal("OK")
 		default:
 			return errors.New("unexpected Redis command")
 		}
@@ -144,6 +154,29 @@ func BenchmarkUniquenessChecks(b *testing.B) {
 			}
 
 			b.ReportMetric(float64(hook.calls)/float64(b.N), "redis-calls/batch")
+		})
+	}
+}
+
+func TestIsUniqueRetry(t *testing.T) {
+	for _, mode := range []DedupeMode{DedupeModeRawKey, DedupeModeKeyHash, DedupeModeKeyHashMigration} {
+		t.Run(string(mode), func(t *testing.T) {
+			client := redis.NewClient(&redis.Options{})
+			t.Cleanup(func() { require.NoError(t, client.Close()) })
+			client.AddHook(&lookupHook{keys: map[string]bool{}})
+			d := Deduplicator{Redis: client, Mode: mode}
+
+			ev := event.New()
+			ev.SetID("id")
+			ev.SetSource("source")
+
+			unique, err := d.IsUnique(t.Context(), "ns", ev)
+			require.NoError(t, err)
+			require.True(t, unique)
+
+			unique, err = d.IsUnique(t.Context(), "ns", ev)
+			require.NoError(t, err)
+			require.False(t, unique)
 		})
 	}
 }

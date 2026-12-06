@@ -75,6 +75,8 @@ func (d Deduplicator) IsUnique(ctx context.Context, namespace string, ev event.E
 
 			return !keyExists, nil
 		}
+
+		return false, nil
 	}
 
 	return false, fmt.Errorf("unknown status")

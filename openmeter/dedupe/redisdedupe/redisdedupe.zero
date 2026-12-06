@@ -1,0 +1,14 @@
+openmeter/dedupe/redisdedupe in openmeterio/openmeter
+
+What must hold:
+
+1. Once a key has been set, every later check for that item reports it as already processed until the key
+   expires. Checking and setting at the same time reports the item as new only the first time.
+
+What we assume:
+
+2. Redis applies set-if-absent atomically per key, and the setting of the key's expiry is applied together
+   with the write.
+3. Redis keeps every duplicate key, with no eviction and no data loss on failover, for at least the configured
+   expiration. That expiration is longer than any redelivery window or client retry window.
+4. Clients retry failed ingest requests with the same event id and source for each event.
