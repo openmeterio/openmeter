@@ -621,13 +621,14 @@ func TestUsageCache(t *testing.T) {
 		fixture.source.AddSimpleEvent("usage", 10, *fixture.input.Params.From)
 
 		// When a cold read builds a prefix and a warm read reuses it, neither starts a transaction.
-		for range 2 {
+		for i := range 2 {
 			rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
 			require.NoError(t, err)
 			require.Equal(t, 10.0, rows[0].ValueDecimal.InexactFloat64())
+			require.Equal(t, i+1, reads, "one lookup for either a cold or warm query")
 		}
 
-		require.Equal(t, 3, reads)
+		require.Equal(t, 2, reads)
 		require.Equal(t, 1, writes)
 		key := queryKey(fixture.input)
 		entry, err := fixture.adapter.Get(t.Context(), key)
@@ -643,7 +644,7 @@ func TestUsageCache(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, int64(2), rebuilt.Version)
 		require.Equal(t, 17.0, rebuilt.Value.InexactFloat64())
-		require.Equal(t, 4, reads)
+		require.Equal(t, 3, reads)
 		require.Equal(t, 2, writes)
 		persisted, err := fixture.adapter.Get(t.Context(), key)
 		require.NoError(t, err)
@@ -974,7 +975,7 @@ func TestUsageCache(t *testing.T) {
 		require.Equal(t, 9, attempts)
 	})
 
-	t.Run("a failed rebuild lookup preserves expired in-memory backoff", func(t *testing.T) {
+	t.Run("a failed initial lookup preserves expired in-memory backoff", func(t *testing.T) {
 		// Given two failed builds whose two-minute retry delay has expired.
 		fixture := newCacheFixture(t, client)
 		clock.FreezeTime(fixture.now)
@@ -993,20 +994,9 @@ func TestUsageCache(t *testing.T) {
 		require.Equal(t, 2*time.Minute, failure.retryDelay)
 		clock.FreezeTime(failure.retryAt)
 		defer clock.UnFreeze()
-		reads := 0
-		fixture.service.adapter = &interceptAdapter{
-			Adapter: fixture.adapter,
-			get: func(ctx context.Context, key cache.Key) (*cache.Entry, error) {
-				reads++
-				if reads == 2 {
-					return nil, errors.New("rebuild lookup failed")
-				}
+		fixture.service.adapter = &failingAdapter{Adapter: fixture.adapter, getErr: errors.New("initial lookup failed")}
 
-				return fixture.adapter.Get(ctx, key)
-			},
-		}
-
-		// When the foreground lookup succeeds but the rebuild lookup fails, usage falls back.
+		// When the initial lookup fails, usage falls back without attempting a build.
 		before := len(fixture.source.MeterQueries())
 		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
 		require.NoError(t, err)
@@ -1153,7 +1143,7 @@ func TestUsageCache(t *testing.T) {
 				require.Equal(t, 5.0, rows[0].Value)
 				requireUncacheableReason(t, fixture.reader, tc.reason)
 
-				// A writer can also change the entry between the foreground lookup and rebuild lookup.
+				// A writer can also insert an incompatible entry after the foreground miss.
 				reads := 0
 				fixture.service.adapter = &interceptAdapter{
 					Adapter: fixture.adapter,
@@ -1165,10 +1155,14 @@ func TestUsageCache(t *testing.T) {
 
 						return fixture.adapter.Get(ctx, key)
 					},
+					replace: func(ctx context.Context, input cache.ReplaceInput) (bool, error) {
+						return fixture.adapter.Replace(ctx, input)
+					},
 				}
 				rows, err = fixture.service.QueryMeter(t.Context(), fixture.input)
 				require.NoError(t, err)
 				require.Equal(t, 5.0, rows[0].Value)
+				require.Equal(t, 2, reads, "initial miss and reload after the insert conflict")
 				require.Equal(t, map[string]int64{string(tc.reason): 2}, collectUncacheableCounts(t, fixture.reader))
 			})
 		}
@@ -1241,7 +1235,7 @@ func TestUsageCache(t *testing.T) {
 		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
 		require.NoError(t, err)
 		require.Equal(t, 17.0, rows[0].Value)
-		require.Equal(t, 3, reads, "initial lookup, rebuild recheck, and winning prefix reload")
+		require.Equal(t, 2, reads, "initial lookup and winning prefix reload")
 	})
 
 	t.Run("losing refresh bypasses a winner with a future stored-at cutoff", func(t *testing.T) {

@@ -12,6 +12,9 @@ import (
 type refreshJob struct {
 	input cache.QueryMeterInput
 	key   cache.Key
+	// Synchronous builds reuse the lookup that just missed. Queued jobs leave
+	// this nil because another writer may refresh their entry while they wait.
+	initialLookup *cacheLookup
 }
 
 func newRefreshJob(input cache.QueryMeterInput, key cache.Key) *refreshJob {
@@ -109,9 +112,14 @@ func (s *Service) rebuild(ctx context.Context, job *refreshJob) (*cache.Entry, e
 	outcome := "skipped"
 	defer func() { s.metrics.RecordRefresh(buildCtx, outcome, time.Since(started)) }()
 
-	// A queued job may have waited while another caller refreshed the row.
-	// Recheck freshness and bounds before scanning history.
-	lookup := s.getAvailableCache(buildCtx, job.input, job.key)
+	lookup := job.initialLookup
+	if lookup == nil {
+		// A queued job may have waited while another caller refreshed the row.
+		// Recheck freshness and bounds before scanning history.
+		currentLookup := s.getAvailableCache(buildCtx, job.input, job.key)
+		lookup = &currentLookup
+	}
+
 	if !lookup.Available {
 		if err := buildCtx.Err(); err != nil {
 			outcome = "failed"

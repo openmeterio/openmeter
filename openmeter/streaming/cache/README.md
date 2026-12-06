@@ -82,15 +82,18 @@ a subsequent request can retry. Rebuilds replace the whole prefix, never add a
 delta to the old value. This repairs delayed visibility when refresh succeeds;
 it does not guarantee that each read equals an uncached query.
 
-Missing entries are built synchronously. Concurrent misses build independently;
-each build re-reads the database record and skips the scan if another writer has
-already refreshed it. Version checks protect replacement when scans overlap.
+Missing entries are built synchronously using the lookup that just missed,
+avoiding a second database read before scanning. Concurrent misses build
+independently, so a caller can scan unnecessarily if another writer inserts
+after its lookup. Conditional writes protect replacement; a losing writer
+reloads the winning entry. Background rebuilds still re-read the database and
+skip the scan if another writer refreshed the entry while the job was queued.
 
 Failed initial builds back off per key and service instance: 1, 2, 4, 8, 16,
 then at most 30 minutes between retries. During backoff, missing entries query
 the source directly. Failure history stays in memory and remembers at most 8192
 keys, evicting the least recently used when full. A successful build or compatible cache hit clears
-that history; a failed rebuild lookup preserves it without advancing the delay.
+that history; a failed initial lookup preserves it without advancing the delay.
 Persisted entries are checked first, so another writer's successful
 build is usable immediately. Request cancellation and shutdown do not advance
 backoff. Concurrent builds already running are not canceled or deduplicated;

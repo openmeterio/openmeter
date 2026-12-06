@@ -200,7 +200,9 @@ func (s *Service) QueryMeter(ctx context.Context, input cache.QueryMeterInput) (
 		}
 
 		var err error
-		entry, err = s.rebuild(ctx, newRefreshJob(input, key))
+		job := newRefreshJob(input, key)
+		job.initialLookup = &lookup
+		entry, err = s.rebuild(ctx, job)
 		if err != nil {
 			// Request cancellation and shutdown do not indicate that another caller's build will fail.
 			if ctx.Err() == nil && s.ctx.Err() == nil {
@@ -212,7 +214,7 @@ func (s *Service) QueryMeter(ctx context.Context, input cache.QueryMeterInput) (
 			return s.querier.QueryMeter(ctx, input.Namespace, input.Meter, input.Params)
 		}
 
-		// A skipped build (including a failed lookup) is not evidence of recovery.
+		// A skipped build is not evidence of recovery.
 		if entry != nil && !entry.StoredAtCutoff.After(clock.Now()) && !input.Params.To.Before(entry.CachedEventTimeTo) {
 			s.initialBuildFailureMu.Lock()
 			s.failedInitialBuilds.Remove(key)
