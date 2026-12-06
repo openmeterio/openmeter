@@ -20,6 +20,10 @@ type Owner struct {
 	DefaultQueryParams streaming.QueryParams
 	ResetBehavior      ResetBehavior
 	StreamingCustomer  streaming.Customer
+	// UsageCacheIdentifier identifies whose usage is cached, e.g. entitlements/<id>.
+	// An empty identifier disables caching for this owner. The cache key also
+	// includes the customer's subjects, meter query, and phase start.
+	UsageCacheIdentifier string
 
 	// UnitConfig, when set, is the rate card's UnitConfig snapshotted onto this
 	// owner's entitlement. ConvertUsage uses it to map raw metered usage into the

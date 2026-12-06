@@ -6266,6 +6266,20 @@ func (u *RTEMeteredEntitlementBalanceUpdateOne) SetOrClearDeletedAt(value *time.
 	return u.SetDeletedAt(*value)
 }
 
+func (u *StreamingCacheUpdate) SetOrClearDeletedAt(value *time.Time) *StreamingCacheUpdate {
+	if value == nil {
+		return u.ClearDeletedAt()
+	}
+	return u.SetDeletedAt(*value)
+}
+
+func (u *StreamingCacheUpdateOne) SetOrClearDeletedAt(value *time.Time) *StreamingCacheUpdateOne {
+	if value == nil {
+		return u.ClearDeletedAt()
+	}
+	return u.SetDeletedAt(*value)
+}
+
 func (u *SubjectUpdate) SetOrClearDeletedAt(value *time.Time) *SubjectUpdate {
 	if value == nil {
 		return u.ClearDeletedAt()

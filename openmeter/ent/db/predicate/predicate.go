@@ -544,6 +544,9 @@ func RTEMeteredEntitlementBalanceOrErr(p RTEMeteredEntitlementBalance, err error
 	}
 }
 
+// StreamingCache is the predicate function for streamingcache builders.
+type StreamingCache func(*sql.Selector)
+
 // Subject is the predicate function for subject builders.
 type Subject func(*sql.Selector)
 

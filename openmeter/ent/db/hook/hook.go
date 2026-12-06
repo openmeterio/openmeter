@@ -1005,6 +1005,18 @@ func (f RTEMeteredEntitlementBalanceFunc) Mutate(ctx context.Context, m db.Mutat
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *db.RTEMeteredEntitlementBalanceMutation", m)
 }
 
+// The StreamingCacheFunc type is an adapter to allow the use of ordinary
+// function as StreamingCache mutator.
+type StreamingCacheFunc func(context.Context, *db.StreamingCacheMutation) (db.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f StreamingCacheFunc) Mutate(ctx context.Context, m db.Mutation) (db.Value, error) {
+	if mv, ok := m.(*db.StreamingCacheMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *db.StreamingCacheMutation", m)
+}
+
 // The SubjectFunc type is an adapter to allow the use of ordinary
 // function as Subject mutator.
 type SubjectFunc func(context.Context, *db.SubjectMutation) (db.Value, error)

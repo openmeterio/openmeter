@@ -16,6 +16,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
 	"github.com/openmeterio/openmeter/openmeter/meter"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/unitconfig"
+	"github.com/openmeterio/openmeter/openmeter/streaming/cache"
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
 	"github.com/openmeterio/openmeter/pkg/framework/transaction"
 	"github.com/openmeterio/openmeter/pkg/models"
@@ -109,6 +110,8 @@ func (m *connector) runEngineInSpan(ctx context.Context, eng engine.Engine, runP
 }
 
 type buildEngineForOwnerParams struct {
+	// Resets leave caching disabled so their transaction never reads or writes cache entries.
+	usageCachePolicy cache.CachePolicy
 	// The owner that will be queried
 	owner grant.Owner
 	// A limit to that period that can be queried
@@ -146,7 +149,7 @@ func (m *connector) buildEngineForOwner(ctx context.Context, params buildEngineF
 	}
 
 	// We build a custom UsageQuerier for our usecase here. The engine should only every query the one owner we fetched above.
-	usageQuerier := balance.NewUsageQuerier(balance.UsageQuerierConfig{
+	usageConfig := balance.UsageQuerierConfig{
 		StreamingConnector: m.StreamingConnector,
 		DescribeOwner: func(ctx context.Context, id models.NamespacedID) (grant.Owner, error) {
 			if id != params.owner.NamespacedID {
@@ -165,9 +168,18 @@ func (m *connector) buildEngineForOwner(ctx context.Context, params buildEngineF
 
 			return time.Time{}, fmt.Errorf("no period start time found for %s, known periods: %+v", at, periodCache)
 		},
-	})
+	}
+	if m.UsageCache != nil && params.owner.UsageCacheIdentifier != "" && params.usageCachePolicy != cache.CachePolicyDisabled {
+		usageConfig.UsageCache = m.UsageCache
+		usageConfig.UsageCachePolicy = params.usageCachePolicy
+		if ctx.Value(skipBalanceSnapshotWrite{}) == true {
+			usageConfig.UsageCachePolicy = cache.CachePolicyReadOnly
+		}
+	}
 
-	eng := engine.NewEngine(engine.EngineConfig{
+	usageQuerier := balance.NewUsageQuerier(usageConfig)
+
+	engineConfig := engine.EngineConfig{
 		QueryUsage: func(ctx context.Context, from, to time.Time) (float64, error) {
 			ctx, span := m.Tracer.Start(
 				ctx,
@@ -185,9 +197,9 @@ func (m *connector) buildEngineForOwner(ctx context.Context, params buildEngineF
 			// If we're inside the period cache, we can just use the UsageQuerier
 			return usageQuerier.QueryUsage(ctx, params.owner.NamespacedID, timeutil.ClosedPeriod{From: from, To: to})
 		},
-	})
+	}
 
-	return eng, nil
+	return engine.NewEngine(engineConfig), nil
 }
 
 type snapshotParams struct {

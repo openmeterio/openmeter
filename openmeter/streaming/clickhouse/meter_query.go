@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/alpacahq/alpacadecimal"
 	"github.com/huandu/go-sqlbuilder"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -507,8 +508,8 @@ func (queryMeter queryMeter) scanRows(rows driver.Rows) ([]meterpkg.MeterQueryRo
 			continue
 		}
 
-		// TODO: use decimal.Decimal for row value
-		row.Value = value.Decimal.InexactFloat64()
+		row.ValueDecimal = alpacadecimal.NewFromDecimal(value.Decimal)
+		row.Value = row.ValueDecimal.InexactFloat64()
 
 		if math.IsNaN(row.Value) {
 			return values, fmt.Errorf("value is NaN")

@@ -169,6 +169,14 @@ func TestComplete(t *testing.T) {
 		},
 		Entitlements: EntitlementsConfiguration{
 			GracePeriod: datetime.ISODurationString("P1D"),
+			UsageCache: EntitlementUsageCacheConfiguration{
+				MinimumCachePeriod: 4 * time.Hour,
+				RefreshTimeout:     time.Minute,
+				RefreshWorkers:     16,
+				RefreshQueueSize:   8192,
+				RefreshInterval:    24 * time.Hour,
+				VisibilityDelay:    5 * time.Minute,
+			},
 		},
 		Billing: BillingConfiguration{
 			AdvancementStrategy:          billing.ForegroundAdvancementStrategy,

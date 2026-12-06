@@ -100,6 +100,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/ent/db/rtedemand"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/rtedemandlock"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/rtemeteredentitlementbalance"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/streamingcache"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subject"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subscription"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subscriptionaddon"
@@ -255,6 +256,7 @@ func checkColumn(t, c string) error {
 			rtedemand.Table:                                        rtedemand.ValidColumn,
 			rtedemandlock.Table:                                    rtedemandlock.ValidColumn,
 			rtemeteredentitlementbalance.Table:                     rtemeteredentitlementbalance.ValidColumn,
+			streamingcache.Table:                                   streamingcache.ValidColumn,
 			subject.Table:                                          subject.ValidColumn,
 			subscription.Table:                                     subscription.ValidColumn,
 			subscriptionaddon.Table:                                subscriptionaddon.ValidColumn,

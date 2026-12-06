@@ -376,3 +376,20 @@ func TestCustomerUsageAttributionEqual(t *testing.T) {
 		})
 	}
 }
+
+func TestCustomerUsageAttributionClone(t *testing.T) {
+	// Given attribution containing both a customer key and legacy subjects.
+	key := "customer-key"
+	original := CustomerUsageAttribution{ID: "customer", Key: &key, SubjectKeys: []string{"subject"}}
+	cloned := original.Clone()
+	assert.Equal(t, original, cloned)
+
+	// When the original customer changes, the query snapshot keeps its attribution.
+	*original.Key = "changed-key"
+	original.SubjectKeys[0] = "changed-subject"
+	assert.Equal(t, "customer-key", *cloned.Key)
+	assert.Equal(t, []string{"subject"}, cloned.SubjectKeys)
+
+	// Then cloning absent attribution also preserves nil fields.
+	assert.Equal(t, CustomerUsageAttribution{}, (CustomerUsageAttribution{}).Clone())
+}

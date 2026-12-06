@@ -65,6 +65,35 @@ entitlement balances.
 See [Credit](../credit/README.md) for grant consumption, reset, history, and
 snapshot semantics.
 
+## Usage cache
+
+`entitlements.usageCache.enabled` opts metered balance reads into the
+[streaming cache](../streaming/cache/README.md). It defaults to `false`;
+`minimumCachePeriod` defaults to `4h`: shorter cached event-time prefixes pass
+through, excluding the visibility delay from that duration.
+`refreshInterval` defaults to `24h` and `visibilityDelay` to `5m`. Both durations
+must be positive, with visibility delay shorter than the refresh interval.
+Freshness is measured from the stored-at cutoff, so the visibility delay
+consumes part of the refresh interval. Missing entries build synchronously;
+old entries remain usable while a background worker rebuilds them. The defaults
+are `refreshWorkers: 16`, `refreshQueueSize: 8192` and `refreshTimeout: 60s`, all
+positive. Queue capacity and worker count apply per process. The queue suppresses
+duplicate keys, and workers re-read each record before deciding whether to rebuild.
+
+Supported SUM/COUNT usage is cached across all phases of balance and history
+reads, including checkpoint calculations. Resets bypass the usage cache entirely
+and query source usage after the existing credit snapshot. Grant creation and
+voiding invalidate snapshots without querying usage. Shadow reads reuse compatible cache
+entries, including old ones, but never create, refresh or enqueue them; missing
+entries query the source. Entries use `entitlements/<id>` as the entity
+scope; resolved customer attribution is part of the query fingerprint, and the
+phase start is part of the key. Unit conversion is applied after reading raw usage.
+Enabling this cache assumes writes older than the stored-at cutoff are visible
+to the prefix query. The sink timestamps flush batches, so ordinary late events
+remain covered by live tails. Violating that assumption can affect access
+decisions and persisted balances; see the
+[visibility contract](../streaming/cache/README.md#visibility-and-expiry).
+
 ## Value events
 
 Notification Rule validators for balance thresholds and usage-period resets

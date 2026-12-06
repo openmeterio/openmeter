@@ -12,6 +12,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/engine"
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
+	"github.com/openmeterio/openmeter/openmeter/streaming/cache"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/framework/transaction"
 	"github.com/openmeterio/openmeter/pkg/models"
@@ -44,6 +45,7 @@ type skipBalanceSnapshotWrite struct{}
 
 // WithoutBalanceSnapshotWrites lets a shadow reader reuse existing snapshots without
 // taking the owner lock or saving checkpoints that would change later production reads.
+// It also permits usage cache reads while preventing cache creation and refresh.
 func WithoutBalanceSnapshotWrites(ctx context.Context) context.Context {
 	return context.WithValue(ctx, skipBalanceSnapshotWrite{}, true)
 }
@@ -83,6 +85,7 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.
 	m.populateBalanceSnapshotWithMissingGrantsActiveAt(&snap, grants, period.From)
 
 	eng, err := m.buildEngineForOwner(ctx, buildEngineForOwnerParams{
+		usageCachePolicy:      cache.CachePolicyEnabled,
 		owner:                 owner,
 		queryBounds:           period,
 		inbetweenPeriodStarts: resetTimesInclusive,
@@ -202,6 +205,7 @@ func (m *connector) GetBalanceForPeriod(ctx context.Context, ownerID models.Name
 	m.populateBalanceSnapshotWithMissingGrantsActiveAt(&snap, grants, snap.At)
 
 	eng, err := m.buildEngineForOwner(ctx, buildEngineForOwnerParams{
+		usageCachePolicy:      cache.CachePolicyEnabled,
 		owner:                 owner,
 		queryBounds:           period,
 		inbetweenPeriodStarts: resetTimesInclusive,
@@ -304,6 +308,7 @@ func (m *connector) ResetUsageForOwner(ctx context.Context, ownerID models.Names
 	}
 
 	eng, err := m.buildEngineForOwner(ctx, buildEngineForOwnerParams{
+		usageCachePolicy:      cache.CachePolicyDisabled,
 		owner:                 owner,
 		queryBounds:           queriedPeriod,
 		inbetweenPeriodStarts: resetTimesInclusive,

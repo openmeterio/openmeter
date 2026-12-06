@@ -3,13 +3,13 @@ package testutils
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/alpacahq/alpacadecimal"
 	"github.com/samber/lo"
 
 	"github.com/openmeterio/openmeter/openmeter/meter"
@@ -56,66 +56,8 @@ func (m *MockStreamingConnector) MeterQueries() []streaming.QueryParams {
 	defer m.meterQueriesMu.Unlock()
 
 	return lo.Map(m.meterQueries, func(params streaming.QueryParams, _ int) streaming.QueryParams {
-		return snapshotQueryParams(params)
+		return params.Clone()
 	})
-}
-
-// snapshotQueryParams copies the pointer, slice and map fields so the recorded
-// query history can't be changed by the caller after QueryMeter returns, or by
-// tests reading MeterQueries.
-func snapshotQueryParams(params streaming.QueryParams) streaming.QueryParams {
-	out := params
-
-	if params.ClientID != nil {
-		out.ClientID = lo.ToPtr(*params.ClientID)
-	}
-
-	if params.From != nil {
-		out.From = lo.ToPtr(*params.From)
-	}
-
-	if params.To != nil {
-		out.To = lo.ToPtr(*params.To)
-	}
-
-	if params.WindowSize != nil {
-		out.WindowSize = lo.ToPtr(*params.WindowSize)
-	}
-
-	if params.FilterStoredAt != nil {
-		out.FilterStoredAt = &filter.FilterTimeUnix{FilterTime: snapshotFilterTime(params.FilterStoredAt.FilterTime)}
-	}
-
-	out.FilterCustomer = slices.Clone(params.FilterCustomer)
-	out.FilterSubject = slices.Clone(params.FilterSubject)
-	out.FilterGroupBy = maps.Clone(params.FilterGroupBy)
-	out.GroupBy = slices.Clone(params.GroupBy)
-
-	return out
-}
-
-func snapshotFilterTime(f filter.FilterTime) filter.FilterTime {
-	out := f
-
-	for _, field := range []**time.Time{&out.Eq, &out.Gt, &out.Gte, &out.Lt, &out.Lte} {
-		if *field != nil {
-			*field = lo.ToPtr(**field)
-		}
-	}
-
-	if f.Exists != nil {
-		out.Exists = lo.ToPtr(*f.Exists)
-	}
-
-	if f.And != nil {
-		out.And = lo.ToPtr(lo.Map(*f.And, func(item filter.FilterTime, _ int) filter.FilterTime { return snapshotFilterTime(item) }))
-	}
-
-	if f.Or != nil {
-		out.Or = lo.ToPtr(lo.Map(*f.Or, func(item filter.FilterTime, _ int) filter.FilterTime { return snapshotFilterTime(item) }))
-	}
-
-	return out
 }
 
 type AddOption func(event *SimpleEvent)
@@ -151,6 +93,10 @@ func (m *MockStreamingConnector) SetSimpleEvents(meterSlug string, fn func(event
 }
 
 func (m *MockStreamingConnector) AddRow(meterSlug string, row meter.MeterQueryRow) {
+	if row.ValueDecimal.IsZero() && row.Value != 0 {
+		row.ValueDecimal = alpacadecimal.NewFromFloat(row.Value)
+	}
+
 	m.rows[meterSlug] = append(m.rows[meterSlug], row)
 }
 
@@ -185,7 +131,7 @@ func (m *MockStreamingConnector) ListEventsV2(ctx context.Context, params stream
 // it will try to approximate the result by aggregating the simple events
 func (m *MockStreamingConnector) QueryMeter(ctx context.Context, namespace string, mm meter.Meter, params streaming.QueryParams) ([]meter.MeterQueryRow, error) {
 	m.meterQueriesMu.Lock()
-	m.meterQueries = append(m.meterQueries, snapshotQueryParams(params))
+	m.meterQueries = append(m.meterQueries, params.Clone())
 	m.meterQueriesMu.Unlock()
 
 	rows := []meter.MeterQueryRow{}
@@ -363,6 +309,7 @@ func (m *MockStreamingConnector) aggregateEvents(mm meter.Meter, params streamin
 		}
 
 		rows[i].Value = value
+		rows[i].ValueDecimal = alpacadecimal.NewFromFloat(value)
 	}
 
 	// Clickhouse doesn't return tumpled result rows if there are no rows (events) in the tumpled period

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alpacahq/alpacadecimal"
+
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
@@ -341,10 +343,12 @@ func validateMeterGroupBy(valueProperty *string, groupBy map[string]string) erro
 
 // MeterQueryRow returns a single row from the meter dataset.
 type MeterQueryRow struct {
-	Value       float64            `json:"value"`
-	WindowStart time.Time          `json:"windowStart"`
-	WindowEnd   time.Time          `json:"windowEnd"`
-	Subject     *string            `json:"subject"`
-	CustomerID  *string            `json:"customerId"`
-	GroupBy     map[string]*string `json:"groupBy"`
+	// TODO: Remove Value and migrate callers to ValueDecimal.
+	Value        float64               `json:"value"`
+	ValueDecimal alpacadecimal.Decimal `json:"-"`
+	WindowStart  time.Time             `json:"windowStart"`
+	WindowEnd    time.Time             `json:"windowEnd"`
+	Subject      *string               `json:"subject"`
+	CustomerID   *string               `json:"customerId"`
+	GroupBy      map[string]*string    `json:"groupBy"`
 }
