@@ -28,12 +28,12 @@ type Config struct {
 	Querier cache.MeterQuerier
 	Logger  *slog.Logger
 	Meter   metric.Meter
-	// RefreshInterval is the stored-at cutoff age that schedules a rebuild.
+	// RefreshInterval schedules a rebuild when StoredAtCutoff reaches this age.
 	RefreshInterval time.Duration
-	// VisibilityDelay holds recent stored-at timestamps out of the cached prefix
-	// to give ClickHouse writes time to become visible.
+	// VisibilityDelay keeps events with recent stored_at timestamps out of the
+	// cached total, giving ClickHouse time to make those writes visible.
 	VisibilityDelay time.Duration
-	// MinimumCachePeriod is the minimum event-time coverage worth caching.
+	// MinimumCachePeriod is the shortest event-time range the service will cache.
 	MinimumCachePeriod time.Duration
 	RefreshTimeout     time.Duration
 	RefreshWorkers     int
@@ -174,16 +174,15 @@ func (s *Service) QueryMeter(ctx context.Context, input cache.QueryMeterInput) (
 	}
 
 	if entry == nil {
-		// The visibility delay may leave no event-time prefix to cache.
+		// The visibility delay may leave no usage range old enough to cache.
 		return s.querier.QueryMeter(ctx, input.Namespace, input.Meter, input.Params)
 	}
 
 	return s.queryWithCache(ctx, input, entry)
 }
 
-// getAvailableCache checks whether this query can use or populate the cache.
-// A missing entry is available for refresh; read failures and incompatible
-// cached boundaries require the original meter query instead.
+// getAvailableCache allows a read to reuse an entry or create one if missing.
+// A lookup error or an entry that cannot answer this query requires an uncached read.
 func (s *Service) getAvailableCache(ctx context.Context, input cache.QueryMeterInput, key cache.Key) (*cache.Entry, bool) {
 	entry, err := transaction.Run(ctx, s.adapter, func(ctx context.Context) (*cache.Entry, error) {
 		return s.adapter.Get(ctx, key)
@@ -194,14 +193,14 @@ func (s *Service) getAvailableCache(ctx context.Context, input cache.QueryMeterI
 	}
 
 	if entry != nil && input.Params.To.Before(entry.CachedEventTimeTo) {
-		// A scalar prefix cannot isolate usage before an earlier query end.
+		// The stored total includes usage past the requested end; it cannot be split.
 		s.metrics.RecordUncacheable(ctx, cachemetrics.UncacheableReasonHistoricalRange)
 		return nil, false
 	}
 
 	if entry != nil && entry.StoredAtCutoff.After(clock.Now()) {
-		// A future stored-at cutoff may belong to a writer with an ahead clock.
-		// Query the source without replacing that writer's prefix.
+		// Another writer's clock may be ahead of ours. Query usage directly
+		// without replacing its entry.
 		s.metrics.RecordUncacheable(ctx, cachemetrics.UncacheableReasonFutureStoredAtCutoff)
 		return nil, false
 	}
@@ -209,31 +208,31 @@ func (s *Service) getAvailableCache(ctx context.Context, input cache.QueryMeterI
 	return entry, true
 }
 
-// queryWithCache checks the current prefix and adds usage outside its coverage.
-// Refresh can reload a competing writer's entry, so its boundaries must still
-// match the query. QueryMeter handles missing entries and the refresh decision.
+// queryWithCache adds late events and usage after the cached range to the stored
+// total. A rebuild may return another writer's entry, so check its bounds again.
 func (s *Service) queryWithCache(ctx context.Context, input cache.QueryMeterInput, entry *cache.Entry) ([]meter.MeterQueryRow, error) {
 	if entry.StoredAtCutoff.After(clock.Now()) {
-		// Refresh may have reloaded a prefix with a future stored-at cutoff.
+		// A rebuild may have returned another writer's entry with a future cutoff.
 		s.metrics.RecordUncacheable(ctx, cachemetrics.UncacheableReasonFutureStoredAtCutoff)
 		return s.querier.QueryMeter(ctx, input.Namespace, input.Meter, input.Params)
 	}
 
 	if input.Params.To.Before(entry.CachedEventTimeTo) {
-		// A concurrent refresh may have extended the prefix past this query's end.
+		// Another writer may have cached usage past the requested end.
 		s.metrics.RecordUncacheable(ctx, cachemetrics.UncacheableReasonHistoricalRange)
 		return s.querier.QueryMeter(ctx, input.Namespace, input.Meter, input.Params)
 	}
 
 	if entry.CachedEventTimeTo.Sub(entry.From) < s.minimumCachePeriod {
-		// An entry created with a smaller configured minimum may not save enough
-		// scanning to justify the extra live queries. Its normal refresh can grow it.
+		// Another instance may use a smaller minimum cache period. Query usage
+		// directly until a refresh gives this entry enough history to be useful.
 		s.metrics.RecordUncacheable(ctx, cachemetrics.UncacheableReasonMinimumCachePeriod)
 		return s.querier.QueryMeter(ctx, input.Namespace, input.Meter, input.Params)
 	}
 
-	// Late arrivals within the cached event-time period are disjoint from the
-	// unrestricted extension period, including previously stored future events.
+	// Query late events within the cached range, then all events after that range.
+	// The ranges do not overlap. The second query has no stored-at filter so it
+	// also includes events that were already stored when the cache was built.
 	// TODO: Support one query over [From, To) with the combined predicate
 	// (event_time < CachedEventTimeTo AND stored_at >= StoredAtCutoff)
 	// OR event_time >= CachedEventTimeTo, replacing these two queries.
@@ -352,19 +351,19 @@ func (s *Service) queryValue(ctx context.Context, input cache.QueryMeterInput, p
 
 func (s *Service) isEntryFresh(entry *cache.Entry, now time.Time) bool {
 	if entry == nil {
-		// Without a cached prefix, the service must calculate usage from the source.
+		// A missing entry needs a full usage query before it can be reused.
 		return false
 	}
 
 	if entry.StoredAtCutoff.After(now) {
-		// Clock skew can put the stored-at cutoff in the future. Such a prefix
-		// cannot establish which writes should already be visible to this reader.
+		// A future cutoff does not leave our configured delay for writes to become
+		// visible, so this reader cannot rely on that cached total.
 		return false
 	}
 
 	if !now.Before(entry.StoredAtCutoff.Add(s.refreshInterval)) {
-		// Rebuilding moves the cutoff forward and bounds the work in live tails.
-		// The old prefix remains usable while its background refresh is pending.
+		// Refreshing includes more events in the cached total, leaving fewer for
+		// each read to query. Reads can keep using the old entry in the meantime.
 		return false
 	}
 
@@ -376,8 +375,8 @@ type cacheCoverage struct {
 	CachedEventTimeTo time.Time
 }
 
-// calculateCacheCoverage returns second-aligned boundaries for eligibility and rebuilds.
-// A future query end cannot extend the cached prefix past that cutoff.
+// calculateCacheCoverage limits caching to the earlier of the requested end
+// and now minus VisibilityDelay. Both event time and stored_at use whole seconds.
 func (s *Service) calculateCacheCoverage(queryTo, now time.Time) cacheCoverage {
 	cutoff := now.UTC().Add(-s.visibilityDelay).Truncate(time.Second)
 	cachedEventTimeTo := cutoff
@@ -391,26 +390,26 @@ func (s *Service) calculateCacheCoverage(queryTo, now time.Time) cacheCoverage {
 	}
 }
 
-// cacheable accepts queries that can be split into one cached scalar prefix
-// and additive live tails without losing query bounds, dimensions or progress.
+// cacheable checks whether a query can use a cached total plus queries for
+// uncached events while preserving the original result and progress reporting.
 // Only the first reason a query cannot use the cache is recorded.
 func (s *Service) cacheable(ctx context.Context, input cache.QueryMeterInput) bool {
 	if input.Policy == cache.DisabledCachePolicy {
-		// Callers must opt into reuse because delayed writes can be absent from
-		// the cached prefix until its next full rebuild.
+		// Caching is opt-in. If a write has stored_at before the cutoff but becomes
+		// visible after the cache is built, reads can miss it until the next rebuild.
 		s.metrics.RecordUncacheable(ctx, cachemetrics.UncacheableReasonPolicyDisabled)
 		return false
 	}
 
 	if input.Meter.Aggregation != meter.MeterAggregationSum && input.Meter.Aggregation != meter.MeterAggregationCount {
-		// Only SUM and COUNT currently support adding the prefix and tail values.
+		// Only SUM and COUNT can currently combine cached and newly queried totals.
 		s.metrics.RecordUncacheable(ctx, cachemetrics.UncacheableReasonUnsupportedAggregation)
 		return false
 	}
 
 	params := input.Params
 	if params.From == nil || params.To == nil {
-		// Explicit bounds define the cached period and its disjoint live tails.
+		// Both bounds are needed to separate cached usage from the events queried on each read.
 		s.metrics.RecordUncacheable(ctx, cachemetrics.UncacheableReasonMissingBounds)
 		return false
 	}
@@ -441,8 +440,8 @@ func (s *Service) cacheable(ctx context.Context, input cache.QueryMeterInput) bo
 	}
 
 	if params.FilterStoredAt != nil {
-		// Prefix and tail queries supply their own stored-at predicates. Replacing
-		// a caller's predicate would change which events the query includes.
+		// Cache queries add their own stored-at filters. Replacing a caller's filter
+		// would change which events are counted.
 		s.metrics.RecordUncacheable(ctx, cachemetrics.UncacheableReasonStoredAtFilter)
 		return false
 	}
@@ -456,8 +455,8 @@ func (s *Service) cacheable(ctx context.Context, input cache.QueryMeterInput) bo
 
 	coverage := s.calculateCacheCoverage(*params.To, clock.Now())
 	if coverage.CachedEventTimeTo.Sub(*params.From) < s.minimumCachePeriod {
-		// Entitlement phases with little cacheable history cost less as a single
-		// source query. Exclude the live visibility tail from the cached duration.
+		// Short entitlement phases may cost more to cache than to query directly.
+		// The minimum applies only to the range old enough to cache.
 		s.metrics.RecordUncacheable(ctx, cachemetrics.UncacheableReasonMinimumCachePeriod)
 		return false
 	}

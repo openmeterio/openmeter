@@ -54,7 +54,7 @@ func TestUsageCache(t *testing.T) {
 		fixture.source.AddSimpleEvent("usage", 10, *fixture.input.Params.From)
 		fixture.input.Policy = cache.ReadOnlyCachePolicy
 
-		// When a shadow query misses, it queries the source without warming the cache.
+		// When a shadow read misses the cache, it queries usage without creating an entry.
 		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
 		require.NoError(t, err)
 		require.Equal(t, 10.0, rows[0].Value)
@@ -75,7 +75,7 @@ func TestUsageCache(t *testing.T) {
 		fixture.source.AddSimpleEvent("usage", 7, *fixture.input.Params.From)
 		beforeHit := len(fixture.source.MeterQueries())
 
-		// Then a shadow hit uses the same prefix and live tails as a normal hit.
+		// Then a shadow read reuses the cached total and queries the same missing events as a normal read.
 		fixture.input.Policy = cache.ReadOnlyCachePolicy
 		rows, err = fixture.service.QueryMeter(t.Context(), fixture.input)
 		require.NoError(t, err)
@@ -83,7 +83,7 @@ func TestUsageCache(t *testing.T) {
 		require.Len(t, fixture.source.MeterQueries(), beforeHit+2)
 		require.Equal(t, 1, writes)
 
-		// At the refresh boundary, shadow queries still reuse the prefix without scheduling work.
+		// When a refresh becomes due, shadow reads still reuse the entry without scheduling a rebuild.
 		clock.FreezeTime(entry.StoredAtCutoff.Add(fixture.service.refreshInterval))
 		defer clock.UnFreeze()
 		beforeExpiry := len(fixture.source.MeterQueries())
@@ -119,7 +119,7 @@ func TestUsageCache(t *testing.T) {
 		defer svc.Close()
 		fixture.source.AddSimpleEvent("usage", 10, *fixture.input.Params.From)
 
-		// When the first query stores a prefix, the configured delay sets its bounds.
+		// When the first query stores usage, its cutoff must respect the configured visibility delay.
 		_, err = svc.QueryMeter(t.Context(), fixture.input)
 		require.NoError(t, err)
 		entry, err := fixture.adapter.Get(t.Context(), queryKey(fixture.input))
@@ -129,7 +129,7 @@ func TestUsageCache(t *testing.T) {
 		require.Equal(t, entry.StoredAtCutoff, entry.CachedEventTimeTo)
 		fixture.source.AddSimpleEvent("usage", 7, fixture.input.Params.From.Add(time.Minute))
 
-		// Then expiry is measured from the cutoff: this entry refreshes after
+		// Then refresh is due based on the cutoff: this entry is due after
 		// 25 minutes, since its cutoff was already five minutes old when created.
 		clock.FreezeTime(entry.StoredAtCutoff.Add(config.RefreshInterval - time.Nanosecond))
 		defer clock.UnFreeze()
@@ -192,7 +192,7 @@ func TestUsageCache(t *testing.T) {
 			{name: "configured shorter minimum", fromOffset: -2*time.Hour - time.Minute, minimum: 2 * time.Hour, cacheable: true},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				// Given a bounded query and a minimum for its cached event-time coverage.
+				// Given a query range and the minimum duration that can be cached.
 				fixture := newCacheFixture(t, client)
 				clock.FreezeTime(fixture.now)
 				defer clock.UnFreeze()
@@ -201,7 +201,7 @@ func TestUsageCache(t *testing.T) {
 				fixture.input.Params.To = lo.ToPtr(fixture.now.Add(tc.toOffset))
 				fixture.source.AddSimpleEvent("usage", 5, *fixture.input.Params.From)
 
-				// When querying usage, equality qualifies and shorter prefixes pass through.
+				// When the range equals the minimum, cache it; query shorter ranges directly.
 				rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
 				require.NoError(t, err)
 				require.Equal(t, 5.0, rows[0].Value)
@@ -224,7 +224,7 @@ func TestUsageCache(t *testing.T) {
 	})
 
 	t.Run("existing prefix shorter than minimum passes through", func(t *testing.T) {
-		// Given a fresh prefix created with a smaller minimum by another writer.
+		// Given a fresh entry created by a writer with a smaller minimum cache period.
 		fixture := newCacheFixture(t, client)
 		clock.FreezeTime(fixture.now)
 		defer clock.UnFreeze()
@@ -239,11 +239,11 @@ func TestUsageCache(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, created)
 
-		// When the query could cache a day but the stored prefix covers only an hour.
+		// When the query covers a day but the cache entry covers only an hour.
 		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
 		require.NoError(t, err)
 
-		// Then it avoids the prefix-and-tail overhead until the regular refresh grows coverage.
+		// Then query usage directly until a refresh caches enough history.
 		require.Equal(t, 5.0, rows[0].Value)
 		require.Equal(t, []streaming.QueryParams{fixture.input.Params}, fixture.source.MeterQueries())
 		requireUncacheableReason(t, fixture.reader, cachemetrics.UncacheableReasonMinimumCachePeriod)
@@ -257,7 +257,7 @@ func TestUsageCache(t *testing.T) {
 		fixture.input.Params.From = lo.ToPtr(fixture.now.Truncate(time.Minute))
 		fixture.source.AddSimpleEvent("usage", 5, *fixture.input.Params.From)
 
-		// When refresh cannot build a prefix, QueryMeter uses the full source query.
+		// When no part of the range is old enough to cache, query usage directly.
 		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
 		require.NoError(t, err)
 
@@ -271,8 +271,8 @@ func TestUsageCache(t *testing.T) {
 	})
 
 	t.Run("decimal prefix survives cache storage and reuse", func(t *testing.T) {
-		// Given equal decimal aggregates for the prefix and late-arrival queries,
-		// both beyond float64 precision, and no event-time extension to query.
+		// Given usage totals that float64 cannot represent exactly, returned by the
+		// cache build and late-event queries. The requested end matches the cached end.
 		fixture := newCacheFixture(t, client)
 		clock.FreezeTime(fixture.now)
 		defer clock.UnFreeze()
@@ -284,7 +284,7 @@ func TestUsageCache(t *testing.T) {
 			WindowEnd:    *fixture.input.Params.To,
 		})
 
-		// When the first query rebuilds and persists the decimal prefix.
+		// When the first query saves the decimal usage total.
 		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
 		require.NoError(t, err)
 		require.Len(t, rows, 1)
@@ -295,7 +295,7 @@ func TestUsageCache(t *testing.T) {
 		require.Equal(t, "9007199254740993.123456789", entry.Value.String())
 		require.Len(t, fixture.source.MeterQueries(), 2)
 
-		// Then a cache hit reloads the same exact prefix and only queries late usage.
+		// Then the next read loads that exact value and adds the late-event query result.
 		rows, err = fixture.service.QueryMeter(t.Context(), fixture.input)
 		require.NoError(t, err)
 		require.Len(t, rows, 1)
@@ -304,7 +304,7 @@ func TestUsageCache(t *testing.T) {
 	})
 
 	t.Run("live tails preserve decimal query values", func(t *testing.T) {
-		// Given a cached prefix and live decimal values beyond float64 precision.
+		// Given a cached total and query results that float64 cannot represent exactly.
 		fixture := newCacheFixture(t, client)
 		clock.FreezeTime(fixture.now)
 		defer clock.UnFreeze()
@@ -327,11 +327,11 @@ func TestUsageCache(t *testing.T) {
 			WindowEnd:    *fixture.input.Params.To,
 		})
 
-		// When querying both tails, their legacy float values must not be used.
+		// When querying late events and events after the cached end, use their decimal values.
 		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
 		require.NoError(t, err)
 
-		// Then the result retains the exact sum through decimal query and addition.
+		// Then adding the cached and queried values preserves the exact total.
 		require.Len(t, rows, 1)
 		require.Equal(t, "9007199254741003.12345679", rows[0].ValueDecimal.String())
 		require.Equal(t, rows[0].ValueDecimal.InexactFloat64(), rows[0].Value)
@@ -355,7 +355,7 @@ func TestUsageCache(t *testing.T) {
 		fixture.source.AddSimpleEvent("usage", 30, boundary, streamingtestutils.WithStoredAt(*fixture.input.Params.From))
 		fixture.source.AddSimpleEvent("usage", 40, *fixture.input.Params.To, streamingtestutils.WithStoredAt(*fixture.input.Params.From))
 
-		// When the first read creates the prefix, its requested end is exclusive.
+		// When the first read caches usage, exclude events exactly at the requested end.
 		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
 		require.NoError(t, err)
 		require.Equal(t, 60.0, rows[0].Value)
@@ -398,7 +398,7 @@ func TestUsageCache(t *testing.T) {
 			{name: "extension query fails", failExtension: true, wantError: "query extended meter usage"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				// Given a cached prefix plus usage in both live query regions.
+				// Given cached usage, late events, and events after the cached end.
 				fixture := newCacheFixture(t, client)
 				clock.FreezeTime(fixture.now)
 				defer clock.UnFreeze()
@@ -447,7 +447,7 @@ func TestUsageCache(t *testing.T) {
 					},
 				}
 
-				// When querying the cached result with a bounded wait for both tails.
+				// When a read starts both usage queries with a timeout.
 				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 				defer cancel()
 				rows, err := fixture.service.QueryMeter(ctx, fixture.input)
@@ -470,7 +470,7 @@ func TestUsageCache(t *testing.T) {
 	})
 
 	t.Run("expiry rebuild repairs delayed visibility", func(t *testing.T) {
-		// Given a cached prefix, a batch with an older stored-at becomes visible.
+		// Given an entry that missed a batch with stored_at before its cutoff.
 		fixture := newCacheFixture(t, client)
 		clock.FreezeTime(fixture.now)
 		defer clock.UnFreeze()
@@ -480,12 +480,12 @@ func TestUsageCache(t *testing.T) {
 		require.NoError(t, err)
 		fixture.source.AddSimpleEvent("usage", 7, fixture.input.Params.From.Add(time.Minute))
 
-		// When only the live tails are queried, the delayed prefix row is absent.
+		// When the batch becomes visible, reads still miss it because its stored_at is before the cutoff.
 		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
 		require.NoError(t, err)
 		require.Equal(t, 10.0, rows[0].Value)
 
-		// Then the triggering read uses the old prefix while the background rebuild repairs it.
+		// Then the read uses the old total, while the background rebuild includes the missing batch.
 		clock.FreezeTime(fixture.now.Add(2 * time.Hour))
 		defer clock.UnFreeze()
 		rows, err = fixture.service.QueryMeter(t.Context(), fixture.input)
@@ -503,7 +503,7 @@ func TestUsageCache(t *testing.T) {
 	})
 
 	t.Run("future stored-at cutoff passes through without replacing the entry", func(t *testing.T) {
-		// Given a prefix written by a caller whose clock is ahead of this reader.
+		// Given an entry with a future cutoff written by a caller whose clock is ahead.
 		fixture := newCacheFixture(t, client)
 		clock.FreezeTime(fixture.now)
 		defer clock.UnFreeze()
@@ -530,7 +530,7 @@ func TestUsageCache(t *testing.T) {
 		require.Equal(t, 5.0, rows[0].Value)
 		require.Equal(t, []streaming.QueryParams{fixture.input.Params}, fixture.source.MeterQueries())
 
-		// Then the other writer's prefix remains untouched.
+		// Then the other writer's entry remains unchanged.
 		after, err := fixture.adapter.Get(t.Context(), key)
 		require.NoError(t, err)
 		require.Equal(t, before, after)
@@ -661,7 +661,7 @@ func TestUsageCache(t *testing.T) {
 	})
 
 	t.Run("old prefix remains usable when background refresh fails", func(t *testing.T) {
-		// Given an old prefix and a delayed write that violates the visibility assumption.
+		// Given an old entry that missed a write with stored_at before its cutoff.
 		fixture := newCacheFixture(t, client)
 		clock.FreezeTime(fixture.now)
 		defer clock.UnFreeze()
@@ -673,7 +673,7 @@ func TestUsageCache(t *testing.T) {
 		clock.FreezeTime(fixture.now.Add(2 * time.Hour))
 		defer clock.UnFreeze()
 
-		// When rebuilding fails, the caller still uses the old prefix and live tails.
+		// When refreshing fails, the read still combines the old cached total with newly queried usage.
 		failed := make(chan struct{}, 1)
 		fixture.service.querier = &interceptQuerier{
 			MeterQuerier: fixture.source,
@@ -737,11 +737,11 @@ func TestUsageCache(t *testing.T) {
 			},
 		}
 
-		// When the losing refresh reloads that prefix, it cannot use its value.
+		// When the refresh reloads the other writer's entry, it must reject the future cutoff.
 		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
 		require.NoError(t, err)
 
-		// Then the full source query supplies usage and records the cutoff bypass.
+		// Then usage is queried directly and the future-cutoff metric is incremented.
 		require.Equal(t, 10.0, rows[0].Value)
 		queries := fixture.source.MeterQueries()
 		require.Len(t, queries, 2)
@@ -872,7 +872,7 @@ func TestUsageCache(t *testing.T) {
 			},
 		}
 
-		// When the first rebuild blocks, the request completes using the old prefix.
+		// When the first refresh blocks, the balance read still completes using the old cache entry.
 		requestCtx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 		err = transaction.RunWithNoValue(requestCtx, fixture.adapter, func(ctx context.Context) error {
@@ -989,7 +989,7 @@ func TestUsageCache(t *testing.T) {
 	})
 
 	t.Run("background timeout releases the key and shutdown cancels the next rebuild", func(t *testing.T) {
-		// Given an old prefix and a streaming query that waits for cancellation.
+		// Given an old cache entry and a usage query that waits until it is canceled.
 		fixture := newCacheFixture(t, client)
 		clock.FreezeTime(fixture.now)
 		defer clock.UnFreeze()
@@ -1119,7 +1119,7 @@ func newCacheFixture(t *testing.T, client *entdb.Client) cacheFixture {
 }
 
 // Each rebuild attempt must record one count and one duration,
-// including failures and fresh-record skips.
+// including failures and jobs that find an entry already refreshed.
 func collectRefreshCounts(t *testing.T, reader *sdkmetric.ManualReader) map[string]int64 {
 	t.Helper()
 	var collected metricdata.ResourceMetrics

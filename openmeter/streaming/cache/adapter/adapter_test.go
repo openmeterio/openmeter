@@ -45,7 +45,7 @@ func TestAdapter(t *testing.T) {
 		},
 	}
 
-	// Given a missing prefix, concurrent creators must produce one active row.
+	// Given no cache entry, concurrent inserts must create only one active row.
 	entry, err := a.Get(t.Context(), input.Key)
 	require.NoError(t, err)
 	require.Nil(t, entry)
@@ -72,7 +72,7 @@ func TestAdapter(t *testing.T) {
 	require.Equal(t, "9007199254740993.123456789", entry.Value.String())
 	require.Equal(t, int64(1), entry.Version)
 
-	// When two writers replace the same version, only one whole prefix wins.
+	// When two writers replace the same version, only one replacement is saved.
 	input.Entry = *entry
 	input.ExpectedVersion = 1
 	input.Version = 2
@@ -101,7 +101,7 @@ func TestAdapter(t *testing.T) {
 	require.Equal(t, input.Entry, *updated)
 	require.Equal(t, "-9007199254740993.000000001", updated.Value.String())
 
-	// Then another namespace cannot read or overwrite that prefix.
+	// Then another namespace cannot read or overwrite that entry.
 	otherKey := input.Key
 	otherKey.Namespace = "other"
 	missing, err := a.Get(t.Context(), otherKey)
@@ -209,7 +209,7 @@ func TestAdapterTransactions(t *testing.T) {
 				return tc.transactionErr
 			})
 
-			// Then only a committed transaction makes either write durable.
+			// Then committing keeps both writes; rolling back removes them.
 			if tc.transactionErr != nil {
 				require.ErrorIs(t, err, tc.transactionErr)
 			} else {

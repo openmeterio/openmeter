@@ -13,9 +13,9 @@ import (
 	"github.com/openmeterio/openmeter/pkg/filter"
 )
 
-// queryKey excludes the moving To boundary and presentation-only meter fields.
-// Attribution is resolved before hashing so changes to a customer's subjects
-// cannot reuse usage calculated for its previous attribution.
+// queryKey leaves To out so later reads can reuse the same cached usage.
+// It includes the customer's current subjects so changing them selects a new
+// entry. Meter display fields, such as its name, do not affect usage.
 func queryKey(input cache.QueryMeterInput) cache.Key {
 	var encoded keyEncoder
 	// Bump the encoding version when changing the field order or representation.

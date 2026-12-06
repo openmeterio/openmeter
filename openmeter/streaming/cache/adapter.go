@@ -19,17 +19,18 @@ type Adapter interface {
 
 	// Get returns nil for a missing or soft-deleted entry.
 	Get(context.Context, Key) (*Entry, error)
-	// Replace atomically replaces the whole prefix. False means another writer
-	// won; the caller must reload or query the source. Version zero creates a row.
+	// Replace saves the cached total and its bounds together. False means another
+	// writer changed the entry; reload it or query usage directly.
+	// ExpectedVersion zero creates a row.
 	Replace(context.Context, ReplaceInput) (bool, error)
 }
 
 type Key struct {
 	Namespace string
-	// Identifier is the caller-defined entity scope within the namespace, e.g.
-	// entitlements/<entitlement-id>. It keeps separate entitlements from sharing
-	// entries even when their queries match. QueryHash isolates resolved customer
-	// attribution, meter definitions and filters; From isolates phase starts.
+	// Identifier identifies whose usage is cached, e.g. entitlements/<entitlement-id>.
+	// Different entitlements have separate entries even when their queries match.
+	// QueryHash changes with the customer's subjects, meter definition or filters;
+	// From gives each phase start its own entry.
 	Identifier string
 	QueryHash  string
 	From       time.Time
@@ -61,10 +62,10 @@ func (k Key) Validate() error {
 type Entry struct {
 	Key
 	ID string
-	// CachedEventTimeTo is the exclusive event-time end of the cached prefix.
+	// CachedEventTimeTo excludes events at or after this time from the cached total.
 	CachedEventTimeTo time.Time
-	// StoredAtCutoff is the exclusive stored-at boundary of the cached prefix.
-	// Its age determines when the cache service rebuilds the prefix.
+	// StoredAtCutoff excludes events with stored_at at or after this time from
+	// the cached total. Its age determines when the entry needs refreshing.
 	StoredAtCutoff time.Time
 	Value          alpacadecimal.Decimal
 	Version        int64

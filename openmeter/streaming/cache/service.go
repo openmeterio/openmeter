@@ -14,7 +14,7 @@ type Service interface {
 	QueryMeter(context.Context, QueryMeterInput) ([]meter.MeterQueryRow, error)
 }
 
-// MeterQuerier is the streaming operation used by meter usage queries.
+// MeterQuerier queries the source usage data used to build and complete cached totals.
 type MeterQuerier interface {
 	QueryMeter(context.Context, string, meter.Meter, streaming.QueryParams) ([]meter.MeterQueryRow, error)
 }
@@ -23,19 +23,20 @@ type CachePolicy string
 
 const (
 	DisabledCachePolicy CachePolicy = ""
-	// EnabledCachePolicy permits cache reads, creation and refresh. Callers that
-	// persist derived balances rely on writes older than the visibility cutoff
-	// already being visible to the prefix query.
+	// EnabledCachePolicy permits cache reads, creation and refresh. Calculations
+	// that save balances require every event with stored_at before the cutoff
+	// to be visible when the cached total is calculated.
 	EnabledCachePolicy CachePolicy = "enabled"
 	// ReadOnlyCachePolicy reuses compatible entries without creating or refreshing them.
-	// Missing entries query the source; old entries still use their live tails.
+	// Missing entries query usage directly. Old entries are reused with queries
+	// for late events and events after the cached range.
 	ReadOnlyCachePolicy CachePolicy = "read_only"
 )
 
 type QueryMeterInput struct {
 	Namespace string
-	// Identifier supplies Key.Identifier. Keep it stable across queries for the
-	// same entity and attribution phase so advancing To can reuse cached usage.
+	// Identifier supplies Key.Identifier. Use the same identifier for an entitlement
+	// across reads; the cache key already includes its subjects and query start.
 	Identifier string
 	Meter      meter.Meter
 	Params     streaming.QueryParams

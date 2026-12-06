@@ -1,4 +1,4 @@
-// Package testutils provides a real usage cache with an uncached reference check.
+// Package testutils runs the cache against PostgreSQL and compares its results with uncached queries.
 package testutils
 
 import (
@@ -43,8 +43,8 @@ func NewService(t testing.TB, config ServiceConfig) *Service {
 		Logger:             config.Logger,
 		Meter:              noop.NewMeterProvider().Meter("entitlement-cache-test"),
 		RefreshInterval:    24 * time.Hour,
-		VisibilityDelay:    30 * time.Minute,
-		MinimumCachePeriod: 24 * time.Hour,
+		VisibilityDelay:    5 * time.Minute,
+		MinimumCachePeriod: 4 * time.Hour,
 		RefreshTimeout:     time.Minute,
 		RefreshWorkers:     16,
 		RefreshQueueSize:   8192,
@@ -55,7 +55,7 @@ func NewService(t testing.TB, config ServiceConfig) *Service {
 	return &Service{Service: svc, t: t, querier: config.Querier}
 }
 
-// QueryMeter compares scalar usage before conversion into entitlement units.
+// QueryMeter compares cached and uncached usage before entitlement unit conversion.
 // Empty results and a single zero row both represent zero usage.
 func (s *Service) QueryMeter(ctx context.Context, input cache.QueryMeterInput) ([]meter.MeterQueryRow, error) {
 	s.t.Helper()

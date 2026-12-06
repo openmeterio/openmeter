@@ -19,8 +19,8 @@ type refreshJob struct {
 	key   cache.Key
 }
 
-// Snapshot the resolved attribution and mutable query fields: queued work can
-// outlive the request that supplied them, including its database transaction.
+// Copy the customer's subjects and mutable query fields. A queued refresh can
+// run after the request finishes or changes those values.
 func newRefreshJob(input cache.QueryMeterInput, key cache.Key) *refreshJob {
 	input.Params = input.Params.Clone()
 	input.Meter.GroupBy = maps.Clone(input.Meter.GroupBy)
@@ -42,7 +42,7 @@ func newRefreshJob(input cache.QueryMeterInput, key cache.Key) *refreshJob {
 		return refreshCustomer{attribution}
 	})
 
-	// time.Time equality includes its location; normalize keys for queue deduplication.
+	// Use UTC so equivalent start times cannot enqueue duplicate refreshes.
 	key.From = key.From.UTC()
 
 	return &refreshJob{input: input, key: key}
@@ -56,8 +56,8 @@ func (c refreshCustomer) GetUsageAttribution() streaming.CustomerUsageAttributio
 	return c.attribution
 }
 
-// Close stops queue admission, cancels refreshes and waits before database and
-// streaming dependencies are closed. Queued work is best effort, not drained.
+// Close rejects new refreshes, cancels active ones and waits for them to stop
+// before callers close the database and streaming connector. Waiting jobs are discarded.
 func (s *Service) Close() {
 	if s == nil {
 		return
@@ -98,8 +98,8 @@ func (s *Service) enqueueRefresh(ctx context.Context, input cache.QueryMeterInpu
 	case s.queue <- job:
 		s.metrics.RecordRefreshQueue(ctx, "queued")
 	default:
-		// Entitlement reads must not wait for queue capacity. Leave this key
-		// eligible for a later request to retry while serving its existing prefix.
+		// A full queue must not delay entitlement reads. Use the existing cache entry
+		// and let a later request enqueue its refresh.
 		s.pending.Delete(job.key)
 		s.metrics.RecordQueueDepth(ctx, -1)
 		s.metrics.RecordRefreshQueue(ctx, "full")
@@ -118,14 +118,14 @@ func (s *Service) runRefreshWorker() {
 				s.logger.WarnContext(s.ctx, "background usage cache refresh failed", "error", err)
 			}
 
-			// Keep the key reserved through recalculation and cache replacement.
+			// Allow another refresh for this key only after the database write finishes.
 			s.pending.Delete(job.key)
 		}
 	}
 }
 
-// Rebuilds run independently and recheck the record before scanning history.
-// Use the application DB context while respecting cancellation of this caller.
+// rebuild keeps the caller's context so initial builds share its database
+// transaction. Workers pass the service context so queued jobs can outlive requests.
 func (s *Service) rebuild(ctx context.Context, job *refreshJob) (*cache.Entry, error) {
 	s.lifecycleMu.RLock()
 	if s.closed || s.ctx.Err() != nil {
@@ -137,10 +137,10 @@ func (s *Service) rebuild(ctx context.Context, job *refreshJob) (*cache.Entry, e
 	s.builds.Add(1)
 	s.lifecycleMu.RUnlock()
 	defer s.builds.Done()
-	buildCtx, cancel := context.WithTimeout(s.ctx, s.refreshTimeout)
+	buildCtx, cancel := context.WithTimeout(ctx, s.refreshTimeout)
 	defer cancel()
-	stopCancellation := context.AfterFunc(ctx, cancel)
-	defer stopCancellation()
+	stopShutdownCancellation := context.AfterFunc(s.ctx, cancel)
+	defer stopShutdownCancellation()
 	started := time.Now()
 	outcome := "skipped"
 	defer func() { s.metrics.RecordRefresh(buildCtx, outcome, time.Since(started)) }()

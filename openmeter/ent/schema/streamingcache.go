@@ -12,7 +12,7 @@ import (
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
 )
 
-// StreamingCache stores raw SUM/COUNT prefixes, not credit balances.
+// StreamingCache stores SUM/COUNT usage totals for bounded event-time ranges.
 type StreamingCache struct {
 	ent.Schema
 }

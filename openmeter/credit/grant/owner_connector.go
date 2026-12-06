@@ -20,8 +20,9 @@ type Owner struct {
 	DefaultQueryParams streaming.QueryParams
 	ResetBehavior      ResetBehavior
 	StreamingCustomer  streaming.Customer
-	// UsageCacheIdentifier opts an owner into its own meter-cache scope.
-	// Resolved attribution and phase bounds are part of the remaining cache key.
+	// UsageCacheIdentifier identifies whose usage is cached, e.g. entitlements/<id>.
+	// An empty identifier disables caching for this owner. The cache key also
+	// includes the customer's subjects, meter query, and phase start.
 	UsageCacheIdentifier string
 
 	// UnitConfig, when set, is the rate card's UnitConfig snapshotted onto this

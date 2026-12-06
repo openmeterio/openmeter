@@ -95,9 +95,9 @@ func ConfigureEntitlements(v *viper.Viper, flags *pflag.FlagSet) {
 	// Let's set the default grace period to 1 day so late events can arrive up to a day late and be included in balance calculations
 	v.SetDefault("entitlements.gracePeriod", "P1D")
 	v.SetDefault("entitlements.usageCache.enabled", false)
-	v.SetDefault("entitlements.usageCache.minimumCachePeriod", 24*time.Hour)
+	v.SetDefault("entitlements.usageCache.minimumCachePeriod", 4*time.Hour)
 	v.SetDefault("entitlements.usageCache.refreshInterval", 24*time.Hour)
-	v.SetDefault("entitlements.usageCache.visibilityDelay", 30*time.Minute)
+	v.SetDefault("entitlements.usageCache.visibilityDelay", 5*time.Minute)
 	v.SetDefault("entitlements.usageCache.refreshTimeout", time.Minute)
 	v.SetDefault("entitlements.usageCache.refreshWorkers", 16)
 	v.SetDefault("entitlements.usageCache.refreshQueueSize", 8192)

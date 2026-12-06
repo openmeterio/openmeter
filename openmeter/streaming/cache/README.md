@@ -11,7 +11,7 @@ windows, grouping, progress tracking, stored-at filters, missing bounds or
 non-second-aligned bounds are not cached. Unit conversion remains the caller's
 responsibility, after querying raw usage.
 
-`MinimumCachePeriod` requires positive event-time coverage and defaults to `24h`
+`MinimumCachePeriod` requires positive event-time coverage and defaults to `4h`
 for entitlements. Eligibility uses `min(To, now - VisibilityDelay) - From`, with
 the cutoff truncated to seconds. A shorter prefix passes through before cache
 lookup or queue submission; equality qualifies. Future query ends cannot extend
@@ -83,13 +83,13 @@ Background admission deduplicates queued and running keys within a service
 instance so a hot key cannot fill the queue. Every caller queries its own live
 tails.
 
-Jobs copy query inputs and resolved customer attribution. Rebuilds use the
-application context, independent of request database transactions. Initial builds
-also respect their caller's cancellation; queued jobs outlive the originating
-request. The timeout starts when the rebuild executes, excluding queue wait,
-and covers both database operations and the prefix query. Service
-shutdown stops admission, cancels builds, abandons waiting jobs and waits for
-active work before dependencies close.
+Jobs copy query inputs and resolved customer attribution. Initial builds use the
+request context and share its database transaction, avoiding a second connection
+while the caller holds one. Background rebuilds use the application context,
+independent of request transactions and cancellation. The timeout starts when
+the rebuild executes, excluding queue wait, and covers both database operations
+and the usage query. Service shutdown stops admission, cancels builds, abandons
+waiting jobs and waits for active work before dependencies close.
 
 Cache read failures and failed initial builds fall back to the original meter
 query. Errors querying live tails are returned to the caller.

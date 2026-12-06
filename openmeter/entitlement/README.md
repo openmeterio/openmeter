@@ -69,9 +69,9 @@ snapshot semantics.
 
 `entitlements.usageCache.enabled` opts metered balance reads into the
 [streaming cache](../streaming/cache/README.md). It defaults to `false`;
-`minimumCachePeriod` defaults to `24h`: shorter cached event-time prefixes pass
+`minimumCachePeriod` defaults to `4h`: shorter cached event-time prefixes pass
 through, excluding the visibility delay from that duration.
-`refreshInterval` defaults to `24h` and `visibilityDelay` to `30m`. Both durations
+`refreshInterval` defaults to `24h` and `visibilityDelay` to `5m`. Both durations
 must be positive, with visibility delay shorter than the refresh interval.
 Freshness is measured from the stored-at cutoff, so the visibility delay
 consumes part of the refresh interval. Missing entries build synchronously;

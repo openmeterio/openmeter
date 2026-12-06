@@ -1,4 +1,4 @@
-// Package metrics owns streaming cache instruments and their bounded labels.
+// Package metrics records cache bypass reasons, refresh queue activity, and rebuild results.
 package metrics
 
 import (

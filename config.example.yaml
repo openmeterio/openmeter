@@ -97,9 +97,9 @@ server:
 #   gracePeriod: P1D
 #   usageCache:
 #     enabled: false
-#     minimumCachePeriod: 24h # 1 day of cached event-time coverage
+#     minimumCachePeriod: 4h # 4 hours of cached event-time coverage
 #     refreshInterval: 24h
-#     visibilityDelay: 30m
+#     visibilityDelay: 5m
 #     refreshTimeout: 60s
 #     refreshWorkers: 16
 #     refreshQueueSize: 8192

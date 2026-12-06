@@ -306,14 +306,14 @@ func TestGetEntitlementBalanceConsistency(t *testing.T) {
 		// Let's validate that balance usage and overage adds up to the grant amount
 		assert.Equal(t, g1.Amount, entBalance.UsageInPeriod+entBalance.Balance-entBalance.Overage)
 
-		// The long period must build a real cache entry, not only exercise passthrough.
+		// This balance check must create a cache entry in PostgreSQL.
 		entries, err := deps.dbClient.StreamingCache.Query().All(ctx)
 		require.NoError(t, err)
 		require.NotEmpty(t, entries)
 		beforeWarmRead := len(deps.streamingConnector.MeterQueries())
 
-		// A second balance check reuses the entries while newly arriving events
-		// remain in the live tail. The fixture compares each total to the source.
+		// A second balance check reuses the entries and queries newly arriving events.
+		// The fixture compares each result with an uncached query.
 		warmBalance, err := connector.GetEntitlementBalance(ctx, models.NamespacedID{Namespace: namespace, ID: entitlement.ID}, queryTime)
 		require.NoError(t, err)
 		require.Equal(t, g1.Amount, warmBalance.UsageInPeriod+warmBalance.Balance-warmBalance.Overage)
