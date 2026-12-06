@@ -34,6 +34,19 @@ func (m *connector) listActiveGrantsBetween(ctx context.Context, owner models.Na
 // GetLastValidSnapshotAt fetches the last valid snapshot for an owner.
 // If no usable snapshot exists returns a default snapshot for measurement start to recalculate the entire history.
 func (m *connector) GetLastValidSnapshotAt(ctx context.Context, owner models.NamespacedID, at time.Time) (balance.Snapshot, error) {
+	return m.getLastValidSnapshotAt(ctx, snapshotLookupParams{ownerID: owner, at: at})
+}
+
+type snapshotLookupParams struct {
+	ownerID models.NamespacedID
+	at      time.Time
+	// Balance and reset calculations supply their resolved owner. Standalone
+	// snapshot lookups resolve it only when a saved snapshot needs validation.
+	owner *grant.Owner
+}
+
+func (m *connector) getLastValidSnapshotAt(ctx context.Context, params snapshotLookupParams) (balance.Snapshot, error) {
+	owner, at := params.ownerID, params.at
 	ctx, span := m.Tracer.Start(ctx, "credit.GetLastValidSnapshotAt", cTrace.WithOwner(owner), trace.WithAttributes(attribute.String("at", at.String())))
 	defer span.End()
 
@@ -55,12 +68,17 @@ func (m *connector) GetLastValidSnapshotAt(ctx context.Context, owner models.Nam
 	// state with converted incremental usage. Recompute from the start of measurement in
 	// the current regime instead. This is the enforced invariant behind Option A's
 	// "an entitlement converts for its whole life or never" (it also covers a flag flip).
-	regime, err := m.OwnerConnector.DescribeOwner(ctx, owner)
-	if err != nil {
-		return bal, fmt.Errorf("failed to describe owner %s: %w", owner.ID, err)
+	resolvedOwner := params.owner
+	if resolvedOwner == nil {
+		describedOwner, err := m.OwnerConnector.DescribeOwner(ctx, owner)
+		if err != nil {
+			return bal, fmt.Errorf("failed to describe owner %s: %w", owner.ID, err)
+		}
+
+		resolvedOwner = &describedOwner
 	}
 
-	if !bal.UnitConfig.Equal(regime.UnitConfig) {
+	if !bal.UnitConfig.Equal(resolvedOwner.UnitConfig) {
 		m.Logger.WarnContext(ctx, "balance snapshot unit_config regime does not match owner; recomputing from start of measurement",
 			"owner", owner.ID, "at", at)
 
@@ -221,13 +239,6 @@ func (m *connector) snapshotEngineResult(ctx context.Context, snapParams snapsho
 	ctx, span := m.Tracer.Start(ctx, "credit.snapshotEngineResult", cTrace.WithOwner(snapParams.owner))
 	defer span.End()
 
-	if err := transaction.RunWithNoValue(ctx, m.GrantRepo, func(ctx context.Context) error {
-		return m.OwnerConnector.LockOwnerForTx(ctx, snapParams.owner, false)
-	}); err != nil {
-		// If we failed to acquire the lock we simply don't save the snapshot
-		return nil
-	}
-
 	// Skip snapshotting for LATEST type entitlements as the values fluctuate and snapshots can't be used
 	if snapParams.meter.Aggregation == meter.MeterAggregationLatest {
 		m.Logger.Debug("skipping snapshot for LATEST aggregation type entitlement", "owner", snapParams.owner, "meter", snapParams.meter.Key)
@@ -243,6 +254,15 @@ func (m *connector) snapshotEngineResult(ctx context.Context, snapParams snapsho
 
 		// We can save a segment if its not after the current period start (this way backfilling, granting, resetting, etc... will work for the current UsagePeriod)
 		if !seg.From.After(snapParams.notAfter) {
+			// Acquire the owner lock only when there is a new eligible checkpoint;
+			// balance reads without one need no snapshot transaction or locking read.
+			if err := transaction.RunWithNoValue(ctx, m.GrantRepo, func(ctx context.Context) error {
+				return m.OwnerConnector.LockOwnerForTx(ctx, snapParams.owner, false)
+			}); err != nil {
+				// If we failed to acquire the lock we simply don't save the snapshot.
+				return nil
+			}
+
 			snap, err := runRes.History.GetSnapshotAtStartOfSegment(i)
 			if err != nil {
 				return fmt.Errorf("failed to get snapshot at start of segment: %w", err)

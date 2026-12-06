@@ -82,15 +82,18 @@ a subsequent request can retry. Rebuilds replace the whole prefix, never add a
 delta to the old value. This repairs delayed visibility when refresh succeeds;
 it does not guarantee that each read equals an uncached query.
 
-Missing entries are built synchronously. Concurrent misses build independently;
-each build re-reads the database record and skips the scan if another writer has
-already refreshed it. Version checks protect replacement when scans overlap.
+Missing entries are built synchronously using the lookup that just missed,
+avoiding a second database read before scanning. Concurrent misses build
+independently, so a caller can scan unnecessarily if another writer inserts
+after its lookup. Conditional writes protect replacement; a losing writer
+reloads the winning entry. Background rebuilds still re-read the database and
+skip the scan if another writer refreshed the entry while the job was queued.
 
 Failed initial builds back off per key and service instance: 1, 2, 4, 8, 16,
 then at most 30 minutes between retries. During backoff, missing entries query
 the source directly. Failure history stays in memory and remembers at most 8192
 keys, evicting the least recently used when full. A successful build or compatible cache hit clears
-that history; a failed rebuild lookup preserves it without advancing the delay.
+that history; a failed initial lookup preserves it without advancing the delay.
 Persisted entries are checked first, so another writer's successful
 build is usable immediately. Request cancellation and shutdown do not advance
 backoff. Concurrent builds already running are not canceled or deduplicated;
@@ -134,9 +137,15 @@ to the source. The service does not open a transaction around meter
 queries. Adapter operations use `entutils.TransactingRepo` to join a caller's
 transaction when one is present; otherwise they use the base client. Competing
 inserts use `ON CONFLICT DO NOTHING` so losing a refresh does not abort the
-caller's transaction. The service wraps each cache database operation in
-`transaction.Run`, so a database error rolls back its savepoint before a
-fallback query runs. ClickHouse queries remain outside those scopes.
+caller's transaction. Cache operations execute directly without adding
+`BEGIN`/`COMMIT` or savepoints, avoiding those database round trips.
+
+A cache SQL error inside a caller transaction leaves that transaction aborted.
+`QueryMeter` may still return usage through its source fallback, but that does
+not repair the transaction: subsequent SQL and commit fail, and the caller
+must roll back and retry the operation. This is an accepted tradeoff for
+avoiding savepoint overhead. Without a caller transaction, a failed cache
+statement does not prevent subsequent database operations.
 
 Rows support soft deletion and have a unique active key. Cached prefixes and
 addition use `alpacadecimal.Decimal`, with PostgreSQL `numeric` storage.

@@ -12,6 +12,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/engine"
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
+	"github.com/openmeterio/openmeter/openmeter/meter"
 	"github.com/openmeterio/openmeter/openmeter/streaming/cache"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/framework/transaction"
@@ -51,7 +52,8 @@ func WithoutBalanceSnapshotWrites(ctx context.Context) context.Context {
 }
 
 // GetBalanceSinceSnapshot returns the result of the engine.Run since a given snapshot.
-func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.NamespacedID, snap balance.Snapshot, at time.Time) (engine.RunResult, error) {
+func (m *connector) getBalanceSinceSnapshot(ctx context.Context, owner grant.Owner, snap balance.Snapshot, at time.Time) (engine.RunResult, error) {
+	ownerID := owner.NamespacedID
 	ctx, span := m.Tracer.Start(ctx, "credit.GetBalanceSinceSnapshot", cTrace.WithOwner(ownerID), trace.WithAttributes(attribute.String("at", at.String())))
 	defer span.End()
 
@@ -67,11 +69,6 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.
 	resetTimesInclusive, err := m.OwnerConnector.GetResetTimelineInclusive(ctx, ownerID, period)
 	if err != nil {
 		return def, fmt.Errorf("failed to get reset times between %s and %s for owner %s: %w", period.From, period.To, ownerID.ID, err)
-	}
-
-	owner, err := m.OwnerConnector.DescribeOwner(ctx, ownerID)
-	if err != nil {
-		return def, fmt.Errorf("failed to describe owner %s: %w", ownerID.ID, err)
 	}
 
 	// get all relevant grants
@@ -116,6 +113,18 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.
 		return result, nil
 	}
 
+	// LATEST usage cannot resume from a cumulative checkpoint. Avoid the
+	// snapshot-only period lookup as well as persistence work for these meters.
+	if owner.Meter.Aggregation == meter.MeterAggregationLatest {
+		return result, nil
+	}
+
+	// Segment zero starts at the existing checkpoint. Without another segment
+	// there is no new breakpoint to persist, regardless of the snapshot cutoff.
+	if len(result.History.Segments()) < 2 {
+		return result, nil
+	}
+
 	periodStart, err := m.OwnerConnector.GetUsagePeriodStartAt(ctx, ownerID, at)
 	if err != nil {
 		return def, fmt.Errorf("failed to get usage period start at %s for owner %s: %w", at, ownerID.ID, err)
@@ -144,6 +153,17 @@ func (m *connector) GetBalanceAt(ctx context.Context, ownerID models.NamespacedI
 
 	m.Logger.Debug("getting balance of owner", "owner", ownerID.ID, "at", at)
 
+	owner, err := m.OwnerConnector.DescribeOwner(ctx, ownerID)
+	if err != nil {
+		return engine.RunResult{}, fmt.Errorf("failed to describe owner %s: %w", ownerID.ID, err)
+	}
+
+	return m.getBalanceAtForOwner(ctx, owner, at)
+}
+
+// getBalanceAtForOwner uses the same conversion configuration and attribution
+// for snapshot validation and every usage query in this calculation.
+func (m *connector) getBalanceAtForOwner(ctx context.Context, owner grant.Owner, at time.Time) (engine.RunResult, error) {
 	var def engine.RunResult
 
 	// FIXME: remove truncation
@@ -153,12 +173,16 @@ func (m *connector) GetBalanceAt(ctx context.Context, ownerID models.NamespacedI
 	}
 
 	// get last valid grantbalances
-	snap, err := m.GetLastValidSnapshotAt(ctx, ownerID, at)
+	snap, err := m.getLastValidSnapshotAt(ctx, snapshotLookupParams{
+		ownerID: owner.NamespacedID,
+		at:      at,
+		owner:   &owner,
+	})
 	if err != nil {
 		return def, err
 	}
 
-	return m.getBalanceSinceSnapshot(ctx, ownerID, snap, at)
+	return m.getBalanceSinceSnapshot(ctx, owner, snap, at)
 }
 
 func (m *connector) GetBalanceForPeriod(ctx context.Context, ownerID models.NamespacedID, period timeutil.ClosedPeriod) (engine.RunResult, error) {
@@ -187,7 +211,7 @@ func (m *connector) GetBalanceForPeriod(ctx context.Context, ownerID models.Name
 	}
 
 	// For the history result to start from the correct period start we need to start from a synthetic snapshot by calculating the balance at the period start
-	res, err := m.GetBalanceAt(ctx, ownerID, period.From)
+	res, err := m.getBalanceAtForOwner(ctx, owner, period.From)
 	if err != nil {
 		return def, err
 	}
@@ -270,7 +294,11 @@ func (m *connector) ResetUsageForOwner(ctx context.Context, ownerID models.Names
 		return nil, models.NewGenericValidationError(fmt.Errorf("reset at %s is before last reset at %s", at, lastReset))
 	}
 
-	bal, err := m.GetLastValidSnapshotAt(ctx, ownerID, at)
+	bal, err := m.getLastValidSnapshotAt(ctx, snapshotLookupParams{
+		ownerID: ownerID,
+		at:      at,
+		owner:   &owner,
+	})
 	if err != nil {
 		return nil, err
 	}
