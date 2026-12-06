@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
+	lru "github.com/hashicorp/golang-lru/v2"
 	"go.opentelemetry.io/otel/metric"
 	"golang.org/x/sync/errgroup"
 
@@ -21,6 +22,12 @@ import (
 	"github.com/openmeterio/openmeter/pkg/filter"
 	"github.com/openmeterio/openmeter/pkg/framework/transaction"
 	"github.com/openmeterio/openmeter/pkg/models"
+)
+
+const (
+	initialBuildRetryDelay    = time.Minute
+	initialBuildMaxRetryDelay = 30 * time.Minute
+	initialBuildFailureLimit  = 8192
 )
 
 type Config struct {
@@ -99,19 +106,25 @@ func New(ctx context.Context, config Config) (*Service, error) {
 		return nil, fmt.Errorf("initialize cache metrics: %w", err)
 	}
 
+	failedInitialBuilds, err := lru.New[cache.Key, initialBuildFailure](initialBuildFailureLimit)
+	if err != nil {
+		return nil, fmt.Errorf("initialize failed cache builds: %w", err)
+	}
+
 	workerCtx, cancel := context.WithCancel(ctx)
 	s := &Service{
-		adapter:            config.Adapter,
-		querier:            config.Querier,
-		logger:             config.Logger,
-		metrics:            metrics,
-		refreshInterval:    config.RefreshInterval,
-		visibilityDelay:    config.VisibilityDelay,
-		minimumCachePeriod: config.MinimumCachePeriod,
-		refreshTimeout:     config.RefreshTimeout,
-		ctx:                workerCtx,
-		cancel:             cancel,
-		queue:              make(chan *refreshJob, config.RefreshQueueSize),
+		adapter:             config.Adapter,
+		querier:             config.Querier,
+		logger:              config.Logger,
+		metrics:             metrics,
+		failedInitialBuilds: failedInitialBuilds,
+		refreshInterval:     config.RefreshInterval,
+		visibilityDelay:     config.VisibilityDelay,
+		minimumCachePeriod:  config.MinimumCachePeriod,
+		refreshTimeout:      config.RefreshTimeout,
+		ctx:                 workerCtx,
+		cancel:              cancel,
+		queue:               make(chan *refreshJob, config.RefreshQueueSize),
 	}
 	for range config.RefreshWorkers {
 		s.workers.Go(s.runRefreshWorker)
@@ -121,17 +134,21 @@ func New(ctx context.Context, config Config) (*Service, error) {
 }
 
 type Service struct {
-	adapter            cache.Adapter
-	querier            cache.MeterQuerier
-	logger             *slog.Logger
-	metrics            *cachemetrics.Metrics
-	refreshInterval    time.Duration
-	visibilityDelay    time.Duration
-	minimumCachePeriod time.Duration
-	refreshTimeout     time.Duration
-	ctx                context.Context
-	cancel             context.CancelFunc
-	queue              chan *refreshJob
+	adapter cache.Adapter
+	querier cache.MeterQuerier
+	logger  *slog.Logger
+	metrics *cachemetrics.Metrics
+	// Failed cold builds pause retries per key without retaining unbounded history.
+	failedInitialBuilds *lru.Cache[cache.Key, initialBuildFailure]
+	// Serialize failure increments across independent concurrent cold builds.
+	initialBuildFailureMu sync.Mutex
+	refreshInterval       time.Duration
+	visibilityDelay       time.Duration
+	minimumCachePeriod    time.Duration
+	refreshTimeout        time.Duration
+	ctx                   context.Context
+	cancel                context.CancelFunc
+	queue                 chan *refreshJob
 	// lifecycleMu prevents queue admission and WaitGroup.Add from racing with Close.
 	lifecycleMu sync.RWMutex
 	pending     sync.Map // cache.Key -> struct{}, queued and running rebuilds
@@ -153,23 +170,51 @@ func (s *Service) QueryMeter(ctx context.Context, input cache.QueryMeterInput) (
 
 	key := queryKey(input)
 
-	entry, available := s.getAvailableCache(ctx, input, key)
-	if !available {
+	lookup := s.getAvailableCache(ctx, input, key)
+	if !lookup.Available {
+		if lookup.UncacheableReason != "" {
+			s.metrics.RecordUncacheable(ctx, lookup.UncacheableReason)
+		}
+
 		return s.querier.QueryMeter(ctx, input.Namespace, input.Meter, input.Params)
 	}
 
+	entry := lookup.Entry
+	if entry != nil {
+		// Another writer may have recovered while this instance was backing off.
+		s.initialBuildFailureMu.Lock()
+		s.failedInitialBuilds.Remove(key)
+		s.initialBuildFailureMu.Unlock()
+	}
+
 	if entry == nil {
-		if input.Policy == cache.ReadOnlyCachePolicy {
+		if input.Policy == cache.CachePolicyReadOnly {
+			return s.querier.QueryMeter(ctx, input.Namespace, input.Meter, input.Params)
+		}
+
+		// A failed prefix scan should not add another timeout to every balance read.
+		// Look up the persisted entry first so another writer's success is usable immediately.
+		if failure, failed := s.failedInitialBuilds.Get(key); failed && clock.Now().Before(failure.retryAt) {
 			return s.querier.QueryMeter(ctx, input.Namespace, input.Meter, input.Params)
 		}
 
 		var err error
 		entry, err = s.rebuild(ctx, newRefreshJob(input, key))
 		if err != nil {
+			// Request cancellation and shutdown do not indicate that another caller's build will fail.
+			if ctx.Err() == nil && s.ctx.Err() == nil {
+				s.recordInitialBuildFailure(key)
+			}
+
 			s.logger.WarnContext(ctx, "usage cache initial build failed", "error", err)
+
 			return s.querier.QueryMeter(ctx, input.Namespace, input.Meter, input.Params)
 		}
-	} else if !s.isEntryFresh(entry, clock.Now()) && input.Policy == cache.EnabledCachePolicy {
+
+		s.initialBuildFailureMu.Lock()
+		s.failedInitialBuilds.Remove(key)
+		s.initialBuildFailureMu.Unlock()
+	} else if !s.isEntryFresh(entry, clock.Now()) && input.Policy == cache.CachePolicyEnabled {
 		s.enqueueRefresh(ctx, input, key)
 	}
 
@@ -181,31 +226,57 @@ func (s *Service) QueryMeter(ctx context.Context, input cache.QueryMeterInput) (
 	return s.queryWithCache(ctx, input, entry)
 }
 
+type initialBuildFailure struct {
+	retryAt    time.Time
+	retryDelay time.Duration
+}
+
+// recordInitialBuildFailure backs off repeated scans that cannot finish or persist.
+// A successful build or compatible cache hit clears this history.
+func (s *Service) recordInitialBuildFailure(key cache.Key) {
+	s.initialBuildFailureMu.Lock()
+	defer s.initialBuildFailureMu.Unlock()
+	delay := initialBuildRetryDelay
+	if previous, exists := s.failedInitialBuilds.Get(key); exists {
+		delay = min(previous.retryDelay*2, initialBuildMaxRetryDelay)
+	}
+
+	s.failedInitialBuilds.Add(key, initialBuildFailure{
+		retryAt:    clock.Now().Add(delay),
+		retryDelay: delay,
+	})
+}
+
 // getAvailableCache allows a read to reuse an entry or create one if missing.
 // A lookup error or an entry that cannot answer this query requires an uncached read.
-func (s *Service) getAvailableCache(ctx context.Context, input cache.QueryMeterInput, key cache.Key) (*cache.Entry, bool) {
+// It returns bypass reasons without recording metrics because background rebuilds also call it.
+func (s *Service) getAvailableCache(ctx context.Context, input cache.QueryMeterInput, key cache.Key) cacheLookup {
 	entry, err := transaction.Run(ctx, s.adapter, func(ctx context.Context) (*cache.Entry, error) {
 		return s.adapter.Get(ctx, key)
 	})
 	if err != nil {
 		s.logger.WarnContext(ctx, "usage cache read failed", "error", err)
-		return nil, false
+		return cacheLookup{}
 	}
 
 	if entry != nil && input.Params.To.Before(entry.CachedEventTimeTo) {
 		// The stored total includes usage past the requested end; it cannot be split.
-		s.metrics.RecordUncacheable(ctx, cachemetrics.UncacheableReasonHistoricalRange)
-		return nil, false
+		return cacheLookup{Entry: entry, UncacheableReason: cachemetrics.UncacheableReasonHistoricalRange}
 	}
 
 	if entry != nil && entry.StoredAtCutoff.After(clock.Now()) {
 		// Another writer's clock may be ahead of ours. Query usage directly
 		// without replacing its entry.
-		s.metrics.RecordUncacheable(ctx, cachemetrics.UncacheableReasonFutureStoredAtCutoff)
-		return nil, false
+		return cacheLookup{Entry: entry, UncacheableReason: cachemetrics.UncacheableReasonFutureStoredAtCutoff}
 	}
 
-	return entry, true
+	return cacheLookup{Entry: entry, Available: true}
+}
+
+type cacheLookup struct {
+	Entry             *cache.Entry
+	Available         bool
+	UncacheableReason cachemetrics.UncacheableReason
 }
 
 // queryWithCache adds late events and usage after the cached range to the stored
@@ -394,7 +465,7 @@ func (s *Service) calculateCacheCoverage(queryTo, now time.Time) cacheCoverage {
 // uncached events while preserving the original result and progress reporting.
 // Only the first reason a query cannot use the cache is recorded.
 func (s *Service) cacheable(ctx context.Context, input cache.QueryMeterInput) bool {
-	if input.Policy == cache.DisabledCachePolicy {
+	if input.Policy == cache.CachePolicyDisabled {
 		// Caching is opt-in. If a write has stored_at before the cutoff but becomes
 		// visible after the cache is built, reads can miss it until the next rebuild.
 		s.metrics.RecordUncacheable(ctx, cachemetrics.UncacheableReasonPolicyDisabled)

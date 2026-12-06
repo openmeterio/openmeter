@@ -80,8 +80,10 @@ are `refreshWorkers: 16`, `refreshQueueSize: 8192` and `refreshTimeout: 60s`, al
 positive. Queue capacity and worker count apply per process. The queue suppresses
 duplicate keys, and workers re-read each record before deciding whether to rebuild.
 
-Supported SUM/COUNT usage is cached across all credit phases, including
-checkpoint, history and reset calculations. Shadow reads reuse compatible cache
+Supported SUM/COUNT usage is cached across all phases of balance and history
+reads, including checkpoint calculations. Resets bypass the usage cache entirely
+and query source usage after the existing credit snapshot. Grant creation and
+voiding invalidate snapshots without querying usage. Shadow reads reuse compatible cache
 entries, including old ones, but never create, refresh or enqueue them; missing
 entries query the source. Entries use `entitlements/<id>` as the entity
 scope; resolved customer attribution is part of the query fingerprint, and the

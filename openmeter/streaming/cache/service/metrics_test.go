@@ -25,7 +25,7 @@ func TestCacheableUncacheableMetrics(t *testing.T) {
 	}{
 		{
 			name:   "disabled policy",
-			setup:  func(i *cache.QueryMeterInput) { i.Policy = cache.DisabledCachePolicy },
+			setup:  func(i *cache.QueryMeterInput) { i.Policy = cache.CachePolicyDisabled },
 			reason: cachemetrics.UncacheableReasonPolicyDisabled,
 		},
 		{
@@ -88,7 +88,7 @@ func TestCacheableUncacheableMetrics(t *testing.T) {
 		{
 			name: "only first uncacheable reason is counted",
 			setup: func(i *cache.QueryMeterInput) {
-				i.Policy = cache.DisabledCachePolicy
+				i.Policy = cache.CachePolicyDisabled
 				i.Meter.Aggregation = meter.MeterAggregationAvg
 				i.Params.GroupBy = []string{"region"}
 			},
@@ -121,7 +121,7 @@ func TestCacheableUncacheableMetrics(t *testing.T) {
 			input := cache.QueryMeterInput{
 				Namespace:  "test",
 				Identifier: "entitlements/test",
-				Policy:     cache.EnabledCachePolicy,
+				Policy:     cache.CachePolicyEnabled,
 				Meter:      meter.Meter{Aggregation: meter.MeterAggregationSum},
 				Params: streaming.QueryParams{
 					From: &from,

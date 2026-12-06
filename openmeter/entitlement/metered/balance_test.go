@@ -2,7 +2,6 @@ package meteredentitlement_test
 
 import (
 	"context"
-	"slices"
 	"testing"
 	"time"
 
@@ -22,9 +21,11 @@ import (
 	enttx "github.com/openmeterio/openmeter/openmeter/ent/tx"
 	"github.com/openmeterio/openmeter/openmeter/entitlement"
 	meteredentitlement "github.com/openmeterio/openmeter/openmeter/entitlement/metered"
+	"github.com/openmeterio/openmeter/openmeter/meter"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/feature"
 	"github.com/openmeterio/openmeter/openmeter/streaming"
+	"github.com/openmeterio/openmeter/openmeter/streaming/cache"
 	cacheadapter "github.com/openmeterio/openmeter/openmeter/streaming/cache/adapter"
 	cacheservice "github.com/openmeterio/openmeter/openmeter/streaming/cache/service"
 	streamingtestutils "github.com/openmeterio/openmeter/openmeter/streaming/testutils"
@@ -929,7 +930,7 @@ func TestGetEntitlementBalance(t *testing.T) {
 	}
 }
 
-func TestEntitlementUsageCacheSupportsCheckpointsAndResets(t *testing.T) {
+func TestEntitlementUsageCacheSupportsCheckpointsAndBypassesResets(t *testing.T) {
 	// Given an entitlement with ten days of usage and a cache backed by PostgreSQL.
 	now := clock.Now().UTC().Truncate(time.Minute)
 	clock.FreezeTime(now)
@@ -955,12 +956,13 @@ func TestEntitlementUsageCacheSupportsCheckpointsAndResets(t *testing.T) {
 	})
 	require.NoError(t, err)
 	defer usageCache.Close()
+	trackedCache := &countingUsageCache{Service: usageCache}
 	credits := credit.NewCreditConnector(credit.CreditConnectorConfig{
 		GrantRepo:              deps.grantRepo,
 		BalanceSnapshotService: deps.balanceSnapshotService,
 		OwnerConnector:         deps.ownerConnector,
 		StreamingConnector:     deps.streamingConnector,
-		UsageCache:             usageCache,
+		UsageCache:             trackedCache,
 		Logger:                 logger,
 		Tracer:                 tracer,
 		Publisher:              publisher,
@@ -1004,6 +1006,12 @@ func TestEntitlementUsageCacheSupportsCheckpointsAndResets(t *testing.T) {
 	boundary := now.Add(-7*24*time.Hour + 30*time.Minute)
 	_, err = credits.CreateGrant(t.Context(), ownerID, credit.CreateGrantInput{Amount: 50, EffectiveAt: boundary, ResetMaxRollover: 50})
 	require.NoError(t, err)
+	// Grant creation and voiding invalidate snapshots without querying the usage cache.
+	unusedGrant, err := credits.CreateGrant(t.Context(), ownerID, credit.CreateGrantInput{Amount: 1, EffectiveAt: start})
+	require.NoError(t, err)
+	err = credits.VoidGrant(t.Context(), models.NamespacedID{Namespace: namespace, ID: unusedGrant.ID}, &start)
+	require.NoError(t, err)
+	require.Zero(t, trackedCache.calls)
 	deps.streamingConnector.AddSimpleEvent(meterSlug, 10, start.Add(time.Hour))
 	// Shadow reads before a production read must not create cache entries.
 	shadowContext := credit.WithoutBalanceSnapshotWrites(t.Context())
@@ -1080,21 +1088,26 @@ func TestEntitlementUsageCacheSupportsCheckpointsAndResets(t *testing.T) {
 	require.Equal(t, boundary, snapshot.At.UTC())
 	require.Equal(t, 34.0, snapshot.UsageSnapshot.Usage)
 
-	// A reset reuses the second phase's cached usage and queries its late event
-	// before saving the reset balance.
+	// Given an incorrect cached total, reset must read source usage without invoking the cache.
+	incorrectEntry, err := deps.dbClient.StreamingCache.UpdateOneID(entries[1].ID).
+		SetValue(alpacadecimal.NewFromInt(999)).Save(t.Context())
+	require.NoError(t, err)
+	cacheCallsBeforeReset := trackedCache.calls
 	deps.streamingConnector.AddSimpleEvent(meterSlug, 5, boundary.Add(time.Hour), streamingtestutils.WithStoredAt(checkpointAt))
 	beforeReset := len(deps.streamingConnector.MeterQueries())
 	reset, err := credits.ResetUsageForOwner(t.Context(), ownerID, credit.ResetUsageForOwnerParams{At: checkpointAt})
 	require.NoError(t, err)
 	require.Equal(t, 106.0, reset.Balance())
 	resetQueries := deps.streamingConnector.MeterQueries()[beforeReset:]
-	require.Len(t, resetQueries, 2)
-	require.True(t, slices.ContainsFunc(resetQueries, func(query streaming.QueryParams) bool {
-		return query.FilterStoredAt != nil && query.FilterStoredAt.Gte != nil
-	}))
-	require.False(t, slices.ContainsFunc(resetQueries, func(query streaming.QueryParams) bool {
-		return query.FilterStoredAt != nil && query.FilterStoredAt.Lt != nil
-	}))
+	require.Len(t, resetQueries, 1)
+	require.Nil(t, resetQueries[0].FilterStoredAt)
+	require.Equal(t, boundary, resetQueries[0].From.UTC())
+	require.Equal(t, checkpointAt, resetQueries[0].To.UTC())
+	require.Equal(t, cacheCallsBeforeReset, trackedCache.calls)
+	unchangedEntry, err := deps.dbClient.StreamingCache.Get(t.Context(), incorrectEntry.ID)
+	require.NoError(t, err)
+	require.Equal(t, 999.0, unchangedEntry.Value.InexactFloat64())
+	require.Equal(t, incorrectEntry.Version, unchangedEntry.Version)
 	savedReset, err := credits.GetLastValidSnapshotAt(t.Context(), ownerID, checkpointAt)
 	require.NoError(t, err)
 	require.Equal(t, checkpointAt, savedReset.At.UTC())
@@ -1187,7 +1200,7 @@ func TestEntitlementUsageCacheOverageAcrossPhaseAndReset(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, start, checkpoint.At.UTC(), "the phase boundary must remain inside the snapshot grace period")
 
-	// When resetting, reuse each phase's cache entry to calculate the ending balance.
+	// When resetting, query each phase directly without using its cache entry.
 	// The reset grants 20 credits, reducing the 25 units of overage to 5.
 	queryOffset = len(deps.streamingConnector.MeterQueries())
 	resetBalance, err := connector.ResetEntitlementUsage(ctx, ownerID, meteredentitlement.ResetEntitlementUsageParams{
@@ -1199,9 +1212,16 @@ func TestEntitlementUsageCacheOverageAcrossPhaseAndReset(t *testing.T) {
 	require.Zero(t, resetBalance.UsageInPeriod)
 	require.Equal(t, 5.0, resetBalance.Overage)
 	require.Equal(t, resetAt, resetBalance.StartOfPeriod)
-	requireUsageCacheQueryRanges(t, deps.streamingConnector.MeterQueries()[queryOffset:], usageCacheQueryRanges{
-		tails: []timeutil.ClosedPeriod{{From: start, To: warmAt}, {From: phaseAt, To: beforeReset}},
-	})
+	resetQueries := deps.streamingConnector.MeterQueries()[queryOffset:]
+	require.Len(t, resetQueries, 2)
+	for _, query := range resetQueries {
+		require.Nil(t, query.FilterStoredAt)
+	}
+
+	require.Equal(t, start, resetQueries[0].From.UTC())
+	require.Equal(t, phaseAt, resetQueries[0].To.UTC())
+	require.Equal(t, phaseAt, resetQueries[1].From.UTC())
+	require.Equal(t, resetAt, resetQueries[1].To.UTC())
 	savedReset, err := deps.creditConnector.GetLastValidSnapshotAt(ctx, ownerID, resetAt)
 	require.NoError(t, err)
 	require.Equal(t, resetAt, savedReset.At.UTC())
@@ -1947,4 +1967,15 @@ func TestGetEntitlementHistory(t *testing.T) {
 			tc.run(t, connector, deps)
 		})
 	}
+}
+
+// countingUsageCache detects calls even when the cache would immediately pass through.
+type countingUsageCache struct {
+	cache.Service
+	calls int
+}
+
+func (c *countingUsageCache) QueryMeter(ctx context.Context, input cache.QueryMeterInput) ([]meter.MeterQueryRow, error) {
+	c.calls++
+	return c.Service.QueryMeter(ctx, input)
 }

@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
+	cachedb "github.com/openmeterio/openmeter/openmeter/ent/db/streamingcache"
 	"github.com/openmeterio/openmeter/openmeter/meter"
 	"github.com/openmeterio/openmeter/openmeter/streaming"
 	"github.com/openmeterio/openmeter/openmeter/streaming/cache"
@@ -52,7 +53,7 @@ func TestUsageCache(t *testing.T) {
 			},
 		}
 		fixture.source.AddSimpleEvent("usage", 10, *fixture.input.Params.From)
-		fixture.input.Policy = cache.ReadOnlyCachePolicy
+		fixture.input.Policy = cache.CachePolicyReadOnly
 
 		// When a shadow read misses the cache, it queries usage without creating an entry.
 		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
@@ -65,7 +66,7 @@ func TestUsageCache(t *testing.T) {
 		require.Nil(t, entry)
 
 		// A normal query populates the shared cache before an old write becomes visible.
-		fixture.input.Policy = cache.EnabledCachePolicy
+		fixture.input.Policy = cache.CachePolicyEnabled
 		_, err = fixture.service.QueryMeter(t.Context(), fixture.input)
 		require.NoError(t, err)
 		require.Equal(t, 1, writes)
@@ -76,7 +77,7 @@ func TestUsageCache(t *testing.T) {
 		beforeHit := len(fixture.source.MeterQueries())
 
 		// Then a shadow read reuses the cached total and queries the same missing events as a normal read.
-		fixture.input.Policy = cache.ReadOnlyCachePolicy
+		fixture.input.Policy = cache.CachePolicyReadOnly
 		rows, err = fixture.service.QueryMeter(t.Context(), fixture.input)
 		require.NoError(t, err)
 		require.Equal(t, 10.0, rows[0].Value)
@@ -609,7 +610,7 @@ func TestUsageCache(t *testing.T) {
 			name  string
 			setup func(*cache.QueryMeterInput)
 		}{
-			{name: "default policy", setup: func(i *cache.QueryMeterInput) { i.Policy = cache.DisabledCachePolicy }},
+			{name: "default policy", setup: func(i *cache.QueryMeterInput) { i.Policy = cache.CachePolicyDisabled }},
 			{name: "latest", setup: func(i *cache.QueryMeterInput) { i.Meter.Aggregation = meter.MeterAggregationLatest }},
 			{name: "unique count", setup: func(i *cache.QueryMeterInput) { i.Meter.Aggregation = meter.MeterAggregationUniqueCount }},
 			{name: "grouped", setup: func(i *cache.QueryMeterInput) { i.Params.GroupBy = []string{"subject"} }},
@@ -656,6 +657,299 @@ func TestUsageCache(t *testing.T) {
 				require.Equal(t, 5.0, rows[0].Value)
 				queries := fixture.source.MeterQueries()
 				require.Equal(t, fixture.input.Params, queries[len(queries)-1])
+			})
+		}
+	})
+
+	t.Run("failed initial builds pause retries per key until the cooldown expires", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			setup func(*cacheFixture)
+		}{
+			{
+				name: "prefix scan error",
+				setup: func(fixture *cacheFixture) {
+					fixture.service.querier = &interceptQuerier{
+						MeterQuerier: fixture.source,
+						beforeQuery: func(_ context.Context, params streaming.QueryParams) error {
+							if params.FilterStoredAt != nil && params.FilterStoredAt.Lt != nil {
+								return errors.New("prefix unavailable")
+							}
+
+							return nil
+						},
+					}
+				},
+			},
+			{
+				name: "prefix scan timeout",
+				setup: func(fixture *cacheFixture) {
+					fixture.service.refreshTimeout = 50 * time.Millisecond
+					fixture.service.querier = &interceptQuerier{
+						MeterQuerier: fixture.source,
+						beforeQuery: func(ctx context.Context, params streaming.QueryParams) error {
+							if params.FilterStoredAt != nil && params.FilterStoredAt.Lt != nil {
+								<-ctx.Done()
+								return ctx.Err()
+							}
+
+							return nil
+						},
+					}
+				},
+			},
+			{
+				name: "prefix persistence error",
+				setup: func(fixture *cacheFixture) {
+					fixture.service.adapter = &failingAdapter{Adapter: fixture.adapter, saveErr: errors.New("write failed")}
+				},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				// Given a missing prefix whose initial build fails while the full source query succeeds.
+				fixture := newCacheFixture(t, client)
+				clock.FreezeTime(fixture.now)
+				defer clock.UnFreeze()
+				fixture.source.AddSimpleEvent("usage", 5, *fixture.input.Params.From)
+				tc.setup(&fixture)
+
+				// When the same key is read twice, only the first read attempts a build.
+				for range 2 {
+					rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+					require.NoError(t, err)
+					require.Equal(t, 5.0, rows[0].Value)
+				}
+
+				require.Equal(t, map[string]int64{"failed": 1}, collectRefreshCounts(t, fixture.reader))
+				otherInput := fixture.input
+				otherInput.Identifier += "-other"
+				_, err := fixture.service.QueryMeter(t.Context(), otherInput)
+				require.NoError(t, err)
+				require.Equal(t, map[string]int64{"failed": 2}, collectRefreshCounts(t, fixture.reader))
+
+				// Then recovery still waits for the cooldown boundary, and a successful retry persists usage.
+				fixture.service.adapter = fixture.adapter
+				fixture.service.querier = fixture.source
+				fixture.service.refreshTimeout = time.Minute
+				clock.FreezeTime(fixture.now.Add(initialBuildRetryDelay - time.Nanosecond))
+				defer clock.UnFreeze()
+				_, err = fixture.service.QueryMeter(t.Context(), fixture.input)
+				require.NoError(t, err)
+				require.Equal(t, map[string]int64{"failed": 2}, collectRefreshCounts(t, fixture.reader))
+				clock.FreezeTime(fixture.now.Add(initialBuildRetryDelay))
+				defer clock.UnFreeze()
+				rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+				require.NoError(t, err)
+				require.Equal(t, 5.0, rows[0].Value)
+				require.Equal(t, map[string]int64{"failed": 2, "success": 1}, collectRefreshCounts(t, fixture.reader))
+				entry, err := fixture.adapter.Get(t.Context(), queryKey(fixture.input))
+				require.NoError(t, err)
+				require.NotNil(t, entry)
+				require.Equal(t, 5.0, entry.Value.InexactFloat64())
+				require.False(t, fixture.service.failedInitialBuilds.Contains(queryKey(fixture.input)))
+			})
+		}
+	})
+
+	t.Run("initial build failures back off exponentially and reset after recovery", func(t *testing.T) {
+		// Given a prefix scan that consistently fails while unrestricted source queries succeed.
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+		fixture.source.AddSimpleEvent("usage", 5, *fixture.input.Params.From)
+		attempts := 0
+		fixture.service.querier = &interceptQuerier{
+			MeterQuerier: fixture.source,
+			beforeQuery: func(_ context.Context, params streaming.QueryParams) error {
+				if params.FilterStoredAt != nil && params.FilterStoredAt.Lt != nil {
+					attempts++
+					return errors.New("prefix unavailable")
+				}
+
+				return nil
+			},
+		}
+
+		// When each retry fails, the delay doubles up to thirty minutes.
+		retryAt := fixture.now
+		for i, minutes := range []int{1, 2, 4, 8, 16, 30, 30} {
+			clock.FreezeTime(retryAt)
+			defer clock.UnFreeze()
+			rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+			require.NoError(t, err)
+			require.Equal(t, 5.0, rows[0].Value)
+			require.Equal(t, i+1, attempts)
+			retryAt = retryAt.Add(time.Duration(minutes) * time.Minute)
+			clock.FreezeTime(retryAt.Add(-time.Nanosecond))
+			defer clock.UnFreeze()
+			_, err = fixture.service.QueryMeter(t.Context(), fixture.input)
+			require.NoError(t, err)
+			require.Equal(t, i+1, attempts, "no build before the next retry boundary")
+		}
+
+		// Then a successful retry clears failure history so a later cold failure starts at one minute.
+		failingQuerier := fixture.service.querier
+		fixture.service.querier = fixture.source
+		clock.FreezeTime(retryAt)
+		defer clock.UnFreeze()
+		_, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.False(t, fixture.service.failedInitialBuilds.Contains(queryKey(fixture.input)))
+		_, err = client.StreamingCache.Delete().Where(cachedb.NamespaceEQ(fixture.input.Namespace)).Exec(t.Context())
+		require.NoError(t, err)
+		fixture.service.querier = failingQuerier
+		_, err = fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Equal(t, 8, attempts)
+		clock.FreezeTime(retryAt.Add(time.Minute))
+		defer clock.UnFreeze()
+		_, err = fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Equal(t, 9, attempts)
+	})
+
+	t.Run("another writer's persisted prefix is used during initial build cooldown", func(t *testing.T) {
+		// Given a failed local build that starts a cooldown.
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+		fixture.source.AddSimpleEvent("usage", 5, *fixture.input.Params.From)
+		fixture.service.adapter = &failingAdapter{Adapter: fixture.adapter, saveErr: errors.New("write failed")}
+		_, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		fixture.service.adapter = fixture.adapter
+		key := queryKey(fixture.input)
+		require.True(t, fixture.service.failedInitialBuilds.Contains(key))
+
+		// When another writer persists a prefix before the cooldown expires.
+		coverage := fixture.service.calculateCacheCoverage(*fixture.input.Params.To, fixture.now)
+		created, err := fixture.adapter.Replace(t.Context(), cache.ReplaceInput{
+			Entry: cache.Entry{
+				Key:               key,
+				CachedEventTimeTo: coverage.CachedEventTimeTo,
+				StoredAtCutoff:    coverage.StoredAtCutoff,
+				Value:             alpacadecimal.NewFromInt(5),
+				Version:           1,
+			},
+		})
+		require.NoError(t, err)
+		require.True(t, created)
+		before := len(fixture.source.MeterQueries())
+		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+
+		// Then the read uses that prefix and its live tails without attempting another build.
+		require.Equal(t, 5.0, rows[0].Value)
+		require.Equal(t, map[string]int64{"failed": 1}, collectRefreshCounts(t, fixture.reader))
+		require.Len(t, fixture.source.MeterQueries()[before:], 2)
+		require.False(t, fixture.service.failedInitialBuilds.Contains(key))
+	})
+
+	t.Run("request cancellation does not start an initial build cooldown", func(t *testing.T) {
+		// Given a caller that cancels its request while the prefix query is running.
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+		fixture.source.AddSimpleEvent("usage", 5, *fixture.input.Params.From)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		fixture.service.querier = &interceptQuerier{
+			MeterQuerier: fixture.source,
+			beforeQuery: func(queryCtx context.Context, params streaming.QueryParams) error {
+				if params.FilterStoredAt != nil && params.FilterStoredAt.Lt != nil {
+					cancel()
+				}
+
+				return queryCtx.Err()
+			},
+		}
+
+		// When the canceled request returns, it has not penalized other callers.
+		_, err := fixture.service.QueryMeter(ctx, fixture.input)
+		require.ErrorIs(t, err, context.Canceled)
+		require.Zero(t, fixture.service.failedInitialBuilds.Len())
+
+		// Then a new request can build immediately.
+		fixture.service.querier = fixture.source
+		_, err = fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Equal(t, map[string]int64{"failed": 1, "success": 1}, collectRefreshCounts(t, fixture.reader))
+	})
+
+	t.Run("background bounds checks do not count as bypassed queries", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			reason cachemetrics.UncacheableReason
+			setup  func(*cache.Entry, *cache.QueryMeterInput)
+		}{
+			{
+				name:   "historical range",
+				reason: cachemetrics.UncacheableReasonHistoricalRange,
+				setup: func(entry *cache.Entry, input *cache.QueryMeterInput) {
+					input.Params.To = lo.ToPtr(entry.CachedEventTimeTo.Add(-time.Second))
+				},
+			},
+			{
+				name:   "future stored-at cutoff",
+				reason: cachemetrics.UncacheableReasonFutureStoredAtCutoff,
+				setup: func(entry *cache.Entry, _ *cache.QueryMeterInput) {
+					entry.StoredAtCutoff = entry.StoredAtCutoff.Add(time.Hour)
+				},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				// Given a queued request whose key now has an incompatible prefix from another writer.
+				fixture := newCacheFixture(t, client)
+				clock.FreezeTime(fixture.now)
+				defer clock.UnFreeze()
+				fixture.source.AddSimpleEvent("usage", 5, *fixture.input.Params.From)
+				key := queryKey(fixture.input)
+				coverage := fixture.service.calculateCacheCoverage(*fixture.input.Params.To, fixture.now)
+				entry := cache.Entry{
+					Key:               key,
+					CachedEventTimeTo: coverage.CachedEventTimeTo,
+					StoredAtCutoff:    coverage.StoredAtCutoff,
+					Value:             alpacadecimal.NewFromInt(5),
+					Version:           1,
+				}
+				tc.setup(&entry, &fixture.input)
+				created, err := fixture.adapter.Replace(t.Context(), cache.ReplaceInput{Entry: entry})
+				require.NoError(t, err)
+				require.True(t, created)
+
+				// When the worker rechecks that record, only a skipped rebuild is recorded.
+				fixture.service.enqueueRefresh(t.Context(), fixture.input, key)
+				require.Eventually(t, func() bool {
+					_, pending := fixture.service.pending.Load(key)
+					return !pending
+				}, 5*time.Second, time.Millisecond)
+				require.Equal(t, map[string]int64{"skipped": 1}, collectRefreshCounts(t, fixture.reader))
+				require.Empty(t, collectUncacheableCounts(t, fixture.reader))
+				require.Empty(t, fixture.source.MeterQueries())
+
+				// Then a real foreground bypass records exactly one reason.
+				rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+				require.NoError(t, err)
+				require.Equal(t, 5.0, rows[0].Value)
+				requireUncacheableReason(t, fixture.reader, tc.reason)
+
+				// A writer can also change the entry between the foreground lookup and rebuild lookup.
+				reads := 0
+				fixture.service.adapter = &interceptAdapter{
+					Adapter: fixture.adapter,
+					get: func(ctx context.Context, key cache.Key) (*cache.Entry, error) {
+						reads++
+						if reads == 1 {
+							return nil, nil
+						}
+
+						return fixture.adapter.Get(ctx, key)
+					},
+				}
+				rows, err = fixture.service.QueryMeter(t.Context(), fixture.input)
+				require.NoError(t, err)
+				require.Equal(t, 5.0, rows[0].Value)
+				require.Equal(t, map[string]int64{string(tc.reason): 2}, collectUncacheableCounts(t, fixture.reader))
 			})
 		}
 	})
@@ -1103,7 +1397,7 @@ func newCacheFixture(t *testing.T, client *entdb.Client) cacheFixture {
 		input: cache.QueryMeterInput{
 			Namespace:  ulid.Make().String(),
 			Identifier: "entitlements/test-entitlement",
-			Policy:     cache.EnabledCachePolicy,
+			Policy:     cache.CachePolicyEnabled,
 			Meter: meter.Meter{
 				Key:           "usage",
 				Aggregation:   meter.MeterAggregationSum,
@@ -1160,6 +1454,11 @@ func collectRefreshCounts(t *testing.T, reader *sdkmetric.ManualReader) map[stri
 
 func requireUncacheableReason(t *testing.T, reader *sdkmetric.ManualReader, expected cachemetrics.UncacheableReason) {
 	t.Helper()
+	require.Equal(t, map[string]int64{string(expected): 1}, collectUncacheableCounts(t, reader))
+}
+
+func collectUncacheableCounts(t *testing.T, reader *sdkmetric.ManualReader) map[string]int64 {
+	t.Helper()
 	var collected metricdata.ResourceMetrics
 	require.NoError(t, reader.Collect(t.Context(), &collected))
 	observed := make(map[string]int64)
@@ -1179,7 +1478,7 @@ func requireUncacheableReason(t *testing.T, reader *sdkmetric.ManualReader, expe
 		}
 	}
 
-	require.Equal(t, map[string]int64{string(expected): 1}, observed)
+	return observed
 }
 
 type failingAdapter struct {
@@ -1219,7 +1518,16 @@ func (q *interceptQuerier) QueryMeter(ctx context.Context, namespace string, m m
 
 type interceptAdapter struct {
 	cache.Adapter
+	get     func(context.Context, cache.Key) (*cache.Entry, error)
 	replace func(context.Context, cache.ReplaceInput) (bool, error)
+}
+
+func (a *interceptAdapter) Get(ctx context.Context, key cache.Key) (*cache.Entry, error) {
+	if a.get != nil {
+		return a.get(ctx, key)
+	}
+
+	return a.Adapter.Get(ctx, key)
 }
 
 func (a *interceptAdapter) Replace(ctx context.Context, input cache.ReplaceInput) (bool, error) {

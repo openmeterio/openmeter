@@ -3,9 +3,10 @@
 This package caches raw, ungrouped SUM/COUNT meter usage. Metered entitlements
 can opt in for all supported credit phase queries; see
 [entitlement configuration](../../entitlement/README.md#usage-cache).
-Entries are stored in the `streaming_cache` table.
+Entitlement caching is disabled by default. Entries are stored in the
+`streaming_cache` table.
 
-Callers must explicitly select `EnabledCachePolicy` or `ReadOnlyCachePolicy`.
+Callers must explicitly select `CachePolicyEnabled` or `CachePolicyReadOnly`.
 The default policy and unsupported query shapes pass through to the streaming connector. Queries with
 windows, grouping, progress tracking, stored-at filters, missing bounds or
 non-second-aligned bounds are not cached. Unit conversion remains the caller's
@@ -18,7 +19,7 @@ lookup or queue submission; equality qualifies. Future query ends cannot extend
 this coverage. Existing prefixes shorter than the configured minimum also pass
 through until their regular refresh grows them.
 
-`ReadOnlyCachePolicy` runs the same prefix-and-tail calculation for compatible
+`CachePolicyReadOnly` runs the same prefix-and-tail calculation for compatible
 entries, including old ones, but queries the source when an entry is missing.
 It never creates, refreshes or enqueues entries, allowing entitlement shadow
 reads to exercise caching without changing production cache state.
@@ -26,6 +27,7 @@ reads to exercise caching without changing production cache state.
 The service config requires positive `RefreshInterval` and `VisibilityDelay`
 durations, with `VisibilityDelay < RefreshInterval`. Freshness is measured
 from `StoredAtCutoff`, so the visibility delay consumes part of that interval.
+Entitlements default to a 24-hour refresh interval and a five-minute visibility delay.
 `RefreshWorkers`, `RefreshQueueSize` and `RefreshTimeout` must also be positive.
 Entitlement defaults are 16 workers, 8192 waiting jobs and a 60-second timeout.
 Worker and queue limits apply per service instance, not across replicas.
@@ -37,6 +39,10 @@ event-time start F. The XXH3-128 fingerprint uses a versioned binary encoding of
 the meter definition, customer attribution and query filters. Strings are
 length-prefixed, map keys are sorted, and absent optional fields differ from
 present empty values. A changing requested end T does not change the fingerprint.
+Entitlements use `entitlements/<id>` as the identifier. A phase boundary or reset
+that changes F selects a different entry; the old prefix can only serve queries
+with the old start and a compatible end. No phase identifier or final-phase
+restriction is needed for this separation.
 
 The entry contains usage C for event time `[F, B)` and `stored_at < W`.
 `cached_event_time_to` is the exclusive event-time end B of that prefix. W is the
@@ -79,6 +85,19 @@ it does not guarantee that each read equals an uncached query.
 Missing entries are built synchronously. Concurrent misses build independently;
 each build re-reads the database record and skips the scan if another writer has
 already refreshed it. Version checks protect replacement when scans overlap.
+
+Failed initial builds back off per key and service instance: 1, 2, 4, 8, 16,
+then at most 30 minutes between retries. During backoff, missing entries query
+the source directly. Failure history remembers at most 8192 keys, evicting the
+least recently used when full. A successful build or compatible cache hit clears
+that history. Persisted entries are checked first, so another writer's successful
+build is usable immediately. Request cancellation and shutdown do not advance
+backoff. Concurrent builds already running are not canceled or deduplicated;
+each failed build advances the delay.
+Backoff limits repeated failures, not concurrent cold scans or work on other
+replicas. Eviction can allow an earlier retry. The first failing request still
+pays for the build attempt before falling back to the full source query.
+
 Background admission deduplicates queued and running keys within a service
 instance so a hot key cannot fill the queue. Every caller queries its own live
 tails.
@@ -94,12 +113,15 @@ waiting jobs and waits for active work before dependencies close.
 Cache read failures and failed initial builds fall back to the original meter
 query. Errors querying live tails are returned to the caller.
 
-Entitlement integration uses the cache for all supported phases, including
-calculations that persist credit checkpoints or reset balances. If an old
-stored-at write becomes visible only after the prefix scan, the visibility
-assumption is violated: a cache refresh repairs raw usage but cannot repair an
-already-persisted balance. This package does not change credit snapshot creation
-or invalidation.
+Entitlement balance and history reads use the cache for all supported phases,
+including calculations that persist checkpoints. Reset calculations explicitly
+bypass the cache: they perform no cache lookups, writes or queue submissions.
+This prevents reset transactions from holding uncommitted cache rows that other
+builders would wait on. Grant creation and voiding do not query usage; they
+invalidate credit snapshots. Resets still start from existing credit snapshots.
+If the visibility assumption fails, refreshing raw usage cannot repair an
+already-persisted checkpoint or its effects on later resets. This package does
+not change credit snapshot creation or invalidation.
 
 ## Persistence
 
@@ -113,11 +135,37 @@ caller's transaction. The service wraps each cache database operation in
 `transaction.Run`, so a database error rolls back its savepoint before a
 fallback query runs. ClickHouse queries remain outside those scopes.
 
-Rows support soft deletion and have a unique active key. Cleanup and source
-data deletion invalidation are not wired yet. Meter queries, cached prefixes
-and addition use `alpacadecimal.Decimal`, with PostgreSQL `numeric` storage.
+Rows support soft deletion and have a unique active key. Cached prefixes and
+addition use `alpacadecimal.Decimal`, with PostgreSQL `numeric` storage.
 Results retain decimal precision in `ValueDecimal`; only the legacy `Value`
 response field is converted to float64.
+
+## Known limitations
+
+- **Retention and deletion:** cleanup and source-data deletion invalidation are
+  not implemented. New phase starts, resets and distinct historical query starts
+  can leave unused rows, and deleting an entitlement does not remove its entries.
+  A retention policy is needed before broad enablement; an old cutoff alone does
+  not establish that an entry is unused. Deleting source events can leave cached
+  totals incorrect until a rebuild.
+- **Backdated phase boundaries:** if a new grant splits a phase before its cached
+  end, the shorter query bypasses caching and does not enqueue a rebuild. A scalar
+  total cannot be sliced safely. Repeated reads can therefore scan the full old
+  range until the key/range or stored prefix changes. Shortening prefixes is not
+  implemented because historical and current queries could repeatedly replace
+  each other's entries.
+- **Float64 SUM:** when the connector's decimal precision is disabled, converting
+  partial aggregates to decimals does not undo float rounding. For example,
+  separately aggregated values `9007199254740992`, `1`, and `-9007199254740992`
+  combine to `1`, while float addition in that order yields `0`. The cache does
+  not currently gate SUM eligibility on connector precision, so exact equality
+  with an uncached float SUM is not guaranteed. This also matters for persisted
+  entitlement balances. COUNT does not have this SUM rounding issue.
+- **Customer attribution:** key construction, job creation and live queries read
+  attribution separately. Callers must provide stable attribution throughout a
+  query; otherwise a prefix could be stored under a different subject's key.
+  Queued jobs copy attribution when created, but the service does not yet take
+  one shared snapshot at the query boundary.
 
 ## Metrics
 
@@ -133,6 +181,8 @@ requested end, or a future stored-at cutoff increments only its first matching
 reason. Input validation errors, cache misses and ordinary expiry do not
 increment this counter. Customer, namespace and query identifiers
 are not metric labels.
+Background rebuilds do not increment the query-bypass counter when their
+record lookup finds incompatible bounds.
 
 Refresh instruments use the `openmeter.streaming.cache.` prefix:
 

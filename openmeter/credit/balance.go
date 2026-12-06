@@ -12,6 +12,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/engine"
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
+	"github.com/openmeterio/openmeter/openmeter/streaming/cache"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/framework/transaction"
 	"github.com/openmeterio/openmeter/pkg/models"
@@ -84,6 +85,7 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.
 	m.populateBalanceSnapshotWithMissingGrantsActiveAt(&snap, grants, period.From)
 
 	eng, err := m.buildEngineForOwner(ctx, buildEngineForOwnerParams{
+		usageCachePolicy:      cache.CachePolicyEnabled,
 		owner:                 owner,
 		queryBounds:           period,
 		inbetweenPeriodStarts: resetTimesInclusive,
@@ -203,6 +205,7 @@ func (m *connector) GetBalanceForPeriod(ctx context.Context, ownerID models.Name
 	m.populateBalanceSnapshotWithMissingGrantsActiveAt(&snap, grants, snap.At)
 
 	eng, err := m.buildEngineForOwner(ctx, buildEngineForOwnerParams{
+		usageCachePolicy:      cache.CachePolicyEnabled,
 		owner:                 owner,
 		queryBounds:           period,
 		inbetweenPeriodStarts: resetTimesInclusive,
@@ -305,6 +308,7 @@ func (m *connector) ResetUsageForOwner(ctx context.Context, ownerID models.Names
 	}
 
 	eng, err := m.buildEngineForOwner(ctx, buildEngineForOwnerParams{
+		usageCachePolicy:      cache.CachePolicyDisabled,
 		owner:                 owner,
 		queryBounds:           queriedPeriod,
 		inbetweenPeriodStarts: resetTimesInclusive,

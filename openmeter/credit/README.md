@@ -87,14 +87,17 @@ boundary as part of the reset transaction.
 `LATEST` balances are not persisted as snapshots because a latest value is not
 reusable cumulative state.
 
-Entitlements may opt into the streaming usage cache for all supported credit
-phases, including history, checkpoint and reset calculations. Each phase keeps
-its own event-time start in the cache key. This relies on the
+Entitlements may opt into the streaming usage cache for all supported phases of
+balance and history reads, including checkpoint calculations. Engine construction
+explicitly selects the cache policy; reset calculations leave caching disabled
+and query source usage after the existing credit snapshot. Grant creation and
+voiding invalidate snapshots without querying usage. Each cached phase keeps its
+own event-time start in the cache key. This relies on the
 [cache visibility assumption](../streaming/cache/README.md#visibility-and-expiry):
 writes older than the configured stored-at cutoff must already be visible.
 Ordinary late events have recent stored-at timestamps and enter the live tails.
 If the visibility assumption fails, refreshing raw usage does not repair an
-already-persisted checkpoint or reset balance. Shadow reads reuse compatible
+already-persisted checkpoint or its effects on later resets. Shadow reads reuse compatible
 entries, including old ones, through the same query path but never create, refresh or enqueue entries; missing
 entries fall back to uncached usage. Shadow reads still skip checkpoint
 writes.

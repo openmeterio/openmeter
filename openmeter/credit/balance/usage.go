@@ -113,7 +113,7 @@ func (u *usageQuerier) QueryUsage(ctx context.Context, ownerID models.Namespaced
 
 		// Let's query the meter
 		var rows []meter.MeterQueryRow
-		if u.UsageCache != nil && owner.UsageCacheIdentifier != "" {
+		if u.UsageCache != nil && owner.UsageCacheIdentifier != "" && u.UsageCachePolicy != cache.CachePolicyDisabled {
 			rows, err = u.UsageCache.QueryMeter(ctx, cache.QueryMeterInput{
 				Namespace:  ownerID.Namespace,
 				Identifier: owner.UsageCacheIdentifier,

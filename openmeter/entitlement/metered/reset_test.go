@@ -73,7 +73,7 @@ func TestResetEntitlementUsage(t *testing.T) {
 		run  func(t *testing.T, connector meteredentitlement.Connector, deps *dependencies)
 	}{
 		{
-			name: "builds missing usage cache during reset with one database connection",
+			name: "bypasses missing usage cache during reset with one database connection",
 			run: func(t *testing.T, connector meteredentitlement.Connector, deps *dependencies) {
 				// Given two days of usage, no cache entry, and only one database connection.
 				ctx := t.Context()
@@ -105,23 +105,21 @@ func TestResetEntitlementUsage(t *testing.T) {
 				resetCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 				defer cancel()
 
-				// When reset opens a transaction, the cache build must use that connection.
+				// When reset opens a transaction, it must query usage without building a cache entry.
 				result, err := connector.ResetEntitlementUsage(resetCtx, owner, meteredentitlement.ResetEntitlementUsageParams{
 					At: resetAt,
 				})
 				require.NoError(t, err)
 
-				// Then reset commits both the cached usage and balance without waiting for another connection.
+				// Then reset commits the balance without a cache row or waiting for another connection.
 				require.Equal(t, waitsBefore, pool.Stats().WaitCount)
 				require.Equal(t, 7.0, result.Balance)
 				require.Zero(t, result.Overage)
 				require.Zero(t, result.UsageInPeriod)
 				require.Equal(t, resetAt, result.StartOfPeriod)
-				entry, err := deps.dbClient.StreamingCache.Query().Where(cacheKey).Only(ctx)
+				count, err = deps.dbClient.StreamingCache.Query().Where(cacheKey).Count(ctx)
 				require.NoError(t, err)
-				require.Equal(t, start, entry.From.UTC())
-				require.Equal(t, resetAt, entry.CachedEventTimeTo.UTC())
-				require.Equal(t, 3.0, entry.Value.InexactFloat64())
+				require.Zero(t, count)
 				snapshot, err := deps.creditConnector.GetLastValidSnapshotAt(ctx, owner, resetAt)
 				require.NoError(t, err)
 				require.Equal(t, resetAt, snapshot.At.UTC())

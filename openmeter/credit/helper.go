@@ -110,6 +110,8 @@ func (m *connector) runEngineInSpan(ctx context.Context, eng engine.Engine, runP
 }
 
 type buildEngineForOwnerParams struct {
+	// Resets leave caching disabled so their transaction never reads or writes cache entries.
+	usageCachePolicy cache.CachePolicy
 	// The owner that will be queried
 	owner grant.Owner
 	// A limit to that period that can be queried
@@ -167,11 +169,11 @@ func (m *connector) buildEngineForOwner(ctx context.Context, params buildEngineF
 			return time.Time{}, fmt.Errorf("no period start time found for %s, known periods: %+v", at, periodCache)
 		},
 	}
-	if m.UsageCache != nil && params.owner.UsageCacheIdentifier != "" {
+	if m.UsageCache != nil && params.owner.UsageCacheIdentifier != "" && params.usageCachePolicy != cache.CachePolicyDisabled {
 		usageConfig.UsageCache = m.UsageCache
-		usageConfig.UsageCachePolicy = cache.EnabledCachePolicy
+		usageConfig.UsageCachePolicy = params.usageCachePolicy
 		if ctx.Value(skipBalanceSnapshotWrite{}) == true {
-			usageConfig.UsageCachePolicy = cache.ReadOnlyCachePolicy
+			usageConfig.UsageCachePolicy = cache.CachePolicyReadOnly
 		}
 	}
 

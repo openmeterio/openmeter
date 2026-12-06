@@ -22,15 +22,15 @@ type MeterQuerier interface {
 type CachePolicy string
 
 const (
-	DisabledCachePolicy CachePolicy = ""
-	// EnabledCachePolicy permits cache reads, creation and refresh. Calculations
+	CachePolicyDisabled CachePolicy = ""
+	// CachePolicyEnabled permits cache reads, creation and refresh. Calculations
 	// that save balances require every event with stored_at before the cutoff
 	// to be visible when the cached total is calculated.
-	EnabledCachePolicy CachePolicy = "enabled"
-	// ReadOnlyCachePolicy reuses compatible entries without creating or refreshing them.
+	CachePolicyEnabled CachePolicy = "enabled"
+	// CachePolicyReadOnly reuses compatible entries without creating or refreshing them.
 	// Missing entries query usage directly. Old entries are reused with queries
 	// for late events and events after the cached range.
-	ReadOnlyCachePolicy CachePolicy = "read_only"
+	CachePolicyReadOnly CachePolicy = "read_only"
 )
 
 type QueryMeterInput struct {
@@ -55,7 +55,7 @@ func (i QueryMeterInput) Validate() error {
 		errs = append(errs, errors.New("identifier is required"))
 	}
 
-	if i.Policy != DisabledCachePolicy && i.Policy != EnabledCachePolicy && i.Policy != ReadOnlyCachePolicy {
+	if i.Policy != CachePolicyDisabled && i.Policy != CachePolicyEnabled && i.Policy != CachePolicyReadOnly {
 		errs = append(errs, errors.New("invalid cache policy"))
 	}
 
