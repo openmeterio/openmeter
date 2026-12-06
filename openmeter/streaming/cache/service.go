@@ -23,12 +23,12 @@ type CachePolicy string
 
 const (
 	DisabledCachePolicy CachePolicy = ""
-	// EnabledCachePolicy must not supply usage contributing to durable credit
-	// checkpoints or resets: rebuilding this cache cannot repair those balances.
+	// EnabledCachePolicy permits cache reads, creation and refresh. Callers that
+	// persist derived balances rely on writes older than the visibility cutoff
+	// already being visible to the prefix query.
 	EnabledCachePolicy CachePolicy = "enabled"
 	// ReadOnlyCachePolicy reuses fresh entries without creating or refreshing them.
-	// Missing or expired entries query the source. Like EnabledCachePolicy, its
-	// results must not contribute to durable credit checkpoints or resets.
+	// Missing or expired entries query the source.
 	ReadOnlyCachePolicy CachePolicy = "read_only"
 )
 

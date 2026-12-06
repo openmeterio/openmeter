@@ -2,6 +2,7 @@ package meteredentitlement_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -15,7 +16,9 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/credit"
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
+	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
 	dbbalancesnapshot "github.com/openmeterio/openmeter/openmeter/ent/db/balancesnapshot"
+	cachedb "github.com/openmeterio/openmeter/openmeter/ent/db/streamingcache"
 	enttx "github.com/openmeterio/openmeter/openmeter/ent/tx"
 	"github.com/openmeterio/openmeter/openmeter/entitlement"
 	meteredentitlement "github.com/openmeterio/openmeter/openmeter/entitlement/metered"
@@ -926,7 +929,7 @@ func TestGetEntitlementBalance(t *testing.T) {
 	}
 }
 
-func TestEntitlementUsageCachePreservesCheckpointAndResetCalculations(t *testing.T) {
+func TestEntitlementUsageCacheSupportsCheckpointsAndResets(t *testing.T) {
 	// Given a metered entitlement with an old measurement start and real cache storage.
 	now := clock.Now().UTC().Truncate(time.Minute)
 	clock.FreezeTime(now)
@@ -991,39 +994,49 @@ func TestEntitlementUsageCachePreservesCheckpointAndResetCalculations(t *testing
 	ownerID := models.NamespacedID{Namespace: namespace, ID: ent.ID}
 	_, err = credits.CreateGrant(t.Context(), ownerID, credit.CreateGrantInput{Amount: 100, EffectiveAt: start, ResetMaxRollover: 100})
 	require.NoError(t, err)
+	// Both phases begin before the cache cutoff, but the boundary is still
+	// inside the checkpoint grace period so initial reads do not persist it.
+	boundary := now.Add(-7*24*time.Hour + 30*time.Minute)
+	_, err = credits.CreateGrant(t.Context(), ownerID, credit.CreateGrantInput{Amount: 50, EffectiveAt: boundary, ResetMaxRollover: 50})
+	require.NoError(t, err)
 	deps.streamingConnector.AddSimpleEvent(meterSlug, 10, start.Add(time.Hour))
 	// Shadow reads before a production read must not create cache entries.
 	shadowContext := credit.WithoutBalanceSnapshotWrites(t.Context())
 	shadowMiss, err := connector.GetEntitlementBalance(shadowContext, ownerID, now)
 	require.NoError(t, err)
-	require.Equal(t, 80.0, shadowMiss.Balance)
+	require.Equal(t, 130.0, shadowMiss.Balance)
 	cacheCount, err := deps.dbClient.StreamingCache.Query().Count(t.Context())
 	require.NoError(t, err)
 	require.Zero(t, cacheCount)
 
 	first, err := connector.GetEntitlementBalance(t.Context(), ownerID, now)
 	require.NoError(t, err)
-	require.Equal(t, 80.0, first.Balance)
-	entries, err := deps.dbClient.StreamingCache.Query().All(t.Context())
+	require.Equal(t, 130.0, first.Balance)
+	entries, err := deps.dbClient.StreamingCache.Query().Order(entdb.Asc(cachedb.FieldFrom)).All(t.Context())
 	require.NoError(t, err)
-	require.Len(t, entries, 1)
+	require.Len(t, entries, 2)
 	require.Equal(t, "entitlements/"+ent.ID, entries[0].Identifier)
 	require.Equal(t, start, entries[0].From.UTC())
 	// The cache stores raw usage; entitlement unit conversion happens once per read.
 	require.Equal(t, 10.0, entries[0].Value.InexactFloat64())
+	require.Equal(t, boundary, entries[0].CachedEventTimeTo.UTC())
+	require.Equal(t, boundary, entries[1].From.UTC())
+	initialSnapshot, err := credits.GetLastValidSnapshotAt(t.Context(), ownerID, now)
+	require.NoError(t, err)
+	require.Equal(t, start, initialSnapshot.At.UTC())
 	initialQueries := len(deps.streamingConnector.MeterQueries())
 
-	// When an old stored-at event becomes visible, ordinary and shadow reads
-	// reuse the same prefix and run the same live-tail queries.
-	deps.streamingConnector.AddSimpleEvent(meterSlug, 7, start.Add(time.Hour))
+	// A late event has an old event time and a recent stored-at timestamp,
+	// as assigned by the sink at flush. Both readers include it through live tails.
+	deps.streamingConnector.AddSimpleEvent(meterSlug, 7, start.Add(time.Hour), streamingtestutils.WithStoredAt(now))
 	cached, err := connector.GetEntitlementBalance(t.Context(), ownerID, now)
 	require.NoError(t, err)
-	require.Equal(t, 80.0, cached.Balance)
-	require.Len(t, deps.streamingConnector.MeterQueries(), initialQueries+2)
+	require.Equal(t, 116.0, cached.Balance)
+	require.Len(t, deps.streamingConnector.MeterQueries(), initialQueries+3)
 	shadow, err := connector.GetEntitlementBalance(shadowContext, ownerID, now)
 	require.NoError(t, err)
 	require.Equal(t, cached.Balance, shadow.Balance)
-	require.Len(t, deps.streamingConnector.MeterQueries(), initialQueries+4)
+	require.Len(t, deps.streamingConnector.MeterQueries(), initialQueries+6)
 
 	// An expired entry falls back to the source for shadow reads without refresh.
 	clock.FreezeTime(now.Add(time.Hour))
@@ -1031,38 +1044,57 @@ func TestEntitlementUsageCachePreservesCheckpointAndResetCalculations(t *testing
 	beforeExpiredShadow := len(deps.streamingConnector.MeterQueries())
 	expiredShadow, err := connector.GetEntitlementBalance(shadowContext, ownerID, now)
 	require.NoError(t, err)
-	require.Equal(t, 66.0, expiredShadow.Balance)
-	require.Len(t, deps.streamingConnector.MeterQueries(), beforeExpiredShadow+1)
+	require.Equal(t, 116.0, expiredShadow.Balance)
+	require.Len(t, deps.streamingConnector.MeterQueries(), beforeExpiredShadow+2)
 	require.Nil(t, deps.streamingConnector.MeterQueries()[beforeExpiredShadow].FilterStoredAt)
-	unchangedEntry, err := deps.dbClient.StreamingCache.Get(t.Context(), entries[0].ID)
-	require.NoError(t, err)
-	require.Equal(t, entries[0].Version, unchangedEntry.Version)
-	require.Equal(t, entries[0].StoredAtCutoff, unchangedEntry.StoredAtCutoff)
-	clock.FreezeTime(now)
-	defer clock.UnFreeze()
+	for _, entry := range entries {
+		unchangedEntry, err := deps.dbClient.StreamingCache.Get(t.Context(), entry.ID)
+		require.NoError(t, err)
+		require.Equal(t, entry.Version, unchangedEntry.Version)
+		require.Equal(t, entry.StoredAtCutoff, unchangedEntry.StoredAtCutoff)
+	}
 
-	// Then introducing a past grant boundary recalculates the earlier segment
-	// without caching, so its checkpoint contains the newly visible usage.
-	boundary := start.Add(24 * time.Hour)
-	_, err = credits.CreateGrant(t.Context(), ownerID, credit.CreateGrantInput{Amount: 50, EffectiveAt: boundary, ResetMaxRollover: 50})
-	require.NoError(t, err)
-	updated, err := connector.GetEntitlementBalance(t.Context(), ownerID, now)
+	// The boundary now crosses the grace window while both prefixes remain fresh.
+	// The checkpoint includes the cached earlier phase plus its newly stored event.
+	checkpointAt := now.Add(45 * time.Minute)
+	clock.FreezeTime(checkpointAt)
+	defer clock.UnFreeze()
+	beforeCheckpoint := len(deps.streamingConnector.MeterQueries())
+	updated, err := connector.GetEntitlementBalance(t.Context(), ownerID, checkpointAt)
 	require.NoError(t, err)
 	require.Equal(t, 116.0, updated.Balance)
-	snapshot, err := credits.GetLastValidSnapshotAt(t.Context(), ownerID, now)
+	checkpointQueries := deps.streamingConnector.MeterQueries()[beforeCheckpoint:]
+	require.Len(t, checkpointQueries, 3)
+	require.Equal(t, start, checkpointQueries[0].From.UTC())
+	require.Equal(t, boundary, checkpointQueries[0].To.UTC())
+	require.NotNil(t, checkpointQueries[0].FilterStoredAt)
+	require.NotNil(t, checkpointQueries[0].FilterStoredAt.Gte)
+	require.Nil(t, checkpointQueries[0].FilterStoredAt.Lt)
+
+	snapshot, err := credits.GetLastValidSnapshotAt(t.Context(), ownerID, checkpointAt)
 	require.NoError(t, err)
 	require.Equal(t, boundary, snapshot.At.UTC())
 	require.Equal(t, 34.0, snapshot.UsageSnapshot.Usage)
 
-	// Explicit resets must ignore a cached prefix that now misses another event.
-	deps.streamingConnector.AddSimpleEvent(meterSlug, 5, boundary.Add(time.Hour), streamingtestutils.WithStoredAt(boundary.Add(time.Hour)))
+	// Explicit resets also use the existing phase prefix and include recent
+	// stored-at usage before persisting the ending balance.
+	deps.streamingConnector.AddSimpleEvent(meterSlug, 5, boundary.Add(time.Hour), streamingtestutils.WithStoredAt(checkpointAt))
 	beforeReset := len(deps.streamingConnector.MeterQueries())
-	reset, err := credits.ResetUsageForOwner(t.Context(), ownerID, credit.ResetUsageForOwnerParams{At: now})
+	reset, err := credits.ResetUsageForOwner(t.Context(), ownerID, credit.ResetUsageForOwnerParams{At: checkpointAt})
 	require.NoError(t, err)
 	require.Equal(t, 106.0, reset.Balance())
-	for _, query := range deps.streamingConnector.MeterQueries()[beforeReset:] {
-		require.Nil(t, query.FilterStoredAt)
-	}
+	resetQueries := deps.streamingConnector.MeterQueries()[beforeReset:]
+	require.Len(t, resetQueries, 2)
+	require.True(t, slices.ContainsFunc(resetQueries, func(query streaming.QueryParams) bool {
+		return query.FilterStoredAt != nil && query.FilterStoredAt.Gte != nil
+	}))
+	require.False(t, slices.ContainsFunc(resetQueries, func(query streaming.QueryParams) bool {
+		return query.FilterStoredAt != nil && query.FilterStoredAt.Lt != nil
+	}))
+	savedReset, err := credits.GetLastValidSnapshotAt(t.Context(), ownerID, checkpointAt)
+	require.NoError(t, err)
+	require.Equal(t, checkpointAt, savedReset.At.UTC())
+	require.Equal(t, 106.0, savedReset.Balance())
 }
 
 func TestGetEntitlementHistory(t *testing.T) {

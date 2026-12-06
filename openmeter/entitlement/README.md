@@ -74,15 +74,17 @@ must be positive, with visibility delay shorter than the refresh interval.
 Freshness is measured from the stored-at cutoff, so the visibility delay
 consumes part of the refresh interval.
 
-Only SUM/COUNT usage in the final credit phase is cached. Usage contributing to
-persisted checkpoints or explicit resets is queried without caching. Shadow
-reads reuse fresh cache entries but never create or refresh them; missing or
+Supported SUM/COUNT usage is cached across all credit phases, including
+checkpoint, history and reset calculations. Shadow reads reuse fresh cache
+entries but never create or refresh them; missing or
 expired entries query the source. Entries use `entitlements/<id>` as the entity
-scope; resolved customer attribution is part of the query fingerprint, and the phase
-start is part of the key. Unit conversion is applied after reading raw usage.
-An event whose old stored-at timestamp becomes visible after the prefix scan
-can be absent from balance reads until refresh; this can also affect the
-entitlement's access decision during that interval.
+scope; resolved customer attribution is part of the query fingerprint, and the
+phase start is part of the key. Unit conversion is applied after reading raw usage.
+Enabling this cache assumes writes older than the stored-at cutoff are visible
+to the prefix query. The sink timestamps flush batches, so ordinary late events
+remain covered by live tails. Violating that assumption can affect access
+decisions and persisted balances; see the
+[visibility contract](../streaming/cache/README.md#visibility-and-expiry).
 
 ## Value events
 

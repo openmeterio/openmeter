@@ -1,7 +1,7 @@
 # Streaming meter query cache
 
 This package caches raw, ungrouped SUM/COUNT meter usage. Metered entitlements
-can opt in for the final phase of balance reads; see
+can opt in for all supported credit phase queries; see
 [entitlement configuration](../../entitlement/README.md#usage-cache).
 Entries are stored in the `streaming_cache` table.
 
@@ -51,10 +51,12 @@ cancels the sibling query and returns the error without a partial result.
 
 ## Visibility and expiry
 
-The sink assigns stored-at timestamps before writing to ClickHouse. A batch
-with `stored_at < W` that becomes visible after the prefix query is temporarily
-absent from the cached result. The visibility delay is a heuristic, not a
-committed-data watermark.
+The sink assigns stored-at timestamps when dequeuing a flush batch, before
+writing to ClickHouse. Ordinary late or replayed events therefore receive recent
+stored-at timestamps and are included by the live tails. Enabling entitlement
+caching assumes writes with `stored_at < W` are already visible to the prefix
+query. The configured visibility delay must cover the interval from that
+timestamp assignment to query visibility; it is not a committed-data watermark.
 
 Entries expire at `StoredAtCutoff + RefreshInterval`. The next request rebuilds
 the whole prefix, never adds a delta to the old value. This repairs delayed
@@ -65,11 +67,12 @@ Expired entries are not served on cache failures. The service falls back
 to the original meter query if reading, rebuilding or saving the cache fails.
 Errors querying live tails are returned to the caller.
 
-Cached results must not feed durable credit checkpoints or explicit resets.
-Refreshing raw usage cannot repair an already-persisted balance. Entitlement
-integration only caches the final phase, whose usage is excluded from all
-persisted start-of-segment checkpoints. Explicit resets query uncached usage.
-This package does not change credit snapshot creation or invalidation.
+Entitlement integration uses the cache for all supported phases, including
+calculations that persist credit checkpoints or reset balances. If an old
+stored-at write becomes visible only after the prefix scan, the visibility
+assumption is violated: a cache refresh repairs raw usage but cannot repair an
+already-persisted balance. This package does not change credit snapshot creation
+or invalidation.
 
 ## Persistence
 

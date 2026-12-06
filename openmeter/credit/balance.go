@@ -87,7 +87,6 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.
 		owner:                 owner,
 		queryBounds:           period,
 		inbetweenPeriodStarts: resetTimesInclusive,
-		cacheFinalPhase:       true,
 	})
 	if err != nil {
 		return def, err

@@ -87,18 +87,17 @@ boundary as part of the reset transaction.
 `LATEST` balances are not persisted as snapshots because a latest value is not
 reusable cumulative state.
 
-Entitlement balance reads may opt into the streaming usage cache for the final
-phase of the final reset period. Its usage cannot enter a persisted snapshot:
-snapshots use the state at a segment's start, excluding that segment's usage.
-Earlier phases always query uncached usage. A terminal zero-length phase still
-counts as the final phase, so the preceding phase remains uncached. Explicit
-resets do not enable this final-phase query. Shadow reads reuse fresh cache
-entries through the same query path, but never create or refresh entries;
-missing or expired entries fall back to uncached usage. History queries
-calculate their segments without caching, but their starting balance can come
-from a cached balance read. The cache's visibility delay can temporarily affect
-the returned balance, but cannot become part of a durable checkpoint or reset
-balance.
+Entitlements may opt into the streaming usage cache for all supported credit
+phases, including history, checkpoint and reset calculations. Each phase keeps
+its own event-time start in the cache key. This relies on the
+[cache visibility assumption](../streaming/cache/README.md#visibility-and-expiry):
+writes older than the configured stored-at cutoff must already be visible.
+Ordinary late events have recent stored-at timestamps and enter the live tails.
+If the visibility assumption fails, refreshing raw usage does not repair an
+already-persisted checkpoint or reset balance. Shadow reads reuse fresh entries
+through the same query path but never create or refresh entries; missing or
+expired entries fall back to uncached usage. Shadow reads still skip checkpoint
+writes.
 
 ### Use
 

@@ -173,7 +173,7 @@ func (e *engine) runBetweenResets(ctx context.Context, params inbetweenRunParams
 		}
 	}
 
-	for phaseIndex, phase := range phases {
+	for _, phase := range phases {
 		// reprioritize grants if needed
 		if rePrioritize {
 			PrioritizeGrants(grants)
@@ -226,15 +226,7 @@ func (e *engine) runBetweenResets(ctx context.Context, params inbetweenRunParams
 		}
 
 		// query feature usage in the burning phase
-		queryUsage := e.QueryUsage
-		// Only the last phase of the last reset period is excluded from all
-		// start-of-segment checkpoints. A terminal zero-length phase also counts:
-		// usage preceding that boundary must still be queried without caching.
-		if e.QueryFinalPhaseUsage != nil && phaseIndex == len(phases)-1 && params.PeriodEndRecurrenceBoundaryBehavior == timeutil.Inclusive {
-			queryUsage = e.QueryFinalPhaseUsage
-		}
-
-		usage, err := queryUsage(ctx, phase.from, phase.to)
+		usage, err := e.QueryUsage(ctx, phase.from, phase.to)
 		if err != nil {
 			return RunResult{}, fmt.Errorf("failed to get feature usage for period %s - %s: %w", period.From, period.To, err)
 		}
