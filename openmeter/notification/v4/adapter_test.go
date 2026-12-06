@@ -1,0 +1,303 @@
+package v4_test
+
+import (
+	"encoding/json"
+	"math"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
+	"github.com/openmeterio/openmeter/pkg/models"
+)
+
+func TestCreateEventDeliveryStatusesInputValidation(t *testing.T) {
+	tests := []struct {
+		name       string
+		input      v4.CreateEventDeliveryStatusesInput
+		wantErrors []string
+	}{
+		{
+			name: "explicit destinations",
+			input: v4.CreateEventDeliveryStatusesInput{
+				Namespace: "ns-test", EventID: "event-test", ChannelIDs: []string{"channel-a", "channel-b"},
+				State: v4.EventDeliveryStatusStatePending, DispatchGeneration: 1,
+			},
+		},
+		{
+			name: "nil destinations",
+			input: v4.CreateEventDeliveryStatusesInput{
+				Namespace: "ns-test", EventID: "event-test",
+				State: v4.EventDeliveryStatusStatePending, DispatchGeneration: 1,
+			},
+		},
+		{
+			name: "empty destinations",
+			input: v4.CreateEventDeliveryStatusesInput{
+				Namespace: "ns-test", EventID: "event-test", ChannelIDs: []string{},
+				State: v4.EventDeliveryStatusStatePending, DispatchGeneration: 1,
+			},
+		},
+		{
+			name: "caller owns state and generation",
+			input: v4.CreateEventDeliveryStatusesInput{
+				Namespace: "ns-test", EventID: "event-test", ChannelIDs: []string{"channel-a"},
+				State: v4.EventDeliveryStatusStateFailed, DispatchGeneration: 7,
+			},
+		},
+		{
+			name:       "missing fields are not defaulted",
+			input:      v4.CreateEventDeliveryStatusesInput{},
+			wantErrors: []string{"namespace", "event id", "state", "dispatch generation"},
+		},
+		{
+			name: "aggregate invalid fields",
+			input: v4.CreateEventDeliveryStatusesInput{
+				Namespace: " \t", EventID: " ", ChannelIDs: []string{"", " \t", "channel-a", "channel-a"},
+				State: "unsupported", DispatchGeneration: 0,
+			},
+			wantErrors: []string{
+				"namespace", "event id", "channel ids[0] must not be blank", "channel ids[1] must not be blank",
+				"channel ids[3] is duplicated", "state", "dispatch generation",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.input.Validate()
+
+			if len(tt.wantErrors) == 0 {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.Error(t, err)
+			require.True(t, models.IsGenericValidationError(err))
+
+			for _, message := range tt.wantErrors {
+				require.ErrorContains(t, err, message)
+			}
+		})
+	}
+}
+
+func TestUpdateEventDeliveryStatusInputValidation(t *testing.T) {
+	id := models.NamespacedID{Namespace: "ns-test", ID: "status-test"}
+	at := time.Date(2026, time.October, 27, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name       string
+		input      v4.UpdateEventDeliveryStatusInput
+		wantErrors []string
+	}{
+		{
+			name:       "omitted updates",
+			input:      v4.UpdateEventDeliveryStatusInput{NamespacedID: id},
+			wantErrors: []string{"at least one field must be provided"},
+		},
+		{
+			name: "state without generation",
+			input: v4.UpdateEventDeliveryStatusInput{
+				NamespacedID: id, State: new(v4.EventDeliveryStatusStateSuccess),
+			},
+		},
+		{
+			name: "generation without state",
+			input: v4.UpdateEventDeliveryStatusInput{
+				NamespacedID: id, DispatchGeneration: new(2),
+			},
+		},
+		{
+			name: "resend fields",
+			input: v4.UpdateEventDeliveryStatusInput{
+				NamespacedID: id, State: new(v4.EventDeliveryStatusStateResending),
+				Reason: new(""), DispatchGeneration: new(2),
+			},
+		},
+		{
+			name: "set reason",
+			input: v4.UpdateEventDeliveryStatusInput{
+				NamespacedID: id, Reason: new("delivery_timeout"),
+			},
+		},
+		{
+			name: "replace collections",
+			input: v4.UpdateEventDeliveryStatusInput{
+				NamespacedID: id,
+				Attempts: &[]v4.EventDeliveryAttempt{
+					{
+						State: v4.EventDeliveryStatusStateSuccess, Timestamp: at,
+						Response:     json.RawMessage(`{"provider_field":"opaque","truncated":false}`),
+						ProviderData: map[string]string{"svix.attempt_id": "attempt-test"},
+					},
+				},
+				ProviderData: &map[string]string{"svix.dispatch_generation": "1", "other.key": "value"},
+				Annotations:  &models.Annotations{"notification.test": true},
+			},
+		},
+		{
+			name: "clear collections with empty values",
+			input: v4.UpdateEventDeliveryStatusInput{
+				NamespacedID: id,
+				Attempts:     &[]v4.EventDeliveryAttempt{},
+				ProviderData: &map[string]string{},
+				Annotations:  &models.Annotations{},
+			},
+		},
+		{
+			name: "clear collections with nil values",
+			input: v4.UpdateEventDeliveryStatusInput{
+				NamespacedID: id,
+				Attempts:     new([]v4.EventDeliveryAttempt),
+				ProviderData: new(map[string]string),
+				Annotations:  new(models.Annotations),
+			},
+		},
+		{
+			name: "aggregate invalid fields",
+			input: v4.UpdateEventDeliveryStatusInput{
+				NamespacedID:       models.NamespacedID{Namespace: " ", ID: "\t"},
+				State:              new(v4.EventDeliveryStatusState("unsupported")),
+				DispatchGeneration: new(0),
+				Attempts: &[]v4.EventDeliveryAttempt{
+					{State: v4.EventDeliveryStatusStateSuccess, Timestamp: at},
+					{State: "unsupported", Response: json.RawMessage(`{`)},
+				},
+				Annotations: &models.Annotations{"invalid": func() {}},
+			},
+			wantErrors: []string{
+				"namespace", "id", "state", "dispatch generation",
+				"attempts[1]", "timestamp", "response", "annotations",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.input.Validate()
+
+			if len(tt.wantErrors) == 0 {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.Error(t, err)
+			require.True(t, models.IsGenericValidationError(err))
+
+			for _, message := range tt.wantErrors {
+				require.ErrorContains(t, err, message)
+			}
+		})
+	}
+}
+
+func TestEventDeliveryAttemptValidation(t *testing.T) {
+	at := time.Date(2026, time.October, 27, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name       string
+		attempt    v4.EventDeliveryAttempt
+		wantErrors []string
+	}{
+		{
+			name:    "response omitted",
+			attempt: v4.EventDeliveryAttempt{State: v4.EventDeliveryStatusStateSuccess, Timestamp: at},
+		},
+		{
+			name: "response empty",
+			attempt: v4.EventDeliveryAttempt{
+				State: v4.EventDeliveryStatusStateFailed, Timestamp: at, Response: json.RawMessage{},
+			},
+		},
+		{
+			name: "response is opaque JSON",
+			attempt: v4.EventDeliveryAttempt{
+				State: v4.EventDeliveryStatusStateFailed, Timestamp: at, Response: json.RawMessage(`"provider response"`),
+			},
+		},
+		{
+			name: "null response",
+			attempt: v4.EventDeliveryAttempt{
+				State: v4.EventDeliveryStatusStateSuccess, Timestamp: at, Response: json.RawMessage(`null`),
+			},
+		},
+		{
+			name: "invalid response JSON",
+			attempt: v4.EventDeliveryAttempt{
+				State: v4.EventDeliveryStatusStateFailed, Timestamp: at, Response: json.RawMessage(`{`),
+			},
+			wantErrors: []string{"response"},
+		},
+		{
+			name:       "missing state and timestamp",
+			attempt:    v4.EventDeliveryAttempt{},
+			wantErrors: []string{"state", "timestamp"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.attempt.Validate()
+
+			if len(tt.wantErrors) == 0 {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.Error(t, err)
+			require.True(t, models.IsGenericValidationError(err))
+
+			for _, message := range tt.wantErrors {
+				require.ErrorContains(t, err, message)
+			}
+		})
+	}
+}
+
+func TestDeliveryStatusDispatchGenerationBounds(t *testing.T) {
+	tests := []struct {
+		name       string
+		generation int
+		valid      bool
+	}{
+		{name: "negative", generation: -1},
+		{name: "zero", generation: 0},
+		{name: "initial", generation: 1, valid: true},
+		{name: "maximum", generation: math.MaxInt32, valid: true},
+		{name: "overflow", generation: math.MaxInt32 + 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inputs := map[string]models.Validator{
+				"create": v4.CreateEventDeliveryStatusesInput{
+					Namespace: "namespace", EventID: "event", ChannelIDs: []string{"channel"},
+					State: v4.EventDeliveryStatusStatePending, DispatchGeneration: tt.generation,
+				},
+				"update": v4.UpdateEventDeliveryStatusInput{
+					NamespacedID:       models.NamespacedID{Namespace: "namespace", ID: "status"},
+					DispatchGeneration: new(tt.generation),
+				},
+			}
+
+			for name, input := range inputs {
+				t.Run(name, func(t *testing.T) {
+					err := input.Validate()
+					if tt.valid {
+						require.NoError(t, err)
+
+						return
+					}
+
+					require.ErrorContains(t, err, "dispatch generation")
+					require.True(t, models.IsGenericValidationError(err))
+				})
+			}
+		})
+	}
+}

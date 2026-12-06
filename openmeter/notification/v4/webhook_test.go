@@ -339,6 +339,7 @@ func TestWebhookConfigUpdateJSON(t *testing.T) {
 				SigningSecret: new("original-secret"),
 				CustomHeaders: new(map[string]string{"X-Original": "value"}),
 			}
+
 			decoded := original
 
 			// When decoding the next update.
@@ -401,6 +402,66 @@ func TestWebhookConfigJSON(t *testing.T) {
 
 			require.NoError(t, json.Unmarshal(encoded, &decoded))
 			require.Equal(t, tt.config, decoded)
+		})
+	}
+}
+
+func TestWebhookConfigWithUpdate(t *testing.T) {
+	original := v4.WebhookConfig{
+		URL:           "https://example.com/original",
+		SigningSecret: "original",
+		CustomHeaders: map[string]string{"X-Original": "value"},
+	}
+
+	cases := map[string]struct {
+		update v4.WebhookConfigUpdate
+		want   v4.WebhookConfig
+	}{
+		"Omitted": {want: original},
+		"URL": {
+			update: v4.WebhookConfigUpdate{URL: new("https://example.com/new")},
+			want: v4.WebhookConfig{
+				URL:           "https://example.com/new",
+				SigningSecret: original.SigningSecret,
+				CustomHeaders: original.CustomHeaders,
+			},
+		},
+		"Secret": {
+			update: v4.WebhookConfigUpdate{SigningSecret: new("replacement")},
+			want: v4.WebhookConfig{
+				URL:           original.URL,
+				SigningSecret: "replacement",
+				CustomHeaders: original.CustomHeaders,
+			},
+		},
+		"Headers": {
+			update: v4.WebhookConfigUpdate{CustomHeaders: &map[string]string{"X-New": "value"}},
+			want: v4.WebhookConfig{
+				URL:           original.URL,
+				SigningSecret: original.SigningSecret,
+				CustomHeaders: map[string]string{"X-New": "value"},
+			},
+		},
+		"ClearHeaders": {
+			update: v4.WebhookConfigUpdate{CustomHeaders: new(map[string]string)},
+			want:   v4.WebhookConfig{URL: original.URL, SigningSecret: original.SigningSecret},
+		},
+	}
+
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			actual := original.WithUpdate(test.update)
+			require.Equal(t, test.want, actual)
+
+			if actual.CustomHeaders != nil {
+				actual.CustomHeaders["X-Mutation"] = "new"
+			}
+
+			require.Equal(t, map[string]string{"X-Original": "value"}, original.CustomHeaders)
+
+			if test.update.CustomHeaders != nil {
+				require.NotContains(t, *test.update.CustomHeaders, "X-Mutation")
+			}
 		})
 	}
 }

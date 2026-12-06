@@ -498,3 +498,68 @@ func TestEventRegistryValidators(t *testing.T) {
 		require.True(t, models.IsGenericNotFoundError(err), err)
 	})
 }
+
+func TestEventRegistryRuleConfigSchemaValidator(t *testing.T) {
+	ruleType := v4.EventType{Name: "entitlement.balance_threshold.triggered", Version: 1}
+	systemType := v4.EventType{Name: "billing.invoice.created", Version: 1}
+
+	tests := []struct {
+		name            string
+		eventType       v4.EventType
+		config          json.RawMessage
+		lookupError     bool
+		validationError bool
+	}{
+		{name: "valid snapshot ignores runtime state", eventType: ruleType, config: json.RawMessage(`{"threshold":10}`)},
+		{name: "invalid schema", eventType: ruleType, config: json.RawMessage(`{"threshold":"ten"}`), validationError: true},
+		{name: "invalid JSON", eventType: ruleType, config: json.RawMessage(`{`), validationError: true},
+		{name: "system event", eventType: systemType, lookupError: true},
+		{name: "unknown event", eventType: v4.EventType{Name: "unknown.created", Version: 1}, lookupError: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given a Rule whose current domain state no longer accepts its configuration.
+			calls := 0
+			definition := testDefinition(ruleType.Name, ruleType.Version)
+			definition.Rule = &v4.RuleConfigDefinition{
+				JSONSchema: json.RawMessage(`{"type":"object","required":["threshold"],"properties":{"threshold":{"type":"integer"}}}`),
+			}
+			registry, err := v4.NewEventRegistry(v4.EventRegistryConfig{
+				Logger:      slog.New(slog.DiscardHandler),
+				Definitions: []v4.EventTypeDefinition{definition, testDefinition(systemType.Name, systemType.Version)},
+				RuleConfigValidators: []v4.RuleConfigValidatorBinding{{
+					EventType: ruleType,
+					Validate: func(context.Context, string, json.RawMessage) error {
+						calls++
+						return errors.New("domain state changed")
+					},
+				}},
+			})
+			require.NoError(t, err)
+
+			// When validating a historical snapshot, only its registered schema applies.
+			validate, err := registry.RuleConfigSchemaValidator(tt.eventType)
+			if tt.lookupError {
+				require.Error(t, err)
+				require.Nil(t, validate)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.NotNil(t, validate)
+
+			err = validate(t.Context(), "test-namespace", tt.config)
+
+			// Then malformed snapshots fail without consulting current domain state.
+			if tt.validationError {
+				require.True(t, models.IsGenericValidationError(err))
+			} else {
+				require.NoError(t, err)
+			}
+
+			require.Zero(t, calls)
+		})
+	}
+}

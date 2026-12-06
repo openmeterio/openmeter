@@ -66,3 +66,39 @@ func TestParseEventType(t *testing.T) {
 		require.True(t, models.IsGenericValidationError(err), "%q: %v", invalid, err)
 	}
 }
+
+func TestParseEventTypeValidation(t *testing.T) {
+	tests := []struct {
+		name    string
+		value   string
+		want    EventType
+		invalid bool
+	}{
+		{name: "resource", value: "v1.invoice.created", want: EventType{Name: "invoice.created", Version: 1}},
+		{name: "domain", value: "v42.billing.invoice.created", want: EventType{Name: "billing.invoice.created", Version: 42}},
+		{name: "legacy", value: "invoice.created", invalid: true},
+		{name: "empty", invalid: true},
+		{name: "zero", value: "v0.invoice.created", invalid: true},
+		{name: "negative", value: "v-1.invoice.created", invalid: true},
+		{name: "leading zero", value: "v01.invoice.created", invalid: true},
+		{name: "positive sign", value: "v+1.invoice.created", invalid: true},
+		{name: "missing version", value: "v.invoice.created", invalid: true},
+		{name: "overflow", value: "v999999999999999999999999.invoice.created", invalid: true},
+		{name: "invalid name", value: "v1.Invoice.created", invalid: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			actual, err := ParseEventType(tt.value)
+			if tt.invalid {
+				require.Error(t, err)
+				require.Equal(t, EventType{}, actual)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(t, tt.want, actual)
+		})
+	}
+}

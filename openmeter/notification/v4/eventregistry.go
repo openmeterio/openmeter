@@ -558,3 +558,24 @@ func jsonSchemaEqual(a, b json.RawMessage) bool {
 
 	return bytes.Equal(canonicalA, canonicalB)
 }
+
+// EventRegistryService exposes the validators needed by Notification services.
+// Implementations must return a non-nil validator on success; missing definitions
+// must return an error rather than silently accepting unvalidated data.
+//
+// Registration and listing remain on the concrete EventRegistry.
+type EventRegistryService interface {
+	// PayloadValidator resolves the exact versioned Event type. Deprecated types
+	// remain usable; validation never converts payloads to another version.
+	PayloadValidator(EventType) (PayloadValidatorFunc, error)
+
+	// RuleConfigSchemaValidator validates captured configuration without checking
+	// current domain state. It rejects types that do not support Rules.
+	RuleConfigSchemaValidator(EventType) (RuleConfigValidatorFunc, error)
+
+	// RuleConfigValidator rejects unknown types and types that do not support Rules.
+	// The returned validator receives the caller's context for domain-state lookups.
+	RuleConfigValidator(EventType) (RuleConfigValidatorFunc, error)
+}
+
+var _ EventRegistryService = (*EventRegistry)(nil)

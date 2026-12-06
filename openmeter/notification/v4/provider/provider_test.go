@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -831,6 +832,26 @@ func TestGetEventInputValidate(t *testing.T) {
 			wantErrors: []string{"destinations[1]: duplicate channel ID"},
 		},
 		{
+			name: "negative dispatch generation",
+			modify: func(input *GetEventInput) {
+				input.Destinations[0].DispatchGeneration = -1
+			},
+			wantErrors: []string{"destinations[0]: dispatch generation"},
+		},
+		{
+			name: "maximum dispatch generation",
+			modify: func(input *GetEventInput) {
+				input.Destinations[0].DispatchGeneration = math.MaxInt32
+			},
+		},
+		{
+			name: "overflow dispatch generation",
+			modify: func(input *GetEventInput) {
+				input.Destinations[0].DispatchGeneration = math.MaxInt32 + 1
+			},
+			wantErrors: []string{"destinations[0]: dispatch generation"},
+		},
+		{
 			name: "zero dispatch generation",
 			modify: func(input *GetEventInput) {
 				input.Destinations[0].DispatchGeneration = 0
@@ -916,6 +937,26 @@ func TestResendEventInputValidate(t *testing.T) {
 				input.Destinations[0].DispatchGeneration = 1
 			},
 			wantErrors: []string{"destinations[0]: resend dispatch generation must be at least 2"},
+		},
+		{
+			name: "negative dispatch generation",
+			modify: func(input *ResendEventInput) {
+				input.Destinations[0].DispatchGeneration = -1
+			},
+			wantErrors: []string{"destinations[0]: dispatch generation"},
+		},
+		{
+			name: "maximum dispatch generation",
+			modify: func(input *ResendEventInput) {
+				input.Destinations[0].DispatchGeneration = math.MaxInt32
+			},
+		},
+		{
+			name: "overflow dispatch generation",
+			modify: func(input *ResendEventInput) {
+				input.Destinations[0].DispatchGeneration = math.MaxInt32 + 1
+			},
+			wantErrors: []string{"destinations[0]: dispatch generation"},
 		},
 		{
 			name: "zero dispatch generation",
