@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/oklog/ulid/v2"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
@@ -49,6 +51,7 @@ func TestUsageCache(t *testing.T) {
 			Adapter: fixture.adapter,
 			replace: func(ctx context.Context, input cache.ReplaceInput) (bool, error) {
 				writes++
+
 				return fixture.adapter.Replace(ctx, input)
 			},
 		}
@@ -592,14 +595,117 @@ func TestUsageCache(t *testing.T) {
 		requireUncacheableReason(t, fixture.reader, cachemetrics.UncacheableReasonFutureStoredAtCutoff)
 	})
 
-	t.Run("cache read failure does not abort the caller transaction", func(t *testing.T) {
+	t.Run("cache reads and writes do not start transactions without a caller transaction", func(t *testing.T) {
+		// Given a real cache adapter that checks the context of every database operation.
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+		reads, writes := 0, 0
+		fixture.service.adapter = &interceptAdapter{
+			Adapter: fixture.adapter,
+			get: func(ctx context.Context, key cache.Key) (*cache.Entry, error) {
+				_, err := transaction.GetDriverFromContext(ctx)
+				require.ErrorAs(t, err, new(*transaction.DriverNotFoundError))
+				reads++
+
+				return fixture.adapter.Get(ctx, key)
+			},
+			replace: func(ctx context.Context, input cache.ReplaceInput) (bool, error) {
+				_, err := transaction.GetDriverFromContext(ctx)
+				require.ErrorAs(t, err, new(*transaction.DriverNotFoundError))
+				writes++
+
+				return fixture.adapter.Replace(ctx, input)
+			},
+		}
+		fixture.source.AddSimpleEvent("usage", 10, *fixture.input.Params.From)
+
+		// When a cold read builds a prefix and a warm read reuses it, neither starts a transaction.
+		for range 2 {
+			rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+			require.NoError(t, err)
+			require.Equal(t, 10.0, rows[0].ValueDecimal.InexactFloat64())
+		}
+
+		require.Equal(t, 3, reads)
+		require.Equal(t, 1, writes)
+		key := queryKey(fixture.input)
+		entry, err := fixture.adapter.Get(t.Context(), key)
+		require.NoError(t, err)
+		require.NotNil(t, entry)
+		require.Equal(t, int64(1), entry.Version)
+
+		// Then an expired prefix is rechecked and updated without starting a transaction either.
+		clock.FreezeTime(fixture.now.Add(2 * time.Hour))
+		defer clock.UnFreeze()
+		fixture.source.AddSimpleEvent("usage", 7, *fixture.input.Params.From)
+		rebuilt, err := fixture.service.rebuild(t.Context(), newRefreshJob(fixture.input, key))
+		require.NoError(t, err)
+		require.Equal(t, int64(2), rebuilt.Version)
+		require.Equal(t, 17.0, rebuilt.Value.InexactFloat64())
+		require.Equal(t, 4, reads)
+		require.Equal(t, 2, writes)
+		persisted, err := fixture.adapter.Get(t.Context(), key)
+		require.NoError(t, err)
+		require.Equal(t, rebuilt.Version, persisted.Version)
+		require.Equal(t, 17.0, persisted.Value.InexactFloat64())
+	})
+
+	t.Run("cache write SQL failure aborts the caller transaction despite source fallback", func(t *testing.T) {
+		// Given a cache write that raises a real PostgreSQL error inside a caller transaction.
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+		fixture.source.AddSimpleEvent("usage", 5, *fixture.input.Params.From)
+		writes := 0
+		fixture.service.adapter = &interceptAdapter{
+			Adapter: fixture.adapter,
+			replace: func(ctx context.Context, input cache.ReplaceInput) (bool, error) {
+				writes++
+				driver, err := entutils.GetDriverFromContext(ctx)
+				require.NoError(t, err)
+				txClient := entdb.NewTxClientFromRawConfig(ctx, *driver.GetConfig()).Client()
+				_, err = txClient.ExecContext(ctx, "SELECT 1 / 0")
+				require.Error(t, err)
+
+				return false, err
+			},
+		}
+
+		err := transaction.RunWithNoValue(t.Context(), fixture.adapter, func(ctx context.Context) error {
+			// When prefix persistence fails, QueryMeter falls back to the source.
+			rows, err := fixture.service.QueryMeter(ctx, fixture.input)
+			require.NoError(t, err)
+			require.Equal(t, 5.0, rows[0].ValueDecimal.InexactFloat64())
+			require.Equal(t, 1, writes)
+			queries := fixture.source.MeterQueries()
+			require.Len(t, queries, 2)
+			require.Equal(t, fixture.input.Params, queries[1])
+
+			// Then source fallback has not repaired the caller's PostgreSQL transaction.
+			driver, err := entutils.GetDriverFromContext(ctx)
+			require.NoError(t, err)
+			txClient := entdb.NewTxClientFromRawConfig(ctx, *driver.GetConfig()).Client()
+			_, err = txClient.ExecContext(ctx, "SELECT 1")
+			var pgErr *pgconn.PgError
+			require.ErrorAs(t, err, &pgErr)
+			require.Equal(t, "25P02", pgErr.Code)
+
+			return nil
+		})
+		require.ErrorIs(t, err, pgx.ErrTxCommitRollback)
+		entry, err := fixture.adapter.Get(t.Context(), queryKey(fixture.input))
+		require.NoError(t, err)
+		require.Nil(t, entry)
+	})
+
+	t.Run("cache read SQL failure aborts the caller transaction despite source fallback", func(t *testing.T) {
 		// Given a caller transaction in which the cache table cannot be queried.
 		fixture := newCacheFixture(t, client)
 		clock.FreezeTime(fixture.now)
 		defer clock.UnFreeze()
 
 		fixture.source.AddSimpleEvent("usage", 5, *fixture.input.Params.From)
-		rollback := errors.New("restore test cache table")
 		err := transaction.RunWithNoValue(t.Context(), fixture.adapter, func(ctx context.Context) error {
 			driver, err := entutils.GetDriverFromContext(ctx)
 			require.NoError(t, err)
@@ -613,13 +719,15 @@ func TestUsageCache(t *testing.T) {
 			require.Equal(t, 5.0, rows[0].Value)
 			require.Equal(t, []streaming.QueryParams{fixture.input.Params}, fixture.source.MeterQueries())
 
-			// Then the caller can still issue SQL before deciding to roll back.
+			// Then subsequent SQL and commit fail, rolling back the table rename too.
 			_, err = txClient.ExecContext(ctx, "SELECT 1")
-			require.NoError(t, err)
+			var pgErr *pgconn.PgError
+			require.ErrorAs(t, err, &pgErr)
+			require.Equal(t, "25P02", pgErr.Code)
 
-			return rollback
+			return nil
 		})
-		require.ErrorIs(t, err, rollback)
+		require.ErrorIs(t, err, pgx.ErrTxCommitRollback)
 		entry, err := fixture.adapter.Get(t.Context(), queryKey(fixture.input))
 		require.NoError(t, err)
 		require.Nil(t, entry)
@@ -1111,8 +1219,16 @@ func TestUsageCache(t *testing.T) {
 		defer clock.UnFreeze()
 
 		fixture.source.AddSimpleEvent("usage", 10, *fixture.input.Params.From)
+		reads := 0
 		fixture.service.adapter = &interceptAdapter{
 			Adapter: fixture.adapter,
+			get: func(ctx context.Context, key cache.Key) (*cache.Entry, error) {
+				_, err := transaction.GetDriverFromContext(ctx)
+				require.ErrorAs(t, err, new(*transaction.DriverNotFoundError))
+				reads++
+
+				return fixture.adapter.Get(ctx, key)
+			},
 			replace: func(ctx context.Context, input cache.ReplaceInput) (bool, error) {
 				// Another refresh sees a row that became visible after our scan.
 				fixture.source.AddSimpleEvent("usage", 7, fixture.input.Params.From.Add(time.Minute))
@@ -1125,6 +1241,7 @@ func TestUsageCache(t *testing.T) {
 		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
 		require.NoError(t, err)
 		require.Equal(t, 17.0, rows[0].Value)
+		require.Equal(t, 3, reads, "initial lookup, rebuild recheck, and winning prefix reload")
 	})
 
 	t.Run("losing refresh bypasses a winner with a future stored-at cutoff", func(t *testing.T) {

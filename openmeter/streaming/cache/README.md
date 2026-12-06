@@ -134,9 +134,15 @@ to the source. The service does not open a transaction around meter
 queries. Adapter operations use `entutils.TransactingRepo` to join a caller's
 transaction when one is present; otherwise they use the base client. Competing
 inserts use `ON CONFLICT DO NOTHING` so losing a refresh does not abort the
-caller's transaction. The service wraps each cache database operation in
-`transaction.Run`, so a database error rolls back its savepoint before a
-fallback query runs. ClickHouse queries remain outside those scopes.
+caller's transaction. Cache operations execute directly without adding
+`BEGIN`/`COMMIT` or savepoints, avoiding those database round trips.
+
+A cache SQL error inside a caller transaction leaves that transaction aborted.
+`QueryMeter` may still return usage through its source fallback, but that does
+not repair the transaction: subsequent SQL and commit fail, and the caller
+must roll back and retry the operation. This is an accepted tradeoff for
+avoiding savepoint overhead. Without a caller transaction, a failed cache
+statement does not prevent subsequent database operations.
 
 Rows support soft deletion and have a unique active key. Cached prefixes and
 addition use `alpacadecimal.Decimal`, with PostgreSQL `numeric` storage.

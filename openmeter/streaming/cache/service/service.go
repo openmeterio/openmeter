@@ -20,7 +20,6 @@ import (
 	cachemetrics "github.com/openmeterio/openmeter/openmeter/streaming/cache/metrics"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/filter"
-	"github.com/openmeterio/openmeter/pkg/framework/transaction"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
@@ -256,9 +255,9 @@ func (s *Service) recordInitialBuildFailure(key cache.Key) {
 // A lookup error or an entry that cannot answer this query requires an uncached read.
 // It returns bypass reasons without recording metrics because background rebuilds also call it.
 func (s *Service) getAvailableCache(ctx context.Context, input cache.QueryMeterInput, key cache.Key) cacheLookup {
-	entry, err := transaction.Run(ctx, s.adapter, func(ctx context.Context) (*cache.Entry, error) {
-		return s.adapter.Get(ctx, key)
-	})
+	// Avoid transaction and savepoint round trips on cache reads. A SQL error
+	// can abort a caller transaction; source fallback does not repair it.
+	entry, err := s.adapter.Get(ctx, key)
 	if err != nil {
 		s.logger.WarnContext(ctx, "usage cache read failed", "error", err)
 		return cacheLookup{}
@@ -389,20 +388,19 @@ func (s *Service) refresh(ctx context.Context, input cache.QueryMeterInput, key 
 		entry.ID = previous.ID
 	}
 
-	replaced, err := transaction.Run(ctx, s.adapter, func(ctx context.Context) (bool, error) {
-		return s.adapter.Replace(ctx, cache.ReplaceInput{
-			Entry:           entry,
-			ExpectedVersion: expectedVersion,
-		})
+	// Replace is one atomic statement. Skip transaction and savepoint round
+	// trips for performance, accepting SQL errors aborting a caller transaction.
+	replaced, err := s.adapter.Replace(ctx, cache.ReplaceInput{
+		Entry:           entry,
+		ExpectedVersion: expectedVersion,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("replace meter usage prefix: %w", err)
 	}
 
 	if !replaced {
-		return transaction.Run(ctx, s.adapter, func(ctx context.Context) (*cache.Entry, error) {
-			return s.adapter.Get(ctx, key)
-		})
+		// Reload directly to avoid transaction and savepoint round trips here too.
+		return s.adapter.Get(ctx, key)
 	}
 
 	return &entry, nil
