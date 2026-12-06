@@ -170,6 +170,10 @@ func (f FilterString) SelectWhereExpr(field string, q *sqlbuilder.SelectBuilder)
 
 		return q.In(field, *f.In)
 	case f.Nin != nil:
+		if len(*f.Nin) == 0 {
+			return q.NotIn(field)
+		}
+
 		return q.NotIn(field, *f.Nin)
 	case f.Like != nil:
 		return q.Like(field, *f.Like)
