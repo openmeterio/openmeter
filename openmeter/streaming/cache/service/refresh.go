@@ -3,13 +3,8 @@ package service
 import (
 	"context"
 	"fmt"
-	"maps"
-	"slices"
 	"time"
 
-	"github.com/samber/lo"
-
-	"github.com/openmeterio/openmeter/openmeter/streaming"
 	"github.com/openmeterio/openmeter/openmeter/streaming/cache"
 	"github.com/openmeterio/openmeter/pkg/clock"
 )
@@ -19,41 +14,10 @@ type refreshJob struct {
 	key   cache.Key
 }
 
-// Copy the customer's subjects and mutable query fields. A queued refresh can
-// run after the request finishes or changes those values.
 func newRefreshJob(input cache.QueryMeterInput, key cache.Key) *refreshJob {
-	input.Params = input.Params.Clone()
-	input.Meter.GroupBy = maps.Clone(input.Meter.GroupBy)
-	if input.Meter.EventFrom != nil {
-		input.Meter.EventFrom = lo.ToPtr(*input.Meter.EventFrom)
-	}
-
-	if input.Meter.ValueProperty != nil {
-		input.Meter.ValueProperty = lo.ToPtr(*input.Meter.ValueProperty)
-	}
-
-	input.Params.FilterCustomer = lo.Map(input.Params.FilterCustomer, func(customer streaming.Customer, _ int) streaming.Customer {
-		attribution := customer.GetUsageAttribution()
-		attribution.SubjectKeys = slices.Clone(attribution.SubjectKeys)
-		if attribution.Key != nil {
-			attribution.Key = lo.ToPtr(*attribution.Key)
-		}
-
-		return refreshCustomer{attribution}
-	})
-
 	// Use UTC so equivalent start times cannot enqueue duplicate refreshes.
 	key.From = key.From.UTC()
-
-	return &refreshJob{input: input, key: key}
-}
-
-type refreshCustomer struct {
-	attribution streaming.CustomerUsageAttribution
-}
-
-func (c refreshCustomer) GetUsageAttribution() streaming.CustomerUsageAttribution {
-	return c.attribution
+	return &refreshJob{input: input.Clone(), key: key}
 }
 
 // Close rejects new refreshes, cancels active ones and waits for them to stop

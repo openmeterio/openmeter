@@ -43,6 +43,9 @@ func TestQueryKey(t *testing.T) {
 		{name: "attribution change", change: func(i *cache.QueryMeterInput) {
 			i.Params.FilterCustomer = []streaming.Customer{testCustomer{streaming.NewCustomerUsageAttribution("customer", nil, []string{"a", "c"})}}
 		}},
+		{name: "customer key", change: func(i *cache.QueryMeterInput) {
+			i.Params.FilterCustomer = []streaming.Customer{testCustomer{streaming.NewCustomerUsageAttribution("customer", lo.ToPtr("customer-key"), []string{"a", "b"})}}
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			from := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)

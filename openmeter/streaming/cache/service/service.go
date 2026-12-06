@@ -160,6 +160,8 @@ type Service struct {
 var _ cache.Service = (*Service)(nil)
 
 func (s *Service) QueryMeter(ctx context.Context, input cache.QueryMeterInput) ([]meter.MeterQueryRow, error) {
+	// Validation, the key and all source queries must see the same customer attribution.
+	input = input.Clone()
 	if err := input.Validate(); err != nil {
 		return nil, fmt.Errorf("query meter usage: %w", err)
 	}
@@ -211,9 +213,12 @@ func (s *Service) QueryMeter(ctx context.Context, input cache.QueryMeterInput) (
 			return s.querier.QueryMeter(ctx, input.Namespace, input.Meter, input.Params)
 		}
 
-		s.initialBuildFailureMu.Lock()
-		s.failedInitialBuilds.Remove(key)
-		s.initialBuildFailureMu.Unlock()
+		// A skipped build (including a failed lookup) is not evidence of recovery.
+		if entry != nil && !entry.StoredAtCutoff.After(clock.Now()) && !input.Params.To.Before(entry.CachedEventTimeTo) {
+			s.initialBuildFailureMu.Lock()
+			s.failedInitialBuilds.Remove(key)
+			s.initialBuildFailureMu.Unlock()
+		}
 	} else if !s.isEntryFresh(entry, clock.Now()) && input.Policy == cache.CachePolicyEnabled {
 		s.enqueueRefresh(ctx, input, key)
 	}

@@ -96,6 +96,60 @@ func TestUsageCache(t *testing.T) {
 		unchanged, err := fixture.adapter.Get(t.Context(), queryKey(fixture.input))
 		require.NoError(t, err)
 		require.Equal(t, entry, unchanged)
+		var collected metricdata.ResourceMetrics
+		require.NoError(t, fixture.reader.Collect(t.Context(), &collected))
+		for _, scope := range collected.ScopeMetrics {
+			for _, instrument := range scope.Metrics {
+				require.NotEqual(t, "openmeter.streaming.cache.refresh_queue", instrument.Name,
+					"read-only queries must not submit refresh jobs")
+			}
+		}
+	})
+
+	t.Run("customer attribution is captured once for the key and every query", func(t *testing.T) {
+		// Given a customer that would return a different subject on its next attribution read.
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+		fixture.source.AddSimpleEvent("usage", 5, *fixture.input.Params.From)
+		reads := 0
+		attribution := streaming.CustomerUsageAttribution{
+			ID:          "customer",
+			Key:         lo.ToPtr("customer-key"),
+			SubjectKeys: []string{"subject-a"},
+		}
+		fixture.input.Params.FilterCustomer = []streaming.Customer{callbackCustomer{
+			get: func() streaming.CustomerUsageAttribution {
+				reads++
+				if reads > 1 {
+					return streaming.CustomerUsageAttribution{ID: "customer", SubjectKeys: []string{"subject-b"}}
+				}
+
+				return attribution
+			},
+		}}
+		expectedInput := fixture.input
+		expectedInput.Params = fixture.input.Params.Clone()
+		expectedInput.Params.FilterCustomer = []streaming.Customer{testCustomer{attribution.Clone()}}
+		expectedKey := queryKey(expectedInput)
+
+		// When the first read builds a prefix and queries both tails.
+		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Equal(t, 5.0, rows[0].Value)
+
+		// Then validation, the persisted key and all source queries used subject A.
+		require.Equal(t, 1, reads)
+		entry, err := fixture.adapter.Get(t.Context(), expectedKey)
+		require.NoError(t, err)
+		require.NotNil(t, entry)
+		require.Len(t, fixture.source.MeterQueries(), 3)
+		attribution.SubjectKeys[0] = "mutated-after-query"
+		*attribution.Key = "mutated-key"
+		for _, query := range fixture.source.MeterQueries() {
+			require.Equal(t, []string{"subject-a"}, query.FilterCustomer[0].GetUsageAttribution().SubjectKeys)
+			require.Equal(t, "customer-key", *query.FilterCustomer[0].GetUsageAttribution().Key)
+		}
 	})
 
 	t.Run("configured visibility delay and refresh interval", func(t *testing.T) {
@@ -572,6 +626,7 @@ func TestUsageCache(t *testing.T) {
 	})
 
 	t.Run("newly stored old events are included without refresh", func(t *testing.T) {
+		// Given a cached prefix, when an old event arrives later, then the live tail includes it.
 		fixture := newCacheFixture(t, client)
 		clock.FreezeTime(fixture.now)
 		defer clock.UnFreeze()
@@ -586,6 +641,7 @@ func TestUsageCache(t *testing.T) {
 	})
 
 	t.Run("count and zero prefixes are reused", func(t *testing.T) {
+		// Given no usage in the prefix, when COUNT is queried twice, then the stored zero is reused.
 		fixture := newCacheFixture(t, client)
 		clock.FreezeTime(fixture.now)
 		defer clock.UnFreeze()
@@ -626,6 +682,7 @@ func TestUsageCache(t *testing.T) {
 				clock.FreezeTime(fixture.now)
 				defer clock.UnFreeze()
 
+				// Given an unsupported query shape, when queried, then the source receives it unchanged.
 				fixture.source.AddSimpleEvent("usage", 5, *fixture.input.Params.From)
 				tc.setup(&fixture.input)
 				rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
@@ -650,6 +707,7 @@ func TestUsageCache(t *testing.T) {
 				clock.FreezeTime(fixture.now)
 				defer clock.UnFreeze()
 
+				// Given a cache database failure, when usage is requested, then the original query succeeds.
 				fixture.service.adapter = &failingAdapter{Adapter: fixture.adapter, getErr: tc.getErr, saveErr: tc.saveErr}
 				fixture.source.AddSimpleEvent("usage", 5, *fixture.input.Params.From)
 				rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
@@ -806,6 +864,60 @@ func TestUsageCache(t *testing.T) {
 		_, err = fixture.service.QueryMeter(t.Context(), fixture.input)
 		require.NoError(t, err)
 		require.Equal(t, 9, attempts)
+	})
+
+	t.Run("a failed rebuild lookup preserves expired in-memory backoff", func(t *testing.T) {
+		// Given two failed builds whose two-minute retry delay has expired.
+		fixture := newCacheFixture(t, client)
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+		fixture.source.AddSimpleEvent("usage", 5, *fixture.input.Params.From)
+		fixture.service.adapter = &failingAdapter{Adapter: fixture.adapter, saveErr: errors.New("write failed")}
+		_, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		clock.FreezeTime(fixture.now.Add(time.Minute))
+		defer clock.UnFreeze()
+		_, err = fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		key := queryKey(fixture.input)
+		failure, exists := fixture.service.failedInitialBuilds.Get(key)
+		require.True(t, exists)
+		require.Equal(t, 2*time.Minute, failure.retryDelay)
+		clock.FreezeTime(failure.retryAt)
+		defer clock.UnFreeze()
+		reads := 0
+		fixture.service.adapter = &interceptAdapter{
+			Adapter: fixture.adapter,
+			get: func(ctx context.Context, key cache.Key) (*cache.Entry, error) {
+				reads++
+				if reads == 2 {
+					return nil, errors.New("rebuild lookup failed")
+				}
+
+				return fixture.adapter.Get(ctx, key)
+			},
+		}
+
+		// When the foreground lookup succeeds but the rebuild lookup fails, usage falls back.
+		before := len(fixture.source.MeterQueries())
+		rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		require.Equal(t, 5.0, rows[0].Value)
+		require.Equal(t, []streaming.QueryParams{fixture.input.Params}, fixture.source.MeterQueries()[before:])
+
+		// Then no cache row was saved and the next real failure advances to four minutes.
+		retained, exists := fixture.service.failedInitialBuilds.Get(key)
+		require.True(t, exists)
+		require.Equal(t, failure, retained)
+		fixture.service.adapter = &failingAdapter{Adapter: fixture.adapter, saveErr: errors.New("write failed")}
+		_, err = fixture.service.QueryMeter(t.Context(), fixture.input)
+		require.NoError(t, err)
+		next, exists := fixture.service.failedInitialBuilds.Get(key)
+		require.True(t, exists)
+		require.Equal(t, 4*time.Minute, next.retryDelay)
+		entry, err := fixture.adapter.Get(t.Context(), key)
+		require.NoError(t, err)
+		require.Nil(t, entry)
 	})
 
 	t.Run("another writer's persisted prefix is used during initial build cooldown", func(t *testing.T) {
@@ -993,6 +1105,7 @@ func TestUsageCache(t *testing.T) {
 	})
 
 	t.Run("losing refresh reloads winning prefix", func(t *testing.T) {
+		// Given competing writers, when replacement loses, then the read uses the winning prefix.
 		fixture := newCacheFixture(t, client)
 		clock.FreezeTime(fixture.now)
 		defer clock.UnFreeze()
@@ -1044,6 +1157,7 @@ func TestUsageCache(t *testing.T) {
 	})
 
 	t.Run("concurrent cache misses rebuild independently and persist one prefix", func(t *testing.T) {
+		// Given concurrent cold reads, when their scans overlap, then each completes and one prefix is persisted.
 		fixture := newCacheFixture(t, client)
 		clock.FreezeTime(fixture.now)
 		defer clock.UnFreeze()
@@ -1532,4 +1646,12 @@ func (a *interceptAdapter) Get(ctx context.Context, key cache.Key) (*cache.Entry
 
 func (a *interceptAdapter) Replace(ctx context.Context, input cache.ReplaceInput) (bool, error) {
 	return a.replace(ctx, input)
+}
+
+type callbackCustomer struct {
+	get func() streaming.CustomerUsageAttribution
+}
+
+func (c callbackCustomer) GetUsageAttribution() streaming.CustomerUsageAttribution {
+	return c.get()
 }

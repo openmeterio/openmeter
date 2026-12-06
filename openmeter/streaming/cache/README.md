@@ -88,9 +88,10 @@ already refreshed it. Version checks protect replacement when scans overlap.
 
 Failed initial builds back off per key and service instance: 1, 2, 4, 8, 16,
 then at most 30 minutes between retries. During backoff, missing entries query
-the source directly. Failure history remembers at most 8192 keys, evicting the
-least recently used when full. A successful build or compatible cache hit clears
-that history. Persisted entries are checked first, so another writer's successful
+the source directly. Failure history stays in memory and remembers at most 8192
+keys, evicting the least recently used when full. A successful build or compatible cache hit clears
+that history; a failed rebuild lookup preserves it without advancing the delay.
+Persisted entries are checked first, so another writer's successful
 build is usable immediately. Request cancellation and shutdown do not advance
 backoff. Concurrent builds already running are not canceled or deduplicated;
 each failed build advances the delay.
@@ -102,7 +103,9 @@ Background admission deduplicates queued and running keys within a service
 instance so a hot key cannot fill the queue. Every caller queries its own live
 tails.
 
-Jobs copy query inputs and resolved customer attribution. Initial builds use the
+Each query snapshots customer attribution before validation. Its key, prefix,
+live tails and queued job use that same attribution. Jobs copy mutable query
+inputs so they can outlive the request. Initial builds use the
 request context and share its database transaction, avoiding a second connection
 while the caller holds one. Background rebuilds use the application context,
 independent of request transactions and cancellation. The timeout starts when
@@ -157,15 +160,10 @@ response field is converted to float64.
 - **Float64 SUM:** when the connector's decimal precision is disabled, converting
   partial aggregates to decimals does not undo float rounding. For example,
   separately aggregated values `9007199254740992`, `1`, and `-9007199254740992`
-  combine to `1`, while float addition in that order yields `0`. The cache does
-  not currently gate SUM eligibility on connector precision, so exact equality
-  with an uncached float SUM is not guaranteed. This also matters for persisted
+  combine to `1`, while float addition in that order yields `0`. SUM remains
+  cacheable regardless of connector precision by design; exact equality with an
+  uncached float SUM is not guaranteed. This also matters for persisted
   entitlement balances. COUNT does not have this SUM rounding issue.
-- **Customer attribution:** key construction, job creation and live queries read
-  attribution separately. Callers must provide stable attribution throughout a
-  query; otherwise a prefix could be stored under a different subject's key.
-  Queued jobs copy attribution when created, but the service does not yet take
-  one shared snapshot at the query boundary.
 
 ## Metrics
 

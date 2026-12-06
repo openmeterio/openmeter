@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+
+	"github.com/samber/lo"
 
 	"github.com/openmeterio/openmeter/openmeter/meter"
 	"github.com/openmeterio/openmeter/openmeter/streaming"
@@ -41,6 +44,36 @@ type QueryMeterInput struct {
 	Meter      meter.Meter
 	Params     streaming.QueryParams
 	Policy     CachePolicy
+}
+
+// Clone copies query parameters and meter query fields and snapshots customer
+// attribution, keeping the cache key, live queries and queued refreshes consistent.
+// Meter resource metadata is not used by queries and remains shared.
+func (input QueryMeterInput) Clone() QueryMeterInput {
+	input.Params = input.Params.Clone()
+	input.Meter.GroupBy = maps.Clone(input.Meter.GroupBy)
+	if input.Meter.EventFrom != nil {
+		input.Meter.EventFrom = lo.ToPtr(*input.Meter.EventFrom)
+	}
+
+	if input.Meter.ValueProperty != nil {
+		input.Meter.ValueProperty = lo.ToPtr(*input.Meter.ValueProperty)
+	}
+
+	if input.Params.FilterCustomer != nil {
+		input.Params.FilterCustomer = lo.Map(input.Params.FilterCustomer, func(customer streaming.Customer, _ int) streaming.Customer {
+			return queryCustomer(customer.GetUsageAttribution().Clone())
+		})
+	}
+
+	return input
+}
+
+// queryCustomer adapts cloned attribution to the existing streaming query interface.
+type queryCustomer streaming.CustomerUsageAttribution
+
+func (c queryCustomer) GetUsageAttribution() streaming.CustomerUsageAttribution {
+	return streaming.CustomerUsageAttribution(c)
 }
 
 var _ models.Validator = QueryMeterInput{}

@@ -9,7 +9,8 @@ import (
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	metricnoop "go.opentelemetry.io/otel/metric/noop"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/openmeterio/openmeter/openmeter/credit"
@@ -942,6 +943,9 @@ func TestEntitlementUsageCacheSupportsCheckpointsAndBypassesResets(t *testing.T)
 	publisher := eventbus.NewMock(t)
 	adapter, err := cacheadapter.New(cacheadapter.Config{Client: deps.dbClient, Logger: logger})
 	require.NoError(t, err)
+	metricReader := sdkmetric.NewManualReader()
+	metricProvider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(metricReader))
+	t.Cleanup(func() { require.NoError(t, metricProvider.Shutdown(t.Context())) })
 	usageCache, err := cacheservice.New(t.Context(), cacheservice.Config{
 		MinimumCachePeriod: 24 * time.Hour,
 		RefreshTimeout:     time.Minute,
@@ -950,7 +954,7 @@ func TestEntitlementUsageCacheSupportsCheckpointsAndBypassesResets(t *testing.T)
 		Adapter:            adapter,
 		Querier:            deps.streamingConnector,
 		Logger:             logger,
-		Meter:              metricnoop.NewMeterProvider().Meter("cache-test"),
+		Meter:              metricProvider.Meter("cache-test"),
 		RefreshInterval:    time.Hour,
 		VisibilityDelay:    time.Minute,
 	})
@@ -1059,6 +1063,15 @@ func TestEntitlementUsageCacheSupportsCheckpointsAndBypassesResets(t *testing.T)
 	require.NoError(t, err)
 	require.Equal(t, 116.0, expiredShadow.Balance)
 	require.Len(t, deps.streamingConnector.MeterQueries(), beforeExpiredShadow+3)
+	// Queue metrics are recorded synchronously, so this also catches jobs that have not started yet.
+	var collected metricdata.ResourceMetrics
+	require.NoError(t, metricReader.Collect(t.Context(), &collected))
+	for _, scope := range collected.ScopeMetrics {
+		for _, instrument := range scope.Metrics {
+			require.NotEqual(t, "openmeter.streaming.cache.refresh_queue", instrument.Name)
+		}
+	}
+
 	for _, entry := range entries {
 		unchangedEntry, err := deps.dbClient.StreamingCache.Get(t.Context(), entry.ID)
 		require.NoError(t, err)
