@@ -9,6 +9,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	metricnoop "go.opentelemetry.io/otel/metric/noop"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
@@ -1128,6 +1129,156 @@ func TestEntitlementUsageCacheSupportsCheckpointsAndBypassesResets(t *testing.T)
 	require.NoError(t, err)
 	require.Equal(t, checkpointAt, savedReset.At.UTC())
 	require.Equal(t, 106.0, savedReset.Balance())
+}
+
+func TestEntitlementUsageCacheSnapshotAtReadEndUsesSourceUsage(t *testing.T) {
+	// A read that ends exactly on a grant recurrence or a usage period reset adds a
+	// zero-length final segment, so the snapshot saved at the read end depends on the
+	// last phase with usage. That phase must read source usage, not the cache.
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	readAt := start.Add(24 * time.Hour)
+
+	for _, tc := range []struct {
+		name            string
+		usagePeriod     timeutil.RecurrenceInterval
+		grantRecurrence *timeutil.Recurrence
+		// The warm read caches the phase while no snapshot can be saved at its end.
+		warmAt    time.Time
+		warmClock time.Time
+		readClock time.Time
+		assert    func(t *testing.T, snapshot balance.Snapshot)
+	}{
+		{
+			name:            "read ends at a grant recurrence",
+			usagePeriod:     timeutil.RecurrencePeriodYear,
+			grantRecurrence: &timeutil.Recurrence{Anchor: start, Interval: timeutil.RecurrencePeriodDaily},
+			warmAt:          readAt,
+			// The recurrence is inside the seven-day grace period, then outside it.
+			warmClock: readAt.Add(6 * 24 * time.Hour),
+			readClock: readAt.Add(8 * 24 * time.Hour),
+			assert: func(t *testing.T, snapshot balance.Snapshot) {
+				require.Equal(t, 30.0, snapshot.UsageSnapshot.Usage)
+			},
+		},
+		{
+			name:        "read ends at a usage period reset with rollover",
+			usagePeriod: timeutil.RecurrencePeriodDaily,
+			// A read before the reset caches the phase; the reset itself is eligible at once.
+			warmAt:    readAt.Add(-time.Hour),
+			warmClock: readAt,
+			readClock: readAt,
+			assert: func(t *testing.T, snapshot balance.Snapshot) {
+				require.Equal(t, 70.0, snapshot.Balance())
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a 100-unit grant and 30 units of usage in the phase ending at the read end.
+			// The grant is created inside the first usage period.
+			clock.FreezeTime(start.Add(12 * time.Hour))
+			defer clock.UnFreeze()
+			_, deps := setupConnector(t)
+			defer deps.Teardown()
+			logger := testutils.NewDiscardLogger(t)
+			tracer := tracenoop.NewTracerProvider().Tracer("cache-test")
+			publisher := eventbus.NewMock(t)
+			adapter, err := cacheadapter.New(cacheadapter.Config{Client: deps.dbClient, Logger: logger})
+			require.NoError(t, err)
+			usageCache, err := cacheservice.New(t.Context(), cacheservice.Config{
+				MinimumCachePeriod: 4 * time.Hour,
+				RefreshTimeout:     time.Minute,
+				RefreshWorkers:     1,
+				RefreshQueueSize:   1,
+				Adapter:            adapter,
+				Querier:            deps.streamingConnector,
+				Logger:             logger,
+				Meter:              metricnoop.NewMeterProvider().Meter("cache-test"),
+				// Longer than the test's clock changes, so no refresh becomes due.
+				MinRefreshInterval: 30 * 24 * time.Hour,
+				MaxRefreshInterval: 30 * 24 * time.Hour,
+				VisibilityDelay:    time.Minute,
+			})
+			require.NoError(t, err)
+			defer usageCache.Close()
+			credits := credit.NewCreditConnector(credit.CreditConnectorConfig{
+				GrantRepo:              deps.grantRepo,
+				BalanceSnapshotService: deps.balanceSnapshotService,
+				OwnerConnector:         deps.ownerConnector,
+				StreamingConnector:     deps.streamingConnector,
+				UsageCache:             usageCache,
+				Logger:                 logger,
+				Tracer:                 tracer,
+				Publisher:              publisher,
+				TransactionManager:     enttx.NewCreator(deps.dbClient),
+				Granularity:            time.Minute,
+				SnapshotGracePeriod:    datetime.MustParseDuration(t, "P7D"),
+			})
+			connector := meteredentitlement.NewMeteredEntitlementConnector(deps.streamingConnector, deps.ownerConnector, credits, credits, deps.grantRepo, deps.entitlementRepo, publisher, logger, tracer)
+			feat, err := deps.featureRepo.CreateFeature(t.Context(), feature.CreateFeatureInputs{
+				Name:      "cache-read-end",
+				Key:       "cache-read-end",
+				MeterID:   &deps.meterID,
+				Namespace: namespace,
+			})
+			require.NoError(t, err)
+			cust := createCustomerAndSubject(t, deps.subjectService, deps.customerService, namespace, "cache-read-end-customer", "Cache read end customer")
+			input := entitlement.CreateEntitlementRepoInputs{
+				Namespace:        namespace,
+				FeatureID:        feat.ID,
+				FeatureKey:       feat.Key,
+				UsageAttribution: cust.GetUsageAttribution(),
+				MeasureUsageFrom: &start,
+				EntitlementType:  entitlement.EntitlementTypeMetered,
+				IssueAfterReset:  lo.ToPtr(0.0),
+				IsSoftLimit:      lo.ToPtr(false),
+				UsagePeriod: lo.ToPtr(entitlement.NewUsagePeriodInputFromRecurrence(timeutil.Recurrence{
+					Anchor:   start,
+					Interval: tc.usagePeriod,
+				})),
+			}
+			period, err := input.UsagePeriod.GetValue().GetPeriodAt(start)
+			require.NoError(t, err)
+			input.CurrentUsagePeriod = &period
+			ent, err := deps.entitlementRepo.CreateEntitlement(t.Context(), input)
+			require.NoError(t, err)
+			ownerID := models.NamespacedID{Namespace: namespace, ID: ent.ID}
+			_, err = credits.CreateGrant(t.Context(), ownerID, credit.CreateGrantInput{
+				Amount:           100,
+				EffectiveAt:      start,
+				ResetMaxRollover: 100,
+				Recurrence:       tc.grantRecurrence,
+			})
+			require.NoError(t, err)
+			deps.streamingConnector.AddSimpleEvent(meterSlug, 30, start.Add(time.Hour))
+
+			// And a cached total for that phase which is then made incorrect.
+			clock.FreezeTime(tc.warmClock)
+			_, err = connector.GetEntitlementBalance(t.Context(), ownerID, tc.warmAt)
+			require.NoError(t, err)
+			entries, err := deps.dbClient.StreamingCache.Query().All(t.Context())
+			require.NoError(t, err)
+			require.Len(t, entries, 1)
+			require.Equal(t, start, entries[0].From.UTC())
+			require.Equal(t, 30.0, entries[0].Value.InexactFloat64())
+			_, err = deps.dbClient.StreamingCache.UpdateOneID(entries[0].ID).
+				SetValue(alpacadecimal.NewFromInt(10)).Save(t.Context())
+			require.NoError(t, err)
+			warmSnapshot, err := credits.GetLastValidSnapshotAt(t.Context(), ownerID, readAt)
+			require.NoError(t, err)
+			require.Equal(t, start, warmSnapshot.At.UTC(), "the warm read must not save a snapshot")
+
+			// When a read ends exactly on the boundary and can save a snapshot there.
+			clock.FreezeTime(tc.readClock)
+			_, err = connector.GetEntitlementBalance(t.Context(), ownerID, readAt)
+			require.NoError(t, err)
+
+			// Then the saved snapshot reflects source usage.
+			snapshot, err := credits.GetLastValidSnapshotAt(t.Context(), ownerID, readAt)
+			require.NoError(t, err)
+			require.Equal(t, readAt, snapshot.At.UTC())
+			tc.assert(t, snapshot)
+		})
+	}
 }
 
 func TestEntitlementUsageCacheOverageAcrossPhaseAndReset(t *testing.T) {
