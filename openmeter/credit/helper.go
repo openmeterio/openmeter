@@ -130,6 +130,10 @@ func (m *connector) runEngineInSpan(ctx context.Context, eng engine.Engine, runP
 type buildEngineForOwnerParams struct {
 	// Resets leave caching disabled so their transaction never reads or writes cache entries.
 	usageCachePolicy cache.CachePolicy
+	// sourceUsageOnly reports whether the phase ending at the given time can feed a
+	// balance snapshot saved by this run. Such phases query source usage instead of
+	// the usage cache. Nil means the run saves no snapshot.
+	sourceUsageOnly func(ctx context.Context, phaseEnd time.Time) (bool, error)
 	// The owner that will be queried
 	owner grant.Owner
 	// A limit to that period that can be queried
@@ -187,6 +191,10 @@ func (m *connector) buildEngineForOwner(ctx context.Context, params buildEngineF
 			return time.Time{}, fmt.Errorf("no period start time found for %s, known periods: %+v", at, periodCache)
 		},
 	}
+
+	// Persisted snapshots must not depend on the usage cache's visibility assumption.
+	sourceUsageQuerier := balance.NewUsageQuerier(usageConfig)
+
 	if m.UsageCache != nil && params.owner.UsageCacheIdentifier != "" && params.usageCachePolicy != cache.CachePolicyDisabled {
 		usageConfig.UsageCache = m.UsageCache
 		usageConfig.UsageCachePolicy = params.usageCachePolicy
@@ -212,6 +220,18 @@ func (m *connector) buildEngineForOwner(ctx context.Context, params buildEngineF
 				return 0.0, fmt.Errorf("query bounds between %s and %s do not contain query from %s to %s: %t %t", params.queryBounds.From, params.queryBounds.To, from, to, params.queryBounds.ContainsInclusive(from), params.queryBounds.ContainsInclusive(to))
 			}
 
+			// Without the cache both queriers are the same, so skip the decision.
+			if usageConfig.UsageCache != nil && params.sourceUsageOnly != nil {
+				sourceOnly, err := params.sourceUsageOnly(ctx, to)
+				if err != nil {
+					return 0.0, err
+				}
+
+				if sourceOnly {
+					return sourceUsageQuerier.QueryUsage(ctx, params.owner.NamespacedID, timeutil.ClosedPeriod{From: from, To: to})
+				}
+			}
+
 			// If we're inside the period cache, we can just use the UsageQuerier
 			return usageQuerier.QueryUsage(ctx, params.owner.NamespacedID, timeutil.ClosedPeriod{From: from, To: to})
 		},
@@ -229,6 +249,9 @@ type snapshotParams struct {
 	owner models.NamespacedID
 	// Snapshot is saved if the segment is not after this time & the start of the current usage period (at time of snapshot)
 	notAfter time.Time
+	// When set, the snapshot must also start before this time: the phase ending
+	// here may have used the usage cache, and cached usage is never persisted.
+	before time.Time
 	// unitConfig is the owner's current conversion regime, stamped onto the saved
 	// snapshot so the resume path can detect a later regime change (OM-400). Nil = raw.
 	unitConfig *unitconfig.UnitConfig
@@ -253,6 +276,10 @@ func (m *connector) snapshotEngineResult(ctx context.Context, snapParams snapsho
 		seg := segs[i]
 
 		// We can save a segment if its not after the current period start (this way backfilling, granting, resetting, etc... will work for the current UsagePeriod)
+		if !snapParams.before.IsZero() && !seg.From.Before(snapParams.before) {
+			continue
+		}
+
 		if !seg.From.After(snapParams.notAfter) {
 			// Acquire the owner lock only when there is a new eligible checkpoint;
 			// balance reads without one need no snapshot transaction or locking read.

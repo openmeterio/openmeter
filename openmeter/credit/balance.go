@@ -3,6 +3,7 @@ package credit
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/samber/lo"
@@ -17,6 +18,7 @@ import (
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/framework/transaction"
 	"github.com/openmeterio/openmeter/pkg/models"
+	"github.com/openmeterio/openmeter/pkg/syncx"
 	"github.com/openmeterio/openmeter/pkg/timeutil"
 )
 
@@ -81,8 +83,65 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, owner grant.Own
 	// This is only possible in case the grant becomes active exactly at the start of the current period
 	m.populateBalanceSnapshotWithMissingGrantsActiveAt(&snap, grants, period.From)
 
+	// A saved snapshot must be computed from source usage, so phases ending at or
+	// before the snapshot cutoff bypass the usage cache. The cutoff costs a period
+	// lookup: resolve it at most once, and only when a phase cannot be decided without it.
+	var (
+		snapshotNotAfter func(context.Context) (time.Time, error)
+		sourceUsageOnly  func(context.Context, time.Time) (bool, error)
+		// End of the earliest phase that may have used the cache. No snapshot is
+		// saved at or after it, whatever the decisions below predicted.
+		cachedPhaseEnd time.Time
+	)
+
+	if ctx.Value(skipBalanceSnapshotWrite{}) != true && owner.Meter.Aggregation != meter.MeterAggregationLatest {
+		now := clock.Now()
+		snapshotNotAfter = syncx.OnceValues(func(ctx context.Context) (time.Time, error) {
+			periodStart, err := m.OwnerConnector.GetUsagePeriodStartAt(ctx, ownerID, at)
+			if err != nil {
+				return time.Time{}, fmt.Errorf("failed to get usage period start at %s for owner %s: %w", at, ownerID.ID, err)
+			}
+
+			return m.getSnapshotNotAfter(periodStart, now), nil
+		})
+
+		// The cutoff is the later of the grace cutoff and the usage period start.
+		graceCutoff := m.getSnapshotNotAfter(time.Time{}, now)
+
+		// A read ending on a reset or a grant recurrence gets a zero-length final
+		// segment, so a snapshot can be saved at the query time itself. Otherwise
+		// nothing follows the phase ending there and it cannot feed a snapshot.
+		terminalSegmentAtQueryEnd := slices.ContainsFunc(resetTimesInclusive.GetTimes(), func(reset time.Time) bool {
+			return reset.Equal(at)
+		}) || slices.ContainsFunc(grants, func(g grant.Grant) bool {
+			return grantRecursAt(g, at)
+		})
+
+		sourceUsageOnly = func(ctx context.Context, phaseEnd time.Time) (bool, error) {
+			sourceOnly := !phaseEnd.After(graceCutoff)
+
+			if phaseEnd.Equal(at) && !terminalSegmentAtQueryEnd {
+				sourceOnly = false
+			} else if !sourceOnly {
+				notAfter, err := snapshotNotAfter(ctx)
+				if err != nil {
+					return false, err
+				}
+
+				sourceOnly = !phaseEnd.After(notAfter)
+			}
+
+			if !sourceOnly && (cachedPhaseEnd.IsZero() || phaseEnd.Before(cachedPhaseEnd)) {
+				cachedPhaseEnd = phaseEnd
+			}
+
+			return sourceOnly, nil
+		}
+	}
+
 	eng, err := m.buildEngineForOwner(ctx, buildEngineForOwnerParams{
 		usageCachePolicy:      cache.CachePolicyEnabled,
+		sourceUsageOnly:       sourceUsageOnly,
 		owner:                 owner,
 		queryBounds:           period,
 		inbetweenPeriodStarts: resetTimesInclusive,
@@ -125,9 +184,9 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, owner grant.Own
 		return result, nil
 	}
 
-	periodStart, err := m.OwnerConnector.GetUsagePeriodStartAt(ctx, ownerID, at)
+	notAfter, err := snapshotNotAfter(ctx)
 	if err != nil {
-		return def, fmt.Errorf("failed to get usage period start at %s for owner %s: %w", at, ownerID.ID, err)
+		return def, err
 	}
 
 	// Let's see if a snapshot should be saved
@@ -136,7 +195,8 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, owner grant.Own
 	if err := m.snapshotEngineResult(ctx, snapshotParams{
 		grants:     grants,
 		owner:      ownerID,
-		notAfter:   m.getSnapshotNotAfter(periodStart, clock.Now()),
+		notAfter:   notAfter,
+		before:     cachedPhaseEnd,
 		meter:      owner.Meter,
 		unitConfig: owner.UnitConfig,
 	}, result); err != nil {
@@ -145,6 +205,18 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, owner grant.Own
 
 	// return balance
 	return result, nil
+}
+
+// grantRecursAt reports whether the grant recurs exactly at the given time, which
+// makes the engine end a run at that time with a zero-length segment.
+func grantRecursAt(g grant.Grant, at time.Time) bool {
+	if g.Recurrence == nil || !g.ActiveAt(at) {
+		return false
+	}
+
+	next, err := g.Recurrence.NextAfter(at, timeutil.Inclusive)
+	// Treat an unresolvable recurrence as recurring: reading source usage is always safe.
+	return err != nil || next.Equal(at)
 }
 
 func (m *connector) GetBalanceAt(ctx context.Context, ownerID models.NamespacedID, at time.Time) (engine.RunResult, error) {
