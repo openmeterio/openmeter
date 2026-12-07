@@ -212,7 +212,11 @@ func (s *Service) ResendEvent(ctx context.Context, input v4.ResendEventInput) er
 
 		fn := func(ctx context.Context) error {
 			// Serialize resends of one Event before discovering its destinations.
-			event, err := s.adapter.GetEventForUpdate(ctx, v4.GetEventInput{NamespacedID: input.NamespacedID})
+			event, err := s.adapter.GetEventForUpdate(ctx, v4.GetEventForUpdateInput{
+				GetEventInput: v4.GetEventInput{
+					NamespacedID: input.NamespacedID,
+				},
+			})
 			if err != nil {
 				return err
 			}
@@ -258,10 +262,12 @@ func (s *Service) ResendEvent(ctx context.Context, input v4.ResendEventInput) er
 			// Different Events may share Channels, so request order must not affect locking.
 			slices.Sort(channelIDs)
 			for _, channelID := range channelIDs {
-				channel, err := s.adapter.GetChannelForUpdate(ctx, v4.GetChannelInput{
-					NamespacedID: models.NamespacedID{
-						Namespace: input.Namespace,
-						ID:        channelID,
+				channel, err := s.adapter.GetChannelForUpdate(ctx, v4.GetChannelForUpdateInput{
+					GetChannelInput: v4.GetChannelInput{
+						NamespacedID: models.NamespacedID{
+							Namespace: input.Namespace,
+							ID:        channelID,
+						},
 					},
 				})
 				if err != nil {
@@ -284,10 +290,12 @@ func (s *Service) ResendEvent(ctx context.Context, input v4.ResendEventInput) er
 			statuses := make([]v4.EventDeliveryStatus, 0, len(channelIDs))
 			for _, destination := range selected {
 				channelID := destination.ChannelID
-				status, err := s.adapter.GetEventDeliveryStatusForUpdate(ctx, v4.GetEventDeliveryStatusInput{
-					Namespace: input.Namespace,
-					EventID:   input.ID,
-					ChannelID: channelID,
+				status, err := s.adapter.GetEventDeliveryStatusForUpdate(ctx, v4.GetEventDeliveryStatusForUpdateInput{
+					GetEventDeliveryStatusInput: v4.GetEventDeliveryStatusInput{
+						Namespace: input.Namespace,
+						EventID:   input.ID,
+						ChannelID: channelID,
+					},
 				})
 				if err != nil {
 					return err

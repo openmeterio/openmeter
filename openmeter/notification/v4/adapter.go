@@ -12,6 +12,127 @@ import (
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
+// LockBehavior controls contention handling for FOR UPDATE reads.
+// Its zero value waits until the row can be locked.
+type LockBehavior int8
+
+const (
+	LockBehaviorWait LockBehavior = iota
+	LockBehaviorNoWait
+	LockBehaviorSkipLocked
+)
+
+var _ models.Validator = LockBehaviorWait
+
+func (b LockBehavior) Validate() error {
+	switch b {
+	case LockBehaviorWait, LockBehaviorNoWait, LockBehaviorSkipLocked:
+		return nil
+	default:
+		return models.NewGenericValidationError(fmt.Errorf("invalid lock behavior: %d", b))
+	}
+}
+
+// GetChannelForUpdateInput selects a resource and its row-lock contention behavior.
+type GetChannelForUpdateInput struct {
+	GetChannelInput
+
+	LockBehavior LockBehavior
+}
+
+var _ models.Validator = GetChannelForUpdateInput{}
+
+func (i GetChannelForUpdateInput) Validate() error {
+	return models.NewNillableGenericValidationError(errors.Join(
+		i.GetChannelInput.Validate(),
+		i.LockBehavior.Validate(),
+	))
+}
+
+// GetRuleForUpdateInput selects a resource and its row-lock contention behavior.
+type GetRuleForUpdateInput struct {
+	GetRuleInput
+
+	LockBehavior LockBehavior
+}
+
+var _ models.Validator = GetRuleForUpdateInput{}
+
+func (i GetRuleForUpdateInput) Validate() error {
+	return models.NewNillableGenericValidationError(errors.Join(
+		i.GetRuleInput.Validate(),
+		i.LockBehavior.Validate(),
+	))
+}
+
+// GetEventForUpdateInput selects a resource and its row-lock contention behavior.
+type GetEventForUpdateInput struct {
+	GetEventInput
+
+	LockBehavior LockBehavior
+}
+
+var _ models.Validator = GetEventForUpdateInput{}
+
+func (i GetEventForUpdateInput) Validate() error {
+	return models.NewNillableGenericValidationError(errors.Join(
+		i.GetEventInput.Validate(),
+		i.LockBehavior.Validate(),
+	))
+}
+
+// GetEventDeliveryStatusForUpdateInput selects a resource and its row-lock contention behavior.
+type GetEventDeliveryStatusForUpdateInput struct {
+	GetEventDeliveryStatusInput
+
+	LockBehavior LockBehavior
+}
+
+var _ models.Validator = GetEventDeliveryStatusForUpdateInput{}
+
+func (i GetEventDeliveryStatusForUpdateInput) Validate() error {
+	return models.NewNillableGenericValidationError(errors.Join(
+		i.GetEventDeliveryStatusInput.Validate(),
+		i.LockBehavior.Validate(),
+	))
+}
+
+// GetResourcesForUpdateInput selects exact namespace–ID pairs across namespaces.
+// IDs must be nonempty and unique as pairs. Missing rows are omitted.
+type GetResourcesForUpdateInput struct {
+	IDs          []models.NamespacedID
+	LockBehavior LockBehavior
+}
+
+var _ models.Validator = GetResourcesForUpdateInput{}
+
+func (i GetResourcesForUpdateInput) Validate() error {
+	var errs []error
+
+	if len(i.IDs) == 0 {
+		errs = append(errs, errors.New("resource ids are required"))
+	}
+
+	seen := make(map[models.NamespacedID]struct{}, len(i.IDs))
+	for idx, id := range i.IDs {
+		if err := (ResourceInput{NamespacedID: id}).Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("invalid resource ids[%d]: %w", idx, err))
+		}
+
+		if _, ok := seen[id]; ok {
+			errs = append(errs, fmt.Errorf("resource ids[%d] is duplicated", idx))
+		}
+
+		seen[id] = struct{}{}
+	}
+
+	if err := i.LockBehavior.Validate(); err != nil {
+		errs = append(errs, err)
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
 // Adapter provides transactional persistence for Notification resources.
 type Adapter interface {
 	entutils.TxCreator
@@ -24,6 +145,14 @@ type Adapter interface {
 
 // ChannelAdapter stores Channel state without contacting delivery providers.
 type ChannelAdapter interface {
+	// GetChannelsForUpdate locks matching rows in ID order in the caller's transaction.
+	// Missing rows are omitted; SkipLocked also omits locked rows. NoWait returns
+	// the database lock error.
+	GetChannelsForUpdate(
+		ctx context.Context,
+		input GetResourcesForUpdateInput,
+	) ([]ManagedChannel, error)
+
 	// ListChannels applies the supplied filters, including Deleted, and cursor pagination.
 	ListChannels(
 		ctx context.Context,
@@ -38,10 +167,11 @@ type ChannelAdapter interface {
 
 	// GetChannelForUpdate locks the row in the caller's transaction before reading
 	// eligibility, including when the transaction uses a repeatable-read snapshot.
-	// An existing transaction is required.
+	// An existing transaction is required. SkipLocked returns nil without error when
+	// the row is absent or locked; NoWait preserves the database lock error.
 	GetChannelForUpdate(
 		ctx context.Context,
-		input GetChannelInput,
+		input GetChannelForUpdateInput,
 	) (ManagedChannel, error)
 
 	// CreateChannel persists the desired state without provisioning it at the provider.
@@ -70,6 +200,14 @@ type ChannelAdapter interface {
 // RuleAdapter stores Rule configuration and manages its persisted revision.
 // The service validates configuration against the Registry before mutations.
 type RuleAdapter interface {
+	// GetRulesForUpdate locks matching rows in ID order in the caller's transaction.
+	// Missing rows are omitted; SkipLocked also omits locked rows. NoWait returns
+	// the database lock error.
+	GetRulesForUpdate(
+		ctx context.Context,
+		input GetResourcesForUpdateInput,
+	) ([]*Rule, error)
+
 	// ListRules applies the supplied filters, including Deleted, and cursor pagination.
 	ListRules(
 		ctx context.Context,
@@ -83,8 +221,12 @@ type RuleAdapter interface {
 	) (*Rule, error)
 
 	// GetRuleForUpdate locks the row until the caller's transaction ends.
-	// An existing transaction is required.
-	GetRuleForUpdate(ctx context.Context, input GetRuleInput) (*Rule, error)
+	// An existing transaction is required. SkipLocked returns nil without error when
+	// the row is absent or locked; NoWait preserves the database lock error.
+	GetRuleForUpdate(
+		ctx context.Context,
+		input GetRuleForUpdateInput,
+	) (*Rule, error)
 
 	// CreateRule persists the supplied configuration with revision 1.
 	CreateRule(
@@ -111,6 +253,14 @@ type RuleAdapter interface {
 // EventAdapter persists Events without resolving live Rules or contacting providers.
 // Producers must deduplicate before creating an Event.
 type EventAdapter interface {
+	// GetEventsForUpdate locks matching rows in ID order in the caller's transaction.
+	// Missing rows are omitted; SkipLocked also omits locked rows. NoWait returns
+	// the database lock error.
+	GetEventsForUpdate(
+		ctx context.Context,
+		input GetResourcesForUpdateInput,
+	) ([]*Event, error)
+
 	// ListEvents applies filters and cursor pagination to persisted Events.
 	ListEvents(
 		ctx context.Context,
@@ -124,8 +274,9 @@ type EventAdapter interface {
 	) (*Event, error)
 
 	// GetEventForUpdate locks the row until the caller's transaction ends.
-	// An existing transaction is required.
-	GetEventForUpdate(ctx context.Context, input GetEventInput) (*Event, error)
+	// An existing transaction is required. SkipLocked returns nil without error when
+	// the row is absent or locked; NoWait preserves the database lock error.
+	GetEventForUpdate(ctx context.Context, input GetEventForUpdateInput) (*Event, error)
 
 	// CreateEvent inserts a new Event. The caller owns the transaction that also
 	// creates its delivery statuses and must roll it back if either operation fails.
@@ -138,6 +289,14 @@ type EventAdapter interface {
 // EventDeliveryStatusAdapter persists the destinations and state supplied by
 // the service. It does not select Channels or decide delivery state transitions.
 type EventDeliveryStatusAdapter interface {
+	// GetEventDeliveryStatusesForUpdate locks matching rows in ID order in the caller's transaction.
+	// Missing rows are omitted; SkipLocked also omits locked rows. NoWait returns
+	// the database lock error. Delivery statuses are selected by their own IDs.
+	GetEventDeliveryStatusesForUpdate(
+		ctx context.Context,
+		input GetResourcesForUpdateInput,
+	) ([]*EventDeliveryStatus, error)
+
 	// ListEventDeliveryStatuses applies the supplied filters and cursor pagination.
 	ListEventDeliveryStatuses(
 		ctx context.Context,
@@ -151,10 +310,11 @@ type EventDeliveryStatusAdapter interface {
 	) (*EventDeliveryStatus, error)
 
 	// GetEventDeliveryStatusForUpdate locks the row until the caller's transaction ends.
-	// An existing transaction is required.
+	// An existing transaction is required. SkipLocked returns nil without error when
+	// the row is absent or locked; NoWait preserves the database lock error.
 	GetEventDeliveryStatusForUpdate(
 		ctx context.Context,
-		input GetEventDeliveryStatusInput,
+		input GetEventDeliveryStatusForUpdateInput,
 	) (*EventDeliveryStatus, error)
 
 	// CreateEventDeliveryStatuses atomically inserts exactly the supplied destinations

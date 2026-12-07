@@ -17,6 +17,7 @@ import (
 	channeldb "github.com/openmeterio/openmeter/openmeter/ent/db/notificationchannel"
 	eventdb "github.com/openmeterio/openmeter/openmeter/ent/db/notificationevent"
 	statusdb "github.com/openmeterio/openmeter/openmeter/ent/db/notificationeventdeliverystatus"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/predicate"
 	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	"github.com/openmeterio/openmeter/pkg/filter"
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
@@ -90,19 +91,77 @@ func (a *adapter) CreateEventDeliveryStatuses(ctx context.Context, input v4.Crea
 
 // GetEventDeliveryStatus reads delivery history even when its Channel is soft-deleted.
 func (a *adapter) GetEventDeliveryStatus(ctx context.Context, input v4.GetEventDeliveryStatusInput) (*v4.EventDeliveryStatus, error) {
-	return a.getEventDeliveryStatus(ctx, getEventDeliveryStatusInput{GetEventDeliveryStatusInput: input})
+	return a.getEventDeliveryStatus(ctx, getEventDeliveryStatusInput{
+		GetEventDeliveryStatusForUpdateInput: v4.GetEventDeliveryStatusForUpdateInput{
+			GetEventDeliveryStatusInput: input,
+		},
+	})
 }
 
 // GetEventDeliveryStatusForUpdate reads and locks the row in the caller's transaction.
-func (a *adapter) GetEventDeliveryStatusForUpdate(ctx context.Context, input v4.GetEventDeliveryStatusInput) (*v4.EventDeliveryStatus, error) {
+func (a *adapter) GetEventDeliveryStatusForUpdate(ctx context.Context, input v4.GetEventDeliveryStatusForUpdateInput) (*v4.EventDeliveryStatus, error) {
 	return a.getEventDeliveryStatus(ctx, getEventDeliveryStatusInput{
-		GetEventDeliveryStatusInput: input,
-		ForUpdate:                   true,
+		GetEventDeliveryStatusForUpdateInput: input,
+		ForUpdate:                            true,
+	})
+}
+
+// GetEventDeliveryStatusesForUpdate acquires matching rows in ID order until the caller's transaction ends.
+func (a *adapter) GetEventDeliveryStatusesForUpdate(ctx context.Context, input v4.GetResourcesForUpdateInput) ([]*v4.EventDeliveryStatus, error) {
+	return tracexv2.NewSpan(
+		a.tracer,
+		"notification.adapter.get_event_delivery_statuses_for_update",
+		trace.WithAttributes(
+			attribute.Int("notification.resource.count", len(input.IDs)),
+		),
+	).Do2(ctx, func(ctx context.Context) ([]*v4.EventDeliveryStatus, error) {
+		if err := input.Validate(); err != nil {
+			return nil, fmt.Errorf("invalid get event delivery statuses for update input: %w", err)
+		}
+
+		if _, err := entutils.GetDriverFromContext(ctx); err != nil {
+			return nil, fmt.Errorf("failed to get event delivery statuses transaction: %w", err)
+		}
+
+		fn := func(ctx context.Context, a *adapter) ([]*v4.EventDeliveryStatus, error) {
+			predicates := make([]predicate.NotificationEventDeliveryStatus, 0, len(input.IDs))
+			for _, id := range input.IDs {
+				predicates = append(predicates, statusdb.And(
+					statusdb.Namespace(id.Namespace),
+					statusdb.ID(id.ID),
+				))
+			}
+
+			entities, err := a.db.NotificationEventDeliveryStatus.Query().
+				Where(
+					statusdb.Or(predicates...),
+				).
+				Order(statusdb.ByID()).
+				ForUpdate(toLockOptions(input.LockBehavior)...).
+				All(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("failed to get event delivery statuses for update: %w", err)
+			}
+
+			result := make([]*v4.EventDeliveryStatus, 0, len(entities))
+			for _, entity := range entities {
+				resource, err := FromDBNotificationEventDeliveryStatus(entity)
+				if err != nil {
+					return nil, err
+				}
+
+				result = append(result, resource)
+			}
+
+			return result, nil
+		}
+
+		return entutils.TransactingRepo(ctx, a, fn)
 	})
 }
 
 type getEventDeliveryStatusInput struct {
-	v4.GetEventDeliveryStatusInput
+	v4.GetEventDeliveryStatusForUpdateInput
 
 	ForUpdate bool
 }
@@ -133,12 +192,14 @@ func (a *adapter) getEventDeliveryStatus(ctx context.Context, input getEventDeli
 			)
 
 			if input.ForUpdate {
-				query.ForUpdate()
+				query.ForUpdate(toLockOptions(input.LockBehavior)...)
 			}
 
 			entity, err := query.Only(ctx)
 
 			switch {
+			case entdb.IsNotFound(err) && input.ForUpdate && input.LockBehavior == v4.LockBehaviorSkipLocked:
+				return nil, nil
 			case entdb.IsNotFound(err):
 				return nil, models.NewGenericNotFoundError(fmt.Errorf("event delivery status not found [namespace=%s event.id=%s channel.id=%s]: %w", input.Namespace, input.EventID, input.ChannelID, err))
 			case err != nil:

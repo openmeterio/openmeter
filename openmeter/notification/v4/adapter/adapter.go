@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	entsql "entgo.io/ent/dialect/sql"
 	"go.opentelemetry.io/otel/trace"
 
 	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
@@ -93,4 +94,16 @@ func (a *adapter) WithTx(ctx context.Context, tx *entutils.TxDriver) *adapter {
 // Self supplies the adapter when no transaction is attached to the context.
 func (a *adapter) Self() *adapter {
 	return a
+}
+
+// toLockOptions keeps the default wait behavior free of SQL modifiers.
+func toLockOptions(behavior v4.LockBehavior) []entsql.LockOption {
+	switch behavior {
+	case v4.LockBehaviorNoWait:
+		return []entsql.LockOption{entsql.WithLockAction(entsql.NoWait)}
+	case v4.LockBehaviorSkipLocked:
+		return []entsql.LockOption{entsql.WithLockAction(entsql.SkipLocked)}
+	default:
+		return nil
+	}
 }

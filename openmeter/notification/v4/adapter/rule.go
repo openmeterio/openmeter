@@ -13,6 +13,7 @@ import (
 
 	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/notificationrule"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/predicate"
 	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/filter"
@@ -59,19 +60,77 @@ func (a *adapter) CreateRule(ctx context.Context, input v4.CreateRuleInput) (*v4
 
 // GetRule returns stored Rules, including soft-deleted ones.
 func (a *adapter) GetRule(ctx context.Context, input v4.GetRuleInput) (*v4.Rule, error) {
-	return a.getRule(ctx, getRuleInput{GetRuleInput: input})
+	return a.getRule(ctx, getRuleInput{
+		GetRuleForUpdateInput: v4.GetRuleForUpdateInput{
+			GetRuleInput: input,
+		},
+	})
 }
 
 // GetRuleForUpdate reads and locks the row in the caller's transaction.
-func (a *adapter) GetRuleForUpdate(ctx context.Context, input v4.GetRuleInput) (*v4.Rule, error) {
+func (a *adapter) GetRuleForUpdate(ctx context.Context, input v4.GetRuleForUpdateInput) (*v4.Rule, error) {
 	return a.getRule(ctx, getRuleInput{
-		GetRuleInput: input,
-		ForUpdate:    true,
+		GetRuleForUpdateInput: input,
+		ForUpdate:             true,
+	})
+}
+
+// GetRulesForUpdate acquires matching rows in ID order until the caller's transaction ends.
+func (a *adapter) GetRulesForUpdate(ctx context.Context, input v4.GetResourcesForUpdateInput) ([]*v4.Rule, error) {
+	return tracexv2.NewSpan(
+		a.tracer,
+		"notification.adapter.get_rules_for_update",
+		trace.WithAttributes(
+			attribute.Int("notification.resource.count", len(input.IDs)),
+		),
+	).Do2(ctx, func(ctx context.Context) ([]*v4.Rule, error) {
+		if err := input.Validate(); err != nil {
+			return nil, fmt.Errorf("invalid get rules for update input: %w", err)
+		}
+
+		if _, err := entutils.GetDriverFromContext(ctx); err != nil {
+			return nil, fmt.Errorf("failed to get rules transaction: %w", err)
+		}
+
+		fn := func(ctx context.Context, a *adapter) ([]*v4.Rule, error) {
+			predicates := make([]predicate.NotificationRule, 0, len(input.IDs))
+			for _, id := range input.IDs {
+				predicates = append(predicates, notificationrule.And(
+					notificationrule.Namespace(id.Namespace),
+					notificationrule.ID(id.ID),
+				))
+			}
+
+			entities, err := a.db.NotificationRule.Query().
+				Where(
+					notificationrule.Or(predicates...),
+				).
+				Order(notificationrule.ByID()).
+				ForUpdate(toLockOptions(input.LockBehavior)...).
+				All(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("failed to get rules for update: %w", err)
+			}
+
+			result := make([]*v4.Rule, 0, len(entities))
+			for _, entity := range entities {
+				resource, err := FromDBNotificationRule(entity)
+				if err != nil {
+					return nil, err
+				}
+
+				result = append(result, resource)
+			}
+
+			return result, nil
+		}
+
+		return entutils.TransactingRepo(ctx, a, fn)
 	})
 }
 
 type getRuleInput struct {
-	v4.GetRuleInput
+	v4.GetRuleForUpdateInput
 
 	ForUpdate bool
 }
@@ -102,12 +161,14 @@ func (a *adapter) getRule(ctx context.Context, input getRuleInput) (*v4.Rule, er
 			)
 
 			if input.ForUpdate {
-				query.ForUpdate()
+				query.ForUpdate(toLockOptions(input.LockBehavior)...)
 			}
 
 			entity, err := query.Only(ctx)
 
 			switch {
+			case entdb.IsNotFound(err) && input.ForUpdate && input.LockBehavior == v4.LockBehaviorSkipLocked:
+				return nil, nil
 			case entdb.IsNotFound(err):
 				return nil, models.NewGenericNotFoundError(
 					fmt.Errorf("rule not found [namespace=%s id=%s]: %w", input.Namespace, input.ID, err),

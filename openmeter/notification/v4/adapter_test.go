@@ -398,3 +398,231 @@ func TestDeliveryStatusDispatchGenerationBounds(t *testing.T) {
 		})
 	}
 }
+
+func TestLockedReadInputValidation(t *testing.T) {
+	type test struct {
+		name     string
+		behavior v4.LockBehavior
+		valid    bool
+	}
+
+	cases := []test{
+		{
+			name:  "wait default",
+			valid: true,
+		},
+		{
+			name:     "nowait",
+			behavior: v4.LockBehaviorNoWait,
+			valid:    true,
+		},
+		{
+			name:     "skip locked",
+			behavior: v4.LockBehaviorSkipLocked,
+			valid:    true,
+		},
+		{
+			name:     "negative",
+			behavior: v4.LockBehavior(-1),
+		},
+		{
+			name:     "unknown",
+			behavior: v4.LockBehavior(3),
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			id := models.NamespacedID{
+				Namespace: "test",
+				ID:        "resource",
+			}
+
+			type test struct {
+				name            string
+				validIdentity   models.Validator
+				missingIdentity models.Validator
+			}
+
+			inputs := []test{
+				{
+					name: "Channel",
+					validIdentity: v4.GetChannelForUpdateInput{
+						GetChannelInput: v4.GetChannelInput{
+							NamespacedID: id,
+						},
+						LockBehavior: tc.behavior,
+					},
+					missingIdentity: v4.GetChannelForUpdateInput{
+						LockBehavior: tc.behavior,
+					},
+				},
+				{
+					name: "Rule",
+					validIdentity: v4.GetRuleForUpdateInput{
+						GetRuleInput: v4.GetRuleInput{
+							NamespacedID: id,
+						},
+						LockBehavior: tc.behavior,
+					},
+					missingIdentity: v4.GetRuleForUpdateInput{
+						LockBehavior: tc.behavior,
+					},
+				},
+				{
+					name: "Event",
+					validIdentity: v4.GetEventForUpdateInput{
+						GetEventInput: v4.GetEventInput{
+							NamespacedID: id,
+						},
+						LockBehavior: tc.behavior,
+					},
+					missingIdentity: v4.GetEventForUpdateInput{
+						LockBehavior: tc.behavior,
+					},
+				},
+				{
+					name: "EventDeliveryStatus",
+					validIdentity: v4.GetEventDeliveryStatusForUpdateInput{
+						GetEventDeliveryStatusInput: v4.GetEventDeliveryStatusInput{
+							Namespace: id.Namespace,
+							EventID:   id.ID,
+							ChannelID: "channel",
+						},
+						LockBehavior: tc.behavior,
+					},
+					missingIdentity: v4.GetEventDeliveryStatusForUpdateInput{
+						LockBehavior: tc.behavior,
+					},
+				},
+			}
+
+			for _, input := range inputs {
+				t.Run(input.name, func(t *testing.T) {
+					err := input.validIdentity.Validate()
+					if tc.valid {
+						require.NoError(t, err)
+					} else {
+						require.ErrorContains(t, err, "invalid lock behavior")
+						require.ErrorAs(t, err, new(*models.GenericValidationError))
+					}
+
+					err = input.missingIdentity.Validate()
+					require.ErrorContains(t, err, "namespace")
+
+					if !tc.valid {
+						require.ErrorContains(t, err, "invalid lock behavior")
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestGetResourcesForUpdateInputValidation(t *testing.T) {
+	type test struct {
+		name      string
+		input     v4.GetResourcesForUpdateInput
+		wantError string
+	}
+
+	cases := []test{
+		{
+			name: "default wait",
+			input: v4.GetResourcesForUpdateInput{
+				IDs: []models.NamespacedID{
+					{
+						Namespace: "test",
+						ID:        "a",
+					},
+					{
+						Namespace: "other",
+						ID:        "b",
+					},
+				},
+			},
+		},
+		{
+			name: "same id in different namespaces",
+			input: v4.GetResourcesForUpdateInput{
+				IDs: []models.NamespacedID{
+					{
+						Namespace: "first",
+						ID:        "a",
+					},
+					{
+						Namespace: "second",
+						ID:        "a",
+					},
+				},
+			},
+		},
+		{
+			name: "missing namespace",
+			input: v4.GetResourcesForUpdateInput{
+				IDs: []models.NamespacedID{
+					{ID: "a"},
+				},
+			},
+			wantError: "namespace is required",
+		},
+		{
+			name:      "empty ids",
+			input:     v4.GetResourcesForUpdateInput{},
+			wantError: "resource ids are required",
+		},
+		{
+			name: "blank id",
+			input: v4.GetResourcesForUpdateInput{
+				IDs: []models.NamespacedID{
+					{
+						Namespace: "test",
+						ID:        " ",
+					},
+				},
+			},
+			wantError: "id is required",
+		},
+		{
+			name: "duplicate id",
+			input: v4.GetResourcesForUpdateInput{
+				IDs: []models.NamespacedID{
+					{
+						Namespace: "test",
+						ID:        "a",
+					},
+					{
+						Namespace: "test",
+						ID:        "a",
+					},
+				},
+			},
+			wantError: "duplicated",
+		},
+		{
+			name: "invalid behavior",
+			input: v4.GetResourcesForUpdateInput{
+				IDs: []models.NamespacedID{
+					{
+						Namespace: "test",
+						ID:        "a",
+					},
+				},
+				LockBehavior: v4.LockBehavior(-1),
+			},
+			wantError: "invalid lock behavior",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.input.Validate()
+			if tc.wantError == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.wantError)
+				require.ErrorAs(t, err, new(*models.GenericValidationError))
+			}
+		})
+	}
+}

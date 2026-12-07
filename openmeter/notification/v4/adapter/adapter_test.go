@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -108,25 +109,86 @@ func TestAdapter(t *testing.T) {
 		})
 		require.NoError(t, err)
 
+		secondNamespace := ulid.Make().String()
+
+		secondChannel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
+			Namespace: secondNamespace,
+			Type:      v4.ChannelTypeWebhook,
+			Name:      "second locked channel",
+			Config:    v4.WebhookConfig{URL: "https://example.com"},
+		})
+		require.NoError(t, err)
+
+		secondRule, err := adapter.CreateRule(t.Context(), v4.CreateRuleInput{
+			Namespace: secondNamespace,
+			Name:      "second locked rule",
+			EventType: rule.EventType,
+			Config:    json.RawMessage(`{}`),
+		})
+		require.NoError(t, err)
+
+		secondEvent, err := adapter.CreateEvent(t.Context(), v4.CreateEventInput{
+			Namespace: secondNamespace,
+			EventType: rule.EventType,
+			Payload:   json.RawMessage(`{}`),
+		})
+		require.NoError(t, err)
+
+		err = adapter.CreateEventDeliveryStatuses(t.Context(), v4.CreateEventDeliveryStatusesInput{
+			Namespace:          secondNamespace,
+			EventID:            secondEvent.ID,
+			ChannelIDs:         []string{secondChannel.ManagedFields().ID},
+			State:              v4.EventDeliveryStatusStatePending,
+			DispatchGeneration: 1,
+		})
+		require.NoError(t, err)
+
+		secondStatus, err := adapter.GetEventDeliveryStatus(t.Context(), v4.GetEventDeliveryStatusInput{
+			Namespace: secondNamespace,
+			EventID:   secondEvent.ID,
+			ChannelID: secondChannel.ManagedFields().ID,
+		})
+		require.NoError(t, err)
+
 		type test struct {
-			name   string
-			lock   func(context.Context, string) error
-			read   func(context.Context) error
-			mutate func(context.Context) error
+			name    string
+			ids     []string
+			batch   func(context.Context, v4.GetResourcesForUpdateInput) ([]string, error)
+			acquire func(context.Context, string, v4.LockBehavior) (bool, error)
+			read    func(context.Context) error
+			mutate  func(context.Context) error
 		}
 
 		cases := []test{
 			{
 				name: "Channel",
-				lock: func(ctx context.Context, namespace string) error {
-					_, err := adapter.GetChannelForUpdate(ctx, v4.GetChannelInput{
-						NamespacedID: models.NamespacedID{
-							Namespace: namespace,
-							ID:        channelID.ID,
+				ids:  []string{channelID.ID, secondChannel.ManagedFields().ID},
+				batch: func(ctx context.Context, input v4.GetResourcesForUpdateInput) ([]string, error) {
+					resources, err := adapter.GetChannelsForUpdate(ctx, input)
+					if err != nil {
+						return nil, err
+					}
+
+					ids := make([]string, 0, len(resources))
+					for _, resource := range resources {
+						ids = append(ids, resource.ManagedFields().ID)
+					}
+
+					return ids, nil
+				},
+
+				acquire: func(ctx context.Context, namespace string, behavior v4.LockBehavior) (bool, error) {
+					resource, err := adapter.GetChannelForUpdate(ctx, v4.GetChannelForUpdateInput{
+						LockBehavior: behavior,
+						GetChannelInput: v4.GetChannelInput{
+							NamespacedID: models.NamespacedID{
+								Namespace: namespace,
+								ID:        channelID.ID,
+							},
 						},
 					})
 
-					return err
+					return resource != nil, err
 				},
 				read: func(ctx context.Context) error {
 					_, err := adapter.GetChannel(ctx, v4.GetChannelInput{
@@ -141,15 +203,33 @@ func TestAdapter(t *testing.T) {
 			},
 			{
 				name: "Rule",
-				lock: func(ctx context.Context, namespace string) error {
-					_, err := adapter.GetRuleForUpdate(ctx, v4.GetRuleInput{
-						NamespacedID: models.NamespacedID{
-							Namespace: namespace,
-							ID:        rule.ID,
+				ids:  []string{rule.ID, secondRule.ID},
+				batch: func(ctx context.Context, input v4.GetResourcesForUpdateInput) ([]string, error) {
+					resources, err := adapter.GetRulesForUpdate(ctx, input)
+					if err != nil {
+						return nil, err
+					}
+
+					ids := make([]string, 0, len(resources))
+					for _, resource := range resources {
+						ids = append(ids, resource.ID)
+					}
+
+					return ids, nil
+				},
+
+				acquire: func(ctx context.Context, namespace string, behavior v4.LockBehavior) (bool, error) {
+					resource, err := adapter.GetRuleForUpdate(ctx, v4.GetRuleForUpdateInput{
+						LockBehavior: behavior,
+						GetRuleInput: v4.GetRuleInput{
+							NamespacedID: models.NamespacedID{
+								Namespace: namespace,
+								ID:        rule.ID,
+							},
 						},
 					})
 
-					return err
+					return resource != nil, err
 				},
 				read: func(ctx context.Context) error {
 					_, err := adapter.GetRule(ctx, v4.GetRuleInput{
@@ -164,15 +244,33 @@ func TestAdapter(t *testing.T) {
 			},
 			{
 				name: "Event",
-				lock: func(ctx context.Context, namespace string) error {
-					_, err := adapter.GetEventForUpdate(ctx, v4.GetEventInput{
-						NamespacedID: models.NamespacedID{
-							Namespace: namespace,
-							ID:        event.ID,
+				ids:  []string{event.ID, secondEvent.ID},
+				batch: func(ctx context.Context, input v4.GetResourcesForUpdateInput) ([]string, error) {
+					resources, err := adapter.GetEventsForUpdate(ctx, input)
+					if err != nil {
+						return nil, err
+					}
+
+					ids := make([]string, 0, len(resources))
+					for _, resource := range resources {
+						ids = append(ids, resource.ID)
+					}
+
+					return ids, nil
+				},
+
+				acquire: func(ctx context.Context, namespace string, behavior v4.LockBehavior) (bool, error) {
+					resource, err := adapter.GetEventForUpdate(ctx, v4.GetEventForUpdateInput{
+						LockBehavior: behavior,
+						GetEventInput: v4.GetEventInput{
+							NamespacedID: models.NamespacedID{
+								Namespace: namespace,
+								ID:        event.ID,
+							},
 						},
 					})
 
-					return err
+					return resource != nil, err
 				},
 				read: func(ctx context.Context) error {
 					_, err := adapter.GetEvent(ctx, v4.GetEventInput{
@@ -189,14 +287,32 @@ func TestAdapter(t *testing.T) {
 			},
 			{
 				name: "DeliveryStatus",
-				lock: func(ctx context.Context, namespace string) error {
-					_, err := adapter.GetEventDeliveryStatusForUpdate(ctx, v4.GetEventDeliveryStatusInput{
-						Namespace: namespace,
-						EventID:   event.ID,
-						ChannelID: channelID.ID,
+				ids:  []string{status.ID, secondStatus.ID},
+				batch: func(ctx context.Context, input v4.GetResourcesForUpdateInput) ([]string, error) {
+					resources, err := adapter.GetEventDeliveryStatusesForUpdate(ctx, input)
+					if err != nil {
+						return nil, err
+					}
+
+					ids := make([]string, 0, len(resources))
+					for _, resource := range resources {
+						ids = append(ids, resource.ID)
+					}
+
+					return ids, nil
+				},
+
+				acquire: func(ctx context.Context, namespace string, behavior v4.LockBehavior) (bool, error) {
+					resource, err := adapter.GetEventDeliveryStatusForUpdate(ctx, v4.GetEventDeliveryStatusForUpdateInput{
+						LockBehavior: behavior,
+						GetEventDeliveryStatusInput: v4.GetEventDeliveryStatusInput{
+							Namespace: namespace,
+							EventID:   event.ID,
+							ChannelID: channelID.ID,
+						},
 					})
 
-					return err
+					return resource != nil, err
 				},
 				read: func(ctx context.Context) error {
 					_, err := adapter.GetEventDeliveryStatus(ctx, v4.GetEventDeliveryStatusInput{
@@ -215,18 +331,242 @@ func TestAdapter(t *testing.T) {
 
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
+				lock := func(ctx context.Context, namespace string) error {
+					_, err := tc.acquire(ctx, namespace, v4.LockBehaviorWait)
+
+					return err
+				}
+
+				t.Run("BatchLocking", func(t *testing.T) {
+					// Given two rows, request them in reverse order together with a missing ID.
+					expected := slices.Clone(tc.ids)
+					slices.Sort(expected)
+					requested := []models.NamespacedID{
+						{
+							Namespace: secondNamespace,
+							ID:        tc.ids[1],
+						},
+						{
+							Namespace: namespace,
+							ID:        "missing",
+						},
+						{
+							Namespace: namespace,
+							ID:        tc.ids[0],
+						},
+					}
+
+					input := v4.GetResourcesForUpdateInput{
+						IDs: requested,
+					}
+
+					_, err := tc.batch(t.Context(), input)
+					require.ErrorAs(t, err, new(*transaction.DriverNotFoundError))
+
+					err = transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+						ids, err := tc.batch(ctx, input)
+						require.NoError(t, err)
+						require.Equal(t, expected, ids)
+
+						// Both rows remain locked until this transaction ends.
+						competing, cancel := context.WithTimeout(t.Context(), time.Second)
+						defer cancel()
+
+						skipInput := input
+						skipInput.LockBehavior = v4.LockBehaviorSkipLocked
+
+						return transaction.RunWithNoValue(competing, adapter, func(ctx context.Context) error {
+							ids, err := tc.batch(ctx, skipInput)
+							require.Empty(t, ids)
+
+							return err
+						})
+					})
+					require.NoError(t, err)
+
+					type test struct {
+						name     string
+						behavior v4.LockBehavior
+					}
+
+					cases := []test{
+						{
+							name:     "Wait",
+							behavior: v4.LockBehaviorWait,
+						},
+						{
+							name:     "NoWait",
+							behavior: v4.LockBehaviorNoWait,
+						},
+						{
+							name:     "SkipLocked",
+							behavior: v4.LockBehaviorSkipLocked,
+						},
+					}
+
+					for _, behavior := range cases {
+						t.Run(behavior.name, func(t *testing.T) {
+							// When one of the requested rows is locked by another transaction.
+							err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+								if err := lock(ctx, namespace); err != nil {
+									return err
+								}
+
+								competing, cancel := context.WithTimeout(t.Context(), time.Second)
+								defer cancel()
+
+								batchInput := input
+								batchInput.LockBehavior = behavior.behavior
+								var ids []string
+								err := transaction.RunWithNoValue(competing, adapter, func(ctx context.Context) error {
+									var err error
+									ids, err = tc.batch(ctx, batchInput)
+
+									return err
+								})
+
+								// Then skip returns just the unlocked row; other modes preserve their contention behavior.
+								switch behavior.behavior {
+								case v4.LockBehaviorWait:
+									require.Error(t, err)
+									require.ErrorIs(t, competing.Err(), context.DeadlineExceeded)
+								case v4.LockBehaviorNoWait:
+									var sqlErr interface{ SQLState() string }
+									require.ErrorAs(t, err, &sqlErr)
+									require.Equal(t, "55P03", sqlErr.SQLState())
+									require.NoError(t, competing.Err())
+								case v4.LockBehaviorSkipLocked:
+									require.NoError(t, err)
+									require.Equal(t, []string{tc.ids[1]}, ids)
+								}
+
+								return nil
+							})
+							require.NoError(t, err)
+						})
+					}
+
+					// Swapping namespaces must not match either row through independent IN predicates.
+					input.IDs = []models.NamespacedID{
+						{
+							Namespace: secondNamespace,
+							ID:        tc.ids[0],
+						},
+						{
+							Namespace: namespace,
+							ID:        tc.ids[1],
+						},
+					}
+					err = transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+						ids, err := tc.batch(ctx, input)
+						require.Empty(t, ids)
+
+						return err
+					})
+					require.NoError(t, err)
+				})
+
 				t.Run("RequiresTransaction", func(t *testing.T) {
 					// When no transaction owns the read, reject it instead of immediately releasing its lock.
-					err := tc.lock(t.Context(), namespace)
+					err := lock(t.Context(), namespace)
 					require.ErrorAs(t, err, new(*transaction.DriverNotFoundError))
 				})
 
 				t.Run("NamespaceIsolation", func(t *testing.T) {
 					// When the ID belongs to another namespace, no row is returned or locked.
 					err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
-						return tc.lock(ctx, ulid.Make().String())
+						return lock(ctx, ulid.Make().String())
 					})
 					require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+				})
+
+				t.Run("LockBehavior", func(t *testing.T) {
+					type test struct {
+						name     string
+						behavior v4.LockBehavior
+					}
+
+					cases := []test{
+						{
+							name:     "Wait",
+							behavior: v4.LockBehaviorWait,
+						},
+						{
+							name:     "NoWait",
+							behavior: v4.LockBehaviorNoWait,
+						},
+						{
+							name:     "SkipLocked",
+							behavior: v4.LockBehaviorSkipLocked,
+						},
+					}
+
+					for _, behavior := range cases {
+						t.Run(behavior.name, func(t *testing.T) {
+							// Given another transaction owns the row, each behavior handles contention explicitly.
+							err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+								if err := lock(ctx, namespace); err != nil {
+									return err
+								}
+
+								competing, cancel := context.WithTimeout(t.Context(), time.Second)
+								defer cancel()
+
+								// When an independent transaction tries to acquire that row.
+								err := transaction.RunWithNoValue(competing, adapter, func(ctx context.Context) error {
+									acquired, err := tc.acquire(ctx, namespace, behavior.behavior)
+									require.False(t, acquired)
+
+									return err
+								})
+
+								// Then waiting times out, nowait preserves SQLSTATE, and skip returns no resource.
+								switch behavior.behavior {
+								case v4.LockBehaviorWait:
+									require.Error(t, err)
+									require.ErrorIs(t, competing.Err(), context.DeadlineExceeded)
+								case v4.LockBehaviorNoWait:
+									require.Error(t, err)
+
+									var sqlErr interface{ SQLState() string }
+									require.ErrorAs(t, err, &sqlErr)
+									require.Equal(t, "55P03", sqlErr.SQLState())
+									require.NoError(t, competing.Err())
+								case v4.LockBehaviorSkipLocked:
+									require.NoError(t, err)
+									require.NoError(t, competing.Err())
+								}
+
+								return nil
+							})
+							require.NoError(t, err)
+
+							// Once released, all modes must acquire and return the row.
+							err = transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+								acquired, err := tc.acquire(ctx, namespace, behavior.behavior)
+								require.True(t, acquired)
+
+								return err
+							})
+							require.NoError(t, err)
+						})
+					}
+				})
+
+				t.Run("SkippedMissingRow", func(t *testing.T) {
+					err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+						acquired, err := tc.acquire(ctx, ulid.Make().String(), v4.LockBehaviorSkipLocked)
+						require.False(t, acquired)
+
+						return err
+					})
+					require.NoError(t, err)
+				})
+
+				t.Run("InvalidLockBehavior", func(t *testing.T) {
+					acquired, err := tc.acquire(t.Context(), namespace, v4.LockBehavior(-1))
+					require.False(t, acquired)
+					require.ErrorAs(t, err, new(*models.GenericValidationError))
 				})
 
 				type test struct {
@@ -249,7 +589,7 @@ func TestAdapter(t *testing.T) {
 						// When a nested read acquires the lock, it remains owned by the outer transaction.
 						err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
 							if err := transaction.RunWithNoValue(ctx, adapter, func(ctx context.Context) error {
-								return tc.lock(ctx, namespace)
+								return lock(ctx, namespace)
 							}); err != nil {
 								return err
 							}

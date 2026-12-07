@@ -14,6 +14,7 @@ import (
 
 	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
 	eventdb "github.com/openmeterio/openmeter/openmeter/ent/db/notificationevent"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/predicate"
 	"github.com/openmeterio/openmeter/openmeter/notification/internal/eventpayload"
 	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	"github.com/openmeterio/openmeter/pkg/filter"
@@ -69,19 +70,77 @@ func (a *adapter) CreateEvent(ctx context.Context, input v4.CreateEventInput) (*
 
 // GetEvent reads persisted content without resolving a live Rule or delivery destination.
 func (a *adapter) GetEvent(ctx context.Context, input v4.GetEventInput) (*v4.Event, error) {
-	return a.getEvent(ctx, getEventInput{GetEventInput: input})
+	return a.getEvent(ctx, getEventInput{
+		GetEventForUpdateInput: v4.GetEventForUpdateInput{
+			GetEventInput: input,
+		},
+	})
 }
 
 // GetEventForUpdate reads and locks the row in the caller's transaction.
-func (a *adapter) GetEventForUpdate(ctx context.Context, input v4.GetEventInput) (*v4.Event, error) {
+func (a *adapter) GetEventForUpdate(ctx context.Context, input v4.GetEventForUpdateInput) (*v4.Event, error) {
 	return a.getEvent(ctx, getEventInput{
-		GetEventInput: input,
-		ForUpdate:     true,
+		GetEventForUpdateInput: input,
+		ForUpdate:              true,
+	})
+}
+
+// GetEventsForUpdate acquires matching rows in ID order until the caller's transaction ends.
+func (a *adapter) GetEventsForUpdate(ctx context.Context, input v4.GetResourcesForUpdateInput) ([]*v4.Event, error) {
+	return tracexv2.NewSpan(
+		a.tracer,
+		"notification.adapter.get_events_for_update",
+		trace.WithAttributes(
+			attribute.Int("notification.resource.count", len(input.IDs)),
+		),
+	).Do2(ctx, func(ctx context.Context) ([]*v4.Event, error) {
+		if err := input.Validate(); err != nil {
+			return nil, fmt.Errorf("invalid get events for update input: %w", err)
+		}
+
+		if _, err := entutils.GetDriverFromContext(ctx); err != nil {
+			return nil, fmt.Errorf("failed to get events transaction: %w", err)
+		}
+
+		fn := func(ctx context.Context, a *adapter) ([]*v4.Event, error) {
+			predicates := make([]predicate.NotificationEvent, 0, len(input.IDs))
+			for _, id := range input.IDs {
+				predicates = append(predicates, eventdb.And(
+					eventdb.Namespace(id.Namespace),
+					eventdb.ID(id.ID),
+				))
+			}
+
+			entities, err := a.db.NotificationEvent.Query().
+				Where(
+					eventdb.Or(predicates...),
+				).Where(selectEventAnnotations).
+				Order(eventdb.ByID()).
+				ForUpdate(toLockOptions(input.LockBehavior)...).
+				All(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("failed to get events for update: %w", err)
+			}
+
+			result := make([]*v4.Event, 0, len(entities))
+			for _, entity := range entities {
+				resource, err := FromDBNotificationEvent(entity)
+				if err != nil {
+					return nil, err
+				}
+
+				result = append(result, resource)
+			}
+
+			return result, nil
+		}
+
+		return entutils.TransactingRepo(ctx, a, fn)
 	})
 }
 
 type getEventInput struct {
-	v4.GetEventInput
+	v4.GetEventForUpdateInput
 
 	ForUpdate bool
 }
@@ -109,12 +168,14 @@ func (a *adapter) getEvent(ctx context.Context, input getEventInput) (*v4.Event,
 			query := a.db.NotificationEvent.Query().Where(eventdb.Namespace(input.Namespace), eventdb.ID(input.ID)).Where(selectEventAnnotations)
 
 			if input.ForUpdate {
-				query.ForUpdate()
+				query.ForUpdate(toLockOptions(input.LockBehavior)...)
 			}
 
 			entity, err := query.Only(ctx)
 
 			switch {
+			case entdb.IsNotFound(err) && input.ForUpdate && input.LockBehavior == v4.LockBehaviorSkipLocked:
+				return nil, nil
 			case entdb.IsNotFound(err):
 				return nil, models.NewGenericNotFoundError(fmt.Errorf("event not found [namespace=%s id=%s]: %w", input.Namespace, input.ID, err))
 			case err != nil:

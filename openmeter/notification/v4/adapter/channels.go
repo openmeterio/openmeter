@@ -12,6 +12,7 @@ import (
 
 	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/notificationchannel"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/predicate"
 	"github.com/openmeterio/openmeter/openmeter/notification"
 	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	"github.com/openmeterio/openmeter/pkg/clock"
@@ -23,19 +24,77 @@ import (
 
 // GetChannel returns stored Channels, including soft-deleted ones.
 func (a *adapter) GetChannel(ctx context.Context, input v4.GetChannelInput) (v4.ManagedChannel, error) {
-	return a.getChannel(ctx, getChannelInput{GetChannelInput: input})
+	return a.getChannel(ctx, getChannelInput{
+		GetChannelForUpdateInput: v4.GetChannelForUpdateInput{
+			GetChannelInput: input,
+		},
+	})
 }
 
 // GetChannelForUpdate reads and locks the Channel in the caller's transaction.
-func (a *adapter) GetChannelForUpdate(ctx context.Context, input v4.GetChannelInput) (v4.ManagedChannel, error) {
+func (a *adapter) GetChannelForUpdate(ctx context.Context, input v4.GetChannelForUpdateInput) (v4.ManagedChannel, error) {
 	return a.getChannel(ctx, getChannelInput{
-		GetChannelInput: input,
-		ForUpdate:       true,
+		GetChannelForUpdateInput: input,
+		ForUpdate:                true,
+	})
+}
+
+// GetChannelsForUpdate acquires matching rows in ID order until the caller's transaction ends.
+func (a *adapter) GetChannelsForUpdate(ctx context.Context, input v4.GetResourcesForUpdateInput) ([]v4.ManagedChannel, error) {
+	return tracexv2.NewSpan(
+		a.tracer,
+		"notification.adapter.get_channels_for_update",
+		trace.WithAttributes(
+			attribute.Int("notification.resource.count", len(input.IDs)),
+		),
+	).Do2(ctx, func(ctx context.Context) ([]v4.ManagedChannel, error) {
+		if err := input.Validate(); err != nil {
+			return nil, fmt.Errorf("invalid get channels for update input: %w", err)
+		}
+
+		if _, err := entutils.GetDriverFromContext(ctx); err != nil {
+			return nil, fmt.Errorf("failed to get channels transaction: %w", err)
+		}
+
+		fn := func(ctx context.Context, a *adapter) ([]v4.ManagedChannel, error) {
+			predicates := make([]predicate.NotificationChannel, 0, len(input.IDs))
+			for _, id := range input.IDs {
+				predicates = append(predicates, notificationchannel.And(
+					notificationchannel.Namespace(id.Namespace),
+					notificationchannel.ID(id.ID),
+				))
+			}
+
+			entities, err := a.db.NotificationChannel.Query().
+				Where(
+					notificationchannel.Or(predicates...),
+				).
+				Order(notificationchannel.ByID()).
+				ForUpdate(toLockOptions(input.LockBehavior)...).
+				All(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("failed to get channels for update: %w", err)
+			}
+
+			result := make([]v4.ManagedChannel, 0, len(entities))
+			for _, entity := range entities {
+				resource, err := FromDBNotificationChannel(entity)
+				if err != nil {
+					return nil, err
+				}
+
+				result = append(result, resource)
+			}
+
+			return result, nil
+		}
+
+		return entutils.TransactingRepo(ctx, a, fn)
 	})
 }
 
 type getChannelInput struct {
-	v4.GetChannelInput
+	v4.GetChannelForUpdateInput
 
 	ForUpdate bool
 }
@@ -68,12 +127,14 @@ func (a *adapter) getChannel(ctx context.Context, input getChannelInput) (v4.Man
 				)
 
 			if input.ForUpdate {
-				query.ForUpdate()
+				query.ForUpdate(toLockOptions(input.LockBehavior)...)
 			}
 
 			entity, err := query.Only(ctx)
 
 			switch {
+			case entdb.IsNotFound(err) && input.ForUpdate && input.LockBehavior == v4.LockBehaviorSkipLocked:
+				return nil, nil
 			case entdb.IsNotFound(err):
 				return nil, models.NewGenericNotFoundError(
 					fmt.Errorf("channel not found [namespace=%s id=%s]: %w", input.Namespace, input.ID, err),
