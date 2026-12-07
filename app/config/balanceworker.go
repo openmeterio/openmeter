@@ -62,6 +62,7 @@ func (c BalanceWorkerHighWatermarkCacheConfiguration) Validate() error {
 func ConfigureBalanceWorker(v *viper.Viper) {
 	ConfigureConsumer(v, "balanceWorker")
 	v.SetDefault("balanceWorker.scheduledRecalculation.workers", 1)
+	v.SetDefault("balanceWorker.scheduledRecalculation.maxQueueSize", 2_000_000)
 	v.SetDefault("balanceWorker.scheduledRecalculation.timeout", 120*time.Second)
 	v.SetDefault("balanceWorker.dlq.topic", "om_sys.balance_worker_dlq")
 	v.SetDefault("balanceWorker.consumerGroupName", "om_balance_worker")
@@ -73,11 +74,16 @@ func ConfigureBalanceWorker(v *viper.Viper) {
 // independently of Kafka's partition count. Timeout caps each scheduled calculation,
 // including time spent waiting for another calculation of the same entitlement.
 type BalanceWorkerScheduledRecalculationConfiguration struct {
-	Workers int
-	Timeout time.Duration
+	Workers      int
+	MaxQueueSize int
+	Timeout      time.Duration
 }
 
 func (c BalanceWorkerScheduledRecalculationConfiguration) Validate() error {
+	if c.MaxQueueSize <= 0 {
+		return errors.New("max queue size must be positive")
+	}
+
 	if c.Timeout <= 0 {
 		return errors.New("timeout must be positive")
 	}

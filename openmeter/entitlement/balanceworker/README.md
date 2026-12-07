@@ -10,6 +10,10 @@ for daily slots, coalescing, and partition-loss behavior.
 
 `balanceWorker.scheduledRecalculation.workers` selects a process-wide pool of
 1–4 workers (default 1), independent of the number of Kafka partitions.
+`balanceWorker.scheduledRecalculation.maxQueueSize` limits pending work per
+partition (default 2,000,000; must be positive). Full queues evict the latest-due
+pending entry before insertion and warn once per claim; see the
+[scheduler contract](scheduler/README.md) for eviction and deduplication behavior.
 `balanceWorker.scheduledRecalculation.timeout` caps each calculation, including
 lock waits (default 120s; must be positive). Claim loss and process shutdown
 cancel it sooner. Scheduled calculations run once, without Watermill middleware

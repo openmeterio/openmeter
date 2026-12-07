@@ -164,9 +164,10 @@ func BalanceWorkerGroup(
 
 func NewPeriodicRecalculationScheduler(conf config.BalanceWorkerConfiguration, logger *slog.Logger, meter metric.Meter) (*scheduler.PeriodicRecalculationScheduler, error) {
 	return scheduler.New(scheduler.Config{
-		Workers:     conf.ScheduledRecalculation.Workers,
-		Timeout:     conf.ScheduledRecalculation.Timeout,
-		MetricMeter: meter,
-		Logger:      logger,
+		Workers:      conf.ScheduledRecalculation.Workers,
+		MaxQueueSize: conf.ScheduledRecalculation.MaxQueueSize,
+		Timeout:      conf.ScheduledRecalculation.Timeout,
+		MetricMeter:  meter,
+		Logger:       logger,
 	})
 }

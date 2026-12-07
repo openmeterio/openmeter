@@ -310,7 +310,13 @@ func newScheduledWorkerFixture(t *testing.T) *scheduledWorkerFixture {
 	t.Helper()
 	logger := slog.New(slog.DiscardHandler)
 	meter := noop.NewMeterProvider().Meter("test")
-	schedules, err := scheduler.New(scheduler.Config{Timeout: 120 * time.Second, Workers: 1, Logger: logger, MetricMeter: meter})
+	schedules, err := scheduler.New(scheduler.Config{
+		Timeout:      120 * time.Second,
+		Workers:      1,
+		MaxQueueSize: 2_000_000,
+		Logger:       logger,
+		MetricMeter:  meter,
+	})
 	require.NoError(t, err)
 	transport := &scheduledTestTransport{}
 	bus, err := eventbus.New(eventbus.Options{
@@ -551,7 +557,13 @@ func TestScheduledRecalculationMetrics(t *testing.T) {
 		reader := sdkmetric.NewManualReader()
 		provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 		defer func() { require.NoError(t, provider.Shutdown(t.Context())) }()
-		schedules, err := scheduler.New(scheduler.Config{Timeout: 120 * time.Second, Workers: 1, Logger: f.worker.opts.Logger, MetricMeter: provider.Meter("test")})
+		schedules, err := scheduler.New(scheduler.Config{
+			Timeout:      120 * time.Second,
+			Workers:      1,
+			MaxQueueSize: 2_000_000,
+			Logger:       f.worker.opts.Logger,
+			MetricMeter:  provider.Meter("test"),
+		})
 		require.NoError(t, err)
 		f.worker.opts.PeriodicRecalculationScheduler = schedules
 		ctx, cancel := context.WithCancel(t.Context())
