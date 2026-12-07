@@ -40,52 +40,64 @@ func (m *connector) GetLastValidSnapshotAt(ctx context.Context, owner models.Nam
 type snapshotLookupParams struct {
 	ownerID models.NamespacedID
 	at      time.Time
-	// Balance and reset calculations supply their resolved owner. Standalone
-	// snapshot lookups resolve it only when a saved snapshot needs validation.
+	// The reset path already has its owner. Standalone snapshot lookups resolve
+	// it only when a saved snapshot needs validation.
 	owner *grant.Owner
 }
 
 func (m *connector) getLastValidSnapshotAt(ctx context.Context, params snapshotLookupParams) (balance.Snapshot, error) {
-	owner, at := params.ownerID, params.at
+	saved, err := m.readSavedOpening(ctx, params.ownerID, params.at)
+	if err != nil {
+		return balance.Snapshot{}, err
+	}
+
+	if saved != nil {
+		owner := params.owner
+		if owner == nil {
+			resolved, err := m.OwnerConnector.DescribeOwner(ctx, params.ownerID)
+			if err != nil {
+				return *saved, fmt.Errorf("failed to describe owner %s: %w", params.ownerID.ID, err)
+			}
+
+			owner = &resolved
+		}
+
+		if m.canResume(ctx, *saved, *owner) {
+			return *saved, nil
+		}
+	}
+
+	return m.startOfMeasurementSnapshot(ctx, params.ownerID, params.at)
+}
+
+func (m *connector) readSavedOpening(ctx context.Context, owner models.NamespacedID, at time.Time) (*balance.Snapshot, error) {
 	ctx, span := m.Tracer.Start(ctx, "credit.GetLastValidSnapshotAt", cTrace.WithOwner(owner), trace.WithAttributes(attribute.String("at", at.String())))
 	defer span.End()
 
-	bal, err := m.BalanceSnapshotService.GetLatestValidAt(ctx, owner, at)
+	saved, err := m.BalanceSnapshotService.GetLatestValidAt(ctx, owner, at)
 	if err != nil {
 		if _, ok := lo.ErrorsAs[*balance.NoSavedBalanceForOwnerError](err); ok {
-			// if no snapshot is found we have to calculate from start of time on all grants and usage
-			m.Logger.Debug("no saved balance found for owner, calculating from start of time", "owner", owner.ID, "at", at)
-
-			return m.startOfMeasurementSnapshot(ctx, owner, at)
+			m.Logger.DebugContext(ctx, "no saved balance found for owner, calculating from start of measurement", "owner", owner.ID, "at", at)
+			return nil, nil
 		}
 
-		return bal, fmt.Errorf("failed to get latest valid grant balance at %s for owner %s: %w", at, owner.ID, err)
+		return nil, fmt.Errorf("failed to get latest valid grant balance at %s for owner %s: %w", at, owner.ID, err)
 	}
 
-	// OM-400: only resume from a snapshot computed under the owner's CURRENT conversion
-	// regime. If they differ — e.g. a future backfill set the entitlement's unit_config
-	// after raw-unit snapshots already existed — resuming would combine raw baseline
-	// state with converted incremental usage. Recompute from the start of measurement in
-	// the current regime instead. This is the enforced invariant behind Option A's
-	// "an entitlement converts for its whole life or never" (it also covers a flag flip).
-	resolvedOwner := params.owner
-	if resolvedOwner == nil {
-		describedOwner, err := m.OwnerConnector.DescribeOwner(ctx, owner)
-		if err != nil {
-			return bal, fmt.Errorf("failed to describe owner %s: %w", owner.ID, err)
-		}
+	return &saved, nil
+}
 
-		resolvedOwner = &describedOwner
+// Mixing old balances in raw units with converted incremental usage produces an
+// invalid balance. Replay from measurement start in the owner's current regime.
+func (m *connector) canResume(ctx context.Context, saved balance.Snapshot, owner grant.Owner) bool {
+	if saved.UnitConfig.Equal(owner.UnitConfig) {
+		return true
 	}
 
-	if !bal.UnitConfig.Equal(resolvedOwner.UnitConfig) {
-		m.Logger.WarnContext(ctx, "balance snapshot unit_config regime does not match owner; recomputing from start of measurement",
-			"owner", owner.ID, "at", at)
+	m.Logger.WarnContext(ctx, "balance snapshot unit_config regime does not match owner; recomputing from start of measurement",
+		"owner", owner.ID, "at", saved.At)
 
-		return m.startOfMeasurementSnapshot(ctx, owner, at)
-	}
-
-	return bal, nil
+	return false
 }
 
 // startOfMeasurementSnapshot builds a fresh zero snapshot at the owner's start of
@@ -128,12 +140,13 @@ func (m *connector) runEngineInSpan(ctx context.Context, eng engine.Engine, runP
 }
 
 type buildEngineForOwnerParams struct {
+	firstPeriodStart time.Time
 	// Resets leave caching disabled so their transaction never reads or writes cache entries.
 	usageCachePolicy cache.CachePolicy
 	// sourceUsageOnly reports whether the phase ending at the given time can feed a
 	// balance snapshot saved by this run. Such phases query source usage instead of
 	// the usage cache. Nil means the run saves no snapshot.
-	sourceUsageOnly func(ctx context.Context, phaseEnd time.Time) (bool, error)
+	sourceUsageOnly func(phaseEnd time.Time) bool
 	// The owner that will be queried
 	owner grant.Owner
 	// A limit to that period that can be queried
@@ -142,8 +155,7 @@ type buildEngineForOwnerParams struct {
 	inbetweenPeriodStarts timeutil.SimpleTimeline
 }
 
-// Builds the engine for a given owner caching the period boundaries for the given range (queryBounds).
-// As QueryUsageFn is frequently called, getting the CurrentUsagePeriodStartTime during it's execution would impact performance, so we cache all possible values during engine building.
+// Every phase reads usage with the same attribution, conversion and period boundaries.
 func (m *connector) buildEngineForOwner(ctx context.Context, params buildEngineForOwnerParams) (engine.Engine, error) {
 	ctx, span := m.Tracer.Start(ctx, "credit.buildEngineForOwner", cTrace.WithOwner(params.owner.NamespacedID), cTrace.WithPeriod(params.queryBounds))
 	defer span.End()
@@ -153,43 +165,23 @@ func (m *connector) buildEngineForOwner(ctx context.Context, params buildEngineF
 		return nil, fmt.Errorf("query bounds must have both from and to set")
 	}
 
-	// Let's collect all period start times for any time between the query bounds
-	// First we get the period start time for the start of the period, then all times in between
-	firstPeriodStart, err := m.OwnerConnector.GetUsagePeriodStartAt(ctx, params.owner.NamespacedID, params.queryBounds.From)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get usage period start time for owner %s at %s: %w", params.owner.NamespacedID.ID, params.queryBounds.From, err)
-	}
-
+	// These are the period boundaries that UNIQUE_COUNT needs for its two
+	// period-to-date queries. All phases reuse the same resolved owner.
+	firstPeriodStart := params.firstPeriodStart
 	times := append([]time.Time{firstPeriodStart}, params.inbetweenPeriodStarts.GetTimes()...)
 	times = append(times, params.queryBounds.To)
 
-	periodCache := SortedPeriodsFromDedupedTimes(times)
+	usagePeriods := SortedPeriodsFromDedupedTimes(times)
 
-	if len(periodCache) == 0 {
+	if len(usagePeriods) == 0 {
 		// If we didn't have at least 2 different timestamps, we need to create a period from the first start time and the bound
-		periodCache = []timeutil.ClosedPeriod{{From: firstPeriodStart, To: params.queryBounds.To}}
+		usagePeriods = []timeutil.ClosedPeriod{{From: firstPeriodStart, To: params.queryBounds.To}}
 	}
 
-	// We build a custom UsageQuerier for our usecase here. The engine should only every query the one owner we fetched above.
 	usageConfig := balance.UsageQuerierConfig{
 		StreamingConnector: m.StreamingConnector,
-		DescribeOwner: func(ctx context.Context, id models.NamespacedID) (grant.Owner, error) {
-			if id != params.owner.NamespacedID {
-				return grant.Owner{}, fmt.Errorf("expected owner %s, got %s", params.owner.NamespacedID.ID, id.ID)
-			}
-
-			return params.owner, nil
-		},
-		GetUsagePeriodStartAt: func(_ context.Context, _ models.NamespacedID, at time.Time) (time.Time, error) {
-			for _, period := range periodCache {
-				// We run with ContainsInclusive in Time-ASC order so we can match the end of the last period
-				if period.ContainsInclusive(at) {
-					return period.From, nil
-				}
-			}
-
-			return time.Time{}, fmt.Errorf("no period start time found for %s, known periods: %+v", at, periodCache)
-		},
+		Owner:              params.owner,
+		UsagePeriods:       usagePeriods,
 	}
 
 	// Persisted snapshots must not depend on the usage cache's visibility assumption.
@@ -221,19 +213,11 @@ func (m *connector) buildEngineForOwner(ctx context.Context, params buildEngineF
 			}
 
 			// Without the cache both queriers are the same, so skip the decision.
-			if usageConfig.UsageCache != nil && params.sourceUsageOnly != nil {
-				sourceOnly, err := params.sourceUsageOnly(ctx, to)
-				if err != nil {
-					return 0.0, err
-				}
-
-				if sourceOnly {
-					return sourceUsageQuerier.QueryUsage(ctx, params.owner.NamespacedID, timeutil.ClosedPeriod{From: from, To: to})
-				}
+			if usageConfig.UsageCache != nil && params.sourceUsageOnly != nil && params.sourceUsageOnly(to) {
+				return sourceUsageQuerier.QueryUsage(ctx, timeutil.ClosedPeriod{From: from, To: to})
 			}
 
-			// If we're inside the period cache, we can just use the UsageQuerier
-			return usageQuerier.QueryUsage(ctx, params.owner.NamespacedID, timeutil.ClosedPeriod{From: from, To: to})
+			return usageQuerier.QueryUsage(ctx, timeutil.ClosedPeriod{From: from, To: to})
 		},
 	}
 

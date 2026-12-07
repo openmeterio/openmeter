@@ -49,7 +49,7 @@ type inconsistentCreditConnector struct {
 	AddSimpleEvent func(meterSlug string, value float64, at time.Time, opts ...streamingtestutils.AddOption)
 }
 
-func (c *inconsistentCreditConnector) GetBalanceAt(ctx context.Context, ownerID models.NamespacedID, at time.Time) (engine.RunResult, error) {
+func (c *inconsistentCreditConnector) GetBalanceAt(ctx context.Context, ownerID models.NamespacedID, at time.Time) (credit.BalanceAtResult, error) {
 	relevantTime := at.Add(-time.Minute)
 
 	c.AddSimpleEvent(meterSlug, 5, relevantTime)

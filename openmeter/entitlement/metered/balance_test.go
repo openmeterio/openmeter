@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
+	"github.com/oklog/ulid/v2"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -48,6 +49,18 @@ func getAnchor(t *testing.T) time.Time {
 	now := clock.Now().UTC()
 
 	return datetime.NewDateTime(time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)).AddDateNoOverflow(0, -1, 0).Time
+}
+
+func TestGetEntitlementBalanceMissingEntitlement(t *testing.T) {
+	connector, deps := setupConnector(t)
+	defer deps.Teardown()
+
+	id := models.NamespacedID{Namespace: namespace, ID: ulid.Make().String()}
+	_, err := connector.GetEntitlementBalance(t.Context(), id, clock.Now())
+
+	var missing *entitlement.NotFoundError
+	require.ErrorAs(t, err, &missing)
+	require.Equal(t, id, missing.EntitlementID)
 }
 
 func TestGetEntitlementBalance(t *testing.T) {
@@ -2467,39 +2480,33 @@ func TestBalanceSnapshotEligibilitySkipsDatabaseWork(t *testing.T) {
 		aggregation           meter.MeterAggregation
 		extraGrantAfter       *time.Duration
 		shadow                bool
-		expectedPeriodLookups int
 		expectedSnapshotAfter *time.Duration
 	}{
 		{
-			name:                  "latest aggregation",
-			aggregation:           meter.MeterAggregationLatest,
-			extraGrantAfter:       lo.ToPtr(24 * time.Hour),
-			expectedPeriodLookups: 1,
+			name:            "latest aggregation",
+			aggregation:     meter.MeterAggregationLatest,
+			extraGrantAfter: lo.ToPtr(24 * time.Hour),
 		},
 		{
-			name:                  "only the starting checkpoint",
-			aggregation:           meter.MeterAggregationSum,
-			expectedPeriodLookups: 1,
+			name:        "only the starting checkpoint",
+			aggregation: meter.MeterAggregationSum,
 		},
 		{
-			name:                  "breakpoint after cutoff",
-			aggregation:           meter.MeterAggregationSum,
-			extraGrantAfter:       lo.ToPtr(9 * 24 * time.Hour),
-			expectedPeriodLookups: 2,
+			name:            "breakpoint after cutoff",
+			aggregation:     meter.MeterAggregationSum,
+			extraGrantAfter: lo.ToPtr(9 * 24 * time.Hour),
 		},
 		{
 			name:                  "breakpoint exactly at cutoff",
 			aggregation:           meter.MeterAggregationSum,
 			extraGrantAfter:       lo.ToPtr(3 * 24 * time.Hour),
-			expectedPeriodLookups: 2,
 			expectedSnapshotAfter: lo.ToPtr(3 * 24 * time.Hour),
 		},
 		{
-			name:                  "shadow read with eligible breakpoint",
-			aggregation:           meter.MeterAggregationSum,
-			extraGrantAfter:       lo.ToPtr(24 * time.Hour),
-			shadow:                true,
-			expectedPeriodLookups: 1,
+			name:            "shadow read with eligible breakpoint",
+			aggregation:     meter.MeterAggregationSum,
+			extraGrantAfter: lo.ToPtr(24 * time.Hour),
+			shadow:          true,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2580,11 +2587,10 @@ func TestBalanceSnapshotEligibilitySkipsDatabaseWork(t *testing.T) {
 			// When calculating the same balance with and without checkpoint writes.
 			baseline, err := credits.GetBalanceAt(credit.WithoutBalanceSnapshotWrites(t.Context()), ownerID, at)
 			require.NoError(t, err)
-			require.Len(t, owners.periodLookups, 1, "engine construction still resolves its starting usage period")
+			require.Zero(t, owners.periodLookups, "shadow reads use the already loaded entitlement periods")
 			require.Zero(t, owners.locks)
 			require.Zero(t, grants.transactions)
 			require.Zero(t, snapshots.writes)
-			owners.periodLookups = nil
 			ctx := t.Context()
 			if tc.shadow {
 				ctx = credit.WithoutBalanceSnapshotWrites(ctx)
@@ -2595,8 +2601,7 @@ func TestBalanceSnapshotEligibilitySkipsDatabaseWork(t *testing.T) {
 
 			// Then eligibility changes only snapshot database work, not the calculated balance.
 			require.Equal(t, baseline.Snapshot, result.Snapshot)
-			require.Len(t, owners.periodLookups, tc.expectedPeriodLookups)
-			require.True(t, start.Equal(owners.periodLookups[0]))
+			require.Zero(t, owners.periodLookups, "checkpoint eligibility uses the already loaded entitlement periods")
 			if tc.extraGrantAfter == nil {
 				require.Len(t, result.History.Segments(), 1)
 			} else {

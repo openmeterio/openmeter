@@ -54,10 +54,18 @@ The engine burns usage from active grants in priority order. Usage that cannot
 be covered becomes overage. The result contains the remaining grant balances,
 overage, and the usage-period state needed to continue the calculation.
 
-Each balance, history, or reset calculation resolves its owner once and reuses
-that metering, conversion, and customer attribution configuration for snapshot
-validation and usage queries. Separate calculations resolve the owner again;
-this reuse does not replace the owner lock when persisting a snapshot or reset.
+For a point-in-time balance, credit reads the candidate snapshot before resolving
+the owner. A reset can commit both a snapshot and a new period definition.
+Reading in this order avoids pairing that new snapshot with the old definition.
+Credit checks the opening against the resolved owner and loads the grants
+from that opening through the requested minute.
+On a cold read, the same grants initialize the opening at measurement start.
+The owner's period definition supplies both the reset timeline used for the
+calculation and the period start returned with the balance. Each phase still
+reads usage with the owner's meter, attribution and conversion settings.
+
+Owner data is scoped to one calculation. Snapshot writes and resets retain
+their owner-locking rules.
 
 An engine run also produces a contiguous burn-down history anchored to its
 starting balance. The anchor is part of the history's meaning: the segments
@@ -90,8 +98,7 @@ recalculable when events arrive late. A reset saves the balance at the reset
 boundary as part of the reset transaction.
 
 Balance reads check for an eligible breakpoint before opening the snapshot
-transaction or attempting the owner lock. `LATEST` results and histories with
-no new breakpoint also skip the snapshot-only usage-period lookup.
+transaction or attempting the owner lock.
 
 `LATEST` balances are not persisted as snapshots because a latest value is not
 reusable cumulative state.

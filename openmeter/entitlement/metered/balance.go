@@ -2,6 +2,7 @@ package meteredentitlement
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -63,25 +64,13 @@ func (e *connector) GetEntitlementBalance(ctx context.Context, entitlementID mod
 
 	e.logger.DebugContext(ctx, "Getting entitlement balance", "entitlement", entitlementID, "at", at)
 
-	// We round up to closest full minute to include all the partial usage in the last minute of querying
-	// Not that this will never throw us to a different usage period
-	if trunc := at.Truncate(time.Minute); trunc.Before(at) {
-		at = trunc.Add(time.Minute)
-	}
-
-	nsOwner := models.NamespacedID{
-		Namespace: entitlementID.Namespace,
-		ID:        entitlementID.ID,
-	}
-
-	startOfPeriod, err := e.ownerConnector.GetUsagePeriodStartAt(ctx, nsOwner, at)
+	res, err := e.balanceConnector.GetBalanceAt(ctx, entitlementID, at)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get current usage period start at: %w", err)
-	}
+		var missing grant.OwnerNotFoundError
+		if errors.As(err, &missing) {
+			return nil, &entitlement.NotFoundError{EntitlementID: entitlementID}
+		}
 
-	// Let's calculate balance since the last snapshot
-	res, err := e.balanceConnector.GetBalanceAt(ctx, nsOwner, at)
-	if err != nil {
 		return nil, fmt.Errorf("failed to get balance since snapshot: %w", err)
 	}
 
@@ -97,7 +86,7 @@ func (e *connector) GetEntitlementBalance(ctx context.Context, entitlementID mod
 		Overage:                   res.Snapshot.Overage,
 		TotalAvailableGrantAmount: res.Snapshot.UsageSnapshot.TotalGrantUsage + res.Snapshot.Balance(),
 		GrantBalances:             grantBalances,
-		StartOfPeriod:             startOfPeriod,
+		StartOfPeriod:             res.PeriodStart,
 	}, nil
 }
 
@@ -272,15 +261,11 @@ func (e *connector) GetEntitlementBalanceHistory(ctx context.Context, entitlemen
 	default:
 		querier := balance.NewUsageQuerier(balance.UsageQuerierConfig{
 			StreamingConnector: e.streamingConnector,
-			DescribeOwner:      func(context.Context, models.NamespacedID) (grant.Owner, error) { return owner, nil },
-			GetUsagePeriodStartAt: func(_ context.Context, _ models.NamespacedID, at time.Time) (time.Time, error) {
-				period, err := ent.UsagePeriod.GetCurrentPeriodAt(at)
-				return period.From, err
-			},
+			Owner:              owner,
 		})
 
 		usageBetween = func(from, to time.Time) (float64, error) {
-			return querier.QueryUsage(ctx, owner.NamespacedID, timeutil.ClosedPeriod{From: from, To: to})
+			return querier.QueryUsage(ctx, timeutil.ClosedPeriod{From: from, To: to})
 		}
 	}
 

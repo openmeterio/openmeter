@@ -82,7 +82,6 @@ func (e *entitlementGrantOwner) DescribeOwner(ctx context.Context, id models.Nam
 		return def, fmt.Errorf("feature does not have a meter")
 	}
 
-	// meterrepo is not transactional
 	met, err := e.meterService.GetMeterByIDOrSlug(ctx, meter.GetMeterInput{
 		Namespace: id.Namespace,
 		IDOrSlug:  *feature.MeterID,
@@ -127,6 +126,8 @@ func (e *entitlementGrantOwner) DescribeOwner(ctx context.Context, id models.Nam
 		NamespacedID:       id,
 		Meter:              met,
 		DefaultQueryParams: queryParams,
+		MeasureUsageFrom:   mEnt.MeasureUsageFrom,
+		Periods:            ownerPeriods{mEnt.UsagePeriod},
 		ResetBehavior: grant.ResetBehavior{
 			PreserveOverage: mEnt.PreserveOverageAtReset,
 		},
@@ -189,8 +190,15 @@ func (e *entitlementGrantOwner) GetUsagePeriodStartAt(ctx context.Context, owner
 		return time.Time{}, err
 	}
 
-	// UsagePeriod handles all calculations correctly
-	per, err := metered.UsagePeriod.GetCurrentPeriodAt(at)
+	return ownerPeriods{metered.UsagePeriod}.GetUsagePeriodStartAt(at)
+}
+
+type ownerPeriods struct {
+	usagePeriod entitlement.UsagePeriod
+}
+
+func (p ownerPeriods) GetUsagePeriodStartAt(at time.Time) (time.Time, error) {
+	per, err := p.usagePeriod.GetCurrentPeriodAt(at)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -214,16 +222,20 @@ func (e *entitlementGrantOwner) GetResetTimelineInclusive(ctx context.Context, o
 		return def, fmt.Errorf("entitlement does not have a usage period")
 	}
 
-	initialResetOrStartOfMeasurement := ent.UsagePeriod.GetOriginalValueAsUsagePeriodInput().GetTime()
+	return ownerPeriods{*ent.UsagePeriod}.GetResetTimelineInclusive(period)
+}
 
-	// UsagePeriod handles all calculations correctly
-	times, err := ent.UsagePeriod.GetResetTimelineInclusive(period)
+func (p ownerPeriods) GetResetTimelineInclusive(period timeutil.ClosedPeriod) (timeutil.SimpleTimeline, error) {
+	times, err := p.usagePeriod.GetResetTimelineInclusive(period)
 	if err != nil {
-		return def, err
+		return timeutil.SimpleTimeline{}, err
 	}
 
-	// For backwards compatibility
-	return timeutil.NewSimpleTimeline(lo.Uniq(append([]time.Time{initialResetOrStartOfMeasurement}, times.GetTimes()...))), nil
+	// The grant timeline also includes the initial period start when the
+	// requested interval begins after it.
+	start := p.usagePeriod.GetOriginalValueAsUsagePeriodInput().GetTime()
+
+	return timeutil.NewSimpleTimeline(lo.Uniq(append([]time.Time{start}, times.GetTimes()...))), nil
 }
 
 func (e *entitlementGrantOwner) EndCurrentUsagePeriod(ctx context.Context, owner models.NamespacedID, params grant.EndCurrentUsagePeriodParams) error {

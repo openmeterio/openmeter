@@ -1,0 +1,189 @@
+package credit
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/openmeterio/openmeter/openmeter/credit/balance"
+	"github.com/openmeterio/openmeter/openmeter/credit/engine"
+	"github.com/openmeterio/openmeter/openmeter/credit/grant"
+	"github.com/openmeterio/openmeter/openmeter/meter"
+	"github.com/openmeterio/openmeter/openmeter/streaming/cache"
+	"github.com/openmeterio/openmeter/pkg/clock"
+	"github.com/openmeterio/openmeter/pkg/models"
+	"github.com/openmeterio/openmeter/pkg/timeutil"
+)
+
+// balanceRead holds the resolved inputs for replaying one owner from its opening.
+// Phase usage is still measured when the engine reaches that phase.
+type balanceRead struct {
+	owner            grant.Owner
+	period           timeutil.ClosedPeriod
+	periodStart      time.Time
+	firstPeriodStart time.Time
+	opening          balance.Snapshot
+	grants           []grant.Grant
+	resets           timeutil.SimpleTimeline
+}
+
+func (m *connector) prepareBalanceRead(ctx context.Context, ownerID models.NamespacedID, at time.Time) (balanceRead, error) {
+	// Include usage from the current partial minute.
+	if minute := at.Truncate(time.Minute); minute.Before(at) {
+		at = minute.Add(time.Minute)
+	}
+
+	// A reset commits its snapshot and new period definition together. Read the
+	// candidate first so we cannot pair a post-reset opening with pre-reset periods.
+	saved, err := m.readSavedOpening(ctx, ownerID, at)
+	if err != nil {
+		return balanceRead{}, err
+	}
+
+	owner, err := m.OwnerConnector.DescribeOwner(ctx, ownerID)
+	if err != nil {
+		return balanceRead{}, fmt.Errorf("failed to describe owner %s: %w", ownerID.ID, err)
+	}
+
+	if owner.Periods == nil {
+		return balanceRead{}, fmt.Errorf("owner %s has no usage period definition", owner.ID)
+	}
+
+	periodStart, err := owner.Periods.GetUsagePeriodStartAt(at)
+	if err != nil {
+		return balanceRead{}, fmt.Errorf("get usage period start at %s for owner %s: %w", at, owner.ID, err)
+	}
+
+	if saved != nil && !m.canResume(ctx, *saved, owner) {
+		saved = nil
+	}
+
+	period := timeutil.ClosedPeriod{From: owner.MeasureUsageFrom, To: at}
+	if saved != nil {
+		period.From = saved.At
+	}
+
+	firstPeriodStart, err := owner.Periods.GetUsagePeriodStartAt(period.From)
+	if err != nil {
+		return balanceRead{}, fmt.Errorf("get usage period start at %s for owner %s: %w", period.From, owner.ID, err)
+	}
+
+	resets, err := owner.Periods.GetResetTimelineInclusive(period)
+	if err != nil {
+		return balanceRead{}, fmt.Errorf("get reset times between %s and %s for owner %s: %w", period.From, at, owner.ID, err)
+	}
+
+	grants, err := m.listActiveGrantsBetween(ctx, owner.NamespacedID, period.From, at)
+	if err != nil {
+		return balanceRead{}, fmt.Errorf("list grants between %s and %s for owner %s: %w", period.From, at, owner.ID, err)
+	}
+
+	var opening balance.Snapshot
+	if saved == nil {
+		opening = balance.NewStartingSnapshot(grants, period.From)
+	} else {
+		opening = *saved
+		// Grants that become effective at the opening may be absent from the saved balances.
+		m.populateBalanceSnapshotWithMissingGrantsActiveAt(&opening, grants, period.From)
+	}
+
+	return balanceRead{
+		owner:            owner,
+		period:           period,
+		periodStart:      periodStart,
+		firstPeriodStart: firstPeriodStart,
+		opening:          opening,
+		grants:           grants,
+		resets:           resets,
+	}, nil
+}
+
+func (m *connector) runBalanceRead(ctx context.Context, read balanceRead) (engine.RunResult, error) {
+	ctx, span := m.Tracer.Start(ctx, "credit.GetBalanceSinceSnapshot", cTrace.WithOwner(read.owner.NamespacedID), trace.WithAttributes(attribute.String("at", read.period.To.String())))
+	defer span.End()
+
+	query := buildEngineForOwnerParams{
+		owner:                 read.owner,
+		firstPeriodStart:      read.firstPeriodStart,
+		queryBounds:           read.period,
+		inbetweenPeriodStarts: read.resets,
+		usageCachePolicy:      cache.CachePolicyEnabled,
+	}
+
+	var checkpoint *snapshotParams
+	if ctx.Value(skipBalanceSnapshotWrite{}) != true && read.owner.Meter.Aggregation != meter.MeterAggregationLatest {
+		checkpoint = &snapshotParams{
+			owner:      read.owner.NamespacedID,
+			grants:     read.grants,
+			meter:      read.owner.Meter,
+			unitConfig: read.owner.UnitConfig,
+			notAfter:   m.getSnapshotNotAfter(read.periodStart, clock.Now()),
+		}
+
+		// A reset or recurrence exactly at the end adds a terminal segment, so
+		// the preceding usage can feed a checkpoint even at the requested time.
+		terminalSegment := slices.ContainsFunc(read.resets.GetTimes(), read.period.To.Equal) ||
+			slices.ContainsFunc(read.grants, func(g grant.Grant) bool { return grantRecursAt(g, read.period.To) })
+
+		query.sourceUsageOnly = func(phaseEnd time.Time) bool {
+			if !phaseEnd.After(checkpoint.notAfter) && (!phaseEnd.Equal(read.period.To) || terminalSegment) {
+				return true
+			}
+
+			// A saved opening must exclude every phase that may have read cached usage.
+			if checkpoint.before.IsZero() || phaseEnd.Before(checkpoint.before) {
+				checkpoint.before = phaseEnd
+			}
+
+			return false
+		}
+	}
+
+	eng, err := m.buildEngineForOwner(ctx, query)
+	if err != nil {
+		return engine.RunResult{}, err
+	}
+
+	result, err := m.runEngineInSpan(ctx, eng, engine.RunParams{
+		Grants:           read.grants,
+		StartingSnapshot: read.opening,
+		Until:            read.period.To,
+		ResetBehavior:    read.owner.ResetBehavior,
+		Resets:           read.resets.After(read.period.From),
+		Meter:            read.owner.Meter,
+	})
+	if err != nil {
+		return engine.RunResult{}, fmt.Errorf("calculate balance for owner %s at %s: %w", read.owner.ID, read.period.To, err)
+	}
+
+	if err := m.removeInactiveGrantsFromSnapshotAt(&result.Snapshot, read.grants, read.period.To); err != nil {
+		return engine.RunResult{}, fmt.Errorf("remove inactive grants from snapshot: %w", err)
+	}
+
+	// Segment zero starts at the old opening. A second segment provides the
+	// first possible breakpoint for a new snapshot. Additional checkpoints within a
+	// long single phase would require more meter queries.
+	if checkpoint != nil && len(result.History.Segments()) >= 2 {
+		if err := m.snapshotEngineResult(ctx, *checkpoint, result); err != nil {
+			return engine.RunResult{}, fmt.Errorf("save balance snapshot: %w", err)
+		}
+	}
+
+	return result, nil
+}
+
+// grantRecursAt reports whether the grant recurs exactly at the given time, which
+// makes the engine end a run at that time with a zero-length segment.
+func grantRecursAt(g grant.Grant, at time.Time) bool {
+	if g.Recurrence == nil || !g.ActiveAt(at) {
+		return false
+	}
+
+	next, err := g.Recurrence.NextAfter(at, timeutil.Inclusive)
+	// Treat an unresolvable recurrence as recurring: reading source usage is always safe.
+	return err != nil || next.Equal(at)
+}
