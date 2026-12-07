@@ -342,6 +342,10 @@ func (a *adapter) GetByIDs(ctx context.Context, input usagebased.GetByIDsInput) 
 	})
 }
 
+// listByCustomerBatchSize bounds each ListByCustomer page so eager-loaded
+// relations stay within PostgreSQL's query parameter limit.
+const listByCustomerBatchSize = 100
+
 func (a *adapter) ListByCustomer(ctx context.Context, input usagebased.ListByCustomerInput) ([]usagebased.Charge, error) {
 	if err := input.Validate(); err != nil {
 		return nil, err
@@ -365,9 +369,22 @@ func (a *adapter) ListByCustomer(ctx context.Context, input usagebased.ListByCus
 			query = expandRealizations(query, input.Namespace, input.Expands)
 		}
 
-		entities, err := query.All(ctx)
-		if err != nil {
-			return nil, err
+		// Load charges in bounded batches. Ent eager-loads related rows
+		// (runs, realizations) with one IN list over all loaded charge IDs,
+		// so an unbounded read can exceed PostgreSQL's parameter limit for
+		// customers with many charges. The previous search-view path paged
+		// at 100 charges; keep the same bound here.
+		entities := []*db.ChargeUsageBased{}
+		for offset := 0; ; offset += listByCustomerBatchSize {
+			batch, err := query.Clone().Limit(listByCustomerBatchSize).Offset(offset).All(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			entities = append(entities, batch...)
+			if len(batch) < listByCustomerBatchSize {
+				break
+			}
 		}
 
 		out, err := slicesx.MapWithErr(entities, func(entity *db.ChargeUsageBased) (usagebased.Charge, error) {
