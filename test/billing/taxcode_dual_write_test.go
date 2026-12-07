@@ -252,9 +252,9 @@ func (s *TaxCodeDualWriteTestSuite) TestProfileUpdateToNilClearsBothColumns() {
 	s.Nil(dbWC.TaxBehavior)
 }
 
-// A6: The adapter reads and writes only the tax_code_id / tax_behavior columns; the legacy
-// invoice_default_tax_settings JSON stays NULL, on the profile and on the invoice's cloned config.
-func (s *TaxCodeDualWriteTestSuite) TestWorkflowConfigWritesOnlyTaxColumns() {
+// A6: The adapter reads and writes the tax_code_id / tax_behavior columns, on the profile and on
+// the invoice's cloned config.
+func (s *TaxCodeDualWriteTestSuite) TestWorkflowConfigStoresTaxColumns() {
 	ctx := s.T().Context()
 	ns := s.GetUniqueNamespace("ns-taxcode-dw")
 	sandboxApp := s.InstallSandboxApp(s.T(), ns)
@@ -270,15 +270,6 @@ func (s *TaxCodeDualWriteTestSuite) TestWorkflowConfigWritesOnlyTaxColumns() {
 	s.Require().NoError(err)
 	s.Equal(lo.ToPtr(tc.ID), dbWC.TaxCodeID)
 	s.Equal(lo.ToPtr(productcatalog.InclusiveTaxBehavior), dbWC.TaxBehavior)
-	s.requireLegacyDefaultTaxSettingsNull(seeded.WorkflowConfigID)
-
-	// Columns are the source of truth on read: a legacy value left in the JSON is ignored.
-	_, err = s.TestDB.PGDriver.DB().ExecContext(ctx, `
-		UPDATE billing_workflow_configs
-		SET invoice_default_tax_settings = '{"stripe": {"code": "txcd_99999999"}}'::jsonb
-		WHERE id = $1
-	`, seeded.WorkflowConfigID)
-	s.Require().NoError(err)
 
 	readBack, err := s.BillingService.GetDefaultProfile(ctx, billing.GetDefaultProfileInput{Namespace: ns})
 	s.Require().NoError(err)
@@ -287,7 +278,7 @@ func (s *TaxCodeDualWriteTestSuite) TestWorkflowConfigWritesOnlyTaxColumns() {
 		TaxCodeID: tc.ID,
 	}, readBack.WorkflowConfig.Invoicing.DefaultTaxConfig)
 
-	// The invoice's cloned workflow config keeps the columns and leaves the JSON NULL too.
+	// The invoice's cloned workflow config keeps the columns too.
 	cust := s.CreateTestCustomer(ns, "test")
 	now := time.Now().Truncate(time.Microsecond).UTC()
 
@@ -323,16 +314,6 @@ func (s *TaxCodeDualWriteTestSuite) TestWorkflowConfigWritesOnlyTaxColumns() {
 	s.Require().NoError(err)
 	s.Equal(lo.ToPtr(tc.ID), dbInvoice.Edges.BillingWorkflowConfig.TaxCodeID)
 	s.Equal(lo.ToPtr(productcatalog.InclusiveTaxBehavior), dbInvoice.Edges.BillingWorkflowConfig.TaxBehavior)
-	s.requireLegacyDefaultTaxSettingsNull(dbInvoice.Edges.BillingWorkflowConfig.ID)
-}
-
-// requireLegacyDefaultTaxSettingsNull reads the column with raw SQL, as ent no longer selects it.
-func (s *TaxCodeDualWriteTestSuite) requireLegacyDefaultTaxSettingsNull(workflowConfigID string) {
-	var isNull bool
-	s.Require().NoError(s.TestDB.PGDriver.DB().QueryRowContext(s.T().Context(), `
-		SELECT invoice_default_tax_settings IS NULL FROM billing_workflow_configs WHERE id = $1
-	`, workflowConfigID).Scan(&isNull))
-	s.True(isNull)
 }
 
 // ── Group D: Invoice snapshotting (end-to-end) ────────────────────────────

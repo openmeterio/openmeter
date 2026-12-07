@@ -68,10 +68,6 @@ type BillingCustomerOverride struct {
 	//
 	// Deprecated: customer workflow overrides are no longer supported; assign a billing profile instead
 	InvoiceProgressiveBilling *bool `json:"invoice_progressive_billing,omitempty"`
-	// InvoiceDefaultTaxConfig holds the value of the "invoice_default_tax_config" field.
-	//
-	// Deprecated: Field "invoice_default_tax_config" was marked as deprecated in the schema.
-	InvoiceDefaultTaxConfig productcatalog.TaxConfig `json:"invoice_default_tax_config,omitempty"`
 	// TaxCodeID holds the value of the "tax_code_id" field.
 	//
 	// Deprecated: customer workflow overrides are no longer supported; assign a billing profile instead
@@ -137,7 +133,7 @@ func (*BillingCustomerOverride) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case billingcustomeroverride.FieldAnchoredAlignmentDetail, billingcustomeroverride.FieldInvoiceDefaultTaxConfig:
+		case billingcustomeroverride.FieldAnchoredAlignmentDetail:
 			values[i] = new([]byte)
 		case billingcustomeroverride.FieldInvoiceAutoAdvance, billingcustomeroverride.FieldInvoiceProgressiveBilling:
 			values[i] = new(sql.NullBool)
@@ -260,14 +256,6 @@ func (_m *BillingCustomerOverride) assignValues(columns []string, values []any) 
 			} else if value.Valid {
 				_m.InvoiceProgressiveBilling = new(bool)
 				*_m.InvoiceProgressiveBilling = value.Bool
-			}
-		case billingcustomeroverride.FieldInvoiceDefaultTaxConfig:
-			if value, ok := values[i].(*[]byte); !ok {
-				return fmt.Errorf("unexpected type %T for field invoice_default_tax_config", values[i])
-			} else if value != nil && len(*value) > 0 {
-				if err := json.Unmarshal(*value, &_m.InvoiceDefaultTaxConfig); err != nil {
-					return fmt.Errorf("unmarshal field invoice_default_tax_config: %w", err)
-				}
 			}
 		case billingcustomeroverride.FieldTaxCodeID:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -393,9 +381,6 @@ func (_m *BillingCustomerOverride) String() string {
 		builder.WriteString("invoice_progressive_billing=")
 		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
-	builder.WriteString(", ")
-	builder.WriteString("invoice_default_tax_config=")
-	builder.WriteString(fmt.Sprintf("%v", _m.InvoiceDefaultTaxConfig))
 	builder.WriteString(", ")
 	if v := _m.TaxCodeID; v != nil {
 		builder.WriteString("tax_code_id=")

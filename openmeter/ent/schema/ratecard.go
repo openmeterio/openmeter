@@ -41,17 +41,6 @@ func (RateCard) Fields() []ent.Field {
 			}).
 			Optional().
 			Nillable(),
-		// Nothing writes or reads this legacy JSON anymore: tax_code_id and tax_behavior are the
-		// only representation. The column is dropped in a later release.
-		field.String("tax_config").
-			GoType(&productcatalog.TaxConfig{}).
-			ValueScanner(TaxConfigValueScanner).
-			SchemaType(map[string]string{
-				dialect.Postgres: "jsonb",
-			}).
-			Optional().
-			Nillable().
-			Deprecated("legacy JSON, replaced by tax_code_id and tax_behavior; the column is dropped in a later release"),
 		field.String("billing_cadence").
 			GoType(datetime.ISODurationString("")).
 			Optional().
