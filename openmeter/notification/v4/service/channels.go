@@ -86,7 +86,11 @@ func (s *Service) UpdateChannel(ctx context.Context, input v4.UpdateChannelInput
 		}
 
 		fn := func(ctx context.Context) (v4.ManagedChannel, error) {
-			current, err := s.adapter.GetChannelForUpdate(ctx, v4.GetChannelInput{NamespacedID: input.NamespacedID})
+			current, err := s.adapter.GetChannelForUpdate(ctx, v4.GetChannelForUpdateInput{
+				GetChannelInput: v4.GetChannelInput{
+					NamespacedID: input.NamespacedID,
+				},
+			})
 			if err != nil {
 				return nil, err
 			}
@@ -158,7 +162,9 @@ func (s *Service) DeleteChannel(ctx context.Context, input v4.DeleteChannelInput
 		}
 
 		fn := func(ctx context.Context) error {
-			current, err := s.adapter.GetChannelForUpdate(ctx, input)
+			current, err := s.adapter.GetChannelForUpdate(ctx, v4.GetChannelForUpdateInput{
+				GetChannelInput: input,
+			})
 			if err != nil {
 				return err
 			}

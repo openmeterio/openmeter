@@ -109,24 +109,27 @@ func TestAdapter(t *testing.T) {
 		require.NoError(t, err)
 
 		type test struct {
-			name   string
-			lock   func(context.Context, string) error
-			read   func(context.Context) error
-			mutate func(context.Context) error
+			name    string
+			acquire func(context.Context, string, v4.LockBehavior) (bool, error)
+			read    func(context.Context) error
+			mutate  func(context.Context) error
 		}
 
 		cases := []test{
 			{
 				name: "Channel",
-				lock: func(ctx context.Context, namespace string) error {
-					_, err := adapter.GetChannelForUpdate(ctx, v4.GetChannelInput{
-						NamespacedID: models.NamespacedID{
-							Namespace: namespace,
-							ID:        channelID.ID,
+				acquire: func(ctx context.Context, namespace string, behavior v4.LockBehavior) (bool, error) {
+					resource, err := adapter.GetChannelForUpdate(ctx, v4.GetChannelForUpdateInput{
+						LockBehavior: behavior,
+						GetChannelInput: v4.GetChannelInput{
+							NamespacedID: models.NamespacedID{
+								Namespace: namespace,
+								ID:        channelID.ID,
+							},
 						},
 					})
 
-					return err
+					return resource != nil, err
 				},
 				read: func(ctx context.Context) error {
 					_, err := adapter.GetChannel(ctx, v4.GetChannelInput{
@@ -141,15 +144,18 @@ func TestAdapter(t *testing.T) {
 			},
 			{
 				name: "Rule",
-				lock: func(ctx context.Context, namespace string) error {
-					_, err := adapter.GetRuleForUpdate(ctx, v4.GetRuleInput{
-						NamespacedID: models.NamespacedID{
-							Namespace: namespace,
-							ID:        rule.ID,
+				acquire: func(ctx context.Context, namespace string, behavior v4.LockBehavior) (bool, error) {
+					resource, err := adapter.GetRuleForUpdate(ctx, v4.GetRuleForUpdateInput{
+						LockBehavior: behavior,
+						GetRuleInput: v4.GetRuleInput{
+							NamespacedID: models.NamespacedID{
+								Namespace: namespace,
+								ID:        rule.ID,
+							},
 						},
 					})
 
-					return err
+					return resource != nil, err
 				},
 				read: func(ctx context.Context) error {
 					_, err := adapter.GetRule(ctx, v4.GetRuleInput{
@@ -164,15 +170,18 @@ func TestAdapter(t *testing.T) {
 			},
 			{
 				name: "Event",
-				lock: func(ctx context.Context, namespace string) error {
-					_, err := adapter.GetEventForUpdate(ctx, v4.GetEventInput{
-						NamespacedID: models.NamespacedID{
-							Namespace: namespace,
-							ID:        event.ID,
+				acquire: func(ctx context.Context, namespace string, behavior v4.LockBehavior) (bool, error) {
+					resource, err := adapter.GetEventForUpdate(ctx, v4.GetEventForUpdateInput{
+						LockBehavior: behavior,
+						GetEventInput: v4.GetEventInput{
+							NamespacedID: models.NamespacedID{
+								Namespace: namespace,
+								ID:        event.ID,
+							},
 						},
 					})
 
-					return err
+					return resource != nil, err
 				},
 				read: func(ctx context.Context) error {
 					_, err := adapter.GetEvent(ctx, v4.GetEventInput{
@@ -189,14 +198,17 @@ func TestAdapter(t *testing.T) {
 			},
 			{
 				name: "DeliveryStatus",
-				lock: func(ctx context.Context, namespace string) error {
-					_, err := adapter.GetEventDeliveryStatusForUpdate(ctx, v4.GetEventDeliveryStatusInput{
-						Namespace: namespace,
-						EventID:   event.ID,
-						ChannelID: channelID.ID,
+				acquire: func(ctx context.Context, namespace string, behavior v4.LockBehavior) (bool, error) {
+					resource, err := adapter.GetEventDeliveryStatusForUpdate(ctx, v4.GetEventDeliveryStatusForUpdateInput{
+						LockBehavior: behavior,
+						GetEventDeliveryStatusInput: v4.GetEventDeliveryStatusInput{
+							Namespace: namespace,
+							EventID:   event.ID,
+							ChannelID: channelID.ID,
+						},
 					})
 
-					return err
+					return resource != nil, err
 				},
 				read: func(ctx context.Context) error {
 					_, err := adapter.GetEventDeliveryStatus(ctx, v4.GetEventDeliveryStatusInput{
@@ -215,18 +227,113 @@ func TestAdapter(t *testing.T) {
 
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
+				lock := func(ctx context.Context, namespace string) error {
+					_, err := tc.acquire(ctx, namespace, v4.LockBehaviorWait)
+
+					return err
+				}
+
 				t.Run("RequiresTransaction", func(t *testing.T) {
 					// When no transaction owns the read, reject it instead of immediately releasing its lock.
-					err := tc.lock(t.Context(), namespace)
+					err := lock(t.Context(), namespace)
 					require.ErrorAs(t, err, new(*transaction.DriverNotFoundError))
 				})
 
 				t.Run("NamespaceIsolation", func(t *testing.T) {
 					// When the ID belongs to another namespace, no row is returned or locked.
 					err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
-						return tc.lock(ctx, ulid.Make().String())
+						return lock(ctx, ulid.Make().String())
 					})
 					require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+				})
+
+				t.Run("LockBehavior", func(t *testing.T) {
+					type test struct {
+						name     string
+						behavior v4.LockBehavior
+					}
+
+					cases := []test{
+						{
+							name:     "Wait",
+							behavior: v4.LockBehaviorWait,
+						},
+						{
+							name:     "NoWait",
+							behavior: v4.LockBehaviorNoWait,
+						},
+						{
+							name:     "SkipLocked",
+							behavior: v4.LockBehaviorSkipLocked,
+						},
+					}
+
+					for _, behavior := range cases {
+						t.Run(behavior.name, func(t *testing.T) {
+							// Given another transaction owns the row, each behavior handles contention explicitly.
+							err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+								if err := lock(ctx, namespace); err != nil {
+									return err
+								}
+
+								competing, cancel := context.WithTimeout(t.Context(), time.Second)
+								defer cancel()
+
+								// When an independent transaction tries to acquire that row.
+								err := transaction.RunWithNoValue(competing, adapter, func(ctx context.Context) error {
+									acquired, err := tc.acquire(ctx, namespace, behavior.behavior)
+									require.False(t, acquired)
+
+									return err
+								})
+
+								// Then waiting times out, nowait preserves SQLSTATE, and skip returns no resource.
+								switch behavior.behavior {
+								case v4.LockBehaviorWait:
+									require.Error(t, err)
+									require.ErrorIs(t, competing.Err(), context.DeadlineExceeded)
+								case v4.LockBehaviorNoWait:
+									require.Error(t, err)
+
+									var sqlErr interface{ SQLState() string }
+									require.ErrorAs(t, err, &sqlErr)
+									require.Equal(t, "55P03", sqlErr.SQLState())
+									require.NoError(t, competing.Err())
+								case v4.LockBehaviorSkipLocked:
+									require.NoError(t, err)
+									require.NoError(t, competing.Err())
+								}
+
+								return nil
+							})
+							require.NoError(t, err)
+
+							// Once released, all modes must acquire and return the row.
+							err = transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+								acquired, err := tc.acquire(ctx, namespace, behavior.behavior)
+								require.True(t, acquired)
+
+								return err
+							})
+							require.NoError(t, err)
+						})
+					}
+				})
+
+				t.Run("SkippedMissingRow", func(t *testing.T) {
+					err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+						acquired, err := tc.acquire(ctx, ulid.Make().String(), v4.LockBehaviorSkipLocked)
+						require.False(t, acquired)
+
+						return err
+					})
+					require.NoError(t, err)
+				})
+
+				t.Run("InvalidLockBehavior", func(t *testing.T) {
+					acquired, err := tc.acquire(t.Context(), namespace, v4.LockBehavior(-1))
+					require.False(t, acquired)
+					require.ErrorAs(t, err, new(*models.GenericValidationError))
 				})
 
 				type test struct {
@@ -249,7 +356,7 @@ func TestAdapter(t *testing.T) {
 						// When a nested read acquires the lock, it remains owned by the outer transaction.
 						err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
 							if err := transaction.RunWithNoValue(ctx, adapter, func(ctx context.Context) error {
-								return tc.lock(ctx, namespace)
+								return lock(ctx, namespace)
 							}); err != nil {
 								return err
 							}

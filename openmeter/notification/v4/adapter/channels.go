@@ -23,19 +23,23 @@ import (
 
 // GetChannel returns stored Channels, including soft-deleted ones.
 func (a *adapter) GetChannel(ctx context.Context, input v4.GetChannelInput) (v4.ManagedChannel, error) {
-	return a.getChannel(ctx, getChannelInput{GetChannelInput: input})
+	return a.getChannel(ctx, getChannelInput{
+		GetChannelForUpdateInput: v4.GetChannelForUpdateInput{
+			GetChannelInput: input,
+		},
+	})
 }
 
 // GetChannelForUpdate reads and locks the Channel in the caller's transaction.
-func (a *adapter) GetChannelForUpdate(ctx context.Context, input v4.GetChannelInput) (v4.ManagedChannel, error) {
+func (a *adapter) GetChannelForUpdate(ctx context.Context, input v4.GetChannelForUpdateInput) (v4.ManagedChannel, error) {
 	return a.getChannel(ctx, getChannelInput{
-		GetChannelInput: input,
-		ForUpdate:       true,
+		GetChannelForUpdateInput: input,
+		ForUpdate:                true,
 	})
 }
 
 type getChannelInput struct {
-	v4.GetChannelInput
+	v4.GetChannelForUpdateInput
 
 	ForUpdate bool
 }
@@ -68,12 +72,14 @@ func (a *adapter) getChannel(ctx context.Context, input getChannelInput) (v4.Man
 				)
 
 			if input.ForUpdate {
-				query.ForUpdate()
+				query.ForUpdate(toLockOptions(input.LockBehavior)...)
 			}
 
 			entity, err := query.Only(ctx)
 
 			switch {
+			case entdb.IsNotFound(err) && input.ForUpdate && input.LockBehavior == v4.LockBehaviorSkipLocked:
+				return nil, nil
 			case entdb.IsNotFound(err):
 				return nil, models.NewGenericNotFoundError(
 					fmt.Errorf("channel not found [namespace=%s id=%s]: %w", input.Namespace, input.ID, err),

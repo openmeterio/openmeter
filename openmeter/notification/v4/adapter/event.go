@@ -69,19 +69,23 @@ func (a *adapter) CreateEvent(ctx context.Context, input v4.CreateEventInput) (*
 
 // GetEvent reads persisted content without resolving a live Rule or delivery destination.
 func (a *adapter) GetEvent(ctx context.Context, input v4.GetEventInput) (*v4.Event, error) {
-	return a.getEvent(ctx, getEventInput{GetEventInput: input})
+	return a.getEvent(ctx, getEventInput{
+		GetEventForUpdateInput: v4.GetEventForUpdateInput{
+			GetEventInput: input,
+		},
+	})
 }
 
 // GetEventForUpdate reads and locks the row in the caller's transaction.
-func (a *adapter) GetEventForUpdate(ctx context.Context, input v4.GetEventInput) (*v4.Event, error) {
+func (a *adapter) GetEventForUpdate(ctx context.Context, input v4.GetEventForUpdateInput) (*v4.Event, error) {
 	return a.getEvent(ctx, getEventInput{
-		GetEventInput: input,
-		ForUpdate:     true,
+		GetEventForUpdateInput: input,
+		ForUpdate:              true,
 	})
 }
 
 type getEventInput struct {
-	v4.GetEventInput
+	v4.GetEventForUpdateInput
 
 	ForUpdate bool
 }
@@ -109,12 +113,14 @@ func (a *adapter) getEvent(ctx context.Context, input getEventInput) (*v4.Event,
 			query := a.db.NotificationEvent.Query().Where(eventdb.Namespace(input.Namespace), eventdb.ID(input.ID)).Where(selectEventAnnotations)
 
 			if input.ForUpdate {
-				query.ForUpdate()
+				query.ForUpdate(toLockOptions(input.LockBehavior)...)
 			}
 
 			entity, err := query.Only(ctx)
 
 			switch {
+			case entdb.IsNotFound(err) && input.ForUpdate && input.LockBehavior == v4.LockBehaviorSkipLocked:
+				return nil, nil
 			case entdb.IsNotFound(err):
 				return nil, models.NewGenericNotFoundError(fmt.Errorf("event not found [namespace=%s id=%s]: %w", input.Namespace, input.ID, err))
 			case err != nil:

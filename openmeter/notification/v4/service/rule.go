@@ -76,7 +76,11 @@ func (s *Service) UpdateRule(ctx context.Context, input v4.UpdateRuleInput) (*v4
 		}
 
 		fn := func(ctx context.Context) (*v4.Rule, error) {
-			current, err := s.adapter.GetRuleForUpdate(ctx, v4.GetRuleInput{NamespacedID: input.NamespacedID})
+			current, err := s.adapter.GetRuleForUpdate(ctx, v4.GetRuleForUpdateInput{
+				GetRuleInput: v4.GetRuleInput{
+					NamespacedID: input.NamespacedID,
+				},
+			})
 			if err != nil {
 				return nil, err
 			}
@@ -145,7 +149,9 @@ func (s *Service) DeleteRule(ctx context.Context, input v4.DeleteRuleInput) erro
 		}
 
 		fn := func(ctx context.Context) error {
-			current, err := s.adapter.GetRuleForUpdate(ctx, input)
+			current, err := s.adapter.GetRuleForUpdate(ctx, v4.GetRuleForUpdateInput{
+				GetRuleInput: input,
+			})
 			if err != nil {
 				return err
 			}

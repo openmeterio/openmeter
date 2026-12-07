@@ -90,19 +90,23 @@ func (a *adapter) CreateEventDeliveryStatuses(ctx context.Context, input v4.Crea
 
 // GetEventDeliveryStatus reads delivery history even when its Channel is soft-deleted.
 func (a *adapter) GetEventDeliveryStatus(ctx context.Context, input v4.GetEventDeliveryStatusInput) (*v4.EventDeliveryStatus, error) {
-	return a.getEventDeliveryStatus(ctx, getEventDeliveryStatusInput{GetEventDeliveryStatusInput: input})
+	return a.getEventDeliveryStatus(ctx, getEventDeliveryStatusInput{
+		GetEventDeliveryStatusForUpdateInput: v4.GetEventDeliveryStatusForUpdateInput{
+			GetEventDeliveryStatusInput: input,
+		},
+	})
 }
 
 // GetEventDeliveryStatusForUpdate reads and locks the row in the caller's transaction.
-func (a *adapter) GetEventDeliveryStatusForUpdate(ctx context.Context, input v4.GetEventDeliveryStatusInput) (*v4.EventDeliveryStatus, error) {
+func (a *adapter) GetEventDeliveryStatusForUpdate(ctx context.Context, input v4.GetEventDeliveryStatusForUpdateInput) (*v4.EventDeliveryStatus, error) {
 	return a.getEventDeliveryStatus(ctx, getEventDeliveryStatusInput{
-		GetEventDeliveryStatusInput: input,
-		ForUpdate:                   true,
+		GetEventDeliveryStatusForUpdateInput: input,
+		ForUpdate:                            true,
 	})
 }
 
 type getEventDeliveryStatusInput struct {
-	v4.GetEventDeliveryStatusInput
+	v4.GetEventDeliveryStatusForUpdateInput
 
 	ForUpdate bool
 }
@@ -133,12 +137,14 @@ func (a *adapter) getEventDeliveryStatus(ctx context.Context, input getEventDeli
 			)
 
 			if input.ForUpdate {
-				query.ForUpdate()
+				query.ForUpdate(toLockOptions(input.LockBehavior)...)
 			}
 
 			entity, err := query.Only(ctx)
 
 			switch {
+			case entdb.IsNotFound(err) && input.ForUpdate && input.LockBehavior == v4.LockBehaviorSkipLocked:
+				return nil, nil
 			case entdb.IsNotFound(err):
 				return nil, models.NewGenericNotFoundError(fmt.Errorf("event delivery status not found [namespace=%s event.id=%s channel.id=%s]: %w", input.Namespace, input.EventID, input.ChannelID, err))
 			case err != nil:

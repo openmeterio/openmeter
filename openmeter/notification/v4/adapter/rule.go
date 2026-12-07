@@ -59,19 +59,23 @@ func (a *adapter) CreateRule(ctx context.Context, input v4.CreateRuleInput) (*v4
 
 // GetRule returns stored Rules, including soft-deleted ones.
 func (a *adapter) GetRule(ctx context.Context, input v4.GetRuleInput) (*v4.Rule, error) {
-	return a.getRule(ctx, getRuleInput{GetRuleInput: input})
+	return a.getRule(ctx, getRuleInput{
+		GetRuleForUpdateInput: v4.GetRuleForUpdateInput{
+			GetRuleInput: input,
+		},
+	})
 }
 
 // GetRuleForUpdate reads and locks the row in the caller's transaction.
-func (a *adapter) GetRuleForUpdate(ctx context.Context, input v4.GetRuleInput) (*v4.Rule, error) {
+func (a *adapter) GetRuleForUpdate(ctx context.Context, input v4.GetRuleForUpdateInput) (*v4.Rule, error) {
 	return a.getRule(ctx, getRuleInput{
-		GetRuleInput: input,
-		ForUpdate:    true,
+		GetRuleForUpdateInput: input,
+		ForUpdate:             true,
 	})
 }
 
 type getRuleInput struct {
-	v4.GetRuleInput
+	v4.GetRuleForUpdateInput
 
 	ForUpdate bool
 }
@@ -102,12 +106,14 @@ func (a *adapter) getRule(ctx context.Context, input getRuleInput) (*v4.Rule, er
 			)
 
 			if input.ForUpdate {
-				query.ForUpdate()
+				query.ForUpdate(toLockOptions(input.LockBehavior)...)
 			}
 
 			entity, err := query.Only(ctx)
 
 			switch {
+			case entdb.IsNotFound(err) && input.ForUpdate && input.LockBehavior == v4.LockBehaviorSkipLocked:
+				return nil, nil
 			case entdb.IsNotFound(err):
 				return nil, models.NewGenericNotFoundError(
 					fmt.Errorf("rule not found [namespace=%s id=%s]: %w", input.Namespace, input.ID, err),

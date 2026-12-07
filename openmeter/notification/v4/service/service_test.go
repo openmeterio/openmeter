@@ -1358,7 +1358,7 @@ func (a *alternateChannelAdapter) GetChannel(ctx context.Context, input v4.GetCh
 	return alternateChannel{ManagedChannel: channel}, nil
 }
 
-func (a *alternateChannelAdapter) GetChannelForUpdate(ctx context.Context, input v4.GetChannelInput) (v4.ManagedChannel, error) {
+func (a *alternateChannelAdapter) GetChannelForUpdate(ctx context.Context, input v4.GetChannelForUpdateInput) (v4.ManagedChannel, error) {
 	channel, err := a.Adapter.GetChannelForUpdate(ctx, input)
 	if err != nil {
 		return nil, err
@@ -1396,7 +1396,7 @@ type invalidChannelAdapter struct {
 	result v4.ManagedChannel
 }
 
-func (a *invalidChannelAdapter) GetChannelForUpdate(ctx context.Context, input v4.GetChannelInput) (v4.ManagedChannel, error) {
+func (a *invalidChannelAdapter) GetChannelForUpdate(ctx context.Context, input v4.GetChannelForUpdateInput) (v4.ManagedChannel, error) {
 	if _, err := a.Adapter.GetChannelForUpdate(ctx, input); err != nil {
 		return nil, err
 	}
@@ -2917,7 +2917,7 @@ type racingEventAdapter struct {
 	ready   chan struct{}
 }
 
-func (a *racingEventAdapter) GetEventForUpdate(ctx context.Context, input v4.GetEventInput) (*v4.Event, error) {
+func (a *racingEventAdapter) GetEventForUpdate(ctx context.Context, input v4.GetEventForUpdateInput) (*v4.Event, error) {
 	if err := a.waitForBothLookups(ctx); err != nil {
 		return nil, err
 	}

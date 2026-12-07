@@ -375,6 +375,11 @@ without writing or publishing. `WebhookConfig.WithUpdate`
 is shared with the adapter to keep validation and persistence consistent.
 Locked adapter reads require an existing transaction; ordinary reads do not lock.
 Locks remain held until the outer transaction commits or rolls back.
+`Get…ForUpdateInput.LockBehavior` defaults to waiting. `LockBehaviorNoWait`
+returns the database error immediately on row-lock contention;
+`LockBehaviorSkipLocked` returns `nil, nil` when the row is locked or absent.
+Callers using skip-locked must check the result before accessing it and must not
+interpret an unacquired row as proof that the resource does not exist.
 A conflicting change under repeatable-read isolation fails the transaction rather
 than allowing validation against stale state.
 
