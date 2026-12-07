@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -49,7 +50,10 @@ func ParseEventType(s string) (EventType, error) {
 		return EventType{}, err
 	}
 
-	t := EventType{Name: name, Version: version}
+	t := EventType{
+		Name:    name,
+		Version: version,
+	}
 	if err := t.Validate(); err != nil {
 		return EventType{}, fmt.Errorf("invalid event type %q: %w", s, err)
 	}
@@ -111,10 +115,35 @@ type RuleSnapshot struct {
 
 	Name          string
 	EventType     EventType
-	Revision      uint64
+	Revision      int
 	Configuration json.RawMessage
 }
 
 func (s RuleSnapshot) String() string {
 	return fmt.Sprintf("rule_snapshot:%s (event_type=%s id=%s namespace=%s)", s.Name, s.EventType, s.NamespacedID.ID, s.NamespacedID.Namespace)
 }
+
+// Validate checks the evaluated snapshot without consulting the current Rule.
+func (s RuleSnapshot) Validate() error {
+	var errs []error
+
+	if strings.TrimSpace(s.Name) == "" {
+		errs = append(errs, errors.New("name is required"))
+	}
+
+	if err := s.EventType.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("invalid event type: %w", err))
+	}
+
+	if s.Revision < 1 || s.Revision > math.MaxInt32 {
+		errs = append(errs, errors.New("revision must be between 1 and 2147483647"))
+	}
+
+	if !json.Valid(s.Configuration) {
+		errs = append(errs, errors.New("configuration must be valid JSON"))
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+var _ models.Validator = (*RuleSnapshot)(nil)

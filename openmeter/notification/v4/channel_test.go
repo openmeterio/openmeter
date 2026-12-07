@@ -144,7 +144,65 @@ func TestEventTypeFilterMatches(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.matches, tc.filter.Matches(v4.EventType{Name: "invoice.created", Version: 1}))
+			require.Equal(t, tc.matches, tc.filter.Matches(v4.EventType{
+				Name:    "invoice.created",
+				Version: 1,
+			}))
+		})
+	}
+}
+
+// metadataOnlyChannel proves the base contract does not require persistence or event publication.
+type metadataOnlyChannel struct {
+	meta v4.ChannelMeta
+}
+
+func (c metadataOnlyChannel) AsMeta() v4.ChannelMeta {
+	return c.meta
+}
+
+func TestChannelAsMeta(t *testing.T) {
+	meta := v4.ChannelMeta{
+		Type:            v4.ChannelTypeWebhook,
+		Name:            "billing",
+		Disabled:        true,
+		EventTypeFilter: v4.EventTypeFilter{"v1.invoice.created"},
+		Metadata:        models.Metadata{"owner": "billing"},
+		Annotations:     models.Annotations{"source": "test"},
+	}
+
+	type test struct {
+		name    string
+		channel v4.Channel
+	}
+
+	cases := []test{
+		{
+			name:    "metadata only",
+			channel: metadataOnlyChannel{meta: meta},
+		},
+		{
+			name: "webhook",
+			channel: &v4.WebhookChannel{
+				ChannelMeta: meta,
+				Config: v4.WebhookConfig{
+					URL: "https://example.com",
+				},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			actual := tc.channel.AsMeta()
+
+			require.Equal(t, meta, actual)
+
+			// Scalar fields are copied; maps and slices are a read-only view.
+			actual.Name = "changed"
+			actual.Disabled = false
+
+			require.Equal(t, meta, tc.channel.AsMeta())
 		})
 	}
 }
