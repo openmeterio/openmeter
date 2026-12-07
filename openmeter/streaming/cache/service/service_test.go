@@ -890,7 +890,12 @@ func TestUsageCache(t *testing.T) {
 				tc.setup(&fixture.input)
 				rows, err := fixture.service.QueryMeter(t.Context(), fixture.input)
 				require.NoError(t, err)
-				require.Equal(t, 5.0, rows[0].Value)
+				want := 5.0
+				if fixture.input.Meter.Aggregation == meter.MeterAggregationUniqueCount {
+					want = 1
+				}
+
+				require.Equal(t, want, rows[0].Value)
 				require.Equal(t, []streaming.QueryParams{fixture.input.Params}, fixture.source.MeterQueries())
 			})
 		}

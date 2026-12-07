@@ -57,6 +57,45 @@ func (s *ConnectorTestSuite) TearDownTest() {
 	s.Connector = nil
 }
 
+func (s *ConnectorTestSuite) TestDistinctCountsAtBoundaries() {
+	t := s.T()
+	ctx := t.Context()
+	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	var events []streaming.RawEvent
+	for _, event := range []struct {
+		minute  int
+		subject string
+		data    string
+	}{
+		{-1, "a", `{"value":"outside"}`},
+		{0, "a", `{"value":"first"}`},
+		{30, "b", `{"value":"other subject"}`},
+		{60, "a", `{"value":"first"}`},
+		{60, "a", `{"value":"second"}`},
+		{90, "a", `{"value":"null"}`},
+		{120, "a", `{"value":"outside"}`},
+	} {
+		events = append(events, streaming.RawEvent{
+			Namespace: namespace, ID: ulid.Make().String(), Subject: event.subject, Type: "usage", Source: "test",
+			Time: start.Add(time.Duration(event.minute) * time.Minute), Data: event.data, IngestedAt: start, StoredAt: start,
+		})
+	}
+
+	require.NoError(t, s.Connector.BatchInsert(ctx, events))
+	end := start.Add(2 * time.Hour)
+	bounds := []time.Time{start, start.Add(time.Hour), start.Add(61 * time.Minute), end}
+	rows, err := s.Connector.QueryMeter(ctx, namespace, meter.Meter{
+		Aggregation: meter.MeterAggregationUniqueCount, EventType: "usage", ValueProperty: lo.ToPtr("$.value"),
+	}, streaming.QueryParams{From: &start, To: &end, FilterSubject: []string{"a"}, UniqueCountAt: bounds})
+	require.NoError(t, err)
+	require.Len(t, rows, len(bounds))
+	for i, want := range []float64{0, 1, 2, 2} {
+		require.True(t, rows[i].WindowStart.Equal(start))
+		require.True(t, rows[i].WindowEnd.Equal(bounds[i]))
+		require.Equal(t, want, rows[i].Value)
+	}
+}
+
 func (s *ConnectorTestSuite) TestConnectorQueryMeter() {
 	t := s.T()
 	ctx := t.Context()

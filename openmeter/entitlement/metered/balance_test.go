@@ -1532,6 +1532,303 @@ func TestGetEntitlementHistory(t *testing.T) {
 	feat, err := deps.featureRepo.CreateFeature(t.Context(), exampleFeature)
 	require.NoError(t, err)
 
+	t.Run("fractional grants keep the same balance across empty windows", func(t *testing.T) {
+		ctx := t.Context()
+		start := getAnchor(t)
+		// Given three grants in one segment and no usage in the requested period.
+		deps.streamingConnector.Reset()
+		deps.streamingConnector.AddSimpleEvent(meterSlug, 1, start.Add(-time.Hour))
+		name := testutils.NameGenerator.Generate()
+		customer := createCustomerAndSubject(t, deps.subjectService, deps.customerService, namespace, name.Key, name.Name)
+		input := getEntitlement(t, feat, customer.GetUsageAttribution())
+		input.MeasureUsageFrom = &start
+		ent, err := deps.entitlementRepo.CreateEntitlement(ctx, input)
+		require.NoError(t, err)
+		owner := models.NamespacedID{Namespace: namespace, ID: ent.ID}
+		for _, amount := range []float64{0.1, 0.2, 0.3} {
+			_, err := deps.creditConnector.CreateGrant(ctx, owner, credit.CreateGrantInput{Amount: amount, EffectiveAt: start})
+			require.NoError(t, err)
+		}
+
+		// When reading a week of hourly windows.
+		const hours = 7 * 24
+		windows, history, err := connector.GetEntitlementBalanceHistory(ctx, owner, meteredentitlement.BalanceHistoryParams{
+			From: &start, To: lo.ToPtr(start.Add(hours * time.Hour)), WindowSize: meteredentitlement.WindowSizeHour, WindowTimeZone: *time.UTC,
+		})
+		require.NoError(t, err)
+		require.Len(t, history.Segments(), 1)
+		require.Len(t, windows, hours)
+
+		// Then every opening reports exactly the same total, including its rounding.
+		first := windows[0].BalanceAtStart
+		require.InDelta(t, 0.6, first, 1e-15)
+		for _, window := range windows {
+			require.Equal(t, first, window.BalanceAtStart)
+			require.Zero(t, window.UsageInPeriod)
+			require.Zero(t, window.OverageAtStart)
+		}
+	})
+
+	t.Run("distinct count across 720 populated hours", func(t *testing.T) {
+		ctx := t.Context()
+		clock.FreezeTime(time.Date(2025, time.February, 1, 0, 0, 0, 0, time.UTC))
+		defer clock.UnFreeze()
+
+		// Given one grant and three distinct values across 30 days of hourly usage.
+		original, err := deps.meterAdapter.GetMeterByIDOrSlug(ctx, meter.GetMeterInput{Namespace: namespace, IDOrSlug: deps.meterID})
+		require.NoError(t, err)
+		m := original
+		m.Aggregation = meter.MeterAggregationUniqueCount
+		require.NoError(t, deps.meterAdapter.ReplaceMeters(ctx, []meter.Meter{m}))
+		defer func() { require.NoError(t, deps.meterAdapter.ReplaceMeters(ctx, []meter.Meter{original})) }()
+		deps.streamingConnector.Reset()
+
+		start := getAnchor(t)
+		name := testutils.NameGenerator.Generate()
+		customer := createCustomerAndSubject(t, deps.subjectService, deps.customerService, namespace, name.Key, name.Name)
+		input := getEntitlement(t, feat, customer.GetUsageAttribution())
+		input.MeasureUsageFrom = &start
+		ent, err := deps.entitlementRepo.CreateEntitlement(ctx, input)
+		require.NoError(t, err)
+		owner := models.NamespacedID{Namespace: namespace, ID: ent.ID}
+		_, err = deps.creditConnector.CreateGrant(ctx, owner, credit.CreateGrantInput{Amount: 100, EffectiveAt: start})
+		require.NoError(t, err)
+
+		for hour := range 720 {
+			deps.streamingConnector.AddSimpleEvent(meterSlug, 123, start.Add(time.Duration(hour)*time.Hour+15*time.Minute))
+		}
+
+		for _, minute := range []int{15, 105, 135} {
+			deps.streamingConnector.AddSimpleEvent(meterSlug, 4, start.Add(time.Duration(minute)*time.Minute))
+		}
+
+		deps.streamingConnector.AddSimpleEvent(meterSlug, 5, start.Add(150*time.Minute))
+
+		// When reading all 720 windows in a single usage period.
+		before := len(deps.streamingConnector.MeterQueries())
+		windows, history, err := connector.GetEntitlementBalanceHistory(ctx, owner, meteredentitlement.BalanceHistoryParams{
+			From: &start, To: lo.ToPtr(start.Add(720 * time.Hour)), WindowSize: meteredentitlement.WindowSizeHour, WindowTimeZone: *time.UTC,
+		})
+		require.NoError(t, err)
+		require.Len(t, history.Segments(), 1)
+		require.Len(t, windows, 720)
+
+		// Then we charge each value once, even though it counts toward usage in every hour it occurs.
+		require.LessOrEqual(t, len(deps.streamingConnector.MeterQueries())-before, 3)
+		firstHours := []struct{ balance, usage float64 }{{100, 2}, {98, 2}, {98, 3}}
+		for i, window := range windows {
+			balance, usage := 97.0, 1.0
+			if i < len(firstHours) {
+				balance, usage = firstHours[i].balance, firstHours[i].usage
+			}
+
+			require.Equal(t, balance, window.BalanceAtStart, "hour %d", i)
+			require.Zero(t, window.OverageAtStart)
+			require.Equal(t, usage, window.UsageInPeriod, "hour %d", i)
+		}
+
+		t.Run("hourly openings in Kathmandu", func(t *testing.T) {
+			zone, err := time.LoadLocation("Asia/Kathmandu")
+			require.NoError(t, err)
+			from := start.Add(15 * time.Minute)
+			to := from.Add(3 * time.Hour)
+			windows, _, err := connector.GetEntitlementBalanceHistory(ctx, owner, meteredentitlement.BalanceHistoryParams{
+				From: &from, To: &to, WindowSize: meteredentitlement.WindowSizeHour, WindowTimeZone: *zone,
+			})
+			require.NoError(t, err)
+			require.Len(t, windows, 3)
+			for i, want := range []struct{ balance, usage float64 }{{100, 2}, {98, 2}, {98, 3}} {
+				require.Equal(t, from.Add(time.Duration(i)*time.Hour), windows[i].From.UTC())
+				require.Equal(t, want.balance, windows[i].BalanceAtStart)
+				require.Equal(t, want.usage, windows[i].UsageInPeriod)
+			}
+		})
+
+		t.Run("a reset starts a new distinct count", func(t *testing.T) {
+			// The hourly value occurs on both sides of this mid-window reset.
+			reset := start.Add(360*time.Hour + 10*time.Minute)
+			_, err := connector.ResetEntitlementUsage(ctx, owner, meteredentitlement.ResetEntitlementUsageParams{At: reset})
+			require.NoError(t, err)
+			before := len(deps.streamingConnector.MeterQueries())
+			windows, _, err := connector.GetEntitlementBalanceHistory(ctx, owner, meteredentitlement.BalanceHistoryParams{
+				From: &start, To: lo.ToPtr(start.Add(363 * time.Hour)), WindowSize: meteredentitlement.WindowSizeHour, WindowTimeZone: *time.UTC,
+			})
+			require.NoError(t, err)
+			require.Len(t, windows, 363)
+			var periodStarts []time.Time
+			for _, q := range deps.streamingConnector.MeterQueries()[before:] {
+				if len(q.UniqueCountAt) > 0 {
+					periodStarts = append(periodStarts, q.From.UTC())
+				}
+			}
+
+			require.ElementsMatch(t, []time.Time{start, reset}, periodStarts)
+			require.Equal(t, 97.0, windows[360].BalanceAtStart)
+			require.Zero(t, windows[360].OverageAtStart)
+			for _, window := range windows[361:] {
+				require.Zero(t, window.BalanceAtStart)
+				require.Equal(t, 1.0, window.OverageAtStart)
+			}
+		})
+	})
+
+	t.Run("window opening overage", func(t *testing.T) {
+		type opening struct{ balance, overage float64 }
+		type event struct {
+			minute int
+			value  float64
+		}
+		original, err := deps.meterAdapter.GetMeterByIDOrSlug(t.Context(), meter.GetMeterInput{Namespace: namespace, IDOrSlug: deps.meterID})
+		require.NoError(t, err)
+		defer func() { require.NoError(t, deps.meterAdapter.ReplaceMeters(t.Context(), []meter.Meter{original})) }()
+		for _, tc := range []struct {
+			name        string
+			grantAt     time.Duration
+			amount      float64
+			aggregation meter.MeterAggregation
+			events      []event
+			want        []opening
+			windowUsage []float64
+		}{
+			{
+				aggregation: meter.MeterAggregationSum,
+				name:        "overage accrues within a segment",
+				amount:      200,
+				events:      []event{{15, 210}, {105, 35}},
+				want:        []opening{{200, 0}, {0, 10}, {0, 45}},
+				windowUsage: []float64{210, 35, 0},
+			},
+			{
+				aggregation: meter.MeterAggregationSum,
+				name:        "grant covers overage on a window boundary",
+				grantAt:     time.Hour,
+				amount:      100,
+				events:      []event{{15, 30}, {105, 10}},
+				want:        []opening{{0, 0}, {100, 30}, {60, 0}},
+				windowUsage: []float64{30, 10, 0},
+			},
+			{
+				aggregation: meter.MeterAggregationSum,
+				name:        "grant covers overage between window boundaries",
+				grantAt:     90 * time.Minute,
+				amount:      100,
+				events:      []event{{15, 30}, {105, 10}},
+				want:        []opening{{0, 0}, {0, 30}, {60, 0}},
+				windowUsage: []float64{30, 10, 0},
+			},
+			{
+				aggregation: meter.MeterAggregationSum,
+				name:        "grant covers overage without new usage",
+				grantAt:     90 * time.Minute,
+				amount:      100,
+				events:      []event{{15, 30}},
+				want:        []opening{{0, 0}, {0, 30}, {70, 0}},
+				windowUsage: []float64{30, 0, 0},
+			},
+			{
+				name:        "latest reading falls, stays through an empty hour, then reaches zero",
+				aggregation: meter.MeterAggregationLatest,
+				grantAt:     time.Hour,
+				amount:      100,
+				events:      []event{{15, 30}, {105, 30}, {135, 10}, {255, 0}},
+				want:        []opening{{0, 0}, {100, 30}, {40, 0}, {60, 0}, {60, 0}, {70, 0}},
+				windowUsage: []float64{30, 30, 10, 0, 0, 0},
+			},
+			{
+				name:        "distinct values repeat across grant and window boundaries",
+				aggregation: meter.MeterAggregationUniqueCount,
+				grantAt:     90 * time.Minute,
+				amount:      100,
+				events:      []event{{15, 4}, {105, 4}, {135, 4}, {150, 5}},
+				want:        []opening{{0, 0}, {0, 1}, {99, 0}, {98, 0}, {98, 0}},
+				windowUsage: []float64{1, 1, 2, 0, 0},
+			},
+			{
+				name:        "count consumes one unit per event",
+				aggregation: meter.MeterAggregationCount,
+				grantAt:     time.Hour,
+				amount:      100,
+				events:      []event{{15, 30}, {105, 30}, {135, 10}},
+				want:        []opening{{0, 0}, {100, 1}, {98, 0}, {97, 0}},
+				windowUsage: []float64{1, 1, 1, 0},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				// Given one grant and usage that can exceed the available balance.
+				ctx := t.Context()
+				m := original
+				m.Aggregation = tc.aggregation
+				if tc.aggregation == meter.MeterAggregationCount {
+					m.ValueProperty = nil
+				}
+
+				require.NoError(t, deps.meterAdapter.ReplaceMeters(ctx, []meter.Meter{m}))
+				start := getAnchor(t)
+				deps.streamingConnector.Reset()
+				name := testutils.NameGenerator.Generate()
+				customer := createCustomerAndSubject(t, deps.subjectService, deps.customerService, namespace, name.Key, name.Name)
+				input := getEntitlement(t, feat, customer.GetUsageAttribution())
+				input.MeasureUsageFrom = &start
+				ent, err := deps.entitlementRepo.CreateEntitlement(ctx, input)
+				require.NoError(t, err)
+				owner := models.NamespacedID{Namespace: namespace, ID: ent.ID}
+				_, err = deps.creditConnector.CreateGrant(ctx, owner, credit.CreateGrantInput{
+					Amount:      tc.amount,
+					EffectiveAt: start.Add(tc.grantAt),
+				})
+				require.NoError(t, err)
+				for _, event := range tc.events {
+					deps.streamingConnector.AddSimpleEvent(meterSlug, event.value, start.Add(time.Duration(event.minute)*time.Minute))
+				}
+
+				// When reading the hourly history, include an empty hour after the last event.
+				params := meteredentitlement.BalanceHistoryParams{
+					From:           &start,
+					To:             lo.ToPtr(start.Add(time.Duration(len(tc.want)) * time.Hour)),
+					WindowSize:     meteredentitlement.WindowSizeHour,
+					WindowTimeZone: *time.UTC,
+				}
+				windows, history, err := connector.GetEntitlementBalanceHistory(ctx, owner, params)
+				require.NoError(t, err)
+
+				// Then each window reports the opening balance and any overage carried into it.
+				require.Len(t, windows, len(tc.want))
+				for i, want := range tc.want {
+					at := start.Add(time.Duration(i) * time.Hour)
+					assert.True(t, at.Equal(windows[i].From))
+					assert.Equal(t, tc.windowUsage[i], windows[i].UsageInPeriod)
+					assert.Equal(t, want, opening{windows[i].BalanceAtStart, windows[i].OverageAtStart}, "window at hour %d", i)
+				}
+
+				if tc.aggregation == meter.MeterAggregationLatest {
+					// The engine burns both the pre-grant overage and the new reading.
+					point, err := connector.GetEntitlementBalance(ctx, owner, windows[2].From)
+					require.NoError(t, err)
+					assert.Equal(t, opening{point.Balance, point.Overage}, opening{windows[2].BalanceAtStart, windows[2].OverageAtStart})
+				}
+
+				point, err := connector.GetEntitlementBalance(ctx, owner, windows[len(windows)-1].From)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want[len(tc.want)-1], opening{point.Balance, point.Overage})
+				segments := history.Segments()
+				require.NotEmpty(t, segments)
+				assert.Equal(t, tc.want[len(tc.want)-1].overage, segments[len(segments)-1].Overage)
+				if tc.aggregation == meter.MeterAggregationLatest || tc.aggregation == meter.MeterAggregationUniqueCount {
+					// Starting the request partway through the grant must preserve the window openings.
+					params.From = lo.ToPtr(start.Add(3*time.Hour + 5*time.Minute))
+					suffix, burnDown, err := connector.GetEntitlementBalanceHistory(ctx, owner, params)
+					require.NoError(t, err)
+					require.Len(t, suffix, len(tc.want)-3)
+					require.NotEmpty(t, burnDown.Segments())
+					assert.True(t, burnDown.Segments()[0].From.Equal(start.Add(3*time.Hour)))
+					for i, window := range suffix {
+						assert.Equal(t, tc.want[3+i], opening{window.BalanceAtStart, window.OverageAtStart})
+					}
+				}
+			})
+		}
+	})
+
 	tt := []struct {
 		name string
 		run  func(t *testing.T, connector meteredentitlement.Connector, deps *dependencies)
