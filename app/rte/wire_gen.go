@@ -142,6 +142,30 @@ func Initialize(ctx context.Context, conf config.Configuration, metadata common.
 	customerAccountRepo := common.NewLedgerResolversRepo(client)
 	customerLedgerProvisioner := common.NewLedgerResolversService(creditsConfiguration, service, customerAccountRepo, locker)
 	accountResolver := common.NewLedgerAccountResolver(customerLedgerProvisioner)
+	breakageService, err := common.NewLedgerBreakageService(creditsConfiguration, client, balanceQuerier, accountResolver, service)
+	if err != nil {
+		cleanup8()
+		cleanup7()
+		cleanup6()
+		cleanup5()
+		cleanup4()
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return Application{}, nil, err
+	}
+	fboService, err := common.NewLedgerFBOService(creditsConfiguration, logger, meter, ledger, balanceQuerier, accountResolver, service, breakageService)
+	if err != nil {
+		cleanup8()
+		cleanup7()
+		cleanup6()
+		cleanup5()
+		cleanup4()
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return Application{}, nil, err
+	}
 	eventbusPublisher, cleanup9, err := common.NewDeploymentEventBusPublisher(ctx, publisher, client, eventsConfiguration, metadata, logger)
 	if err != nil {
 		cleanup8()
@@ -457,21 +481,6 @@ func Initialize(ctx context.Context, conf config.Configuration, metadata common.
 	}
 	validator := subscriptionServiceWithWorkflow.ItemReferenceValidator
 	billingFeatureSwitchesConfiguration := billingConfiguration.FeatureSwitches
-	breakageService, err := common.NewLedgerBreakageService(creditsConfiguration, client, balanceQuerier, accountResolver, service)
-	if err != nil {
-		cleanup11()
-		cleanup10()
-		cleanup9()
-		cleanup8()
-		cleanup7()
-		cleanup6()
-		cleanup5()
-		cleanup4()
-		cleanup3()
-		cleanup2()
-		cleanup()
-		return Application{}, nil, err
-	}
 	billingRegistry, err := common.NewBillingRegistry(logger, appService, adapter, ratingService, customerService, featureConnector, meterService, meter, connector, eventbusPublisher, billingConfiguration, subscriptionServiceWithWorkflow, validator, client, billingFeatureSwitchesConfiguration, creditsConfiguration, rteSourcePublisherWithMetrics, tracer, taxcodeService, taxCodeResolver, currencyResolver, currenciesService, locker, ledger, balanceQuerier, accountResolver, service, breakageService, featureGateChecker)
 	if err != nil {
 		cleanup11()
@@ -502,7 +511,7 @@ func Initialize(ctx context.Context, conf config.Configuration, metadata common.
 		cleanup()
 		return Application{}, nil, err
 	}
-	customerbalanceService, err := common.NewCustomerBalanceService(creditsConfiguration, logger, meter, ledger, balanceQuerier, accountResolver, service, billingRegistry, currenciesService, breakageService, creditvoidService)
+	customerbalanceService, err := common.NewCustomerBalanceService(creditsConfiguration, ledger, balanceQuerier, accountResolver, fboService, billingRegistry, currenciesService, breakageService, creditvoidService)
 	if err != nil {
 		cleanup11()
 		cleanup10()
@@ -517,7 +526,8 @@ func Initialize(ctx context.Context, conf config.Configuration, metadata common.
 		cleanup()
 		return Application{}, nil, err
 	}
-	rteService, err := common.NewRTEService(client, customerbalanceService, entitlement, logger, creditsConfiguration, eventbusPublisher, meter)
+	incrementalConfig := common.NewRTEIncrementalCreditConfig(rteConfiguration, client, accountResolver, balanceQuerier, repo, fboService, customerbalanceService)
+	rteService, err := common.NewRTEService(client, customerbalanceService, incrementalConfig, entitlement, logger, creditsConfiguration, eventbusPublisher, meter)
 	if err != nil {
 		cleanup11()
 		cleanup10()

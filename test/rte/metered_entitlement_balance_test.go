@@ -82,7 +82,12 @@ func (s *RTEIntegrationSuite) TestMeteredEntitlementCalculateStoreAndRead() {
 	clock.FreezeTime(start.Add(4 * time.Minute))
 	defer clock.UnFreeze()
 
-	refreshed, err := reader.MeteredEntitlements().Calculate(ctx, key)
+	// With credit checkpoints enabled, a metered refresh still runs the grant engine.
+	target, err := rte.NewCalculationTarget(key)
+	s.Require().NoError(err)
+	s.Require().NoError(reader.RefreshDemand(ctx, rte.RefreshDemandInput{Target: target, UseCheckpoints: true}))
+
+	refreshed, err := reader.MeteredEntitlements().Get(ctx, key)
 	s.Require().NoError(err)
 	s.Equal(float64(0), refreshed.Value.Balance)
 	s.Equal(float64(115), refreshed.Value.UsageInPeriod)

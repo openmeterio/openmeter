@@ -5559,6 +5559,7 @@ var (
 		{Name: "currency_key", Type: field.TypeString},
 		{Name: "feature_scope", Type: field.TypeString},
 		{Name: "calculated_at", Type: field.TypeTime},
+		{Name: "checkpoints", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "booked", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric"}},
 		{Name: "spendable", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric"}},
 		{Name: "live", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric"}},
