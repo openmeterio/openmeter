@@ -31,13 +31,8 @@ func TestBalanceQuerySpans(t *testing.T) {
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	end := start.Add(2 * time.Hour)
 	owner := createBalanceSnapshotOwner(t, deps, start)
-	const grantNote = "do not export this grant note"
 	_, err = deps.grantRepo.CreateGrant(ctx, grant.RepoCreateInput{
-		Namespace:   owner.Namespace,
-		OwnerID:     owner.ID,
-		EffectiveAt: start,
-		Amount:      12345.625,
-		Metadata:    map[string]string{"note": grantNote},
+		Namespace: owner.Namespace, OwnerID: owner.ID, EffectiveAt: start, Amount: 100,
 	})
 	require.NoError(t, err)
 	deps.streamingConnector.AddSimpleEvent(meterSlug, 7, start.Add(time.Minute))
@@ -51,29 +46,39 @@ func TestBalanceQuerySpans(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, windows, 2)
 
-	// Then the query can be found by entitlement, and its time bounds explain the replay.
+	// Then spans describe the scope of the calculation. String values are enums;
+	// numeric attributes describe time or work, so balances and usage stay private.
+	stringValues := map[string][]string{
+		"meter.aggregation":              {"UNIQUE_COUNT"},
+		"query.window_size":              {"HOUR"},
+		"query.usage_cache_policy":       {"enabled", "disabled"},
+		"credit.snapshot.lookup.purpose": {"balance", "history"},
+		"credit.snapshot.lookup.outcome": {"missing"},
+		"credit.snapshot.write.trigger":  {"balance"},
+		"credit.snapshot.write.outcome":  {"no_breakpoint"},
+	}
+	numericKeys := []string{
+		"query.range_seconds", "query.group_filter_count", "query.grant_count", "query.reset_count",
+		"query.segment_count", "query.window_rows", "query.window_count", "query.opening_usage_reads",
+		"credit.snapshot.replay.seconds", "query.phase_range_seconds", "query.distinct_start_read_range_seconds",
+		"query.distinct_end_read_range_seconds", "query.distinct_batches_planned", "query.distinct_boundaries_planned",
+	}
 	attributes := make(map[string][]attribute.KeyValue)
 	for _, span := range recorder.Ended() {
 		for _, field := range span.Attributes() {
-			require.NotContains(t, field.Value.Emit(), grantNote, "%s: %s", span.Name(), field.Key)
-			require.NotContains(t, field.Value.Emit(), "12345.625", "%s: %s", span.Name(), field.Key)
+			switch field.Value.Type() {
+			case attribute.STRING:
+				require.Contains(t, stringValues[string(field.Key)], field.Value.AsString(), "%s: %s", span.Name(), field.Key)
+			case attribute.INT64, attribute.FLOAT64:
+				require.Contains(t, numericKeys, string(field.Key), "%s: %s", span.Name(), field.Key)
+			default:
+				t.Fatalf("unexpected %s attribute on %s: %s", field.Value.Type(), span.Name(), field.Key)
+			}
 		}
 
 		attributes[span.Name()] = append(attributes[span.Name()], span.Attributes()...)
 	}
 
-	for _, span := range []string{"meteredentitlement.GetEntitlementBalance", "meteredentitlement.GetEntitlementBalanceHistory"} {
-		require.Contains(t, attributes[span], attribute.String("entitlement_id", owner.ID))
-		require.Contains(t, attributes[span], attribute.String("owner_namespace", owner.Namespace))
-	}
-
-	require.Contains(t, attributes["meteredentitlement.DescribeOwner"], attribute.String("owner_id", owner.ID))
-	require.Contains(t, attributes["meteredentitlement.DescribeOwner"], attribute.String("owner_namespace", owner.Namespace))
-	require.Contains(t, attributes["meteredentitlement.GetEntitlementBalance"], attribute.String("at", end.Format(time.RFC3339)))
-	require.Contains(t, attributes["meteredentitlement.GetEntitlementBalanceHistory"], attribute.String("period_from", start.String()))
-	require.Contains(t, attributes["meteredentitlement.GetEntitlementBalanceHistory"], attribute.String("period_to", end.String()))
-	require.Contains(t, attributes["credit.runEngine"], attribute.String("starting_snapshot_at", start.Format(time.RFC3339)))
-	require.Contains(t, attributes["credit.runEngine"], attribute.String("until", end.Format(time.RFC3339)))
 	require.Contains(t, attributes["meteredentitlement.GetEntitlementBalance"], attribute.String("meter.aggregation", "UNIQUE_COUNT"))
 	require.Contains(t, attributes["credit.GetLastValidSnapshotAt"], attribute.String("credit.snapshot.lookup.outcome", "missing"))
 	require.Contains(t, attributes["credit.GetBalanceSinceSnapshot"], attribute.Float64("credit.snapshot.replay.seconds", 7200))
@@ -100,8 +105,6 @@ func TestBalanceQuerySpans(t *testing.T) {
 	require.Equal(t, codes.Error, failed.Status().Code)
 	require.Empty(t, failed.Status().Description)
 	require.Empty(t, failed.Events())
-	require.Contains(t, failed.Attributes(), attribute.String("entitlement_id", owner.ID))
-	require.Contains(t, failed.Attributes(), attribute.String("owner_namespace", owner.Namespace))
 	require.Contains(t, failed.Attributes(), attribute.Int("query.window_rows", 1))
 	require.Contains(t, failed.Attributes(), attribute.Int("query.distinct_batches_planned", 1))
 	require.Contains(t, failed.Attributes(), attribute.Int("query.distinct_boundaries_planned", 2))

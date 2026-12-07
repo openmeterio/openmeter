@@ -87,11 +87,6 @@ func TestBalanceSnapshotLookupAndReplayMetrics(t *testing.T) {
 	require.Equal(t, cold, recomputed)
 	require.Equal(t, 5, snapshotReads.count, "each calculation or standalone lookup reads snapshot storage once")
 
-	// A cold read for another entitlement must have its own series.
-	other := createBalanceSnapshotOwner(t, deps, start)
-	_, err = connector.GetEntitlementBalance(ctx, other, queryAt)
-	require.NoError(t, err)
-
 	// A storage error counts as a failed selection and starts no replay.
 	lookupErr := errors.New("snapshot lookup failed")
 	deps.dbClient.BalanceSnapshot.Intercept(db.InterceptFunc(func(db.Querier) db.Querier {
@@ -102,26 +97,18 @@ func TestBalanceSnapshotLookupAndReplayMetrics(t *testing.T) {
 
 	var collected metricdata.ResourceMetrics
 	require.NoError(t, reader.Collect(ctx, &collected))
-	type seriesKey struct {
-		id, purpose, outcome string
-	}
-	series := func(attrs attribute.Set) seriesKey {
-		require.Equal(t, 4, attrs.Len())
-		ns, ok := attrs.Value("owner_namespace")
-		require.True(t, ok)
-		require.Equal(t, owner.Namespace, ns.AsString())
-		id, ok := attrs.Value("entitlement_id")
-		require.True(t, ok)
+	series := func(attrs attribute.Set) string {
+		require.Equal(t, 2, attrs.Len())
 		purpose, ok := attrs.Value("purpose")
 		require.True(t, ok)
 		outcome, ok := attrs.Value("outcome")
 		require.True(t, ok)
 
-		return seriesKey{id.AsString(), purpose.AsString(), outcome.AsString()}
+		return purpose.AsString() + "/" + outcome.AsString()
 	}
 
-	lookups := make(map[seriesKey]int64)
-	ages := make(map[seriesKey]float64)
+	lookups := make(map[string]int64)
+	ages := make(map[string]float64)
 	for _, scope := range collected.ScopeMetrics {
 		for _, m := range scope.Metrics {
 			switch m.Name {
@@ -141,20 +128,12 @@ func TestBalanceSnapshotLookupAndReplayMetrics(t *testing.T) {
 		}
 	}
 
-	require.Equal(t, map[seriesKey]int64{
-		{owner.ID, "balance", "missing"}:      1,
-		{owner.ID, "balance", "hit"}:          1,
-		{owner.ID, "balance", "incompatible"}: 1,
-		{owner.ID, "balance", "error"}:        1,
-		{owner.ID, "standalone", "hit"}:       1,
-		{owner.ID, "history", "hit"}:          1,
-		{other.ID, "balance", "missing"}:      1,
+	require.Equal(t, map[string]int64{
+		"balance/missing": 1, "balance/hit": 1, "balance/incompatible": 1, "balance/error": 1,
+		"standalone/hit": 1, "history/hit": 1,
 	}, lookups)
-	require.Equal(t, map[seriesKey]float64{
-		{owner.ID, "balance", "missing"}:      (13 * day).Seconds(),
-		{owner.ID, "balance", "incompatible"}: (13 * day).Seconds(),
-		{owner.ID, "balance", "hit"}:          (12 * day).Seconds(),
-		{owner.ID, "history", "hit"}:          (12 * day).Seconds(),
-		{other.ID, "balance", "missing"}:      (13 * day).Seconds(),
+	require.Equal(t, map[string]float64{
+		"balance/missing": (13 * day).Seconds(), "balance/incompatible": (13 * day).Seconds(),
+		"balance/hit": (12 * day).Seconds(), "history/hit": (12 * day).Seconds(),
 	}, ages)
 }

@@ -10,8 +10,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
-
-	"github.com/openmeterio/openmeter/pkg/models"
 )
 
 type LookupPurpose string
@@ -53,7 +51,7 @@ const (
 )
 
 // Snapshots records one observation per opening decision, replay, or write decision.
-// Each series identifies the metered entitlement whose grants were read.
+// The metric dimensions describe engine behavior and are independent of tenant data.
 type Snapshots struct {
 	lookups   metric.Int64Counter
 	replayAge metric.Float64Histogram
@@ -99,18 +97,18 @@ func NewSnapshots(meter metric.Meter) (*Snapshots, error) {
 }
 
 // Lookup records whether credit accepted a persisted opening after validating it.
-func (m *Snapshots) Lookup(ctx context.Context, owner models.NamespacedID, purpose LookupPurpose, outcome LookupOutcome) {
+func (m *Snapshots) Lookup(ctx context.Context, purpose LookupPurpose, outcome LookupOutcome) {
 	trace.SpanFromContext(ctx).SetAttributes(
 		attribute.String("credit.snapshot.lookup.purpose", string(purpose)),
 		attribute.String("credit.snapshot.lookup.outcome", string(outcome)),
 	)
 	if m != nil {
-		m.lookups.Add(ctx, 1, snapshotAttributes(owner, attribute.String("purpose", string(purpose)), string(outcome)))
+		m.lookups.Add(ctx, 1, metric.WithAttributes(attribute.String("purpose", string(purpose)), attribute.String("outcome", string(outcome))))
 	}
 }
 
 // Replay measures the selected interval, which can span days even on a hit.
-func (m *Snapshots) Replay(ctx context.Context, owner models.NamespacedID, purpose LookupPurpose, outcome LookupOutcome, age time.Duration) {
+func (m *Snapshots) Replay(ctx context.Context, purpose LookupPurpose, outcome LookupOutcome, age time.Duration) {
 	if age < 0 {
 		return
 	}
@@ -121,21 +119,12 @@ func (m *Snapshots) Replay(ctx context.Context, owner models.NamespacedID, purpo
 		attribute.Float64("credit.snapshot.replay.seconds", age.Seconds()),
 	)
 	if m != nil {
-		m.replayAge.Record(ctx, age.Seconds(), snapshotAttributes(owner, attribute.String("purpose", string(purpose)), string(outcome)))
+		m.replayAge.Record(ctx, age.Seconds(), metric.WithAttributes(attribute.String("purpose", string(purpose)), attribute.String("outcome", string(outcome))))
 	}
 }
 
-func (m *Snapshots) Write(ctx context.Context, owner models.NamespacedID, trigger WriteTrigger, outcome WriteOutcome) {
+func (m *Snapshots) Write(ctx context.Context, trigger WriteTrigger, outcome WriteOutcome) {
 	if m != nil {
-		m.writes.Add(ctx, 1, snapshotAttributes(owner, attribute.String("trigger", string(trigger)), string(outcome)))
+		m.writes.Add(ctx, 1, metric.WithAttributes(attribute.String("trigger", string(trigger)), attribute.String("outcome", string(outcome))))
 	}
-}
-
-func snapshotAttributes(owner models.NamespacedID, operation attribute.KeyValue, outcome string) metric.MeasurementOption {
-	return metric.WithAttributes(
-		attribute.String("entitlement_id", owner.ID),
-		attribute.String("owner_namespace", owner.Namespace),
-		operation,
-		attribute.String("outcome", outcome),
-	)
 }

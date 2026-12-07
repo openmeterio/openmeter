@@ -6,9 +6,6 @@ import (
 	"slices"
 	"time"
 
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/trace"
-
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/engine"
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
@@ -109,10 +106,7 @@ func (m *connector) prepareBalanceRead(ctx context.Context, ownerID models.Names
 }
 
 func (m *connector) runBalanceRead(ctx context.Context, read balanceRead) (engine.RunResult, error) {
-	ctx, span := m.Tracer.Start(ctx, "credit.GetBalanceSinceSnapshot",
-		cTrace.WithOwner(read.owner.NamespacedID), cTrace.WithPeriod(read.period),
-		trace.WithAttributes(attribute.String("at", read.period.To.String())),
-	)
+	ctx, span := m.Tracer.Start(ctx, "credit.GetBalanceSinceSnapshot", cTrace.WithPeriod(read.period))
 	defer span.End()
 
 	query := buildEngineForOwnerParams{
@@ -162,7 +156,7 @@ func (m *connector) runBalanceRead(ctx context.Context, read balanceRead) (engin
 		return engine.RunResult{}, err
 	}
 
-	m.SnapshotMetrics.Replay(ctx, read.owner.NamespacedID, read.lookupPurpose, read.lookupOutcome, read.period.To.Sub(read.opening.At))
+	m.SnapshotMetrics.Replay(ctx, read.lookupPurpose, read.lookupOutcome, read.period.To.Sub(read.opening.At))
 	result, err := m.runEngineInSpan(ctx, eng, engine.RunParams{
 		Grants:           read.grants,
 		StartingSnapshot: read.opening,
@@ -186,7 +180,7 @@ func (m *connector) runBalanceRead(ctx context.Context, read balanceRead) (engin
 		writeOutcome, err = m.snapshotEngineResult(ctx, *checkpoint, result)
 	}
 
-	m.recordSnapshotWrite(ctx, read.owner.NamespacedID, creditmetrics.WriteTriggerBalance, writeOutcome)
+	m.recordSnapshotWrite(ctx, creditmetrics.WriteTriggerBalance, writeOutcome)
 	if err != nil {
 		return engine.RunResult{}, fmt.Errorf("save balance snapshot: %w", err)
 	}

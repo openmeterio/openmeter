@@ -154,11 +154,9 @@ from depending on which checkpoints happen to exist.
 | `openmeter.credit.snapshot.replay_age` | Seconds from the selected opening to the requested time when replay starts. The histogram uses the same purpose and outcome as the lookup. A history query counts the replay needed to build its opening once. |
 | `openmeter.credit.snapshot.writes` | Checkpoint decisions by trigger (`balance` or `reset`). `saved` counts committed writes. Other outcomes distinguish read-only reads, unsupported aggregation, missing or ineligible breakpoints, skipped locks and errors. |
 
-Filter all three instruments by `owner_namespace` and `entitlement_id` for one entitlement. Each distinct label combination uses a time series. When the OpenTelemetry SDK reaches its cardinality limit, additional combinations are counted under `otel.metric.overflow=true` and lose their individual labels.
-
 For the point-in-time hit rate, select `purpose=balance` and divide `hit` by the sum of `hit`, `missing`, and `incompatible`. Track errors separately. A hit can still require weeks of replay. Filter the age histogram to `outcome=hit` to see how far back those reads went.
 
-Balance and history traces identify the entitlement and namespace. They include the requested time or range, the snapshot time, and the intervals the engine replayed. Window, reset, and segment counts help explain expensive reads. These spans work with ClickHouse SQL tracing disabled and omit raw filter values and usage amounts.
+Balance and history spans record meter aggregation, time ranges as durations, and counts of grants, resets, segments, and history windows. Use these to tell a long replay from a history request with many small windows. The attributes omit identifiers, absolute timestamps, usage amounts, and filter values. These spans work with ClickHouse SQL tracing disabled.
 
 ## Boundaries
 
