@@ -38,6 +38,7 @@ import (
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
 	"github.com/openmeterio/openmeter/pkg/framework/transaction"
 	"github.com/openmeterio/openmeter/pkg/models"
+	"github.com/openmeterio/openmeter/pkg/servicehooks"
 )
 
 type recordedResourceEvent struct {
@@ -4843,4 +4844,334 @@ func TestRuleServiceFeatureValidation(t *testing.T) {
 			require.Len(t, listed.Items, 1)
 		})
 	}
+}
+
+func TestServiceLifecycleHooks(t *testing.T) {
+	// Given a service backed by PostgreSQL and a single registry for all resources.
+	testDB := testutils.InitPostgresDB(t, testutils.PostgresDBStateEntMigrated)
+	client := testDB.EntDriver.Client()
+	t.Cleanup(func() {
+		require.NoError(t, client.Close())
+
+		testDB.Close(t)
+	})
+
+	logger := testutils.NewDiscardLogger(t)
+	adapter, err := notificationadapter.New(notificationadapter.Config{
+		Client: client,
+		Logger: logger,
+		Tracer: noop.NewTracerProvider().Tracer("adapter"),
+	})
+	require.NoError(t, err)
+
+	publisher := &recordingPublisher{Publisher: eventbus.NewMock(t)}
+	service, err := notificationservice.New(notificationservice.Config{
+		Adapter: adapter,
+		EventRegistry: &testEventRegistry{
+			lookup: func(v4.EventType) (v4.RuleConfigValidatorFunc, error) {
+				return nil, nil
+			},
+			payloadLookup: func(v4.EventType) (v4.PayloadValidatorFunc, error) {
+				return func(context.Context, string, json.RawMessage) error { return nil }, nil
+			},
+		},
+		Publisher: publisher,
+		Logger:    logger,
+		Tracer:    noop.NewTracerProvider().Tracer("service"),
+	})
+	require.NoError(t, err)
+
+	var observed []v4.LifecycleEvent
+	var reject error
+	committed := 0
+	require.NoError(t, service.RegisterHook("observer", servicehooks.HookFunc[v4.LifecycleEvent](func(ctx context.Context, event v4.LifecycleEvent) error {
+		require.NoError(t, event.Validate())
+
+		driver, err := transaction.GetDriverFromContext(ctx)
+		require.NoError(t, err)
+
+		tx, ok := driver.(interface{ AfterCommit(func()) error })
+		require.True(t, ok)
+
+		require.NoError(t, tx.AfterCommit(func() { committed++ }))
+
+		// Reads here must observe the same uncommitted state carried by the hook.
+		if event.Channel != nil {
+			persisted, err := adapter.GetChannel(ctx, v4.GetChannelInput{
+				NamespacedID: event.Channel.After.ManagedFields().NamespacedID,
+			})
+			require.NoError(t, err)
+
+			require.Equal(t, event.Channel.After.AsMeta(), persisted.AsMeta())
+		}
+
+		observed = append(observed, event)
+
+		return reject
+	})))
+
+	namespace := ulid.Make().String()
+	channel, err := service.CreateChannel(t.Context(), v4.CreateChannelInput{
+		Namespace:       namespace,
+		Type:            v4.ChannelTypeWebhook,
+		Name:            "original",
+		EventTypeFilter: v4.EventTypeFilter{"v1.invoice.created"},
+		Config:          v4.WebhookConfig{URL: "https://example.com"},
+	})
+	require.NoError(t, err)
+
+	require.Len(t, observed, 1)
+	require.Nil(t, observed[0].Channel.Before)
+	require.Equal(t, 1, committed)
+
+	// The first invocation closes registration without exposing registry controls.
+	require.ErrorIs(t, service.RegisterHook("late", servicehooks.HookFunc[v4.LifecycleEvent](func(context.Context, v4.LifecycleEvent) error {
+		return nil
+	})), servicehooks.ErrRegistrySealed)
+
+	id := channel.ManagedFields().NamespacedID
+	channel, err = service.UpdateChannel(t.Context(), v4.UpdateChannelInput{
+		NamespacedID: id,
+		Name:         new("updated"),
+	})
+	require.NoError(t, err)
+
+	require.Equal(t, "original", observed[1].Channel.Before.AsMeta().Name)
+	require.Equal(t, "updated", observed[1].Channel.After.AsMeta().Name)
+
+	channel.(*v4.WebhookChannel).Name = "caller mutation"
+	require.Equal(t, "updated", observed[1].Channel.After.AsMeta().Name)
+
+	rule, err := service.CreateRule(t.Context(), v4.CreateRuleInput{
+		Namespace: namespace,
+		Name:      "original",
+		EventType: v4.EventType{
+			Name:    "invoice.created",
+			Version: 1,
+		},
+		Config: json.RawMessage(`{"threshold":1}`),
+	})
+	require.NoError(t, err)
+
+	rule, err = service.UpdateRule(t.Context(), v4.UpdateRuleInput{
+		NamespacedID: rule.NamespacedID,
+		Name:         new("updated"),
+	})
+	require.NoError(t, err)
+
+	require.Nil(t, observed[2].Rule.Before)
+	require.Equal(t, "original", observed[3].Rule.Before.Name)
+	require.Equal(t, "updated", observed[3].Rule.After.Name)
+	require.Equal(t, observed[3].Rule.Before.Revision+1, observed[3].Rule.After.Revision)
+
+	_, err = adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
+		Namespace:       namespace,
+		Type:            v4.ChannelTypeWebhook,
+		Name:            "unselected destination",
+		EventTypeFilter: v4.EventTypeFilter{"v1.invoice.created"},
+		Config:          v4.WebhookConfig{URL: "https://example.com"},
+	})
+	require.NoError(t, err)
+
+	event, err := service.CreateEvent(t.Context(), v4.CreateEventInput{
+		Namespace: namespace,
+		EventType: v4.EventType{
+			Name:    "invoice.created",
+			Version: 1,
+		},
+		Payload: json.RawMessage(`{"value":1}`),
+	})
+	require.NoError(t, err)
+
+	require.Nil(t, observed[4].Event.Before)
+	require.Len(t, observed[4].Event.After.DeliveryStatuses, 2)
+
+	status := observed[4].Event.After.DeliveryStatuses[0]
+	_, err = adapter.UpdateEventDeliveryStatus(t.Context(), v4.UpdateEventDeliveryStatusInput{
+		NamespacedID: status.NamespacedID,
+		State:        new(v4.EventDeliveryStatusStateFailed),
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, service.ResendEvent(t.Context(), v4.ResendEventInput{
+		NamespacedID: event.NamespacedID,
+		ChannelIDs:   &[]string{status.ChannelID},
+	}))
+
+	resend := observed[5].Event
+	require.Len(t, resend.Before.DeliveryStatuses, 1)
+	require.Len(t, resend.After.DeliveryStatuses, 1)
+
+	require.Equal(t, v4.LifecycleOperationResend, resend.Operation)
+	require.Equal(t, resend.Before.Event, resend.After.Event)
+	require.Equal(t, v4.EventDeliveryStatusStateFailed, resend.Before.DeliveryStatuses[0].State)
+	require.Equal(t, v4.EventDeliveryStatusStateResending, resend.After.DeliveryStatuses[0].State)
+	require.Equal(t, status.DispatchGeneration+1, resend.After.DeliveryStatuses[0].DispatchGeneration)
+
+	t.Run("HookFailureRollsBack", func(t *testing.T) {
+		// Given a hook failure, when an update is attempted, then neither it nor its commit callback survives.
+		rejection := errors.New("hook rejected update")
+		reject = rejection
+		defer func() { reject = nil }()
+
+		beforeCommitted := committed
+		_, err := service.UpdateChannel(t.Context(), v4.UpdateChannelInput{
+			NamespacedID: id,
+			Name:         new("rejected"),
+		})
+		require.ErrorIs(t, err, rejection)
+
+		stored, err := service.GetChannel(t.Context(), v4.GetChannelInput{
+			NamespacedID: id,
+		})
+		require.NoError(t, err)
+
+		require.Equal(t, "updated", stored.AsMeta().Name)
+		require.Equal(t, beforeCommitted, committed)
+	})
+
+	t.Run("CancellationPreserved", func(t *testing.T) {
+		// Given a hook reporting cancellation, the service preserves it and rolls back.
+		reject = context.Canceled
+		defer func() { reject = nil }()
+
+		_, err := service.UpdateRule(t.Context(), v4.UpdateRuleInput{
+			NamespacedID: rule.NamespacedID,
+			Name:         new("canceled"),
+		})
+		require.ErrorIs(t, err, context.Canceled)
+
+		stored, err := service.GetRule(t.Context(), v4.GetRuleInput{
+			NamespacedID: rule.NamespacedID,
+		})
+		require.NoError(t, err)
+
+		require.Equal(t, rule.Name, stored.Name)
+		require.Equal(t, rule.Revision, stored.Revision)
+	})
+
+	t.Run("OuterTransactionRollback", func(t *testing.T) {
+		// Given an outer transaction, hooks run immediately but the hook-owned callback waits for its commit.
+		beforeCommitted := committed
+		rollback := errors.New("rollback outer transaction")
+		_, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (v4.ManagedChannel, error) {
+			updated, err := service.UpdateChannel(ctx, v4.UpdateChannelInput{
+				NamespacedID: id,
+				Name:         new("rolled back"),
+			})
+			require.NoError(t, err)
+
+			require.Equal(t, beforeCommitted, committed)
+
+			return updated, rollback
+		})
+		require.ErrorIs(t, err, rollback)
+
+		require.Equal(t, beforeCommitted, committed)
+
+		stored, err := service.GetChannel(t.Context(), v4.GetChannelInput{
+			NamespacedID: id,
+		})
+		require.NoError(t, err)
+
+		require.Equal(t, "updated", stored.AsMeta().Name)
+	})
+
+	t.Run("RejectedResend", func(t *testing.T) {
+		// Given a terminal delivery, a hook rejection must roll back its generation and scheduling changes.
+		original, err := adapter.UpdateEventDeliveryStatus(t.Context(), v4.UpdateEventDeliveryStatusInput{
+			NamespacedID: status.NamespacedID,
+			State:        new(v4.EventDeliveryStatusStateFailed),
+		})
+		require.NoError(t, err)
+
+		rejection := errors.New("reject resend")
+		reject = rejection
+		defer func() { reject = nil }()
+
+		beforePublished := len(publisher.eventSnapshot())
+		err = service.ResendEvent(t.Context(), v4.ResendEventInput{
+			NamespacedID: event.NamespacedID,
+			ChannelIDs:   &[]string{status.ChannelID},
+		})
+		require.ErrorIs(t, err, rejection)
+
+		stored, err := service.GetEventDeliveryStatus(t.Context(), v4.GetEventDeliveryStatusInput{
+			Namespace: namespace,
+			EventID:   event.ID,
+			ChannelID: status.ChannelID,
+		})
+		require.NoError(t, err)
+
+		require.Equal(t, original, stored)
+		require.Len(t, publisher.eventSnapshot(), beforePublished)
+	})
+
+	t.Run("RejectedEventCreation", func(t *testing.T) {
+		// Given matching Channels, rejecting creation must roll back the Event and every destination.
+		rejection := errors.New("reject event creation")
+		reject = rejection
+		defer func() { reject = nil }()
+
+		created, err := service.CreateEvent(t.Context(), v4.CreateEventInput{
+			Namespace: namespace,
+			EventType: v4.EventType{
+				Name:    "invoice.created",
+				Version: 1,
+			},
+			Payload: json.RawMessage(`{"value":2}`),
+		})
+		require.ErrorIs(t, err, rejection)
+		require.Nil(t, created)
+
+		rejected := observed[len(observed)-1].Event.After
+		require.Len(t, rejected.DeliveryStatuses, 2)
+
+		_, err = service.GetEvent(t.Context(), v4.GetEventInput{
+			NamespacedID: rejected.Event.NamespacedID,
+		})
+		require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+
+		statuses, err := adapter.ListEventDeliveryStatuses(t.Context(), v4.ListEventDeliveryStatusesInput{
+			ListInput: v4.ListInput{
+				Namespace: namespace,
+			},
+			EventID: &filter.FilterULID{
+				FilterString: filter.FilterString{
+					Eq: new(rejected.Event.ID),
+				},
+			},
+		})
+		require.NoError(t, err)
+
+		require.Empty(t, statuses.Items)
+	})
+
+	// When resources are deleted, hooks include both states; repeated deletes do not emit again.
+	require.NoError(t, service.DeleteRule(t.Context(), v4.DeleteRuleInput{
+		NamespacedID: rule.NamespacedID,
+	}))
+
+	ruleDelete := observed[len(observed)-1].Rule
+	require.Nil(t, ruleDelete.Before.DeletedAt)
+	require.NotNil(t, ruleDelete.After.DeletedAt)
+
+	require.NoError(t, service.DeleteChannel(t.Context(), v4.DeleteChannelInput{
+		NamespacedID: id,
+	}))
+
+	channelDelete := observed[len(observed)-1].Channel
+	require.Nil(t, channelDelete.Before.ManagedFields().DeletedAt)
+	require.NotNil(t, channelDelete.After.ManagedFields().DeletedAt)
+
+	count := len(observed)
+	require.NoError(t, service.DeleteRule(t.Context(), v4.DeleteRuleInput{
+		NamespacedID: rule.NamespacedID,
+	}))
+
+	require.NoError(t, service.DeleteChannel(t.Context(), v4.DeleteChannelInput{
+		NamespacedID: id,
+	}))
+
+	require.Len(t, observed, count)
 }

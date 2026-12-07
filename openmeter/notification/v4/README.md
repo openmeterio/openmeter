@@ -389,6 +389,22 @@ set before performing operations that require every requested resource.
 A conflicting change under repeatable-read isolation fails the transaction rather
 than allowing validation against stale state.
 
+The service owns one private `pkg/servicehooks.Registry[LifecycleEvent]`. Use
+`RegisterHook` before serving mutations; the first invocation freezes registrations.
+Each tagged event has exactly one Channel, Rule, or Event payload. Create has
+only `After`; update and soft delete carry both states. Event creation includes
+its initial delivery statuses; resend includes only selected destinations before
+and after their dispatch generation changes. Reads and already-deleted no-ops
+invoke no hooks.
+
+Hooks run synchronously inside the mutation transaction after persistence and
+invariant checks. Errors abort the transaction and preserve their original cause.
+Snapshots are detached from returned resources and must be treated as read-only;
+Channel snapshots contain secrets and must not be logged or published. A hook
+that needs an external effect owns registering it after the outer commit. The
+service does not defer hook invocation. Existing system-event publication remains
+separate and is scheduled only after hooks succeed.
+
 Channel mutations register internal created, updated, and deleted notifications
 containing independently owned resource snapshots and the session user ID using the outer
 transaction's after-commit hook. Rollback discards them; publication failure is

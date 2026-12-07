@@ -150,6 +150,37 @@ func (s *Service) CreateEvent(ctx context.Context, input v4.CreateEventInput) (*
 
 			trace.SpanFromContext(ctx).SetAttributes(attribute.String("notification.event.id", event.ID))
 
+			deliveries, err := s.adapter.ListEventDeliveryStatuses(ctx, v4.ListEventDeliveryStatusesInput{
+				ListInput: v4.ListInput{
+					Namespace: event.Namespace,
+				},
+				EventID: &filter.FilterULID{
+					FilterString: filter.FilterString{
+						Eq: new(event.ID),
+					},
+				},
+			})
+			if err != nil {
+				return nil, err
+			}
+
+			if deliveries == nil {
+				return nil, fmt.Errorf("invalid created delivery statuses: missing result")
+			}
+
+			if err := s.invokeLifecycleHooks(ctx, v4.LifecycleEvent{
+				Kind: v4.LifecycleEventKindEvent,
+				Event: &v4.EventLifecycleEvent{
+					Operation: v4.LifecycleOperationCreate,
+					After: &v4.EventLifecycleState{
+						Event:            event,
+						DeliveryStatuses: deliveries.Items,
+					},
+				},
+			}); err != nil {
+				return nil, err
+			}
+
 			notification, err := v4.NewEventCreateEvent(ctx, event)
 			if err != nil {
 				return nil, err
@@ -319,6 +350,8 @@ func (s *Service) ResendEvent(ctx context.Context, input v4.ResendEventInput) er
 				statuses = append(statuses, *status)
 			}
 
+			afterStatuses := make([]v4.EventDeliveryStatus, 0, len(statuses))
+
 			// Validate the whole selection before the first write. A later persistence
 			// error still rolls back every update through the service-owned transaction.
 			for _, status := range statuses {
@@ -336,6 +369,25 @@ func (s *Service) ResendEvent(ctx context.Context, input v4.ResendEventInput) er
 				if updated == nil || updated.DispatchGeneration != generation || updated.State != v4.EventDeliveryStatusStateResending {
 					return fmt.Errorf("invalid updated delivery status: unexpected state or generation [namespace=%s delivery_status.id=%s]", input.Namespace, status.ID)
 				}
+
+				afterStatuses = append(afterStatuses, *updated)
+			}
+
+			if err := s.invokeLifecycleHooks(ctx, v4.LifecycleEvent{
+				Kind: v4.LifecycleEventKindEvent,
+				Event: &v4.EventLifecycleEvent{
+					Operation: v4.LifecycleOperationResend,
+					Before: &v4.EventLifecycleState{
+						Event:            event,
+						DeliveryStatuses: statuses,
+					},
+					After: &v4.EventLifecycleState{
+						Event:            event,
+						DeliveryStatuses: afterStatuses,
+					},
+				},
+			}); err != nil {
+				return err
 			}
 
 			notification, err := v4.NewEventResendEvent(ctx, event, channelIDs)

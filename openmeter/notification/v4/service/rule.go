@@ -45,6 +45,17 @@ func (s *Service) CreateRule(ctx context.Context, input v4.CreateRuleInput) (*v4
 
 			trace.SpanFromContext(ctx).SetAttributes(attribute.String("notification.rule.id", rule.ID))
 
+			if err := s.invokeLifecycleHooks(ctx, v4.LifecycleEvent{
+				Kind: v4.LifecycleEventKindRule,
+				Rule: &v4.RuleLifecycleEvent{
+					Operation: v4.LifecycleOperationCreate,
+					Before:    nil,
+					After:     rule,
+				},
+			}); err != nil {
+				return nil, err
+			}
+
 			event, err := v4.NewRuleCreateEvent(ctx, rule)
 			if err != nil {
 				return nil, err
@@ -118,6 +129,17 @@ func (s *Service) UpdateRule(ctx context.Context, input v4.UpdateRuleInput) (*v4
 				return nil, fmt.Errorf("invalid updated rule revision [namespace=%s id=%s previous_revision=%d]", input.Namespace, input.ID, current.Revision)
 			}
 
+			if err := s.invokeLifecycleHooks(ctx, v4.LifecycleEvent{
+				Kind: v4.LifecycleEventKindRule,
+				Rule: &v4.RuleLifecycleEvent{
+					Operation: v4.LifecycleOperationUpdate,
+					Before:    current,
+					After:     updated,
+				},
+			}); err != nil {
+				return nil, err
+			}
+
 			event, err := v4.NewRuleUpdateEvent(ctx, updated)
 			if err != nil {
 				return nil, err
@@ -170,6 +192,17 @@ func (s *Service) DeleteRule(ctx context.Context, input v4.DeleteRuleInput) erro
 
 			deleted, err := s.adapter.GetRule(ctx, input)
 			if err != nil {
+				return err
+			}
+
+			if err := s.invokeLifecycleHooks(ctx, v4.LifecycleEvent{
+				Kind: v4.LifecycleEventKindRule,
+				Rule: &v4.RuleLifecycleEvent{
+					Operation: v4.LifecycleOperationDelete,
+					Before:    current,
+					After:     deleted,
+				},
+			}); err != nil {
 				return err
 			}
 
