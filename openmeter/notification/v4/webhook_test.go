@@ -190,8 +190,11 @@ func TestWebhookConfigUpdateValidate(t *testing.T) {
 			wantErrors: []string{"invalid signing secret"},
 		},
 		{
-			name:       "multiple invalid fields",
-			config:     v4.WebhookConfigUpdate{URL: new(""), SigningSecret: new("invalid")},
+			name: "multiple invalid fields",
+			config: v4.WebhookConfigUpdate{
+				URL:           new(""),
+				SigningSecret: new("invalid"),
+			},
 			wantErrors: []string{"invalid endpoint URL", "invalid signing secret"},
 		},
 	}
@@ -240,7 +243,10 @@ func TestWebhookChannel(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Given a directly initialized channel.
 			channel := &v4.WebhookChannel{
-				Name:   tt.name,
+				ChannelMeta: v4.ChannelMeta{
+					Type: v4.ChannelTypeWebhook,
+					Name: tt.name,
+				},
 				Config: tt.config,
 			}
 
@@ -257,13 +263,13 @@ func TestWebhookChannel(t *testing.T) {
 
 			var typedChannel v4.Channel = channel
 
-			require.Equal(t, v4.ChannelTypeWebhook, typedChannel.ChannelType())
+			require.Equal(t, v4.ChannelTypeWebhook, typedChannel.AsMeta().Type)
 
 			// Configuration changes cannot change the channel's identity.
 			channel.Config = v4.WebhookConfig{}
 			channel.Disabled = true
 
-			require.Equal(t, v4.ChannelTypeWebhook, typedChannel.ChannelType())
+			require.Equal(t, v4.ChannelTypeWebhook, typedChannel.AsMeta().Type)
 		})
 	}
 }

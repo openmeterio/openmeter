@@ -10,9 +10,35 @@ import (
 
 type ChannelType string
 
-// Channel exposes the identity of a concrete channel type.
+// ChannelMeta contains attributes shared by every Channel type.
+// Config and provider-owned state belong to the concrete Channel resource.
+type ChannelMeta struct {
+	Type            ChannelType        `json:"type"`
+	Name            string             `json:"name"`
+	Disabled        bool               `json:"disabled"`
+	EventTypeFilter EventTypeFilter    `json:"event_type_filter,omitempty"`
+	Metadata        models.Metadata    `json:"metadata,omitempty"`
+	Annotations     models.Annotations `json:"annotations,omitempty"`
+}
+
+// Channel exposes common metadata independently of delivery configuration.
 type Channel interface {
-	ChannelType() ChannelType
+	// AsMeta returns a read-only view. Maps and slices share the resource's data;
+	// callers must clone them before mutation or retaining an event snapshot.
+	AsMeta() ChannelMeta
+}
+
+// ChannelManagedFields identifies a persisted Channel and its lifecycle state.
+type ChannelManagedFields struct {
+	models.NamespacedID
+	models.ManagedModel
+}
+
+// ManagedChannel exposes persisted state independently of the delivery type.
+type ManagedChannel interface {
+	Channel
+
+	ManagedFields() ChannelManagedFields
 }
 
 // ChannelConfig defines validation shared by providers of a channel type.
@@ -35,17 +61,9 @@ type ChannelConfigUpdate interface {
 type channel[C ChannelConfig] struct {
 	models.NamespacedID
 	models.ManagedModel
+	ChannelMeta
 
-	Metadata        models.Metadata    `json:"metadata,omitempty"`
-	Annotations     models.Annotations `json:"annotations,omitempty"`
-	EventTypeFilter EventTypeFilter    `json:"event_type_filter,omitempty"`
-	ProviderData    map[string]string  `json:"-"`
-
-	// Name is the user provided name of the Channel.
-	Name string `json:"name"`
-
-	// Disabled defines whether the Channel is disabled or not.
-	Disabled bool `json:"disabled"`
+	ProviderData map[string]string `json:"-"`
 
 	// Config stores the actual Channel configuration specific to the Type.
 	Config C `json:"config"`

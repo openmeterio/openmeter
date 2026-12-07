@@ -146,9 +146,26 @@ func (WebhookConfigUpdate) isChannelConfigUpdate() {}
 // WebhookChannel binds shared channel attributes to webhook configuration.
 type WebhookChannel channel[WebhookConfig]
 
-var _ Channel = (*WebhookChannel)(nil)
+var _ ManagedChannel = (*WebhookChannel)(nil)
 
-// ChannelType identifies webhook channels independently of their configuration.
-func (WebhookChannel) ChannelType() ChannelType {
-	return ChannelTypeWebhook
+// AsMeta returns the common Channel attributes without copying maps or slices.
+func (w *WebhookChannel) AsMeta() ChannelMeta {
+	return w.ChannelMeta
+}
+
+// ManagedFields returns the Channel identity and an independent lifecycle snapshot.
+func (w *WebhookChannel) ManagedFields() ChannelManagedFields {
+	if w == nil {
+		return ChannelManagedFields{}
+	}
+
+	managed := w.ManagedModel
+	if managed.DeletedAt != nil {
+		managed.DeletedAt = new(*managed.DeletedAt)
+	}
+
+	return ChannelManagedFields{
+		NamespacedID: w.NamespacedID,
+		ManagedModel: managed,
+	}
 }

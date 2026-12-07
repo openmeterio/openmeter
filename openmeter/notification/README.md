@@ -135,8 +135,12 @@ update store `usage_value` and `usage_percentage`, respectively. Reads return
 those same spellings, including for Rules written before the backfill.
 Historical Event payloads retain the threshold recorded when the Event fired.
 
-Rule revisions start at 1, including for existing Rules. Each committed Rule update
-increments the revision atomically. Soft deletion preserves the last revision.
+Rule `revision` starts at `1` for new and migrated Rules. It uses Go `int` /
+PostgreSQL `integer` within `1..MaxInt32`. Each successful adapter update
+increments it atomically, including updates that supply unchanged values.
+Rollback and soft deletion preserve it. Existing rows start at a migration
+baseline; previous revisions cannot be reconstructed. All Rule writers must be
+upgraded before V4 relies on this value. The V1/V3 HTTP representation is unchanged.
 
 ## Event storage compatibility
 
@@ -199,6 +203,18 @@ generation. Phase 1 creation leaves it unset and delivery updates preserve it.
 After activation, queueing a delivery or accepting an explicit resend starts its
 timeout, including time spent waiting for the Channel to reach `in_sync`.
 `next_attempt_at` continues to schedule the next delivery attempt.
+
+Delivery statuses have one unique `(namespace, event_id, channel_id)` pair.
+The Event and Channel IDs remain scalar columns; the legacy Event–delivery join
+remains in use. There are no direct delivery foreign keys or Event-delete cascades.
+Adapters must validate namespace ownership and maintain the join when creating
+statuses.
+
+Before creating the unique index, run
+[`notification_delivery_duplicate_preflight.sql`](../../tools/migrate/notification_delivery_duplicate_preflight.sql)
+and resolve any duplicates without discarding delivery history. The replacement
+index is built concurrently before the old nonunique index is dropped, so delivery
+writes can continue during the index build.
 
 ## Ownership and runtime boundaries
 
