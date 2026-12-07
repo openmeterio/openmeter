@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/ThreeDotsLabs/watermill/message"
-	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/metric"
 	"golang.org/x/sync/errgroup"
 
@@ -231,13 +230,16 @@ func (w *Worker) eventHandler(metricMeter metric.Meter) (message.NoPublishHandle
 			})
 		}),
 
+		// Grant changes and entitlement deletion arrive through the transactional outbox.
+		// Use receipt time for their watermark cutoff: resource timestamps can predate
+		// commit, so a newer balance read may still have missed the mutation.
 		// Entitlement deleted event v2
 		grouphandler.NewGroupEventHandler(func(ctx context.Context, event *entitlement.EntitlementDeletedEventV2) error {
 			return w.opts.EventBus.Publish(ctx, events.RecalculateEvent{
 				Entitlement: pkgmodels.NamespacedID{Namespace: event.Namespace.ID, ID: event.Entitlement.ID},
 
 				OriginalEventSource: metadata.ComposeResourcePath(event.Namespace.ID, metadata.EntityEntitlement, event.Entitlement.ID),
-				AsOf:                lo.FromPtrOr(event.Entitlement.ManagedModel.DeletedAt, time.Now()),
+				AsOf:                time.Now(),
 				SourceOperation:     events.OperationTypeEntitlementDeleted,
 			})
 		}),
@@ -248,7 +250,7 @@ func (w *Worker) eventHandler(metricMeter metric.Meter) (message.NoPublishHandle
 				Entitlement: pkgmodels.NamespacedID{Namespace: event.Namespace.ID, ID: event.OwnerID},
 
 				OriginalEventSource: metadata.ComposeResourcePath(event.Namespace.ID, metadata.EntityEntitlement, event.OwnerID, metadata.EntityGrant, event.ID),
-				AsOf:                event.CreatedAt,
+				AsOf:                time.Now(),
 				SourceOperation:     events.OperationTypeGrantCreated,
 			})
 		}),
@@ -259,7 +261,7 @@ func (w *Worker) eventHandler(metricMeter metric.Meter) (message.NoPublishHandle
 				Entitlement: pkgmodels.NamespacedID{Namespace: event.Namespace.ID, ID: event.Grant.OwnerID},
 
 				OriginalEventSource: metadata.ComposeResourcePath(event.Namespace.ID, metadata.EntityEntitlement, event.Grant.OwnerID, metadata.EntityGrant, event.Grant.ID),
-				AsOf:                event.Grant.ManagedModel.CreatedAt,
+				AsOf:                time.Now(),
 				SourceOperation:     events.OperationTypeGrantCreated,
 			})
 		}),
@@ -270,7 +272,7 @@ func (w *Worker) eventHandler(metricMeter metric.Meter) (message.NoPublishHandle
 				Entitlement: pkgmodels.NamespacedID{Namespace: event.Namespace.ID, ID: event.OwnerID},
 
 				OriginalEventSource: metadata.ComposeResourcePath(event.Namespace.ID, metadata.EntityEntitlement, event.OwnerID, metadata.EntityGrant, event.ID),
-				AsOf:                event.UpdatedAt,
+				AsOf:                time.Now(),
 				SourceOperation:     events.OperationTypeGrantVoided,
 			})
 		}),
@@ -281,7 +283,7 @@ func (w *Worker) eventHandler(metricMeter metric.Meter) (message.NoPublishHandle
 				Entitlement: pkgmodels.NamespacedID{Namespace: event.Namespace.ID, ID: event.Grant.OwnerID},
 
 				OriginalEventSource: metadata.ComposeResourcePath(event.Namespace.ID, metadata.EntityEntitlement, event.Grant.OwnerID, metadata.EntityGrant, event.Grant.ID),
-				AsOf:                event.Grant.ManagedModel.UpdatedAt,
+				AsOf:                time.Now(),
 				SourceOperation:     events.OperationTypeGrantVoided,
 			})
 		}),

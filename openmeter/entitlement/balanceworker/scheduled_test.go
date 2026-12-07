@@ -31,6 +31,8 @@ import (
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/openmeterio/openmeter/app/config"
+	creditadapter "github.com/openmeterio/openmeter/openmeter/credit/adapter"
+	"github.com/openmeterio/openmeter/openmeter/credit/grant"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/entitlement"
 	"github.com/openmeterio/openmeter/openmeter/entitlement/balanceworker/events"
@@ -53,6 +55,8 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/watermill/marshaler"
 	"github.com/openmeterio/openmeter/openmeter/watermill/outbox"
 	"github.com/openmeterio/openmeter/openmeter/watermill/router"
+	"github.com/openmeterio/openmeter/pkg/framework/entutils"
+	"github.com/openmeterio/openmeter/pkg/framework/transaction"
 	"github.com/openmeterio/openmeter/pkg/models"
 	"github.com/openmeterio/openmeter/pkg/pagination"
 	"github.com/openmeterio/openmeter/pkg/timeutil"
@@ -1133,11 +1137,16 @@ func TestLiveEventPreemptsBlockedPeriodicOutbox(t *testing.T) {
 		Claim: claim,
 		Event: events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: time.Now()},
 	}))
-	scheduledDone := make(chan error, 1)
-	go func() { scheduledDone <- schedules.Run(ctx, f.worker.executeScheduledRecalculation) }()
+	scheduledDone := make(chan struct{})
+	var scheduledErr error
+	go func() {
+		defer close(scheduledDone)
+		scheduledErr = schedules.Run(ctx, f.worker.executeScheduledRecalculation)
+	}()
 	defer func() {
 		cancel()
-		require.NoError(t, <-scheduledDone)
+		<-scheduledDone
+		require.NoError(t, scheduledErr)
 	}()
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
 		var blocked bool
@@ -1174,6 +1183,10 @@ func TestLiveEventPreemptsBlockedPeriodicOutbox(t *testing.T) {
 	// advanced the watermark, so the older live event was still eligible.
 	require.Eventually(t, func() bool { return f.transport.attempts.Load() == 1 }, 5*time.Second, 10*time.Millisecond)
 	cancel()
+	// The handler releases its lease before the scheduler records its outcome.
+	// Wait for the scheduler before collecting the preemption metric.
+	<-scheduledDone
+	require.NoError(t, scheduledErr)
 	require.NoError(t, publisher.Close())
 	require.Equal(t, int32(2), f.entitlements.calls.Load())
 	require.Equal(t, []string{"system"}, f.transport.topics)
@@ -1689,4 +1702,251 @@ func TestScheduledRecalculationStillAppliesHighWatermarkFilter(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestLifecycleRecalculationUsesReceiptTime(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		operation         events.OperationType
+		snapshotOperation snapshot.ValueOperationType
+		setup             func(*scheduledWorkerFixture, grant.Grant) marshaler.Event
+	}{
+		{
+			name:              "grant created v1",
+			operation:         events.OperationTypeGrantCreated,
+			snapshotOperation: snapshot.ValueOperationUpdate,
+			setup: func(f *scheduledWorkerFixture, g grant.Grant) marshaler.Event {
+				return grant.CreatedEvent{Namespace: eventmodels.NamespaceID{ID: f.id.Namespace}, Subject: subject.SubjectKey{Key: "subject"}, Grant: g}
+			},
+		},
+		{
+			name:              "grant created v2",
+			operation:         events.OperationTypeGrantCreated,
+			snapshotOperation: snapshot.ValueOperationUpdate,
+			setup: func(f *scheduledWorkerFixture, g grant.Grant) marshaler.Event {
+				return grant.NewCreatedEventV2FromGrant(g, customer.Customer{ID: f.entitlements.entity.CustomerID})
+			},
+		},
+		{
+			name:              "grant voided v1",
+			operation:         events.OperationTypeGrantVoided,
+			snapshotOperation: snapshot.ValueOperationUpdate,
+			setup: func(f *scheduledWorkerFixture, g grant.Grant) marshaler.Event {
+				return grant.VoidedEvent{Namespace: eventmodels.NamespaceID{ID: f.id.Namespace}, Subject: subject.SubjectKey{Key: "subject"}, Grant: g}
+			},
+		},
+		{
+			name:              "grant voided v2",
+			operation:         events.OperationTypeGrantVoided,
+			snapshotOperation: snapshot.ValueOperationUpdate,
+			setup: func(f *scheduledWorkerFixture, g grant.Grant) marshaler.Event {
+				return grant.NewVoidedEventV2FromGrant(g, customer.Customer{ID: f.entitlements.entity.CustomerID}, g.UpdatedAt)
+			},
+		},
+		{
+			name:              "entitlement deleted",
+			operation:         events.OperationTypeEntitlementDeleted,
+			snapshotOperation: snapshot.ValueOperationDelete,
+			setup: func(f *scheduledWorkerFixture, g grant.Grant) marshaler.Event {
+				f.entitlements.entity.DeletedAt = lo.ToPtr(g.UpdatedAt)
+				return entitlement.NewEntitlementDeletedEventPayloadV2(f.entitlements.entity, &customer.Customer{ID: f.entitlements.entity.CustomerID})
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given a resource mutation timestamp older than a completed periodic read.
+				f := newScheduledWorkerFixture(t)
+				old := time.Now().Add(-time.Hour)
+				g := grant.Grant{
+					ID:              "grant",
+					OwnerID:         f.id.ID,
+					Amount:          50,
+					EffectiveAt:     old,
+					ManagedModel:    models.ManagedModel{CreatedAt: old, UpdatedAt: old},
+					NamespacedModel: models.NamespacedModel{Namespace: f.id.Namespace},
+				}
+				require.NoError(t, f.worker.executeScheduledRecalculation(t.Context(), events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: time.Now()}))
+				time.Sleep(time.Second)
+				sourceEvent := tc.setup(f, g)
+
+				// When the committed mutation arrives, translation uses receipt time without changing its cause.
+				receivedAt := time.Now()
+				triggerMessage, trigger := f.translateLifecycleEvent(t, sourceEvent)
+				require.Equal(t, tc.operation, trigger.SourceOperation)
+				require.Equal(t, sourceEvent.EventMetadata().Source, trigger.OriginalEventSource)
+				require.Equal(t, f.id, trigger.Entitlement)
+				time.Sleep(time.Second)
+				require.NoError(t, f.worker.nonPublishingHandler.Handle(triggerMessage))
+
+				// Then the mutation publishes a new snapshot, while replay of its translated event is filtered.
+				require.Len(t, f.transport.messages, 3)
+				require.True(t, trigger.AsOf.Equal(receivedAt))
+				var result snapshot.SnapshotEvent
+				require.NoError(t, f.worker.opts.EventBus.Marshaler().Unmarshal(f.transport.messages[2], &result))
+				require.Equal(t, tc.snapshotOperation, result.Operation)
+				calls := f.entitlements.calls.Load()
+				require.NoError(t, f.worker.nonPublishingHandler.Handle(triggerMessage))
+				require.Len(t, f.transport.messages, 3)
+				require.Equal(t, calls, f.entitlements.calls.Load())
+
+				// A deleted marker still suppresses newly received grant events.
+				require.NoError(t, f.worker.filters.RecordLastCalculation(t.Context(), filters.RecordLastCalculationRequest{
+					Entitlement:  f.entitlements.entity,
+					CalculatedAt: time.Now(),
+					IsDeleted:    true,
+				}))
+				time.Sleep(time.Second)
+				deletedTriggerMessage, _ := f.translateLifecycleEvent(t, grant.NewCreatedEventV2FromGrant(g, customer.Customer{ID: f.entitlements.entity.CustomerID}))
+				require.NoError(t, f.worker.nonPublishingHandler.Handle(deletedTriggerMessage))
+				require.Len(t, f.transport.messages, 4, "only the translated trigger is added, without a snapshot")
+				require.Equal(t, calls, f.entitlements.calls.Load())
+			})
+		})
+	}
+}
+
+// translateLifecycleEvent exercises the system-event handler and returns its Kafka recalculation trigger.
+func (f *scheduledWorkerFixture) translateLifecycleEvent(t *testing.T, event marshaler.Event) (*message.Message, events.RecalculateEvent) {
+	t.Helper()
+	msg, err := f.worker.opts.EventBus.Marshaler().Marshal(event)
+	require.NoError(t, err)
+	msg.SetContext(t.Context())
+	before := len(f.transport.messages)
+	require.NoError(t, f.worker.nonPublishingHandler.Handle(msg))
+	require.Len(t, f.transport.messages, before+1)
+	require.Equal(t, "balance", f.transport.topics[before])
+	triggerMessage := f.transport.messages[before]
+	triggerMessage.SetContext(t.Context())
+	var trigger events.RecalculateEvent
+	require.NoError(t, f.worker.opts.EventBus.Marshaler().Unmarshal(triggerMessage, &trigger))
+
+	return triggerMessage, trigger
+}
+
+func TestGrantCommitAfterPeriodicReadRemainsEligible(t *testing.T) {
+	// Given a real grant repository and transactional system-event outbox.
+	testDB := testutils.InitPostgresDB(t, testutils.PostgresDBStateAtlasMigrated)
+	defer testDB.Close(t)
+	ctx := t.Context()
+	dbClient := testDB.EntDriver.Client()
+	f := newScheduledWorkerFixture(t)
+	dbCustomer, err := dbClient.Customer.Create().SetNamespace(f.id.Namespace).SetName("customer").SetKey("customer-key").Save(ctx)
+	require.NoError(t, err)
+	dbFeature, err := dbClient.Feature.Create().SetNamespace(f.id.Namespace).SetName("feature").SetKey("feature-key").Save(ctx)
+	require.NoError(t, err)
+	ent, err := dbClient.Entitlement.Create().
+		SetNamespace(f.id.Namespace).
+		SetFeatureID(dbFeature.ID).
+		SetFeatureKey(dbFeature.Key).
+		SetCustomerID(dbCustomer.ID).
+		SetEntitlementType("metered").
+		Save(ctx)
+	require.NoError(t, err)
+	f.id.ID = ent.ID
+	f.entitlements.entity.ID = ent.ID
+	f.entitlements.entity.CustomerID = dbCustomer.ID
+	repo := creditadapter.NewPostgresGrantRepo(dbClient)
+	f.entitlements.query = func(ctx context.Context, at time.Time) (entitlement.EntitlementValue, error) {
+		grants, err := repo.ListGrants(ctx, grant.ListParams{Namespace: f.id.Namespace, OwnerID: &f.id.ID})
+		if err != nil {
+			return nil, err
+		}
+
+		value := &metered.MeteredEntitlementValue{}
+		for _, g := range grants.Items {
+			if g.ActiveAt(at) {
+				value.Balance += g.Amount
+			}
+		}
+
+		return value, nil
+	}
+	sourceTransport := &scheduledTestTransport{}
+	publisher, err := outbox.NewPublisher(ctx, outbox.Config{
+		DB:               dbClient,
+		Publisher:        sourceTransport,
+		OutboxTopics:     []string{"system"},
+		Logger:           f.worker.opts.Logger,
+		DrainLimit:       100,
+		DrainTimeout:     5 * time.Second,
+		DrainConcurrency: 1,
+		RetryInterval:    time.Hour,
+		MaxAttempts:      10,
+	})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, publisher.Close()) }()
+	bus, err := eventbus.New(eventbus.Options{
+		Publisher:    publisher,
+		TopicMapping: eventbus.TopicMapping{SystemEventsTopic: "system", IngestEventsTopic: "ingest", BalanceWorkerEventsTopic: "balance"},
+		Logger:       f.worker.opts.Logger,
+	})
+	require.NoError(t, err)
+	var sourceEvent grant.CreatedEventV2
+	var visibleOutboxRowsBeforeCommit int
+	var deliveriesBeforeCommit int32
+
+	// When the periodic read completes before the grant and its event commit, it sees no grant.
+	require.NoError(t, transaction.RunWithNoValue(ctx, repo, func(txCtx context.Context) error {
+		tx, err := entutils.GetDriverFromContext(txCtx)
+		if err != nil {
+			return err
+		}
+
+		g, err := repo.WithTx(txCtx, tx).CreateGrant(txCtx, grant.RepoCreateInput{
+			Namespace:   f.id.Namespace,
+			OwnerID:     f.id.ID,
+			Amount:      50,
+			EffectiveAt: time.Now().Add(-time.Hour),
+		})
+		if err != nil {
+			return err
+		}
+
+		sourceEvent = grant.NewCreatedEventV2FromGrant(*g, customer.Customer{ID: dbCustomer.ID})
+		if err := bus.Publish(txCtx, sourceEvent); err != nil {
+			return err
+		}
+
+		time.Sleep(10 * time.Millisecond) // Separate CreatedAt from the watermark beyond the clock-drift allowance.
+		if err := f.worker.executeScheduledRecalculation(ctx, events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: time.Now()}); err != nil {
+			return err
+		}
+
+		// Query outside the grant transaction: delivery may be delayed even if
+		// publication accidentally committed a separate outbox transaction.
+		visibleOutboxRowsBeforeCommit, err = dbClient.EventOutbox.Query().Count(ctx)
+		if err != nil {
+			return fmt.Errorf("count outbox rows visible before grant commit: %w", err)
+		}
+
+		deliveriesBeforeCommit = sourceTransport.attempts.Load()
+
+		return nil
+	}))
+	require.Zero(t, visibleOutboxRowsBeforeCommit)
+	require.Zero(t, deliveriesBeforeCommit, "uncommitted outbox event must not be delivered")
+	beforeCommit := f.snapshots(t)
+	require.Len(t, beforeCommit, 1)
+	require.Equal(t, 0.0, *beforeCommit[0].Value.Balance)
+
+	// Then the committed outbox event triggers a read that sees the grant despite its old CreatedAt.
+	require.Eventually(t, func() bool {
+		sourceTransport.mu.Lock()
+		defer sourceTransport.mu.Unlock()
+
+		return len(sourceTransport.messages) == 1
+	}, 5*time.Second, 10*time.Millisecond)
+	require.NoError(t, publisher.Close())
+	var delivered grant.CreatedEventV2
+	require.NoError(t, bus.Marshaler().Unmarshal(sourceTransport.messages[0], &delivered))
+	require.Equal(t, sourceEvent.Grant.ID, delivered.Grant.ID)
+	triggerMessage, trigger := f.translateLifecycleEvent(t, delivered)
+	require.NoError(t, f.worker.nonPublishingHandler.Handle(triggerMessage))
+	require.Equal(t, int32(2), f.entitlements.calls.Load())
+	require.True(t, trigger.AsOf.After(sourceEvent.Grant.ManagedModel.CreatedAt))
+	require.Len(t, f.transport.messages, 3)
+	var result snapshot.SnapshotEvent
+	require.NoError(t, bus.Marshaler().Unmarshal(f.transport.messages[2], &result))
+	require.Equal(t, 50.0, *result.Value.Balance)
 }

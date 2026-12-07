@@ -31,9 +31,19 @@ not the watermark cutoff or a request for a historical balance. For example, a
 run due at 10:00 that executes at 10:30 is not suppressed by a 10:05 watermark,
 including after an intervening reset. Ordinary past watermarks therefore do
 not suppress scheduled runs. The shared filter still skips work for deleted
-entries or sufficiently future watermarks. Live events keep their original event
-time for filtering. Reset events still bypass the ordinary high-watermark check and
-calculate at the current usage period's start.
+entries or sufficiently future watermarks. Grant creation/voiding and entitlement
+deletion use the time the worker receives the committed system event as their
+watermark cutoff. Their resource timestamps can predate commit, so an earlier
+balance read may have missed the mutation despite having a newer watermark.
+The transactional system-event outbox guarantees delivery after commit. Other
+live triggers retain their event time. Reset events still bypass the ordinary
+high-watermark check and calculate at the current usage period's start.
+
+Receipt timestamps retain the high-watermark filter's existing cross-worker
+clock-skew assumption. Redelivery of an already translated recalculation keeps
+its cutoff and can be filtered; redelivery of the original lifecycle event gets
+a new cutoff and may calculate again. Recalculation events queued before this
+translation change retain their original timestamps.
 
 Within one process, calculations for the same namespaced entitlement are
 serialized from filtering through snapshot publication and watermark recording.
