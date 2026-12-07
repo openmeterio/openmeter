@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"log/slog"
 	"math"
 	"sync"
@@ -34,8 +35,10 @@ type Config struct {
 	Querier cache.MeterQuerier
 	Logger  *slog.Logger
 	Meter   metric.Meter
-	// RefreshInterval schedules a rebuild when StoredAtCutoff reaches this age.
-	RefreshInterval time.Duration
+	// Refresh bounds spread entitlement prefix rebuilds by identifier. Both ages
+	// are measured from StoredAtCutoff, including the visibility delay.
+	MinRefreshInterval time.Duration
+	MaxRefreshInterval time.Duration
 	// VisibilityDelay keeps events with recent stored_at timestamps out of the
 	// cached total, giving ClickHouse time to make those writes visible.
 	VisibilityDelay time.Duration
@@ -64,16 +67,24 @@ func (c Config) Validate() error {
 		errs = append(errs, errors.New("metric meter is required"))
 	}
 
-	if c.RefreshInterval <= 0 {
-		errs = append(errs, errors.New("refresh interval must be positive"))
+	if c.MinRefreshInterval <= 0 {
+		errs = append(errs, errors.New("minimum refresh interval must be positive"))
+	}
+
+	if c.MaxRefreshInterval <= 0 {
+		errs = append(errs, errors.New("maximum refresh interval must be positive"))
+	}
+
+	if c.MinRefreshInterval > c.MaxRefreshInterval {
+		errs = append(errs, errors.New("minimum refresh interval must not exceed maximum refresh interval"))
 	}
 
 	if c.VisibilityDelay <= 0 {
 		errs = append(errs, errors.New("visibility delay must be positive"))
 	}
 
-	if c.VisibilityDelay >= c.RefreshInterval {
-		errs = append(errs, errors.New("visibility delay must be shorter than refresh interval"))
+	if c.VisibilityDelay >= c.MinRefreshInterval {
+		errs = append(errs, errors.New("visibility delay must be shorter than minimum refresh interval"))
 	}
 
 	if c.MinimumCachePeriod <= 0 {
@@ -117,7 +128,8 @@ func New(ctx context.Context, config Config) (*Service, error) {
 		logger:              config.Logger,
 		metrics:             metrics,
 		failedInitialBuilds: failedInitialBuilds,
-		refreshInterval:     config.RefreshInterval,
+		minRefreshInterval:  config.MinRefreshInterval,
+		maxRefreshInterval:  config.MaxRefreshInterval,
 		visibilityDelay:     config.VisibilityDelay,
 		minimumCachePeriod:  config.MinimumCachePeriod,
 		refreshTimeout:      config.RefreshTimeout,
@@ -141,7 +153,8 @@ type Service struct {
 	failedInitialBuilds *lru.Cache[cache.Key, initialBuildFailure]
 	// Serialize failure increments across independent concurrent cold builds.
 	initialBuildFailureMu sync.Mutex
-	refreshInterval       time.Duration
+	minRefreshInterval    time.Duration
+	maxRefreshInterval    time.Duration
 	visibilityDelay       time.Duration
 	minimumCachePeriod    time.Duration
 	refreshTimeout        time.Duration
@@ -425,6 +438,17 @@ func (s *Service) queryValue(ctx context.Context, input cache.QueryMeterInput, p
 	return rows[0].ValueDecimal, nil
 }
 
+// refreshIntervalForIdentifier keeps every segment of an entitlement on the same
+// refresh interval, including legacy entries, without changing their cache keys.
+func (s *Service) refreshIntervalForIdentifier(identifier string) time.Duration {
+	span := uint64(s.maxRefreshInterval - s.minRefreshInterval)
+	hash := uint64(crc32.ChecksumIEEE([]byte(identifier)))
+	// Split before multiplying to avoid overflow for large duration bounds.
+	offset := span/math.MaxUint32*hash + (span%math.MaxUint32)*hash/math.MaxUint32
+
+	return s.minRefreshInterval + time.Duration(offset)
+}
+
 func (s *Service) isEntryFresh(entry *cache.Entry, now time.Time) bool {
 	if entry == nil {
 		// A missing entry needs a full usage query before it can be reused.
@@ -437,7 +461,7 @@ func (s *Service) isEntryFresh(entry *cache.Entry, now time.Time) bool {
 		return false
 	}
 
-	if !now.Before(entry.StoredAtCutoff.Add(s.refreshInterval)) {
+	if now.After(entry.StoredAtCutoff.Add(s.refreshIntervalForIdentifier(entry.Identifier))) {
 		// Refreshing includes more events in the cached total, leaving fewer for
 		// each read to query. Reads can keep using the old entry in the meantime.
 		return false

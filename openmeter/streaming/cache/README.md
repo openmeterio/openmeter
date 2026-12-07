@@ -24,10 +24,12 @@ entries, including old ones, but queries the source when an entry is missing.
 It never creates, refreshes or enqueues entries, allowing entitlement shadow
 reads to exercise caching without changing production cache state.
 
-The service config requires positive `RefreshInterval` and `VisibilityDelay`
-durations, with `VisibilityDelay < RefreshInterval`. Freshness is measured
-from `StoredAtCutoff`, so the visibility delay consumes part of that interval.
-Entitlements default to a 24-hour refresh interval and a five-minute visibility delay.
+The service config requires `0 < VisibilityDelay < MinRefreshInterval <= MaxRefreshInterval`.
+Entitlements default to a 24-hour minimum, a 72-hour maximum and a five-minute
+visibility delay. Equal refresh bounds disable jitter. Freshness is measured
+from `StoredAtCutoff`, so the visibility delay consumes part of the interval.
+The former `refreshInterval` configuration key is removed; deployments must
+use `minRefreshInterval` and `maxRefreshInterval` instead.
 `RefreshWorkers`, `RefreshQueueSize` and `RefreshTimeout` must also be positive.
 Entitlement defaults are 16 workers, 8192 waiting jobs and a 60-second timeout.
 Worker and queue limits apply per service instance, not across replicas.
@@ -74,7 +76,16 @@ caching assumes writes with `stored_at < W` are already visible to the prefix
 query. The configured visibility delay must cover the interval from that
 timestamp assignment to query visibility; it is not a committed-data watermark.
 
-Entries become due for refresh at `StoredAtCutoff + RefreshInterval`. A request
+Each identifier gets a deterministic interval:
+`MinRefreshInterval + (MaxRefreshInterval - MinRefreshInterval) * CRC32(identifier) / MaxUint32`.
+The CRC uses the IEEE polynomial and the offset is truncated to nanoseconds.
+All segments with the same identifier share the interval, including existing
+rows; no metadata backfill or cache-key changes are needed. Both request-time
+checks and background rechecks use it. Entries become due when their cutoff
+age is strictly greater than this interval. This spreads refreshes between
+entitlements, not between segments belonging to the same entitlement. Longer
+intervals increase live-tail work and delay repair of visibility omissions.
+Refresh remains demand-driven, so the maximum is not a rebuild deadline. A request
 with an old compatible entry enqueues a full prefix rebuild and immediately
 queries live tails using that old entry. Age alone does not make an entry
 unusable. A full queue or a failed rebuild leaves the old prefix available;

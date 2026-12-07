@@ -22,7 +22,8 @@ type EntitlementsConfiguration struct {
 type EntitlementUsageCacheConfiguration struct {
 	Enabled            bool
 	MinimumCachePeriod time.Duration
-	RefreshInterval    time.Duration
+	MinRefreshInterval time.Duration
+	MaxRefreshInterval time.Duration
 	VisibilityDelay    time.Duration
 	RefreshTimeout     time.Duration
 	RefreshWorkers     int
@@ -39,16 +40,24 @@ func (c EntitlementUsageCacheConfiguration) Validate() error {
 		errs = append(errs, errors.New("usage cache minimum cache period must be positive"))
 	}
 
-	if c.RefreshInterval <= 0 {
-		errs = append(errs, errors.New("usage cache refresh interval must be positive"))
+	if c.MinRefreshInterval <= 0 {
+		errs = append(errs, errors.New("usage cache minimum refresh interval must be positive"))
+	}
+
+	if c.MaxRefreshInterval <= 0 {
+		errs = append(errs, errors.New("usage cache maximum refresh interval must be positive"))
+	}
+
+	if c.MinRefreshInterval > c.MaxRefreshInterval {
+		errs = append(errs, errors.New("usage cache minimum refresh interval must not exceed maximum refresh interval"))
 	}
 
 	if c.VisibilityDelay <= 0 {
 		errs = append(errs, errors.New("usage cache visibility delay must be positive"))
 	}
 
-	if c.VisibilityDelay >= c.RefreshInterval {
-		errs = append(errs, errors.New("usage cache visibility delay must be shorter than refresh interval"))
+	if c.VisibilityDelay >= c.MinRefreshInterval {
+		errs = append(errs, errors.New("usage cache visibility delay must be shorter than minimum refresh interval"))
 	}
 
 	if c.RefreshTimeout <= 0 {
@@ -96,7 +105,8 @@ func ConfigureEntitlements(v *viper.Viper, flags *pflag.FlagSet) {
 	v.SetDefault("entitlements.gracePeriod", "P1D")
 	v.SetDefault("entitlements.usageCache.enabled", false)
 	v.SetDefault("entitlements.usageCache.minimumCachePeriod", 4*time.Hour)
-	v.SetDefault("entitlements.usageCache.refreshInterval", 24*time.Hour)
+	v.SetDefault("entitlements.usageCache.minRefreshInterval", 24*time.Hour)
+	v.SetDefault("entitlements.usageCache.maxRefreshInterval", 72*time.Hour)
 	v.SetDefault("entitlements.usageCache.visibilityDelay", 5*time.Minute)
 	v.SetDefault("entitlements.usageCache.refreshTimeout", time.Minute)
 	v.SetDefault("entitlements.usageCache.refreshWorkers", 16)

@@ -955,7 +955,8 @@ func TestEntitlementUsageCacheSupportsCheckpointsAndBypassesResets(t *testing.T)
 		Querier:            deps.streamingConnector,
 		Logger:             logger,
 		Meter:              metricProvider.Meter("cache-test"),
-		RefreshInterval:    time.Hour,
+		MinRefreshInterval: time.Hour,
+		MaxRefreshInterval: time.Hour,
 		VisibilityDelay:    time.Minute,
 	})
 	require.NoError(t, err)

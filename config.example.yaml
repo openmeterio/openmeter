@@ -98,7 +98,8 @@ server:
 #   usageCache:
 #     enabled: false
 #     minimumCachePeriod: 4h # 4 hours of cached event-time coverage
-#     refreshInterval: 24h
+#     minRefreshInterval: 24h
+#     maxRefreshInterval: 72h
 #     visibilityDelay: 5m
 #     refreshTimeout: 60s
 #     refreshWorkers: 16

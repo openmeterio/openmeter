@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"math"
 	"sync"
 	"testing"
 	"time"
@@ -32,6 +33,47 @@ import (
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
 	"github.com/openmeterio/openmeter/pkg/framework/transaction"
 )
+
+func TestEntryFreshnessWithIdentifierJitter(t *testing.T) {
+	// Given the default refresh bounds and known IEEE CRC32 identifier samples.
+	svc := &Service{minRefreshInterval: 24 * time.Hour, maxRefreshInterval: 72 * time.Hour}
+	cutoff := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		identifier string
+		interval   time.Duration
+	}{
+		{identifier: "entitlements/a", interval: 250346798048342},
+		{identifier: "entitlements/b", interval: 159244700256559},
+	} {
+		t.Run(tc.identifier, func(t *testing.T) {
+			entry := &cache.Entry{Key: cache.Key{Identifier: tc.identifier}, StoredAtCutoff: cutoff}
+			// When checking before, exactly at, and after the identifier's deadline.
+			require.Equal(t, tc.interval, svc.refreshIntervalForIdentifier(tc.identifier))
+			require.True(t, svc.isEntryFresh(entry, cutoff.Add(tc.interval-time.Nanosecond)))
+			require.True(t, svc.isEntryFresh(entry, cutoff.Add(tc.interval)))
+			require.False(t, svc.isEntryFresh(entry, cutoff.Add(tc.interval+time.Nanosecond)))
+			require.False(t, svc.isEntryFresh(entry, cutoff.Add(-time.Nanosecond)))
+
+			// Then another phase or attribution fingerprint retains the owner's deadline.
+			entry.From = cutoff.Add(-time.Hour)
+			entry.QueryHash = "other-attribution"
+			require.True(t, svc.isEntryFresh(entry, cutoff.Add(tc.interval)))
+			require.False(t, svc.isEntryFresh(entry, cutoff.Add(tc.interval+time.Nanosecond)))
+		})
+	}
+
+	// Missing entries still build immediately; equal bounds disable jitter.
+	require.False(t, svc.isEntryFresh(nil, cutoff))
+	svc.maxRefreshInterval = svc.minRefreshInterval
+	require.Equal(t, 24*time.Hour, svc.refreshIntervalForIdentifier("entitlements/a"))
+	require.Equal(t, 24*time.Hour, svc.refreshIntervalForIdentifier("entitlements/b"))
+
+	// Large valid durations must not overflow during hash scaling.
+	svc.maxRefreshInterval = time.Duration(math.MaxInt64)
+	interval := svc.refreshIntervalForIdentifier("entitlements/a")
+	require.Greater(t, interval, svc.minRefreshInterval)
+	require.LessOrEqual(t, interval, svc.maxRefreshInterval)
+}
 
 func TestUsageCache(t *testing.T) {
 	testDB := testutils.InitPostgresDB(t, testutils.PostgresDBStateEntMigrated)
@@ -88,7 +130,7 @@ func TestUsageCache(t *testing.T) {
 		require.Equal(t, 1, writes)
 
 		// When a refresh becomes due, shadow reads still reuse the entry without scheduling a rebuild.
-		clock.FreezeTime(entry.StoredAtCutoff.Add(fixture.service.refreshInterval))
+		clock.FreezeTime(entry.StoredAtCutoff.Add(fixture.service.refreshIntervalForIdentifier(entry.Identifier) + time.Nanosecond))
 		defer clock.UnFreeze()
 		beforeExpiry := len(fixture.source.MeterQueries())
 		rows, err = fixture.service.QueryMeter(t.Context(), fixture.input)
@@ -107,6 +149,54 @@ func TestUsageCache(t *testing.T) {
 					"read-only queries must not submit refresh jobs")
 			}
 		}
+	})
+
+	t.Run("identifier jitter staggers persisted prefix refreshes", func(t *testing.T) {
+		// Given two persisted prefixes with identical cutoffs but different entitlement identifiers.
+		fixture := newCacheFixture(t, client)
+		fixture.service.minRefreshInterval = 24 * time.Hour
+		fixture.service.maxRefreshInterval = 72 * time.Hour
+		clock.FreezeTime(fixture.now)
+		defer clock.UnFreeze()
+		defer fixture.service.Close()
+		fixture.source.AddSimpleEvent("usage", 10, *fixture.input.Params.From)
+		laterInput := fixture.input.Clone()
+		laterInput.Identifier = "entitlements/a"
+		earlierInput := fixture.input.Clone()
+		earlierInput.Identifier = "entitlements/b"
+		for _, input := range []cache.QueryMeterInput{laterInput, earlierInput} {
+			rows, err := fixture.service.QueryMeter(t.Context(), input)
+			require.NoError(t, err)
+			require.Equal(t, 10.0, rows[0].ValueDecimal.InexactFloat64())
+		}
+
+		laterEntry, err := fixture.adapter.Get(t.Context(), queryKey(laterInput))
+		require.NoError(t, err)
+		require.NotNil(t, laterEntry)
+
+		// When the cutoff is two days old, B is due (~44h), but A is still fresh (~70h).
+		clock.FreezeTime(laterEntry.StoredAtCutoff.Add(48 * time.Hour))
+		defer clock.UnFreeze()
+		for _, input := range []cache.QueryMeterInput{laterInput, earlierInput} {
+			rows, err := fixture.service.QueryMeter(t.Context(), input)
+			require.NoError(t, err)
+			require.Equal(t, 10.0, rows[0].ValueDecimal.InexactFloat64())
+		}
+
+		require.Eventually(t, func() bool {
+			_, pending := fixture.service.pending.Load(queryKey(earlierInput))
+			entry, err := fixture.adapter.Get(t.Context(), queryKey(earlierInput))
+
+			return !pending && err == nil && entry != nil && entry.Version == 2
+		}, 5*time.Second, time.Millisecond)
+
+		// Then only B was refreshed. A queued recheck must also respect A's longer interval.
+		beforeRecheck := len(fixture.source.MeterQueries())
+		unchanged, err := fixture.service.rebuild(t.Context(), newRefreshJob(laterInput, queryKey(laterInput)))
+		require.NoError(t, err)
+		require.Equal(t, laterEntry, unchanged)
+		require.Len(t, fixture.source.MeterQueries(), beforeRecheck)
+		require.Equal(t, map[string]int64{"success": 3, "skipped": 1}, collectRefreshCounts(t, fixture.reader))
 	})
 
 	t.Run("customer attribution is captured once for the key and every query", func(t *testing.T) {
@@ -169,7 +259,8 @@ func TestUsageCache(t *testing.T) {
 			Querier:            fixture.source,
 			Logger:             testutils.NewDiscardLogger(t),
 			Meter:              noop.NewMeterProvider().Meter("cache-test"),
-			RefreshInterval:    30 * time.Minute,
+			MinRefreshInterval: 30 * time.Minute,
+			MaxRefreshInterval: 30 * time.Minute,
 			VisibilityDelay:    5 * time.Minute,
 		}
 		svc, err := New(t.Context(), config)
@@ -189,12 +280,12 @@ func TestUsageCache(t *testing.T) {
 
 		// Then refresh is due based on the cutoff: this entry is due after
 		// 25 minutes, since its cutoff was already five minutes old when created.
-		clock.FreezeTime(entry.StoredAtCutoff.Add(config.RefreshInterval - time.Nanosecond))
+		clock.FreezeTime(entry.StoredAtCutoff.Add(config.MinRefreshInterval))
 		defer clock.UnFreeze()
 		rows, err := svc.QueryMeter(t.Context(), fixture.input)
 		require.NoError(t, err)
 		require.Equal(t, 10.0, rows[0].Value)
-		clock.FreezeTime(entry.StoredAtCutoff.Add(config.RefreshInterval))
+		clock.FreezeTime(entry.StoredAtCutoff.Add(config.MinRefreshInterval + time.Nanosecond))
 		defer clock.UnFreeze()
 		rows, err = svc.QueryMeter(t.Context(), fixture.input)
 		require.NoError(t, err)
@@ -209,6 +300,9 @@ func TestUsageCache(t *testing.T) {
 			setup func(*Config)
 			want  string
 		}{
+			{name: "zero maximum refresh interval", setup: func(c *Config) { c.MaxRefreshInterval = 0 }, want: "maximum refresh interval must be positive"},
+			{name: "negative maximum refresh interval", setup: func(c *Config) { c.MaxRefreshInterval = -time.Second }, want: "maximum refresh interval must be positive"},
+			{name: "reversed refresh bounds", setup: func(c *Config) { c.MinRefreshInterval = c.MaxRefreshInterval + time.Second }, want: "minimum refresh interval must not exceed maximum refresh interval"},
 			{name: "zero minimum period", setup: func(c *Config) { c.MinimumCachePeriod = 0 }, want: "minimum cache period must be positive"},
 			{name: "negative minimum period", setup: func(c *Config) { c.MinimumCachePeriod = -time.Second }, want: "minimum cache period must be positive"},
 			{name: "zero timeout", setup: func(c *Config) { c.RefreshTimeout = 0 }, want: "refresh timeout must be positive"},
@@ -217,12 +311,12 @@ func TestUsageCache(t *testing.T) {
 			{name: "negative workers", setup: func(c *Config) { c.RefreshWorkers = -1 }, want: "refresh workers must be positive"},
 			{name: "zero queue size", setup: func(c *Config) { c.RefreshQueueSize = 0 }, want: "refresh queue size must be positive"},
 			{name: "negative queue size", setup: func(c *Config) { c.RefreshQueueSize = -1 }, want: "refresh queue size must be positive"},
-			{name: "zero refresh interval", setup: func(c *Config) { c.RefreshInterval = 0 }, want: "refresh interval must be positive"},
-			{name: "negative refresh interval", setup: func(c *Config) { c.RefreshInterval = -time.Second }, want: "refresh interval must be positive"},
+			{name: "zero refresh interval", setup: func(c *Config) { c.MinRefreshInterval = 0 }, want: "minimum refresh interval must be positive"},
+			{name: "negative refresh interval", setup: func(c *Config) { c.MinRefreshInterval = -time.Second }, want: "minimum refresh interval must be positive"},
 			{name: "zero visibility delay", setup: func(c *Config) { c.VisibilityDelay = 0 }, want: "visibility delay must be positive"},
 			{name: "negative visibility delay", setup: func(c *Config) { c.VisibilityDelay = -time.Second }, want: "visibility delay must be positive"},
-			{name: "visibility delay equals refresh interval", setup: func(c *Config) { c.VisibilityDelay = c.RefreshInterval }, want: "visibility delay must be shorter than refresh interval"},
-			{name: "visibility delay exceeds refresh interval", setup: func(c *Config) { c.VisibilityDelay = c.RefreshInterval + time.Second }, want: "visibility delay must be shorter than refresh interval"},
+			{name: "visibility delay equals refresh interval", setup: func(c *Config) { c.VisibilityDelay = c.MinRefreshInterval }, want: "visibility delay must be shorter than minimum refresh interval"},
+			{name: "visibility delay exceeds refresh interval", setup: func(c *Config) { c.VisibilityDelay = c.MinRefreshInterval + time.Second }, want: "visibility delay must be shorter than minimum refresh interval"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				invalidConfig := config
@@ -1606,7 +1700,8 @@ func newCacheFixture(t *testing.T, client *entdb.Client) cacheFixture {
 		Querier:            source,
 		Logger:             logger,
 		Meter:              provider.Meter("cache-test"),
-		RefreshInterval:    2 * time.Hour,
+		MinRefreshInterval: 2 * time.Hour,
+		MaxRefreshInterval: 2 * time.Hour,
 		VisibilityDelay:    time.Minute,
 	})
 	require.NoError(t, err)
