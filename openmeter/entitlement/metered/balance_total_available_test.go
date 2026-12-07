@@ -75,20 +75,18 @@ func TestGetEntitlementBalanceTotalAvailableGrantAmountAfterSnapshot(t *testing.
 	})
 	require.NoError(t, err)
 
-	// Given the same usage on either side of a potential mid-period opening.
+	// Given 200 units of usage before the mid-period snapshot.
 	deps.streamingConnector.AddSimpleEvent(meterSlug, 200, periodStart.Add(time.Minute))
-	deps.streamingConnector.AddSimpleEvent(meterSlug, 100, snapshotAt.Add(time.Minute))
 
 	owner := models.NamespacedID{Namespace: namespace, ID: ent.ID}
 	var entitlementReads, grantReads balanceQueryCounter
 	deps.dbClient.Entitlement.Intercept(&entitlementReads)
 	deps.dbClient.Grant.Intercept(&grantReads)
 
-	// A sub-minute read includes the final partial minute for either opening.
-	readBalance := func() *meteredentitlement.EntitlementBalance {
+	readBalance := func(at time.Time) *meteredentitlement.EntitlementBalance {
 		t.Helper()
 		entitlementReadsBefore, grantReadsBefore := entitlementReads.count, grantReads.count
-		result, err := connector.GetEntitlementBalance(ctx, owner, queryAt.Add(-time.Second))
+		result, err := connector.GetEntitlementBalance(ctx, owner, at)
 		require.NoError(t, err)
 		require.Equal(t, 1, entitlementReads.count-entitlementReadsBefore, "fetch the entitlement definition once")
 		require.Equal(t, 1, grantReads.count-grantReadsBefore, "fetch the grants for the chosen opening once")
@@ -96,16 +94,12 @@ func TestGetEntitlementBalanceTotalAvailableGrantAmountAfterSnapshot(t *testing.
 		return result
 	}
 
-	// When there is no snapshot, replay from the beginning of measurement.
-	cold := readBalance()
-	require.Equal(t, 300.0, cold.UsageInPeriod)
-	require.Equal(t, 700.0, cold.Balance)
-	require.Equal(t, map[string]float64{g.ID: 700}, cold.GrantBalances)
-	require.Zero(t, cold.Overage)
-	require.Equal(t, 1000.0, cold.TotalAvailableGrantAmount)
-	require.True(t, cold.StartOfPeriod.Equal(periodStart))
+	// Calculate the same balance before and after saving the snapshot.
+	afterOpening := snapshotAt.Add(time.Minute)
+	cold := readBalance(afterOpening)
+	require.Equal(t, 200.0, cold.UsageInPeriod)
+	require.Equal(t, 800.0, cold.Balance)
 
-	// When an opening is available, resume from its remaining grant and period usage.
 	require.NoError(t, deps.balanceSnapshotService.Save(ctx, owner, []balance.Snapshot{{
 		At:       snapshotAt,
 		Balances: balance.Map{g.ID: 800},
@@ -118,11 +112,20 @@ func TestGetEntitlementBalanceTotalAvailableGrantAmountAfterSnapshot(t *testing.
 			TotalGrantUsage: 200,
 		},
 	}}))
-	queriesBefore := len(deps.streamingConnector.MeterQueries())
-	resumed := readBalance()
+	require.Equal(t, cold, readBalance(afterOpening))
 
-	// Then the same complete public answer is obtained from the shorter usage window.
-	require.Equal(t, cold, resumed)
+	// Usage arriving after the snapshot must reduce its remaining grant balance.
+	deps.streamingConnector.AddSimpleEvent(meterSlug, 100, afterOpening)
+	queriesBefore := len(deps.streamingConnector.MeterQueries())
+	resumed := readBalance(queryAt.Add(-time.Second))
+	require.Equal(t, 300.0, resumed.UsageInPeriod)
+	require.Equal(t, 700.0, resumed.Balance)
+	require.Equal(t, map[string]float64{g.ID: 700}, resumed.GrantBalances)
+	require.Zero(t, resumed.Overage)
+	require.Equal(t, 1000.0, resumed.TotalAvailableGrantAmount)
+	require.True(t, resumed.StartOfPeriod.Equal(periodStart))
+
+	// The resumed read starts at the snapshot and rounds its end up to the minute.
 	queries := deps.streamingConnector.MeterQueries()[queriesBefore:]
 	require.NotEmpty(t, queries)
 	require.True(t, queries[0].From.Equal(snapshotAt))
@@ -152,7 +155,7 @@ func TestGetEntitlementBalanceTotalAvailableGrantAmountAfterSnapshot(t *testing.
 		inFlight, err := connector.GetEntitlementBalance(ctx, owner, queryAt)
 		require.NoError(t, err)
 		require.True(t, resetStarted)
-		require.Equal(t, cold, inFlight)
+		require.Equal(t, resumed, inFlight)
 
 		// Then a subsequent read observes both the committed reset and the new opening.
 		afterReset, err := connector.GetEntitlementBalance(ctx, owner, queryAt)
