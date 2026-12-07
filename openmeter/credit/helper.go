@@ -2,8 +2,10 @@ package credit
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/samber/lo"
@@ -75,11 +77,11 @@ func (m *connector) getLastValidSnapshotAt(ctx context.Context, params snapshotL
 }
 
 func (m *connector) lookupSavedOpening(ctx context.Context, params snapshotLookupParams) (savedOpening, error) {
-	ctx, span := m.Tracer.Start(ctx, "credit.GetLastValidSnapshotAt")
+	ctx, span := m.Tracer.Start(ctx, "credit.GetLastValidSnapshotAt", cTrace.WithOwner(params.ownerID), trace.WithAttributes(attribute.String("at", params.at.String())))
 	defer span.End()
 
 	opening := savedOpening{outcome: creditmetrics.LookupOutcomeError}
-	defer func() { m.SnapshotMetrics.Lookup(ctx, params.purpose, opening.outcome) }()
+	defer func() { m.SnapshotMetrics.Lookup(ctx, params.ownerID, params.purpose, opening.outcome) }()
 
 	saved, err := m.BalanceSnapshotService.GetLatestValidAt(ctx, params.ownerID, params.at)
 	if err != nil {
@@ -151,9 +153,24 @@ func (m *connector) runEngineInSpan(ctx context.Context, eng engine.Engine, runP
 	ctx, span := m.Tracer.Start(ctx, "credit.runEngine", cTrace.WithEngineParams(runParams))
 	defer span.End()
 
+	if span.IsRecording() {
+		resets := lo.Map(runParams.Resets.GetTimes(), func(t time.Time, _ int) string { return t.Format(time.RFC3339) })
+		span.SetAttributes(attribute.String("resets", strings.Join(resets, ", ")))
+	}
+
 	res, err := eng.Run(ctx, runParams)
 
-	span.SetAttributes(attribute.Int("query.segment_count", len(res.History.Segments())))
+	if span.IsRecording() {
+		span.SetAttributes(attribute.Int("query.segment_count", len(res.History.Segments())))
+
+		// Keep the segment boundaries even if the engine only completed part of the run.
+		periods, marshalErr := json.Marshal(res.History.GetPeriods())
+		if marshalErr != nil {
+			m.Logger.WarnContext(ctx, "failed to marshal periods for tracing", "error", marshalErr)
+		} else {
+			span.SetAttributes(attribute.String("periods", string(periods)))
+		}
+	}
 
 	return res, err
 }
@@ -176,7 +193,7 @@ type buildEngineForOwnerParams struct {
 
 // Every phase reads usage with the same attribution, conversion and period boundaries.
 func (m *connector) buildEngineForOwner(ctx context.Context, params buildEngineForOwnerParams) (engine.Engine, error) {
-	ctx, span := m.Tracer.Start(ctx, "credit.buildEngineForOwner", cTrace.WithPeriod(params.queryBounds))
+	ctx, span := m.Tracer.Start(ctx, "credit.buildEngineForOwner", cTrace.WithOwner(params.owner.NamespacedID), cTrace.WithPeriod(params.queryBounds))
 	defer span.End()
 
 	span.SetAttributes(
@@ -231,6 +248,8 @@ func (m *connector) buildEngineForOwner(ctx context.Context, params buildEngineF
 		QueryUsage: func(ctx context.Context, from, to time.Time) (float64, error) {
 			period := timeutil.ClosedPeriod{From: from, To: to}
 			ctx, span := m.Tracer.Start(ctx, "credit.QueryUsageFn", trace.WithAttributes(
+				attribute.String("from", from.String()),
+				attribute.String("to", to.String()),
 				attribute.Float64("query.phase_range_seconds", to.Sub(from).Seconds()),
 			))
 			defer span.End()
@@ -272,7 +291,7 @@ type snapshotParams struct {
 
 // It is assumed that there are no snapshots persisted during the length of the history (as engine.Run starts with a snapshot that should be the last valid snapshot)
 func (m *connector) snapshotEngineResult(ctx context.Context, snapParams snapshotParams, runRes engine.RunResult) (creditmetrics.WriteOutcome, error) {
-	ctx, span := m.Tracer.Start(ctx, "credit.snapshotEngineResult")
+	ctx, span := m.Tracer.Start(ctx, "credit.snapshotEngineResult", cTrace.WithOwner(snapParams.owner))
 	defer span.End()
 
 	segs := runRes.History.Segments()
@@ -320,7 +339,7 @@ func (m *connector) snapshotEngineResult(ctx context.Context, snapParams snapsho
 
 // A caller can still roll back a successful save. The operation span can end
 // before that transaction commits, so it records pending_commit in that case.
-func (m *connector) recordSnapshotWrite(ctx context.Context, trigger creditmetrics.WriteTrigger, outcome creditmetrics.WriteOutcome) {
+func (m *connector) recordSnapshotWrite(ctx context.Context, owner models.NamespacedID, trigger creditmetrics.WriteTrigger, outcome creditmetrics.WriteOutcome) {
 	span := trace.SpanFromContext(ctx)
 	span.SetAttributes(attribute.String("credit.snapshot.write.trigger", string(trigger)))
 
@@ -331,7 +350,7 @@ func (m *connector) recordSnapshotWrite(ctx context.Context, trigger creditmetri
 
 	if callerTx == nil {
 		span.SetAttributes(attribute.String("credit.snapshot.write.outcome", string(outcome)))
-		m.SnapshotMetrics.Write(ctx, trigger, outcome)
+		m.SnapshotMetrics.Write(ctx, owner, trigger, outcome)
 
 		return
 	}
@@ -347,13 +366,13 @@ func (m *connector) recordSnapshotWrite(ctx context.Context, trigger creditmetri
 		return
 	}
 
-	if err := tx.AfterCommit(func() { m.SnapshotMetrics.Write(ctx, trigger, outcome) }); err != nil {
+	if err := tx.AfterCommit(func() { m.SnapshotMetrics.Write(ctx, owner, trigger, outcome) }); err != nil {
 		m.Logger.WarnContext(ctx, "could not register snapshot commit metric", "error", err)
 	}
 }
 
 func (m *connector) saveSnapshot(ctx context.Context, params snapshotParams, snap balance.Snapshot) (balance.Snapshot, error) {
-	ctx, span := m.Tracer.Start(ctx, "credit.saveSnapshot")
+	ctx, span := m.Tracer.Start(ctx, "credit.saveSnapshot", cTrace.WithOwner(params.owner))
 	defer span.End()
 
 	// Let's validate the timestamp

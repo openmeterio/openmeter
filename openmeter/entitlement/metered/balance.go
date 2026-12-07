@@ -58,7 +58,8 @@ type BalanceHistoryParams struct {
 }
 
 func (e *connector) GetEntitlementBalance(ctx context.Context, entitlementID models.NamespacedID, at time.Time) (*EntitlementBalance, error) {
-	ctx, span := e.tracer.Start(ctx, "meteredentitlement.GetEntitlementBalance")
+	ctx, span := e.tracer.Start(ctx, "meteredentitlement.GetEntitlementBalance", mTrace.WithEntitlement(entitlementID),
+		trace.WithAttributes(attribute.String("at", at.Format(time.RFC3339))))
 	defer span.End()
 
 	res, err := e.balanceConnector.GetBalanceAt(ctx, entitlementID, at)
@@ -92,7 +93,7 @@ func (e *connector) GetEntitlementBalance(ctx context.Context, entitlementID mod
 }
 
 func (e *connector) GetEntitlementBalanceHistory(ctx context.Context, entitlementID models.NamespacedID, params BalanceHistoryParams) (_ []EntitlementBalanceHistoryWindow, _ engine.GrantBurnDownHistory, err error) {
-	ctx, span := e.tracer.Start(ctx, "meteredentitlement.GetEntitlementBalanceHistory")
+	ctx, span := e.tracer.Start(ctx, "meteredentitlement.GetEntitlementBalanceHistory", mTrace.WithEntitlement(entitlementID))
 	defer func() {
 		if err != nil {
 			span.SetStatus(codes.Error, "")
@@ -125,6 +126,11 @@ func (e *connector) GetEntitlementBalanceHistory(ctx context.Context, entitlemen
 	if params.To == nil {
 		params.To = convert.ToPointer(clock.Now())
 	}
+
+	span.SetAttributes(
+		attribute.String("period_from", params.From.String()),
+		attribute.String("period_to", params.To.String()),
+	)
 
 	// query period cannot be before start of measuring usage
 	if params.From.Before(ent.MeasureUsageFrom) {

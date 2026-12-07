@@ -2616,7 +2616,7 @@ func TestBalanceSnapshotEligibilitySkipsDatabaseWork(t *testing.T) {
 			require.Equal(t, baseline.Snapshot, result.Snapshot)
 			expectedWrites := map[creditmetrics.WriteOutcome]int64{creditmetrics.WriteOutcomeReadOnly: 1}
 			expectedWrites[tc.writeOutcome]++
-			require.Equal(t, expectedWrites, snapshotWriteCounts(t, reader, creditmetrics.WriteTriggerBalance))
+			require.Equal(t, expectedWrites, snapshotWriteCounts(t, reader, ownerID, creditmetrics.WriteTriggerBalance))
 			require.Zero(t, owners.periodLookups, "checkpoint eligibility uses the already loaded entitlement periods")
 			if tc.extraGrantAfter == nil {
 				require.Len(t, result.History.Segments(), 1)
@@ -2648,7 +2648,7 @@ func TestBalanceSnapshotEligibilitySkipsDatabaseWork(t *testing.T) {
 					// Given a reset nested inside a caller-owned transaction.
 					reset := func(ctx context.Context) error {
 						_, err := credits.ResetUsageForOwner(ctx, ownerID, credit.ResetUsageForOwnerParams{At: at})
-						assert.Empty(t, snapshotWriteCounts(t, reader, creditmetrics.WriteTriggerReset))
+						assert.Empty(t, snapshotWriteCounts(t, reader, ownerID, creditmetrics.WriteTriggerReset))
 
 						return err
 					}
@@ -2664,7 +2664,7 @@ func TestBalanceSnapshotEligibilitySkipsDatabaseWork(t *testing.T) {
 						return rollback
 					})
 					require.ErrorIs(t, err, rollback)
-					require.Empty(t, snapshotWriteCounts(t, reader, creditmetrics.WriteTriggerReset))
+					require.Empty(t, snapshotWriteCounts(t, reader, ownerID, creditmetrics.WriteTriggerReset))
 					afterRollback, err := snapshots.GetLatestValidAt(t.Context(), ownerID, at)
 					require.NoError(t, err)
 					require.True(t, saved.At.Equal(afterRollback.At))
@@ -2672,7 +2672,7 @@ func TestBalanceSnapshotEligibilitySkipsDatabaseWork(t *testing.T) {
 					// Then a committed reset advances the snapshot and the counter together.
 					require.NoError(t, transaction.RunWithNoValue(t.Context(), manager, reset))
 					require.Equal(t, map[creditmetrics.WriteOutcome]int64{creditmetrics.WriteOutcomeSaved: 1},
-						snapshotWriteCounts(t, reader, creditmetrics.WriteTriggerReset))
+						snapshotWriteCounts(t, reader, ownerID, creditmetrics.WriteTriggerReset))
 					afterCommit, err := snapshots.GetLatestValidAt(t.Context(), ownerID, at)
 					require.NoError(t, err)
 					require.True(t, at.Equal(afterCommit.At))
@@ -2682,7 +2682,7 @@ func TestBalanceSnapshotEligibilitySkipsDatabaseWork(t *testing.T) {
 	}
 }
 
-func snapshotWriteCounts(t *testing.T, reader *sdkmetric.ManualReader, trigger creditmetrics.WriteTrigger) map[creditmetrics.WriteOutcome]int64 {
+func snapshotWriteCounts(t *testing.T, reader *sdkmetric.ManualReader, owner models.NamespacedID, trigger creditmetrics.WriteTrigger) map[creditmetrics.WriteOutcome]int64 {
 	t.Helper()
 
 	var collected metricdata.ResourceMetrics
@@ -2697,6 +2697,12 @@ func snapshotWriteCounts(t *testing.T, reader *sdkmetric.ManualReader, trigger c
 			sum, ok := instrument.Data.(metricdata.Sum[int64])
 			require.True(t, ok)
 			for _, point := range sum.DataPoints {
+				id, ok := point.Attributes.Value("entitlement_id")
+				require.True(t, ok)
+				require.Equal(t, owner.ID, id.AsString())
+				ns, ok := point.Attributes.Value("owner_namespace")
+				require.True(t, ok)
+				require.Equal(t, owner.Namespace, ns.AsString())
 				pointTrigger, _ := point.Attributes.Value("trigger")
 				if pointTrigger.AsString() == string(trigger) {
 					outcome, _ := point.Attributes.Value("outcome")

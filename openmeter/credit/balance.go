@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/samber/lo"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/engine"
@@ -56,7 +58,7 @@ func WithoutBalanceSnapshotWrites(ctx context.Context) context.Context {
 }
 
 func (m *connector) GetBalanceAt(ctx context.Context, ownerID models.NamespacedID, at time.Time) (BalanceAtResult, error) {
-	ctx, span := m.Tracer.Start(ctx, "credit.GetBalanceAt")
+	ctx, span := m.Tracer.Start(ctx, "credit.GetBalanceAt", cTrace.WithOwner(ownerID), trace.WithAttributes(attribute.String("at", at.String())))
 	defer span.End()
 
 	read, err := m.prepareBalanceRead(ctx, ownerID, at, creditmetrics.LookupPurposeBalance)
@@ -73,7 +75,7 @@ func (m *connector) GetBalanceAt(ctx context.Context, ownerID models.NamespacedI
 }
 
 func (m *connector) GetBalanceForPeriod(ctx context.Context, ownerID models.NamespacedID, period timeutil.ClosedPeriod) (engine.RunResult, error) {
-	ctx, span := m.Tracer.Start(ctx, "credit.GetBalanceForPeriod", cTrace.WithPeriod(period))
+	ctx, span := m.Tracer.Start(ctx, "credit.GetBalanceForPeriod", cTrace.WithOwner(ownerID), cTrace.WithPeriod(period))
 	defer span.End()
 
 	var def engine.RunResult
@@ -147,7 +149,7 @@ func (m *connector) GetBalanceForPeriod(ctx context.Context, ownerID models.Name
 }
 
 func (m *connector) ResetUsageForOwner(ctx context.Context, ownerID models.NamespacedID, params ResetUsageForOwnerParams) (*balance.Snapshot, error) {
-	ctx, span := m.Tracer.Start(ctx, "credit.ResetUsageForOwner")
+	ctx, span := m.Tracer.Start(ctx, "credit.ResetUsageForOwner", cTrace.WithOwner(ownerID), trace.WithAttributes(attribute.String("at", params.At.String())))
 	defer span.End()
 
 	// Cannot reset for the future
@@ -245,7 +247,7 @@ func (m *connector) ResetUsageForOwner(ctx context.Context, ownerID models.Names
 		return nil, err
 	}
 
-	m.SnapshotMetrics.Replay(ctx, creditmetrics.LookupPurposeReset, lookupOutcome, queriedPeriod.To.Sub(bal.At))
+	m.SnapshotMetrics.Replay(ctx, ownerID, creditmetrics.LookupPurposeReset, lookupOutcome, queriedPeriod.To.Sub(bal.At))
 	res, err := m.runEngineInSpan(ctx, eng, engine.RunParams{
 		Grants:           grants,
 		StartingSnapshot: bal,
@@ -293,11 +295,11 @@ func (m *connector) ResetUsageForOwner(ctx context.Context, ownerID models.Names
 		return nil, nil
 	})
 	if err != nil {
-		m.recordSnapshotWrite(ctx, creditmetrics.WriteTriggerReset, creditmetrics.WriteOutcomeError)
+		m.recordSnapshotWrite(ctx, ownerID, creditmetrics.WriteTriggerReset, creditmetrics.WriteOutcomeError)
 		return nil, err
 	}
 
-	m.recordSnapshotWrite(ctx, creditmetrics.WriteTriggerReset, creditmetrics.WriteOutcomeSaved)
+	m.recordSnapshotWrite(ctx, ownerID, creditmetrics.WriteTriggerReset, creditmetrics.WriteOutcomeSaved)
 
 	return &snap, nil
 }
