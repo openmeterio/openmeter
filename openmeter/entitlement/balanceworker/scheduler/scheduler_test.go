@@ -120,6 +120,56 @@ func TestSchedulerEarlierSeedWakesTimer(t *testing.T) {
 	})
 }
 
+func TestSchedulerWaitingSeedsCoalesceWhileWorkersAreBusy(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given one occupied worker and another due entitlement waiting for capacity.
+		release := make(chan struct{})
+		executed := &executionRecorder{}
+		s := newTestScheduler(t, 1, func(ctx context.Context, event events.ScheduleRecalculationEvent) error {
+			executed.record(event)
+			if event.Entitlement.ID == "busy" {
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+
+			return nil
+		})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		claim := kafka.PartitionClaim{Topic: "balance", ID: 1}
+		s.ClaimStarted(ctx, claim)
+		now := time.Now()
+		require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent("busy", now.Add(-time.Hour))}))
+		done := make(chan error, 1)
+		go func() { done <- s.Run(ctx) }()
+		synctest.Wait()
+		waiting := testEvent("waiting", now)
+		require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: waiting}))
+		synctest.Wait()
+
+		// When repeated seeds arrive before execution can start, keep one pending occurrence.
+		require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent("waiting", now.Add(time.Second))}))
+		require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent("waiting", now.Add(-time.Second))}))
+		require.Equal(t, []PartitionStats{{Topic: "balance", Pending: 1, Executing: 1}}, s.Stats())
+		close(release)
+		synctest.Wait()
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+
+		// Then the waiting entitlement runs once at its earliest seeded due time.
+		require.Equal(t, []events.ScheduleRecalculationEvent{
+			testEvent("busy", now.Add(-time.Hour)),
+			testEvent("waiting", now.Add(-time.Second)),
+		}, executed.snapshot())
+		require.Equal(t, []PartitionStats{{Topic: "balance"}}, s.Stats())
+		cancel()
+		require.NoError(t, <-done)
+	})
+}
+
 func TestSchedulerSeedsDuringExecution(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Given a running occurrence and spare pool capacity.
@@ -327,6 +377,7 @@ func TestSchedulerClaimContextCancellation(t *testing.T) {
 		s.ClaimStarted(claimCtx, claim)
 		require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent("running", time.Now())}))
 		require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent("future", time.Now().Add(time.Second))}))
+		partition := s.partitions[partitionKey{topic: "balance"}]
 		done := make(chan error, 1)
 		go func() { done <- s.Run(ctx) }()
 		synctest.Wait()
@@ -338,6 +389,10 @@ func TestSchedulerClaimContextCancellation(t *testing.T) {
 		time.Sleep(time.Second)
 		synctest.Wait()
 		require.Equal(t, int32(1), calls.Load())
+		// Then queued data is released without waiting for Watermill to return.
+		require.Empty(t, s.partitions)
+		require.Zero(t, partition.queue.Len())
+		require.Empty(t, partition.entries)
 		s.ClaimStopped(claim)
 		cancel()
 		require.NoError(t, <-done)
@@ -590,75 +645,124 @@ func TestSchedulerRecalculationTimeoutReleasesWorker(t *testing.T) {
 }
 
 func TestSchedulerPanicReleasesOccurrenceAndContinues(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		// Given one scheduler worker, a panicking calculation and another due entitlement.
-		reader := sdkmetric.NewManualReader()
-		provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
-		defer func() { require.NoError(t, provider.Shutdown(t.Context())) }()
-		var logs bytes.Buffer
-		s, err := New(Config{
-			MaxQueueSize: 2_000_000,
-			Workers:      1,
-			Timeout:      120 * time.Second,
-			Logger:       slog.New(slog.NewTextHandler(&logs, nil)),
-			MetricMeter:  provider.Meter("test"),
-		})
-		require.NoError(t, err)
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		claim := kafka.PartitionClaim{Topic: "balance", ID: 1}
-		s.ClaimStarted(ctx, claim)
-		require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent("panicking", time.Now().Add(-time.Second))}))
-		require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent("next", time.Now())}))
-		var calls []string
-		var failedContext context.Context
-		done := make(chan error, 1)
+	cases := []struct {
+		name      string
+		interrupt func(context.Context, context.CancelFunc, context.CancelFunc)
+		advance   time.Duration
+		calls     []string
+		outcomes  map[string]int64
+	}{
+		{
+			name:      "panic",
+			interrupt: func(context.Context, context.CancelFunc, context.CancelFunc) {},
+			calls:     []string{"panicking", "next"},
+			outcomes:  map[string]int64{"error": 1, "success": 1},
+		},
+		{
+			name:      "claim canceled before panic",
+			interrupt: func(_ context.Context, cancelClaim, _ context.CancelFunc) { cancelClaim() },
+			calls:     []string{"panicking", "next"},
+			outcomes:  map[string]int64{"error": 1, "success": 1},
+		},
+		{
+			name:      "shutdown before panic",
+			interrupt: func(_ context.Context, _, cancelRun context.CancelFunc) { cancelRun() },
+			calls:     []string{"panicking"},
+			outcomes:  map[string]int64{"error": 1},
+		},
+		{
+			name:      "deadline before panic",
+			interrupt: func(ctx context.Context, _, _ context.CancelFunc) { <-ctx.Done() },
+			advance:   120 * time.Second,
+			calls:     []string{"panicking", "next"},
+			outcomes:  map[string]int64{"error": 1, "success": 1},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given one scheduler worker, a panicking calculation and another due entitlement.
+				reader := sdkmetric.NewManualReader()
+				provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+				defer func() { require.NoError(t, provider.Shutdown(t.Context())) }()
+				var logs bytes.Buffer
+				s, err := New(Config{
+					MaxQueueSize: 2_000_000,
+					Workers:      1,
+					Timeout:      120 * time.Second,
+					Logger:       slog.New(slog.NewTextHandler(&logs, nil)),
+					MetricMeter:  provider.Meter("test"),
+				})
+				require.NoError(t, err)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				claimCtx, cancelClaim := context.WithCancel(ctx)
+				defer cancelClaim()
+				claim := kafka.PartitionClaim{Topic: "balance", ID: 1}
+				s.ClaimStarted(claimCtx, claim)
+				nextClaim := kafka.PartitionClaim{Topic: "balance", Partition: 1, ID: 2}
+				s.ClaimStarted(ctx, nextClaim)
+				require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent("panicking", time.Now().Add(-time.Second))}))
+				require.NoError(t, s.Enqueue(EnqueueInput{Claim: nextClaim, Event: testEvent("next", time.Now())}))
+				var calls []string
+				var failedContext context.Context
+				done := make(chan error, 1)
 
-		// When the first callback panics, recovery must be scoped to that calculation.
-		go func() {
-			done <- s.Run(ctx, func(ctx context.Context, event events.ScheduleRecalculationEvent) error {
-				calls = append(calls, event.Entitlement.ID)
-				if event.Entitlement.ID == "panicking" {
-					failedContext = ctx
-					panic("broken calculation")
+				// When the first callback panics, recovery must be scoped to that calculation.
+				go func() {
+					done <- s.Run(ctx, func(ctx context.Context, event events.ScheduleRecalculationEvent) error {
+						calls = append(calls, event.Entitlement.ID)
+						if event.Entitlement.ID == "panicking" {
+							failedContext = ctx
+							tc.interrupt(ctx, cancelClaim, cancel)
+							panic("broken calculation")
+						}
+
+						return nil
+					})
+				}()
+				synctest.Wait()
+
+				time.Sleep(tc.advance)
+				synctest.Wait()
+
+				// Then panic reporting survives cancellation and other owned work can continue.
+				require.Equal(t, tc.calls, calls)
+				for _, partition := range s.partitions {
+					require.Zero(t, partition.queue.Len())
+					require.Empty(t, partition.entries)
 				}
 
-				return nil
+				require.Error(t, failedContext.Err())
+				require.Contains(t, logs.String(), "panic occurred:")
+				require.Contains(t, logs.String(), "broken calculation")
+				require.Contains(t, logs.String(), "runtime/debug.Stack")
+				var collected metricdata.ResourceMetrics
+				require.NoError(t, reader.Collect(t.Context(), &collected))
+				outcomes := make(map[string]int64)
+				for _, scope := range collected.ScopeMetrics {
+					for _, item := range scope.Metrics {
+						if item.Name != "balance_worker.scheduled.executions" {
+							continue
+						}
+
+						for _, point := range item.Data.(metricdata.Sum[int64]).DataPoints {
+							outcome, ok := point.Attributes.Value("outcome")
+							require.True(t, ok)
+							outcomes[outcome.AsString()] = point.Value
+						}
+					}
+				}
+
+				require.Equal(t, tc.outcomes, outcomes)
+				time.Sleep(time.Hour)
+				synctest.Wait()
+				require.Equal(t, tc.calls, calls, "failed occurrences must not be retried")
+				cancel()
+				require.NoError(t, <-done)
 			})
-		}()
-		synctest.Wait()
-
-		// Then the same worker completes the next job, cleans up and reports the panic.
-		require.Equal(t, []string{"panicking", "next"}, calls)
-		require.Equal(t, []PartitionStats{{Topic: "balance"}}, s.Stats())
-		require.Empty(t, s.partitions[partitionKey{topic: "balance"}].entries)
-		require.ErrorIs(t, failedContext.Err(), context.Canceled)
-		require.Contains(t, logs.String(), "scheduled recalculation panicked: broken calculation")
-		require.Contains(t, logs.String(), "runtime/debug.Stack")
-		var collected metricdata.ResourceMetrics
-		require.NoError(t, reader.Collect(t.Context(), &collected))
-		outcomes := make(map[string]int64)
-		for _, scope := range collected.ScopeMetrics {
-			for _, item := range scope.Metrics {
-				if item.Name != "balance_worker.scheduled.executions" {
-					continue
-				}
-
-				for _, point := range item.Data.(metricdata.Sum[int64]).DataPoints {
-					outcome, ok := point.Attributes.Value("outcome")
-					require.True(t, ok)
-					outcomes[outcome.AsString()] = point.Value
-				}
-			}
-		}
-
-		require.Equal(t, map[string]int64{"error": 1, "success": 1}, outcomes)
-		time.Sleep(time.Hour)
-		synctest.Wait()
-		require.Equal(t, []string{"panicking", "next"}, calls, "failed occurrences must not be retried")
-		cancel()
-		require.NoError(t, <-done)
-	})
+		})
+	}
 }
 
 func TestSchedulerQueueLimitEvictsLatestBeforeInsert(t *testing.T) {

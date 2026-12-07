@@ -44,8 +44,10 @@ due time; identity breaks ties so equal due times never overwrite other entitlem
 ## Execution and ownership
 
 One configurable pool of 1–4 workers serves all partition queues. The dispatcher
-selects the earliest available partition head; concurrent callbacks can finish
-out of order. Enqueue never waits for a due time or an execution slot.
+waits for worker capacity before removing the earliest available partition head.
+Seeds waiting for capacity remain pending and coalescible; dispatched and running
+occurrences together cannot exceed the worker count. Concurrent callbacks can
+finish out of order. Enqueue never waits for a due time or an execution slot.
 
 The execution callback calculates and publishes the balance once. The scheduler
 applies its configured `Timeout` to the full callback, starting when a worker takes
@@ -53,12 +55,15 @@ the job; time waiting in the queue does not consume that budget. Timeout cancell
 is cooperative: the callback must return before the worker can take another job.
 The scheduler records queue, lateness, duration and outcome metrics around the
 callback. Errors and callback panics are logged and counted as failed executions;
-panics include a stack trace. The scheduler removes the occurrence and continues
+panics include a stack trace and remain failures even if cancellation or the
+calculation deadline occurs at the same time. The scheduler removes the occurrence and continues
 with the next job, without retrying. A subsequent seed can try again. Kafka
 acknowledgement, DLQ handling, and coordination with ordinary balance-worker
 calculations belong to the caller.
 
-Claim loss discards pending schedules and cancels in-flight callbacks. Claim IDs
+Claim-context cancellation discards pending schedules and cancels in-flight
+callbacks without waiting for Watermill to finish acknowledging its message and
+report `ClaimStopped`. Claim IDs
 prevent old stop notifications or execution completions from clearing a new
 claim's state. The callback context is canceled by either claim loss or process
 shutdown; callbacks must honor it. Run waits for callbacks on shutdown, while

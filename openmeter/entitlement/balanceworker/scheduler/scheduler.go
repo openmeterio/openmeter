@@ -9,9 +9,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ThreeDotsLabs/watermill/message/router/middleware"
 	"github.com/google/btree"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+	"golang.org/x/sync/semaphore"
 
 	"github.com/openmeterio/openmeter/openmeter/entitlement/balanceworker/events"
 	"github.com/openmeterio/openmeter/openmeter/watermill/driver/kafka"
@@ -138,6 +140,9 @@ func (s *PeriodicRecalculationScheduler) ClaimStarted(ctx context.Context, claim
 	}
 
 	claimCtx, cancel := context.WithCancel(ctx)
+	// Watermill can still be waiting for acknowledgement after session cancellation.
+	// Release pending schedules then, without waiting for ConsumeClaim to return.
+	context.AfterFunc(claimCtx, func() { s.ClaimStopped(claim) })
 	s.partitions[key] = &partitionQueue{
 		claim:   claim,
 		ctx:     claimCtx,
@@ -264,13 +269,14 @@ func (s *PeriodicRecalculationScheduler) Run(ctx context.Context, execute func(c
 	s.mu.Unlock()
 
 	jobs := make(chan scheduledJob)
+	workerSlots := semaphore.NewWeighted(int64(s.config.Workers))
 	var workers sync.WaitGroup
 	for range s.config.Workers {
 		workers.Add(1)
-		go s.work(ctx, jobs, &workers, execute)
+		go s.work(ctx, jobs, workerSlots, &workers, execute)
 	}
 
-	s.dispatch(ctx, jobs)
+	s.dispatch(ctx, jobs, workerSlots)
 	s.mu.Lock()
 	s.stopped = true
 	for _, partition := range s.partitions {
@@ -291,18 +297,38 @@ type scheduledJob struct {
 	event     events.ScheduleRecalculationEvent
 }
 
-func (s *PeriodicRecalculationScheduler) dispatch(ctx context.Context, jobs chan<- scheduledJob) {
+func (s *PeriodicRecalculationScheduler) dispatch(ctx context.Context, jobs chan<- scheduledJob, workerSlots *semaphore.Weighted) {
 	for ctx.Err() == nil {
-		job, delay := s.next(time.Now())
-		if job != nil {
+		// Keep seeds pending and coalescible until a worker slot is available.
+		if err := workerSlots.Acquire(ctx, 1); err != nil {
+			return
+		}
+
+		delay, jobSelected := func() (time.Duration, bool) {
+			handedOff := false
+			defer func() {
+				// After handoff, the worker owns the slot until the calculation finishes.
+				if !handedOff {
+					workerSlots.Release(1)
+				}
+			}()
+
+			job, delay := s.next(time.Now())
+			if job == nil {
+				return delay, false
+			}
+
 			select {
 			case jobs <- *job:
+				handedOff = true
 			case <-job.partition.ctx.Done():
 				s.finish(*job)
 			case <-ctx.Done():
-				return
 			}
 
+			return 0, true
+		}()
+		if jobSelected {
 			continue
 		}
 
@@ -359,7 +385,7 @@ func (s *PeriodicRecalculationScheduler) next(now time.Time) (*scheduledJob, tim
 	return &scheduledJob{partition: earliest, entry: entry, event: entry.event}, 0
 }
 
-func (s *PeriodicRecalculationScheduler) work(ctx context.Context, jobs <-chan scheduledJob, workers *sync.WaitGroup, execute func(context.Context, events.ScheduleRecalculationEvent) error) {
+func (s *PeriodicRecalculationScheduler) work(ctx context.Context, jobs <-chan scheduledJob, workerSlots *semaphore.Weighted, workers *sync.WaitGroup, execute func(context.Context, events.ScheduleRecalculationEvent) error) {
 	defer workers.Done()
 	for job := range jobs {
 		// Give this recalculation its own deadline. Losing the partition or stopping
@@ -373,7 +399,9 @@ func (s *PeriodicRecalculationScheduler) work(ctx context.Context, jobs <-chan s
 			outcome := recalculationOutcomeSuccess
 			if err := executeRecalculation(executionCtx, job.event, execute); err != nil {
 				outcome = recalculationOutcomeError
-				if executionCtx.Err() != nil {
+				// Cancellation must not hide a panic or replace its failure metric.
+				var panicErr middleware.RecoveredPanicError
+				if !errors.As(err, &panicErr) && executionCtx.Err() != nil {
 					outcome = recalculationOutcomeCanceled
 					if ctx.Err() == nil && job.partition.ctx.Err() == nil && errors.Is(executionCtx.Err(), context.DeadlineExceeded) {
 						outcome = recalculationOutcomeTimeout
@@ -394,6 +422,7 @@ func (s *PeriodicRecalculationScheduler) work(ctx context.Context, jobs <-chan s
 		stop()
 		cancel()
 		s.finish(job)
+		workerSlots.Release(1)
 	}
 }
 
@@ -402,7 +431,10 @@ func (s *PeriodicRecalculationScheduler) work(ctx context.Context, jobs <-chan s
 func executeRecalculation(ctx context.Context, event events.ScheduleRecalculationEvent, execute func(context.Context, events.ScheduleRecalculationEvent) error) (err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			err = fmt.Errorf("scheduled recalculation panicked: %v\n%s", recovered, debug.Stack())
+			err = middleware.RecoveredPanicError{
+				V:          recovered,
+				Stacktrace: string(debug.Stack()),
+			}
 		}
 	}()
 
