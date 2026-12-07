@@ -6,40 +6,55 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 
 	"github.com/openmeterio/openmeter/openmeter/entitlement/balanceworker/events"
 	"github.com/openmeterio/openmeter/openmeter/watermill/driver/kafka"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
+const (
+	recalculationOutcomeSuccess  = "success"
+	recalculationOutcomeError    = "error"
+	recalculationOutcomeCanceled = "canceled"
+	recalculationOutcomeTimeout  = "timeout"
+)
+
 var (
 	ErrClaimNotOwned    = errors.New("partition claim is not owned")
 	ErrSchedulerStopped = errors.New("scheduler is stopped")
 
-	_ kafka.PartitionObserver = (*Scheduler)(nil)
+	_ kafka.PartitionObserver = (*PeriodicRecalculationScheduler)(nil)
 	_ models.Validator        = Config{}
 	_ models.Validator        = EnqueueInput{}
 )
 
 type Config struct {
-	// Workers is shared across all partitions owned by this scheduler.
+	// Workers is the total number of recalculations that can run across all partitions.
 	Workers int
-	// Execute owns calculation, publication, timeouts and retries. It must honor
-	// cancellation so partition loss and scheduler shutdown can stop its work.
-	Execute func(context.Context, events.ScheduleRecalculationEvent) error
-	Logger  *slog.Logger
+	// Timeout limits each recalculation, including time spent waiting for a calculation lock.
+	Timeout     time.Duration
+	Logger      *slog.Logger
+	MetricMeter metric.Meter
 }
 
 func (c Config) Validate() error {
 	var errs []error
-	if c.Workers < 1 || c.Workers > 4 {
-		errs = append(errs, errors.New("workers must be between 1 and 4"))
+	if c.Timeout <= 0 {
+		errs = append(errs, errors.New("timeout must be positive"))
 	}
 
-	if c.Execute == nil {
-		errs = append(errs, errors.New("execute is required"))
+	if c.MetricMeter == nil {
+		errs = append(errs, errors.New("metric meter is required"))
+	}
+
+	if c.Workers < 1 || c.Workers > 4 {
+		errs = append(errs, errors.New("workers must be between 1 and 4"))
 	}
 
 	if c.Logger == nil {
@@ -67,10 +82,11 @@ func (i EnqueueInput) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-// Scheduler holds disposable schedules for currently owned Kafka partitions.
-// Construct one per worker process; Run supplies the shared execution pool.
-type Scheduler struct {
-	config Config
+// PeriodicRecalculationScheduler keeps pending recalculations in memory for the
+// Kafka partitions assigned to this worker. Losing a partition drops its pending work.
+type PeriodicRecalculationScheduler struct {
+	config  Config
+	metrics metrics
 
 	mu         sync.Mutex
 	partitions map[partitionKey]*partitionQueue
@@ -79,19 +95,25 @@ type Scheduler struct {
 	stopped    bool
 }
 
-func New(config Config) (*Scheduler, error) {
+func New(config Config) (*PeriodicRecalculationScheduler, error) {
 	if err := config.Validate(); err != nil {
 		return nil, fmt.Errorf("create recalculation scheduler: %w", err)
 	}
 
-	return &Scheduler{
+	metrics, err := newMetrics(config.MetricMeter)
+	if err != nil {
+		return nil, fmt.Errorf("create scheduler metrics: %w", err)
+	}
+
+	return &PeriodicRecalculationScheduler{
 		config:     config,
+		metrics:    metrics,
 		partitions: make(map[partitionKey]*partitionQueue),
 		wake:       make(chan struct{}, 1),
 	}, nil
 }
 
-func (s *Scheduler) ClaimStarted(ctx context.Context, claim kafka.PartitionClaim) {
+func (s *PeriodicRecalculationScheduler) ClaimStarted(ctx context.Context, claim kafka.PartitionClaim) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.stopped || ctx.Err() != nil {
@@ -119,7 +141,7 @@ func (s *Scheduler) ClaimStarted(ctx context.Context, claim kafka.PartitionClaim
 	s.notify()
 }
 
-func (s *Scheduler) ClaimStopped(claim kafka.PartitionClaim) {
+func (s *PeriodicRecalculationScheduler) ClaimStopped(claim kafka.PartitionClaim) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := partitionKey{topic: claim.Topic, partition: claim.Partition}
@@ -130,9 +152,9 @@ func (s *Scheduler) ClaimStopped(claim kafka.PartitionClaim) {
 	}
 }
 
-// Enqueue never waits for a due time or an execution slot. For a queued entitlement,
-// the earliest seed wins so a later seed cannot postpone overdue work.
-func (s *Scheduler) Enqueue(input EnqueueInput) error {
+// Enqueue adds a recalculation without waiting for it to run. If the entitlement
+// is already queued, keep the earlier due time so repeated messages cannot delay it.
+func (s *PeriodicRecalculationScheduler) Enqueue(input EnqueueInput) error {
 	if err := input.Validate(); err != nil {
 		return fmt.Errorf("enqueue recalculation: %w", err)
 	}
@@ -148,10 +170,12 @@ func (s *Scheduler) Enqueue(input EnqueueInput) error {
 		return ErrClaimNotOwned
 	}
 
+	s.metrics.seeds.Add(partition.ctx, 1)
+
 	if entry := partition.entries[input.Event.Entitlement]; entry != nil {
 		if entry.inFlight {
-			// Coalesce repeats of the running occurrence, but retain an earlier
-			// candidate for the next occurrence until the running callback finishes.
+			// Ignore duplicates of the running recalculation. For later schedules,
+			// keep the earliest due time and run it after the current calculation finishes.
 			if input.Event.RecalculateAt.After(entry.event.RecalculateAt) &&
 				(entry.next == nil || input.Event.RecalculateAt.Before(entry.next.RecalculateAt)) {
 				entry.next = &input.Event
@@ -174,8 +198,8 @@ func (s *Scheduler) Enqueue(input EnqueueInput) error {
 	entry := &recalculation{event: input.Event}
 	partition.entries[input.Event.Entitlement] = entry
 	heap.Push(&partition.queue, entry)
-	// Later entries cannot change the dispatcher's next wakeup. Avoid waking it
-	// for every entitlement in a periodic seed batch.
+	// Wake the dispatcher only when the next due time changes. A seed batch can
+	// contain many entitlements that are scheduled for later.
 	if entry.index == 0 {
 		s.notify()
 	}
@@ -183,9 +207,26 @@ func (s *Scheduler) Enqueue(input EnqueueInput) error {
 	return nil
 }
 
-// Run may be called once. Cancellation discards schedules, cancels executions and
-// waits for the execution callbacks to return. It does not drain future work.
-func (s *Scheduler) Run(ctx context.Context) error {
+// Run starts the worker pool and waits for shutdown. Call it once per scheduler.
+// On cancellation it drops pending work and waits for running calculations to stop.
+// The execute callback calculates and publishes the balance once,
+// and must stop when its context is canceled.
+func (s *PeriodicRecalculationScheduler) Run(ctx context.Context, execute func(context.Context, events.ScheduleRecalculationEvent) error) error {
+	if execute == nil {
+		return errors.New("execute is required")
+	}
+
+	registration, err := s.metrics.observe(s.config.MetricMeter, s)
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		if err := registration.Unregister(); err != nil {
+			s.config.Logger.WarnContext(ctx, "unregister scheduled recalculation metrics", "error", err)
+		}
+	}()
+
 	s.mu.Lock()
 	if s.started {
 		s.mu.Unlock()
@@ -199,7 +240,7 @@ func (s *Scheduler) Run(ctx context.Context) error {
 	var workers sync.WaitGroup
 	for range s.config.Workers {
 		workers.Add(1)
-		go s.work(ctx, jobs, &workers)
+		go s.work(ctx, jobs, &workers, execute)
 	}
 
 	s.dispatch(ctx, jobs)
@@ -223,7 +264,7 @@ type scheduledJob struct {
 	event     events.ScheduleRecalculationEvent
 }
 
-func (s *Scheduler) dispatch(ctx context.Context, jobs chan<- scheduledJob) {
+func (s *PeriodicRecalculationScheduler) dispatch(ctx context.Context, jobs chan<- scheduledJob) {
 	for ctx.Err() == nil {
 		job, delay := s.next(time.Now())
 		if job != nil {
@@ -257,9 +298,9 @@ func (s *Scheduler) dispatch(ctx context.Context, jobs chan<- scheduledJob) {
 	}
 }
 
-// next compares only partition heads; the heaps keep the cost independent of the
-// total entitlement count. A negative delay means no partition has queued work.
-func (s *Scheduler) next(now time.Time) (*scheduledJob, time.Duration) {
+// next checks the earliest recalculation in each partition, without scanning all
+// queued entitlements. A negative delay means there is no pending work.
+func (s *PeriodicRecalculationScheduler) next(now time.Time) (*scheduledJob, time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var earliest *partitionQueue
@@ -288,18 +329,36 @@ func (s *Scheduler) next(now time.Time) (*scheduledJob, time.Duration) {
 	return &scheduledJob{partition: earliest, entry: entry, event: entry.event}, 0
 }
 
-func (s *Scheduler) work(ctx context.Context, jobs <-chan scheduledJob, workers *sync.WaitGroup) {
+func (s *PeriodicRecalculationScheduler) work(ctx context.Context, jobs <-chan scheduledJob, workers *sync.WaitGroup, execute func(context.Context, events.ScheduleRecalculationEvent) error) {
 	defer workers.Done()
 	for job := range jobs {
-		// Both process shutdown and claim loss cancel execution. Never retain the
-		// Kafka seed message's context: it ends when that seed is acknowledged.
-		executionCtx, cancel := context.WithCancel(job.partition.ctx)
+		// Give this recalculation its own deadline. Losing the partition or stopping
+		// the worker cancels it sooner. The original Kafka message context cannot be
+		// used here because acknowledging the scheduling message cancels it.
+		executionCtx, cancel := context.WithTimeout(job.partition.ctx, s.config.Timeout)
 		stop := context.AfterFunc(ctx, cancel)
 		if ctx.Err() == nil && executionCtx.Err() == nil {
-			if err := s.config.Execute(executionCtx, job.event); err != nil && executionCtx.Err() == nil {
-				s.config.Logger.WarnContext(executionCtx, "scheduled entitlement recalculation failed",
-					"error", err, "entitlement", job.event.Entitlement, "recalculate_at", job.event.RecalculateAt)
+			started := time.Now()
+			s.metrics.lateness.Record(executionCtx, max(0, started.Sub(job.event.RecalculateAt).Seconds()))
+			outcome := recalculationOutcomeSuccess
+			if err := executeRecalculation(executionCtx, job.event, execute); err != nil {
+				outcome = recalculationOutcomeError
+				if executionCtx.Err() != nil {
+					outcome = recalculationOutcomeCanceled
+					if ctx.Err() == nil && job.partition.ctx.Err() == nil && errors.Is(executionCtx.Err(), context.DeadlineExceeded) {
+						outcome = recalculationOutcomeTimeout
+					}
+				}
+
+				if outcome != recalculationOutcomeCanceled {
+					s.config.Logger.WarnContext(executionCtx, "scheduled entitlement recalculation failed",
+						"error", err, "entitlement", job.event.Entitlement, "recalculate_at", job.event.RecalculateAt)
+				}
 			}
+
+			attributes := metric.WithAttributes(attribute.String("outcome", outcome))
+			s.metrics.executions.Add(executionCtx, 1, attributes)
+			s.metrics.duration.Record(executionCtx, time.Since(started).Seconds(), attributes)
 		}
 
 		stop()
@@ -308,7 +367,19 @@ func (s *Scheduler) work(ctx context.Context, jobs <-chan scheduledJob, workers 
 	}
 }
 
-func (s *Scheduler) finish(job scheduledJob) {
+// Recover per calculation so a panic releases the occurrence and the worker
+// can process the next entitlement. Failed occurrences are not retried.
+func executeRecalculation(ctx context.Context, event events.ScheduleRecalculationEvent, execute func(context.Context, events.ScheduleRecalculationEvent) error) (err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("scheduled recalculation panicked: %v\n%s", recovered, debug.Stack())
+		}
+	}()
+
+	return execute(ctx, event)
+}
+
+func (s *PeriodicRecalculationScheduler) finish(job scheduledJob) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	claim := job.partition.claim
@@ -329,9 +400,56 @@ func (s *Scheduler) finish(job scheduledJob) {
 	s.notify()
 }
 
-func (s *Scheduler) notify() {
+func (s *PeriodicRecalculationScheduler) notify() {
 	select {
 	case s.wake <- struct{}{}:
 	default:
 	}
+}
+
+// GetOwnedPartitionClaim returns the claim this worker holds for the partition.
+// Pass it to Enqueue, which rejects it if ownership changes in the meantime.
+func (s *PeriodicRecalculationScheduler) GetOwnedPartitionClaim(topic string, partition int32) (kafka.PartitionClaim, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	queue := s.partitions[partitionKey{topic: topic, partition: partition}]
+	if s.stopped || queue == nil || queue.ctx.Err() != nil {
+		return kafka.PartitionClaim{}, ErrClaimNotOwned
+	}
+
+	return queue.claim, nil
+}
+
+type PartitionStats struct {
+	Topic     string
+	Partition int32
+	Pending   int
+	Executing int
+}
+
+// Stats reports queue sizes for each owned partition without scanning its entitlements.
+func (s *PeriodicRecalculationScheduler) Stats() []PartitionStats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stats := make([]PartitionStats, 0, len(s.partitions))
+	for key, partition := range s.partitions {
+		if partition.ctx.Err() != nil {
+			continue
+		}
+
+		stats = append(stats, PartitionStats{
+			Topic:     key.topic,
+			Partition: key.partition,
+			Pending:   len(partition.queue),
+			Executing: len(partition.entries) - len(partition.queue),
+		})
+	}
+
+	return stats
+}
+
+// RecordBusySkip counts periodic recalculations skipped because the same
+// entitlement is already being calculated. Other skips use the existing filter metrics.
+func (s *PeriodicRecalculationScheduler) RecordBusySkip(ctx context.Context) {
+	s.metrics.busySkips.Add(ctx, 1)
 }

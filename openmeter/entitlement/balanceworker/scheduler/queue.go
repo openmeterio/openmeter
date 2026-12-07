@@ -23,8 +23,8 @@ type partitionQueue struct {
 
 func (p *partitionQueue) stop() {
 	p.cancel()
-	// An in-flight callback can retain this partition after revocation. Release
-	// its pending schedules immediately rather than waiting for that callback.
+	// A running calculation may still reference this partition after ownership
+	// is lost. Free its pending schedules now, without waiting for it to finish.
 	p.queue = nil
 	p.entries = nil
 }
@@ -32,7 +32,7 @@ func (p *partitionQueue) stop() {
 type recalculation struct {
 	event events.ScheduleRecalculationEvent
 	index int
-	// An entry stays indexed while executing so repeated seeds cannot overlap it.
+	// Keep running calculations in the map so duplicate messages cannot start them again.
 	inFlight bool
 	next     *events.ScheduleRecalculationEvent
 }

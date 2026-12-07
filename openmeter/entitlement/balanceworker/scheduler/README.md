@@ -3,7 +3,9 @@
 The scheduler keeps disposable, in-memory work for owned Kafka partition claims.
 It implements the Kafka adapter's `PartitionObserver`; callers enqueue a
 `ScheduleRecalculationEvent` with the matching claim identity. Construct one
-scheduler per balance-worker process and run it with the process context.
+scheduler per balance-worker process and run it with the process context and
+execution callback. Supplying the callback at Run lets the subscriber observe
+claims without depending on construction of the balance worker.
 
 ## Seeds and due times
 
@@ -30,11 +32,16 @@ One configurable pool of 1–4 workers serves all partition queues. The dispatch
 selects the earliest available partition head; concurrent callbacks can finish
 out of order. Enqueue never waits for a due time or an execution slot.
 
-The execution callback owns balance calculation, publication, timeouts and
-bounded retries. If it returns an error, the scheduler logs the failure and
-removes that occurrence so it cannot block other work or create a retry loop.
-A subsequent seed can try again. Kafka acknowledgement, DLQ handling, and
-coordination with ordinary balance-worker calculations belong to the caller.
+The execution callback calculates and publishes the balance once. The scheduler
+applies its configured `Timeout` to the full callback, starting when a worker takes
+the job; time waiting in the queue does not consume that budget. Timeout cancellation
+is cooperative: the callback must return before the worker can take another job.
+The scheduler records queue, lateness, duration and outcome metrics around the
+callback. Errors and callback panics are logged and counted as failed executions;
+panics include a stack trace. The scheduler removes the occurrence and continues
+with the next job, without retrying. A subsequent seed can try again. Kafka
+acknowledgement, DLQ handling, and coordination with ordinary balance-worker
+calculations belong to the caller.
 
 Claim loss discards pending schedules and cancels in-flight callbacks. Claim IDs
 prevent old stop notifications or execution completions from clearing a new

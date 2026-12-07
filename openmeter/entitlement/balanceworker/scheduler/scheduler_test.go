@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/metric/noop"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/openmeterio/openmeter/openmeter/entitlement/balanceworker/events"
 	"github.com/openmeterio/openmeter/openmeter/watermill/driver/kafka"
@@ -341,7 +345,7 @@ func TestSchedulerClaimContextCancellation(t *testing.T) {
 
 func TestSchedulerExecutionFailureDoesNotBlockOtherWork(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		// Given an executor that has exhausted its retries and returns an error.
+		// Given an executor that returns an error.
 		var calls atomic.Int32
 		s := newTestScheduler(t, 1, func(context.Context, events.ScheduleRecalculationEvent) error {
 			calls.Add(1)
@@ -374,6 +378,11 @@ func TestSchedulerValidation(t *testing.T) {
 	require.Error(t, (Config{Workers: 5}).Validate())
 	require.Error(t, (EnqueueInput{}).Validate())
 	s := newTestScheduler(t, 1, func(context.Context, events.ScheduleRecalculationEvent) error { return nil })
+	invalidTimeout := s.config
+	invalidTimeout.Timeout = 0
+	require.ErrorContains(t, invalidTimeout.Validate(), "timeout must be positive")
+	invalidTimeout.Timeout = -time.Second
+	require.ErrorContains(t, invalidTimeout.Validate(), "timeout must be positive")
 	claim := kafka.PartitionClaim{Topic: "balance", ID: 1}
 	require.ErrorIs(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent("ent", time.Now())}), ErrClaimNotOwned)
 	require.Error(t, s.Enqueue(EnqueueInput{Claim: claim}))
@@ -410,16 +419,17 @@ func TestSchedulerDeduplicationIncludesNamespace(t *testing.T) {
 	})
 }
 
-func newTestScheduler(t *testing.T, workers int, execute func(context.Context, events.ScheduleRecalculationEvent) error) *Scheduler {
+func newTestScheduler(t *testing.T, workers int, execute func(context.Context, events.ScheduleRecalculationEvent) error) *testScheduler {
 	t.Helper()
 	s, err := New(Config{
-		Workers: workers,
-		Execute: execute,
-		Logger:  slog.New(slog.DiscardHandler),
+		Workers:     workers,
+		Timeout:     120 * time.Second,
+		MetricMeter: noop.NewMeterProvider().Meter("test"),
+		Logger:      slog.New(slog.DiscardHandler),
 	})
 	require.NoError(t, err)
 
-	return s
+	return &testScheduler{PeriodicRecalculationScheduler: s, execute: execute}
 }
 
 func testEvent(id string, at time.Time) events.ScheduleRecalculationEvent {
@@ -447,4 +457,193 @@ func (r *executionRecorder) snapshot() []events.ScheduleRecalculationEvent {
 	defer r.mu.Unlock()
 
 	return slices.Clone(r.events)
+}
+
+type testScheduler struct {
+	*PeriodicRecalculationScheduler
+	execute func(context.Context, events.ScheduleRecalculationEvent) error
+}
+
+func (s *testScheduler) Run(ctx context.Context) error {
+	return s.PeriodicRecalculationScheduler.Run(ctx, s.execute)
+}
+
+func TestSchedulerGetOwnedPartitionClaimAndStatsFollowOwnership(t *testing.T) {
+	// Given a queue attached to one live claim.
+	s := newTestScheduler(t, 1, func(context.Context, events.ScheduleRecalculationEvent) error { return nil })
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	claim := kafka.PartitionClaim{Topic: "balance", Partition: 2, ID: 1}
+	s.ClaimStarted(ctx, claim)
+	current, err := s.GetOwnedPartitionClaim(claim.Topic, claim.Partition)
+	require.NoError(t, err)
+	require.Equal(t, claim, current)
+	require.NoError(t, s.Enqueue(EnqueueInput{Claim: current, Event: testEvent("ent", time.Now().Add(time.Hour))}))
+	require.Equal(t, []PartitionStats{{Topic: "balance", Partition: 2, Pending: 1}}, s.Stats())
+
+	// When the session is canceled before its stop notification, neither lookup nor gauges report ownership.
+	cancel()
+	_, err = s.GetOwnedPartitionClaim(claim.Topic, claim.Partition)
+	require.ErrorIs(t, err, ErrClaimNotOwned)
+	require.Empty(t, s.Stats())
+
+	// Then a replacement claim rejects a seed bound to the old identity.
+	replacement := claim
+	replacement.ID++
+	s.ClaimStarted(t.Context(), replacement)
+	require.ErrorIs(t, s.Enqueue(EnqueueInput{Claim: current, Event: testEvent("old", time.Now())}), ErrClaimNotOwned)
+	current, err = s.GetOwnedPartitionClaim(claim.Topic, claim.Partition)
+	require.NoError(t, err)
+	require.Equal(t, replacement, current)
+	require.Equal(t, []PartitionStats{{Topic: "balance", Partition: 2}}, s.Stats())
+	s.ClaimStopped(replacement)
+}
+
+func TestSchedulerRecalculationTimeoutReleasesWorker(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given one worker and two due jobs, the first waits for its execution deadline.
+		reader := sdkmetric.NewManualReader()
+		provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+		defer func() { require.NoError(t, provider.Shutdown(t.Context())) }()
+		s, err := New(Config{
+			Workers:     1,
+			Timeout:     2 * time.Second,
+			Logger:      slog.New(slog.DiscardHandler),
+			MetricMeter: provider.Meter("test"),
+		})
+		require.NoError(t, err)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		claim := kafka.PartitionClaim{Topic: "balance", ID: 1}
+		s.ClaimStarted(ctx, claim)
+		started := time.Now()
+		require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent("slow", started.Add(-time.Second))}))
+		require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent("next", started)}))
+		expired := make(chan error, 1)
+		nextDeadline := make(chan time.Time, 1)
+		done := make(chan error, 1)
+		go func() {
+			done <- s.Run(ctx, func(ctx context.Context, event events.ScheduleRecalculationEvent) error {
+				if event.Entitlement.ID == "slow" {
+					<-ctx.Done()
+					expired <- ctx.Err()
+
+					return ctx.Err()
+				}
+
+				deadline, _ := ctx.Deadline()
+				nextDeadline <- deadline
+
+				return nil
+			})
+		}()
+		synctest.Wait()
+		time.Sleep(2*time.Second - time.Nanosecond)
+		synctest.Wait()
+		select {
+		case err := <-expired:
+			t.Fatalf("execution expired before the configured timeout: %v", err)
+		default:
+		}
+
+		// When the deadline expires, the worker can take the next queued occurrence.
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		require.ErrorIs(t, <-expired, context.DeadlineExceeded)
+		require.Equal(t, started.Add(4*time.Second), <-nextDeadline, "queue waiting must not consume the next execution's budget")
+		require.Equal(t, []PartitionStats{{Topic: "balance"}}, s.Stats())
+
+		// Then timeouts are observable separately from claim loss and shutdown cancellation.
+		var collected metricdata.ResourceMetrics
+		require.NoError(t, reader.Collect(t.Context(), &collected))
+		outcomes := make(map[string]int64)
+		for _, scope := range collected.ScopeMetrics {
+			for _, item := range scope.Metrics {
+				if item.Name != "balance_worker.scheduled.executions" {
+					continue
+				}
+
+				for _, point := range item.Data.(metricdata.Sum[int64]).DataPoints {
+					outcome, ok := point.Attributes.Value("outcome")
+					require.True(t, ok)
+					outcomes[outcome.AsString()] = point.Value
+				}
+			}
+		}
+
+		require.Equal(t, map[string]int64{"timeout": 1, "success": 1}, outcomes)
+		cancel()
+		require.NoError(t, <-done)
+	})
+}
+
+func TestSchedulerPanicReleasesOccurrenceAndContinues(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given one scheduler worker, a panicking calculation and another due entitlement.
+		reader := sdkmetric.NewManualReader()
+		provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+		defer func() { require.NoError(t, provider.Shutdown(t.Context())) }()
+		var logs bytes.Buffer
+		s, err := New(Config{
+			Workers:     1,
+			Timeout:     120 * time.Second,
+			Logger:      slog.New(slog.NewTextHandler(&logs, nil)),
+			MetricMeter: provider.Meter("test"),
+		})
+		require.NoError(t, err)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		claim := kafka.PartitionClaim{Topic: "balance", ID: 1}
+		s.ClaimStarted(ctx, claim)
+		require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent("panicking", time.Now().Add(-time.Second))}))
+		require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent("next", time.Now())}))
+		var calls []string
+		var failedContext context.Context
+		done := make(chan error, 1)
+
+		// When the first callback panics, recovery must be scoped to that calculation.
+		go func() {
+			done <- s.Run(ctx, func(ctx context.Context, event events.ScheduleRecalculationEvent) error {
+				calls = append(calls, event.Entitlement.ID)
+				if event.Entitlement.ID == "panicking" {
+					failedContext = ctx
+					panic("broken calculation")
+				}
+
+				return nil
+			})
+		}()
+		synctest.Wait()
+
+		// Then the same worker completes the next job, cleans up and reports the panic.
+		require.Equal(t, []string{"panicking", "next"}, calls)
+		require.Equal(t, []PartitionStats{{Topic: "balance"}}, s.Stats())
+		require.Empty(t, s.partitions[partitionKey{topic: "balance"}].entries)
+		require.ErrorIs(t, failedContext.Err(), context.Canceled)
+		require.Contains(t, logs.String(), "scheduled recalculation panicked: broken calculation")
+		require.Contains(t, logs.String(), "runtime/debug.Stack")
+		var collected metricdata.ResourceMetrics
+		require.NoError(t, reader.Collect(t.Context(), &collected))
+		outcomes := make(map[string]int64)
+		for _, scope := range collected.ScopeMetrics {
+			for _, item := range scope.Metrics {
+				if item.Name != "balance_worker.scheduled.executions" {
+					continue
+				}
+
+				for _, point := range item.Data.(metricdata.Sum[int64]).DataPoints {
+					outcome, ok := point.Attributes.Value("outcome")
+					require.True(t, ok)
+					outcomes[outcome.AsString()] = point.Value
+				}
+			}
+		}
+
+		require.Equal(t, map[string]int64{"error": 1, "success": 1}, outcomes)
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		require.Equal(t, []string{"panicking", "next"}, calls, "failed occurrences must not be retried")
+		cancel()
+		require.NoError(t, <-done)
+	})
 }
