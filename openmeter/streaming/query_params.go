@@ -25,7 +25,8 @@ type QueryParams struct {
 	WindowSize     *meter.WindowSize
 	WindowTimeZone *time.Location
 
-	// UniqueCountAt returns one distinct count for each [From, boundary) prefix.
+	// UniqueCountAt makes a UNIQUE_COUNT query return one row per boundary, in
+	// order: the distinct count of [From, boundary) with the boundary as WindowEnd.
 	UniqueCountAt []time.Time
 }
 

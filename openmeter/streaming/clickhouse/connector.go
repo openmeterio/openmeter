@@ -190,6 +190,7 @@ func (c *Connector) QueryMeter(ctx context.Context, namespace string, meter mete
 				values[i].WindowStart = *params.From
 			}
 
+			// Distinct count rows keep their own boundary as the window end.
 			if params.To != nil && len(params.UniqueCountAt) == 0 {
 				values[i].WindowEnd = *params.To
 			}

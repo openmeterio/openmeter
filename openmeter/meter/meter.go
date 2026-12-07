@@ -119,21 +119,27 @@ func (w WindowSize) AddTo(t time.Time) (time.Time, error) {
 	}
 }
 
-// NextBoundary advances an aligned window start. After a fractional DST change,
-// ClickHouse realigns hourly buckets at the next local midnight.
+// NextBoundary advances an aligned window start to where ClickHouse starts the
+// next bucket.
 func (w WindowSize) NextBoundary(start time.Time) (time.Time, error) {
-	if w == WindowSizeDay {
+	switch w {
+	case WindowSizeHour:
+		next := start.Add(time.Hour)
+		// Hourly buckets count from local midnight, so after a fractional DST
+		// change the last one of the day is cut short there.
+		if next.Day() != start.Day() {
+			return startOfMeterDay(next), nil
+		}
+
+		return next, nil
+	case WindowSizeDay:
 		// Noon on the following local date is unambiguous when midnight is skipped.
 		noon := time.Date(start.Year(), start.Month(), start.Day()+1, 12, 0, 0, 0, start.Location())
+
 		return startOfMeterDay(noon), nil
+	default:
+		return w.AddTo(start)
 	}
-
-	next, err := w.AddTo(start)
-	if err == nil && w == WindowSizeHour && start.Day() != next.Day() {
-		return w.Truncate(next)
-	}
-
-	return next, err
 }
 
 func (w WindowSize) Truncate(t time.Time) (time.Time, error) {
@@ -158,22 +164,29 @@ func (w WindowSize) Truncate(t time.Time) (time.Time, error) {
 // A meter day starts at the first instant of the local date. time.Date can
 // choose either side of a clock change when midnight is skipped or repeated.
 func startOfMeterDay(t time.Time) time.Time {
+	isMidnight := func(at time.Time) bool {
+		return at.Day() == t.Day() && at.Hour() == 0 && at.Minute() == 0 && at.Second() == 0
+	}
+
 	midnight := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
-	if midnight.Day() != t.Day() {
-		_, transition := midnight.ZoneBounds()
-		return transition
+	if !isMidnight(midnight) {
+		// Midnight is skipped, so the day starts when the clock jumps. That is
+		// where the zone time.Date picked either ends or begins.
+		zoneStart, zoneEnd := midnight.ZoneBounds()
+		if midnight.Day() != t.Day() {
+			return zoneEnd
+		}
+
+		return zoneStart
 	}
 
-	if midnight.Hour() != 0 || midnight.Minute() != 0 || midnight.Second() != 0 {
-		transition, _ := midnight.ZoneBounds()
-		return transition
-	}
-
+	// When the clock was set back in the last day, midnight may have happened
+	// twice and time.Date picked the second one.
 	_, offset := midnight.Zone()
 	_, previousOffset := midnight.Add(-24 * time.Hour).Zone()
 	if previousOffset > offset {
 		earlier := midnight.Add(time.Duration(offset-previousOffset) * time.Second)
-		if earlier.Day() == t.Day() && earlier.Hour() == 0 && earlier.Minute() == 0 && earlier.Second() == 0 {
+		if isMidnight(earlier) {
 			return earlier
 		}
 	}
