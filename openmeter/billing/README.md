@@ -123,8 +123,12 @@ default. Gathering rows never get the stamp and keep the column `NULL`.
 The old `tax_config` JSON columns no longer exist; the tax identity of a line
 lives only in `tax_code_id` and `tax_behavior`.
 
-Events rebuild the legacy `taxOverrides` from the referenced Tax Codes at publish
-time.
+The legacy tax config shape (v1 responses and the event `taxOverrides`) is
+rendered in one place: `productcatalog.TaxCodeConfig.ToLegacyTaxConfig` reads the
+Tax Code's live Stripe mapping and fails on a Tax Code missing from the resolved
+set. `StandardLine.LegacyTaxConfig` builds on it and, on Stripe invoices, shows
+the stamp instead of the live mapping. Events rebuild `taxOverrides` from these
+at publish time.
 
 ## Time has distinct meanings
 

@@ -11,6 +11,7 @@ import (
 	"github.com/alpacahq/alpacadecimal"
 	"github.com/samber/lo"
 
+	"github.com/openmeterio/openmeter/openmeter/app"
 	billingfeaturemeter "github.com/openmeterio/openmeter/openmeter/billing/featuremeter"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/externalid"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
@@ -201,6 +202,32 @@ func (i StandardLineBase) Clone() StandardLineBase {
 // look at the live Tax Code.
 func (i StandardLineBase) BilledTaxCode() string {
 	return lo.FromPtr(i.InvoicingAppTaxCode)
+}
+
+// LegacyTaxConfig renders the line's Tax Code Config in the legacy tax config shape. On Stripe
+// invoices stripe.code is the Tax Code Snapshot (BilledTaxCode), i.e. what Stripe received, and
+// there is no stripe object when the line was billed without a code. On any other invoice it is
+// the Tax Code's live mapping. Callers pass an empty app type for previews of gathering
+// invoices, whose lines were never stamped. A nil config renders nil.
+func (i StandardLine) LegacyTaxConfig(taxCodes productcatalog.TaxCodesByID, invoicingAppType app.AppType) (*productcatalog.TaxConfig, error) {
+	if i.TaxConfig == nil {
+		return nil, nil
+	}
+
+	out, err := i.TaxConfig.ToLegacyTaxConfig(taxCodes)
+	if err != nil {
+		return nil, err
+	}
+
+	if invoicingAppType == app.AppTypeStripe {
+		out.Stripe = nil
+
+		if code := i.BilledTaxCode(); code != "" {
+			out.Stripe = &productcatalog.StripeTaxConfig{Code: code}
+		}
+	}
+
+	return &out, nil
 }
 
 func (i StandardLineBase) GetCurrency() currencyx.FiatCode {

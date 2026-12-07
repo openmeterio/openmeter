@@ -13,7 +13,6 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/models/externalid"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	catalogconvert "github.com/openmeterio/openmeter/openmeter/productcatalog/apiconvert"
-	productcataloghttp "github.com/openmeterio/openmeter/openmeter/productcatalog/http"
 	"github.com/openmeterio/openmeter/pkg/convert"
 	"github.com/openmeterio/openmeter/pkg/currencyx"
 	"github.com/openmeterio/openmeter/pkg/slicesx"
@@ -118,9 +117,14 @@ func mapInvoiceLineToAPI(line *billing.StandardLine, taxCodes productcatalog.Tax
 		return apiv1models.InvoiceLine{}, fmt.Errorf("failed to map price: %w", err)
 	}
 
-	lineTaxConfig, err := toAPIStandardLineTaxConfig(line, taxCodes, invoicingAppType)
+	legacyTaxConfig, err := line.LegacyTaxConfig(taxCodes, invoicingAppType)
 	if err != nil {
 		return apiv1models.InvoiceLine{}, fmt.Errorf("failed to map tax config: %w", err)
+	}
+
+	var lineTaxConfig *apiv1models.TaxConfig
+	if legacyTaxConfig != nil {
+		lineTaxConfig = lo.ToPtr(catalogconvert.ToAPITaxConfig(*legacyTaxConfig))
 	}
 
 	children, err := mapDetailedLinesToAPI(line.DetailedLines, line.Currency, line.InvoiceAt, lineTaxConfig)
@@ -380,41 +384,4 @@ func decimalPtrToStringPtrIfNotEqual(value *alpacadecimal.Decimal, other *alpaca
 	}
 
 	return lo.ToPtr(value.String())
-}
-
-// ToAPITaxConfig renders a line's tax config in the v1 shape. stripe.code comes from the
-// referenced Tax Code's current Stripe mapping, not the code the line was created with, so a
-// line renders what the Tax Code maps to today. taxCodes must hold the config's referenced
-// Tax Code. A nil config renders no tax config.
-func ToAPITaxConfig(taxCodes productcatalog.TaxCodesByID, cfg *productcatalog.TaxCodeConfig) (*apiv1models.TaxConfig, error) {
-	if cfg == nil {
-		return nil, nil
-	}
-
-	out, err := productcataloghttp.ToAPITaxConfig(*cfg, taxCodes)
-	if err != nil {
-		return nil, err
-	}
-
-	return &out, nil
-}
-
-// toAPIStandardLineTaxConfig renders the tax config of a standard line and, through it, of its
-// rate card and detailed lines. On Stripe invoices stripe.code is the code the line was billed
-// with (BilledTaxCode), so an issued invoice keeps showing what Stripe received even if the Tax
-// Code's mapping changes later. A line billed without a code shows no stripe object. On other
-// invoices it stays the live mapping.
-func toAPIStandardLineTaxConfig(line *billing.StandardLine, taxCodes productcatalog.TaxCodesByID, invoicingAppType app.AppType) (*apiv1models.TaxConfig, error) {
-	out, err := ToAPITaxConfig(taxCodes, line.TaxConfig)
-	if err != nil || out == nil || invoicingAppType != app.AppTypeStripe {
-		return out, err
-	}
-
-	out.Stripe = nil
-
-	if code := line.BilledTaxCode(); code != "" {
-		out.Stripe = &apiv1models.StripeTaxConfig{Code: code}
-	}
-
-	return out, nil
 }

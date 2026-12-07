@@ -203,19 +203,28 @@ func (c TaxCodeConfig) ToTaxConfig() TaxConfig {
 	return out
 }
 
-// ToLegacyTaxConfig renders the reference in the legacy v1 shape, taking stripe.code from the
-// referenced Tax Code's current Stripe mapping. stripe.code is left out when the Tax Code isn't in
-// taxCodes or has no Stripe mapping. Only for code that still has to speak the legacy shape.
-func (c TaxCodeConfig) ToLegacyTaxConfig(taxCodes TaxCodesByID) TaxConfig {
+// ToLegacyTaxConfig renders the reference in the legacy v1 shape. It is the only place that reads
+// the Tax Code's Stripe App Mapping to fill stripe.code, so the result is the live mapping, not
+// what an issued invoice was billed with. stripe.code is left out when the Tax Code has no Stripe
+// mapping. A Tax Code ID missing from taxCodes is an error: callers must resolve every ID they
+// render. Only for code that still has to speak the legacy shape.
+func (c TaxCodeConfig) ToLegacyTaxConfig(taxCodes TaxCodesByID) (TaxConfig, error) {
 	out := c.ToTaxConfig()
 
-	if tc := taxCodes[c.TaxCodeID]; tc != nil && c.TaxCodeID != "" {
-		if m, ok := tc.GetAppMapping(app.AppTypeStripe); ok {
-			out.Stripe = &StripeTaxConfig{Code: m.TaxCode}
-		}
+	if c.TaxCodeID == "" {
+		return out, nil
 	}
 
-	return out
+	tc, ok := taxCodes.Get(c.TaxCodeID)
+	if !ok {
+		return TaxConfig{}, fmt.Errorf("tax code %s not found in taxCodes", c.TaxCodeID)
+	}
+
+	if m, ok := tc.GetAppMapping(app.AppTypeStripe); ok {
+		out.Stripe = &StripeTaxConfig{Code: m.TaxCode}
+	}
+
+	return out, nil
 }
 
 // TaxCodeConfigFrom extracts the lean reference fields from a full TaxConfig.
