@@ -13,6 +13,8 @@ import (
 
 const ScheduleRecalculationEventName metadata.EventName = "scheduleEntitlementRecalculation"
 
+const secondsPerDay = 24 * 60 * 60
+
 var (
 	_ marshaler.Event  = ScheduleRecalculationEvent{}
 	_ models.Validator = ScheduleRecalculationInput{}
@@ -59,7 +61,7 @@ func NewScheduleRecalculationEvent(input ScheduleRecalculationInput) (ScheduleRe
 
 	now := input.Now.UTC()
 	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	offset := time.Duration(crc32.ChecksumIEEE([]byte(input.Entitlement.ID))%86400) * time.Second
+	offset := time.Duration(crc32.ChecksumIEEE([]byte(input.Entitlement.ID))%secondsPerDay) * time.Second
 	recalculateAt := day.Add(offset)
 	if recalculateAt.Before(now) {
 		recalculateAt = recalculateAt.AddDate(0, 0, 1)

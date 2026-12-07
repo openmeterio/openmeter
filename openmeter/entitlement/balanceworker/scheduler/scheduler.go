@@ -126,7 +126,14 @@ func New(config Config) (*PeriodicRecalculationScheduler, error) {
 func (s *PeriodicRecalculationScheduler) ClaimStarted(ctx context.Context, claim kafka.PartitionClaim) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stopped || ctx.Err() != nil {
+	if s.stopped {
+		return
+	}
+
+	if err := ctx.Err(); err != nil {
+		s.config.Logger.WarnContext(ctx, "ignoring scheduled recalculation claim with canceled context",
+			"error", err, "topic", claim.Topic, "partition", claim.Partition, "claim_id", claim.ID)
+
 		return
 	}
 
