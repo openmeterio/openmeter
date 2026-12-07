@@ -1080,8 +1080,12 @@ func TestEntitlementUsageCacheSupportsCheckpointsAndBypassesResets(t *testing.T)
 		require.Equal(t, entry.StoredAtCutoff, unchangedEntry.StoredAtCutoff)
 	}
 
-	// The grant boundary is now old enough to save a snapshot; neither cache entry
-	// needs refreshing. The snapshot must include the earlier phase and its late event.
+	// The grant boundary is now old enough to save a snapshot. The earlier phase feeds
+	// that snapshot, so it must read source usage, including the late event, even when
+	// its cached total is incorrect.
+	_, err = deps.dbClient.StreamingCache.UpdateOneID(entries[0].ID).
+		SetValue(alpacadecimal.NewFromInt(999)).Save(t.Context())
+	require.NoError(t, err)
 	checkpointAt := now.Add(45 * time.Minute)
 	clock.FreezeTime(checkpointAt)
 	defer clock.UnFreeze()
@@ -1093,9 +1097,7 @@ func TestEntitlementUsageCacheSupportsCheckpointsAndBypassesResets(t *testing.T)
 	require.Len(t, checkpointQueries, 3)
 	require.Equal(t, start, checkpointQueries[0].From.UTC())
 	require.Equal(t, boundary, checkpointQueries[0].To.UTC())
-	require.NotNil(t, checkpointQueries[0].FilterStoredAt)
-	require.NotNil(t, checkpointQueries[0].FilterStoredAt.Gte)
-	require.Nil(t, checkpointQueries[0].FilterStoredAt.Lt)
+	require.Nil(t, checkpointQueries[0].FilterStoredAt)
 
 	snapshot, err := credits.GetLastValidSnapshotAt(t.Context(), ownerID, checkpointAt)
 	require.NoError(t, err)

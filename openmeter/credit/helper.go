@@ -130,11 +130,10 @@ func (m *connector) runEngineInSpan(ctx context.Context, eng engine.Engine, runP
 type buildEngineForOwnerParams struct {
 	// Resets leave caching disabled so their transaction never reads or writes cache entries.
 	usageCachePolicy cache.CachePolicy
-	// snapshotNotAfter resolves the latest time this run may save a balance snapshot at.
-	// Phases that end at or before it, and before the end of the query bounds, can
-	// feed that snapshot, so they query source usage instead of the usage cache.
-	// Nil means the run saves no snapshot.
-	snapshotNotAfter func() (time.Time, error)
+	// sourceUsageOnly reports whether the phase ending at the given time can feed a
+	// balance snapshot saved by this run. Such phases query source usage instead of
+	// the usage cache. Nil means the run saves no snapshot.
+	sourceUsageOnly func(ctx context.Context, phaseEnd time.Time) (bool, error)
 	// The owner that will be queried
 	owner grant.Owner
 	// A limit to that period that can be queried
@@ -221,16 +220,14 @@ func (m *connector) buildEngineForOwner(ctx context.Context, params buildEngineF
 				return 0.0, fmt.Errorf("query bounds between %s and %s do not contain query from %s to %s: %t %t", params.queryBounds.From, params.queryBounds.To, from, to, params.queryBounds.ContainsInclusive(from), params.queryBounds.ContainsInclusive(to))
 			}
 
-			// A snapshot is saved at the start of a segment, so it depends only on
-			// phases that end at or before the cutoff and are followed by another phase.
-			// Without the cache both queriers are the same, so skip resolving the cutoff.
-			if usageConfig.UsageCache != nil && params.snapshotNotAfter != nil && to.Before(params.queryBounds.To) {
-				notAfter, err := params.snapshotNotAfter()
+			// Without the cache both queriers are the same, so skip the decision.
+			if usageConfig.UsageCache != nil && params.sourceUsageOnly != nil {
+				sourceOnly, err := params.sourceUsageOnly(ctx, to)
 				if err != nil {
 					return 0.0, err
 				}
 
-				if !to.After(notAfter) {
+				if sourceOnly {
 					return sourceUsageQuerier.QueryUsage(ctx, params.owner.NamespacedID, timeutil.ClosedPeriod{From: from, To: to})
 				}
 			}

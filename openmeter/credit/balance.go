@@ -3,7 +3,7 @@ package credit
 import (
 	"context"
 	"fmt"
-	"sync"
+	"slices"
 	"time"
 
 	"github.com/samber/lo"
@@ -18,6 +18,7 @@ import (
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/framework/transaction"
 	"github.com/openmeterio/openmeter/pkg/models"
+	"github.com/openmeterio/openmeter/pkg/syncx"
 	"github.com/openmeterio/openmeter/pkg/timeutil"
 )
 
@@ -82,24 +83,54 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, owner grant.Own
 	// This is only possible in case the grant becomes active exactly at the start of the current period
 	m.populateBalanceSnapshotWithMissingGrantsActiveAt(&snap, grants, period.From)
 
-	// Phases that can feed a saved snapshot query source usage instead of the usage
-	// cache, so the engine needs the snapshot cutoff while it runs. The cutoff costs
-	// a period lookup: resolve it at most once, and only when it is needed.
-	var snapshotNotAfter func() (time.Time, error)
+	// A saved snapshot must be computed from source usage, so phases ending at or
+	// before the snapshot cutoff bypass the usage cache. The cutoff costs a period
+	// lookup: resolve it at most once, and only when a phase cannot be decided without it.
+	var (
+		snapshotNotAfter func(context.Context) (time.Time, error)
+		sourceUsageOnly  func(context.Context, time.Time) (bool, error)
+	)
+
 	if ctx.Value(skipBalanceSnapshotWrite{}) != true && owner.Meter.Aggregation != meter.MeterAggregationLatest {
-		snapshotNotAfter = sync.OnceValues(func() (time.Time, error) {
+		now := clock.Now()
+		snapshotNotAfter = syncx.OnceValues(func(ctx context.Context) (time.Time, error) {
 			periodStart, err := m.OwnerConnector.GetUsagePeriodStartAt(ctx, ownerID, at)
 			if err != nil {
 				return time.Time{}, fmt.Errorf("failed to get usage period start at %s for owner %s: %w", at, ownerID.ID, err)
 			}
 
-			return m.getSnapshotNotAfter(periodStart, clock.Now()), nil
+			return m.getSnapshotNotAfter(periodStart, now), nil
 		})
+
+		// The cutoff is the later of the grace cutoff and the usage period start.
+		graceCutoff := m.getSnapshotNotAfter(time.Time{}, now)
+		resetAtQueryEnd := slices.ContainsFunc(resetTimesInclusive.GetTimes(), func(reset time.Time) bool {
+			return reset.Equal(at)
+		})
+
+		sourceUsageOnly = func(ctx context.Context, phaseEnd time.Time) (bool, error) {
+			if !phaseEnd.After(graceCutoff) {
+				return true, nil
+			}
+
+			// The phase ending at the query time can only reach the cutoff when the
+			// usage period starts there, which requires a reset at the query time.
+			if phaseEnd.Equal(at) && !resetAtQueryEnd {
+				return false, nil
+			}
+
+			notAfter, err := snapshotNotAfter(ctx)
+			if err != nil {
+				return false, err
+			}
+
+			return !phaseEnd.After(notAfter), nil
+		}
 	}
 
 	eng, err := m.buildEngineForOwner(ctx, buildEngineForOwnerParams{
 		usageCachePolicy:      cache.CachePolicyEnabled,
-		snapshotNotAfter:      snapshotNotAfter,
+		sourceUsageOnly:       sourceUsageOnly,
 		owner:                 owner,
 		queryBounds:           period,
 		inbetweenPeriodStarts: resetTimesInclusive,
@@ -142,7 +173,7 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, owner grant.Own
 		return result, nil
 	}
 
-	notAfter, err := snapshotNotAfter()
+	notAfter, err := snapshotNotAfter(ctx)
 	if err != nil {
 		return def, err
 	}
