@@ -252,6 +252,7 @@ func assertInvoiceLineTaxConfigBackup(t *testing.T, db *sql.DB, want []invoiceLi
 		row.taxConfig, row.taxCodeID, row.taxBehavior = taxConfig.String, taxCodeID.String, taxBehavior.String
 		got[row.lineID] = row
 	}
+
 	require.NoError(t, dbRows.Err())
 	require.Len(t, got, len(want))
 
