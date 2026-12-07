@@ -60,7 +60,7 @@ func (s *Service) CreateChannel(ctx context.Context, input v4.CreateChannelInput
 			if err := s.invokeLifecycleHooks(ctx, v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindChannel,
 				Channel: &v4.ChannelLifecycleEvent{
-					Operation: v4.LifecycleOperationCreate,
+					Operation: v4.ChannelLifecycleOperationCreate,
 					Before:    nil,
 					After:     channel,
 				},
@@ -147,7 +147,7 @@ func (s *Service) UpdateChannel(ctx context.Context, input v4.UpdateChannelInput
 			if err := s.invokeLifecycleHooks(ctx, v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindChannel,
 				Channel: &v4.ChannelLifecycleEvent{
-					Operation: v4.LifecycleOperationUpdate,
+					Operation: v4.ChannelLifecycleOperationUpdate,
 					Before:    current,
 					After:     updated,
 				},
@@ -211,7 +211,7 @@ func (s *Service) DeleteChannel(ctx context.Context, input v4.DeleteChannelInput
 			if err := s.invokeLifecycleHooks(ctx, v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindChannel,
 				Channel: &v4.ChannelLifecycleEvent{
-					Operation: v4.LifecycleOperationDelete,
+					Operation: v4.ChannelLifecycleOperationDelete,
 					Before:    current,
 					After:     deleted,
 				},

@@ -81,7 +81,7 @@ func TestLifecycleEventValidation(t *testing.T) {
 			event: v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindChannel,
 				Channel: &v4.ChannelLifecycleEvent{
-					Operation: v4.LifecycleOperationCreate,
+					Operation: v4.ChannelLifecycleOperationCreate,
 					After:     channel,
 				},
 			},
@@ -91,7 +91,7 @@ func TestLifecycleEventValidation(t *testing.T) {
 			event: v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindChannel,
 				Channel: &v4.ChannelLifecycleEvent{
-					Operation: v4.LifecycleOperationUpdate,
+					Operation: v4.ChannelLifecycleOperationUpdate,
 					Before:    channel,
 					After:     channel,
 				},
@@ -102,7 +102,7 @@ func TestLifecycleEventValidation(t *testing.T) {
 			event: v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindChannel,
 				Channel: &v4.ChannelLifecycleEvent{
-					Operation: v4.LifecycleOperationDelete,
+					Operation: v4.ChannelLifecycleOperationDelete,
 					Before:    channel,
 					After:     &deletedChannel,
 				},
@@ -113,7 +113,7 @@ func TestLifecycleEventValidation(t *testing.T) {
 			event: v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindChannel,
 				Channel: &v4.ChannelLifecycleEvent{
-					Operation: v4.LifecycleOperationCreate,
+					Operation: v4.ChannelLifecycleOperationCreate,
 					After:     nilChannel,
 				},
 			},
@@ -124,7 +124,7 @@ func TestLifecycleEventValidation(t *testing.T) {
 			event: v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindChannel,
 				Channel: &v4.ChannelLifecycleEvent{
-					Operation: v4.LifecycleOperationUpdate,
+					Operation: v4.ChannelLifecycleOperationUpdate,
 					After:     channel,
 				},
 			},
@@ -135,7 +135,7 @@ func TestLifecycleEventValidation(t *testing.T) {
 			event: v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindChannel,
 				Channel: &v4.ChannelLifecycleEvent{
-					Operation: v4.LifecycleOperationCreate,
+					Operation: v4.ChannelLifecycleOperationCreate,
 					Before:    channel,
 					After:     channel,
 				},
@@ -147,7 +147,7 @@ func TestLifecycleEventValidation(t *testing.T) {
 			event: v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindRule,
 				Rule: &v4.RuleLifecycleEvent{
-					Operation: v4.LifecycleOperationCreate,
+					Operation: v4.RuleLifecycleOperationCreate,
 					After:     rule,
 				},
 			},
@@ -157,7 +157,7 @@ func TestLifecycleEventValidation(t *testing.T) {
 			event: v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindRule,
 				Rule: &v4.RuleLifecycleEvent{
-					Operation: v4.LifecycleOperationUpdate,
+					Operation: v4.RuleLifecycleOperationUpdate,
 					Before:    rule,
 					After:     rule,
 				},
@@ -168,7 +168,7 @@ func TestLifecycleEventValidation(t *testing.T) {
 			event: v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindRule,
 				Rule: &v4.RuleLifecycleEvent{
-					Operation: v4.LifecycleOperationDelete,
+					Operation: v4.RuleLifecycleOperationDelete,
 					Before:    rule,
 					After:     &deletedRule,
 				},
@@ -179,7 +179,7 @@ func TestLifecycleEventValidation(t *testing.T) {
 			event: v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindRule,
 				Rule: &v4.RuleLifecycleEvent{
-					Operation: v4.LifecycleOperationDelete,
+					Operation: v4.RuleLifecycleOperationDelete,
 					Before:    rule,
 					After:     rule,
 				},
@@ -191,19 +191,43 @@ func TestLifecycleEventValidation(t *testing.T) {
 			event: v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindRule,
 				Rule: &v4.RuleLifecycleEvent{
-					Operation: v4.LifecycleOperationResend,
+					Operation: "resend",
 					Before:    rule,
 					After:     rule,
 				},
 			},
-			wantError: "invalid lifecycle operation",
+			wantError: "invalid rule lifecycle operation",
+		},
+		{
+			name: "channel rejects resend",
+			event: v4.LifecycleEvent{
+				Kind: v4.LifecycleEventKindChannel,
+				Channel: &v4.ChannelLifecycleEvent{
+					Operation: "resend",
+					Before:    channel,
+					After:     channel,
+				},
+			},
+			wantError: "invalid channel lifecycle operation",
+		},
+		{
+			name: "event rejects update",
+			event: v4.LifecycleEvent{
+				Kind: v4.LifecycleEventKindEvent,
+				Event: &v4.EventLifecycleEvent{
+					Operation: "update",
+					Before:    state,
+					After:     state,
+				},
+			},
+			wantError: "invalid event lifecycle operation",
 		},
 		{
 			name: "event create",
 			event: v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindEvent,
 				Event: &v4.EventLifecycleEvent{
-					Operation: v4.LifecycleOperationCreate,
+					Operation: v4.EventLifecycleOperationCreate,
 					After:     state,
 				},
 			},
@@ -213,7 +237,7 @@ func TestLifecycleEventValidation(t *testing.T) {
 			event: v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindEvent,
 				Event: &v4.EventLifecycleEvent{
-					Operation: v4.LifecycleOperationResend,
+					Operation: v4.EventLifecycleOperationResend,
 					Before:    state,
 					After:     state,
 				},
@@ -224,7 +248,7 @@ func TestLifecycleEventValidation(t *testing.T) {
 			event: v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindEvent,
 				Event: &v4.EventLifecycleEvent{
-					Operation: v4.LifecycleOperationResend,
+					Operation: v4.EventLifecycleOperationResend,
 					After:     state,
 				},
 			},
@@ -264,7 +288,7 @@ func TestLifecycleEventClone(t *testing.T) {
 	event := v4.LifecycleEvent{
 		Kind: v4.LifecycleEventKindEvent,
 		Event: &v4.EventLifecycleEvent{
-			Operation: v4.LifecycleOperationResend,
+			Operation: v4.EventLifecycleOperationResend,
 			Before:    source,
 			After:     source,
 		},

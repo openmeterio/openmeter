@@ -48,7 +48,7 @@ func (s *Service) CreateRule(ctx context.Context, input v4.CreateRuleInput) (*v4
 			if err := s.invokeLifecycleHooks(ctx, v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindRule,
 				Rule: &v4.RuleLifecycleEvent{
-					Operation: v4.LifecycleOperationCreate,
+					Operation: v4.RuleLifecycleOperationCreate,
 					Before:    nil,
 					After:     rule,
 				},
@@ -132,7 +132,7 @@ func (s *Service) UpdateRule(ctx context.Context, input v4.UpdateRuleInput) (*v4
 			if err := s.invokeLifecycleHooks(ctx, v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindRule,
 				Rule: &v4.RuleLifecycleEvent{
-					Operation: v4.LifecycleOperationUpdate,
+					Operation: v4.RuleLifecycleOperationUpdate,
 					Before:    current,
 					After:     updated,
 				},
@@ -198,7 +198,7 @@ func (s *Service) DeleteRule(ctx context.Context, input v4.DeleteRuleInput) erro
 			if err := s.invokeLifecycleHooks(ctx, v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindRule,
 				Rule: &v4.RuleLifecycleEvent{
-					Operation: v4.LifecycleOperationDelete,
+					Operation: v4.RuleLifecycleOperationDelete,
 					Before:    current,
 					After:     deleted,
 				},

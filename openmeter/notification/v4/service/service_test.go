@@ -5002,7 +5002,7 @@ func TestServiceLifecycleHooks(t *testing.T) {
 	require.Len(t, resend.Before.DeliveryStatuses, 1)
 	require.Len(t, resend.After.DeliveryStatuses, 1)
 
-	require.Equal(t, v4.LifecycleOperationResend, resend.Operation)
+	require.Equal(t, v4.EventLifecycleOperationResend, resend.Operation)
 	require.Equal(t, resend.Before.Event, resend.After.Event)
 	require.Equal(t, v4.EventDeliveryStatusStateFailed, resend.Before.DeliveryStatuses[0].State)
 	require.Equal(t, v4.EventDeliveryStatusStateResending, resend.After.DeliveryStatuses[0].State)

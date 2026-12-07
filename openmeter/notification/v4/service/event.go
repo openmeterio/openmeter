@@ -171,7 +171,7 @@ func (s *Service) CreateEvent(ctx context.Context, input v4.CreateEventInput) (*
 			if err := s.invokeLifecycleHooks(ctx, v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindEvent,
 				Event: &v4.EventLifecycleEvent{
-					Operation: v4.LifecycleOperationCreate,
+					Operation: v4.EventLifecycleOperationCreate,
 					After: &v4.EventLifecycleState{
 						Event:            event,
 						DeliveryStatuses: deliveries.Items,
@@ -376,7 +376,7 @@ func (s *Service) ResendEvent(ctx context.Context, input v4.ResendEventInput) er
 			if err := s.invokeLifecycleHooks(ctx, v4.LifecycleEvent{
 				Kind: v4.LifecycleEventKindEvent,
 				Event: &v4.EventLifecycleEvent{
-					Operation: v4.LifecycleOperationResend,
+					Operation: v4.EventLifecycleOperationResend,
 					Before: &v4.EventLifecycleState{
 						Event:            event,
 						DeliveryStatuses: statuses,

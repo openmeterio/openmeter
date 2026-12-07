@@ -18,15 +18,6 @@ const (
 	LifecycleEventKindEvent   LifecycleEventKind = "event"
 )
 
-type LifecycleOperation string
-
-const (
-	LifecycleOperationCreate LifecycleOperation = "create"
-	LifecycleOperationUpdate LifecycleOperation = "update"
-	LifecycleOperationDelete LifecycleOperation = "delete"
-	LifecycleOperationResend LifecycleOperation = "resend"
-)
-
 // LifecycleEvent is an in-transaction mutation. Exactly one payload must match Kind.
 // Hooks treat its snapshots as read-only. External effects belong after commit;
 // the hook itself registers that callback on the transaction in its context.
@@ -112,8 +103,16 @@ func (e LifecycleEvent) Clone() (LifecycleEvent, error) {
 	return cloned, nil
 }
 
+type ChannelLifecycleOperation string
+
+const (
+	ChannelLifecycleOperationCreate ChannelLifecycleOperation = "create"
+	ChannelLifecycleOperationUpdate ChannelLifecycleOperation = "update"
+	ChannelLifecycleOperationDelete ChannelLifecycleOperation = "delete"
+)
+
 type ChannelLifecycleEvent struct {
-	Operation LifecycleOperation
+	Operation ChannelLifecycleOperation
 	Before    ManagedChannel
 	After     ManagedChannel
 }
@@ -132,16 +131,37 @@ func (e ChannelLifecycleEvent) Validate() error {
 		after = &id
 	}
 
-	errs := []error{validateLifecycleTransition(e.Operation, before, after)}
-	if after != nil && e.Operation == LifecycleOperationDelete && e.After.ManagedFields().DeletedAt == nil {
+	errs := []error{validateLifecycleIdentity(before, after)}
+	if after != nil && e.Operation == ChannelLifecycleOperationDelete && e.After.ManagedFields().DeletedAt == nil {
 		errs = append(errs, errors.New("deleted channel must have a deletion timestamp"))
+	}
+
+	switch e.Operation {
+	case ChannelLifecycleOperationCreate:
+		if before != nil {
+			errs = append(errs, errors.New("create must not have before state"))
+		}
+	case ChannelLifecycleOperationUpdate, ChannelLifecycleOperationDelete:
+		if before == nil {
+			errs = append(errs, errors.New("before state is required"))
+		}
+	default:
+		errs = append(errs, fmt.Errorf("invalid channel lifecycle operation: %q", e.Operation))
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
+type RuleLifecycleOperation string
+
+const (
+	RuleLifecycleOperationCreate RuleLifecycleOperation = "create"
+	RuleLifecycleOperationUpdate RuleLifecycleOperation = "update"
+	RuleLifecycleOperationDelete RuleLifecycleOperation = "delete"
+)
+
 type RuleLifecycleEvent struct {
-	Operation LifecycleOperation
+	Operation RuleLifecycleOperation
 	Before    *Rule
 	After     *Rule
 }
@@ -158,9 +178,22 @@ func (e RuleLifecycleEvent) Validate() error {
 		after = &e.After.NamespacedID
 	}
 
-	errs := []error{validateLifecycleTransition(e.Operation, before, after)}
-	if e.After != nil && e.Operation == LifecycleOperationDelete && e.After.DeletedAt == nil {
+	errs := []error{validateLifecycleIdentity(before, after)}
+	if e.After != nil && e.Operation == RuleLifecycleOperationDelete && e.After.DeletedAt == nil {
 		errs = append(errs, errors.New("deleted rule must have a deletion timestamp"))
+	}
+
+	switch e.Operation {
+	case RuleLifecycleOperationCreate:
+		if before != nil {
+			errs = append(errs, errors.New("create must not have before state"))
+		}
+	case RuleLifecycleOperationUpdate, RuleLifecycleOperationDelete:
+		if before == nil {
+			errs = append(errs, errors.New("before state is required"))
+		}
+	default:
+		errs = append(errs, fmt.Errorf("invalid rule lifecycle operation: %q", e.Operation))
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
@@ -203,8 +236,15 @@ func (s EventLifecycleState) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
+type EventLifecycleOperation string
+
+const (
+	EventLifecycleOperationCreate EventLifecycleOperation = "create"
+	EventLifecycleOperationResend EventLifecycleOperation = "resend"
+)
+
 type EventLifecycleEvent struct {
-	Operation LifecycleOperation
+	Operation EventLifecycleOperation
 	Before    *EventLifecycleState
 	After     *EventLifecycleState
 }
@@ -224,11 +264,11 @@ func (e EventLifecycleEvent) Validate() error {
 	}
 
 	switch e.Operation {
-	case LifecycleOperationCreate:
+	case EventLifecycleOperationCreate:
 		if e.Before != nil {
 			errs = append(errs, errors.New("create must not have before state"))
 		}
-	case LifecycleOperationResend:
+	case EventLifecycleOperationResend:
 		if e.Before == nil {
 			errs = append(errs, errors.New("resend requires before state"))
 		}
@@ -256,9 +296,9 @@ func (e EventLifecycleEvent) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-// validateLifecycleTransition checks state presence and stable identity without
+// validateLifecycleIdentity checks state presence and stable identity without
 // revalidating historical domain configuration against current registry rules.
-func validateLifecycleTransition(operation LifecycleOperation, before, after *models.NamespacedID) error {
+func validateLifecycleIdentity(before, after *models.NamespacedID) error {
 	var errs []error
 	if after == nil {
 		errs = append(errs, errors.New("after state is required"))
@@ -271,19 +311,6 @@ func validateLifecycleTransition(operation LifecycleOperation, before, after *mo
 		if after != nil && *before != *after {
 			errs = append(errs, errors.New("resource identity must not change"))
 		}
-	}
-
-	switch operation {
-	case LifecycleOperationCreate:
-		if before != nil {
-			errs = append(errs, errors.New("create must not have before state"))
-		}
-	case LifecycleOperationUpdate, LifecycleOperationDelete:
-		if before == nil {
-			errs = append(errs, errors.New("before state is required"))
-		}
-	default:
-		errs = append(errs, fmt.Errorf("invalid lifecycle operation: %q", operation))
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
