@@ -415,7 +415,7 @@ func (s *PeriodicRecalculationScheduler) work(ctx context.Context, jobs <-chan s
 				switch {
 				case err == errRecalculationPanicked:
 					outcome = recalculationOutcomeError
-				case errors.Is(err, ErrRecalculationPreempted):
+				case err == ErrRecalculationPreempted:
 					outcome = recalculationOutcomePreempted
 				case ctx.Err() == nil && job.partition.ctx.Err() == nil && errors.Is(executionCtx.Err(), context.DeadlineExceeded):
 					outcome = recalculationOutcomeTimeout
