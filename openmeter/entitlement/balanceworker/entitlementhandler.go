@@ -58,11 +58,16 @@ type handleEntitlementEventOptions struct {
 }
 
 func (o *handleEntitlementEventOptions) Validate() error {
+	var errs []error
 	if o.source == EventSourceLive && o.eventAt.IsZero() {
-		return errors.New("eventAt is required")
+		errs = append(errs, errors.New("eventAt is required"))
 	}
 
-	return o.source.Validate()
+	if err := o.source.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("source: %w", err))
+	}
+
+	return pkgmodels.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
 type handleOption func(*handleEntitlementEventOptions)
@@ -119,7 +124,10 @@ func (w *Worker) handleEntitlementEvent(ctx context.Context, entitlementID pkgmo
 		Operation:   lo.FromPtrOr(opts.sourceOperation, snapshot.ValueOperationUpdate),
 		Source:      opts.source,
 	})
-	if err != nil {
+	switch {
+	case err == scheduler.ErrRecalculationPreempted:
+		return scheduler.ErrRecalculationPreempted
+	case err != nil:
 		return fmt.Errorf("wait for entitlement calculation: %w", err)
 	}
 

@@ -62,59 +62,60 @@ type WorkerOptions struct {
 }
 
 func (o *WorkerOptions) Validate() error {
+	var errs []error
 	if o.PeriodicRecalculationScheduler == nil {
-		return errors.New("periodic recalculation scheduler is required")
+		errs = append(errs, errors.New("periodic recalculation scheduler is required"))
 	}
 
 	if o.Entitlement == nil {
-		return errors.New("entitlement is required")
+		errs = append(errs, errors.New("entitlement is required"))
 	}
 
 	if o.Repo == nil {
-		return errors.New("repo is required")
+		errs = append(errs, errors.New("repo is required"))
 	}
 
 	if o.EventBus == nil {
-		return errors.New("event bus is required")
+		errs = append(errs, errors.New("event bus is required"))
 	}
 
 	if o.Logger == nil {
-		return errors.New("logger is required")
+		errs = append(errs, errors.New("logger is required"))
 	}
 
 	if o.SystemEventsTopic == "" {
-		return errors.New("system events topic is required")
+		errs = append(errs, errors.New("system events topic is required"))
 	}
 
 	if o.IngestEventsTopic == "" {
-		return errors.New("ingest events topic is required")
+		errs = append(errs, errors.New("ingest events topic is required"))
 	}
 
 	if o.BalanceWorkerEventsTopic == "" {
-		return errors.New("balance worker events topic is required")
+		errs = append(errs, errors.New("balance worker events topic is required"))
 	}
 
 	if o.MetricMeter == nil {
-		return errors.New("metric meter is required")
+		errs = append(errs, errors.New("metric meter is required"))
 	}
 
 	if o.NotificationService == nil {
-		return errors.New("notification service is required")
+		errs = append(errs, errors.New("notification service is required"))
 	}
 
 	if o.Customer == nil {
-		return errors.New("customer service is required")
+		errs = append(errs, errors.New("customer service is required"))
 	}
 
 	if o.Subject == nil {
-		return errors.New("subject service is required")
+		errs = append(errs, errors.New("subject service is required"))
 	}
 
 	if o.HighWatermarkCacheSize <= 0 {
-		return errors.New("high watermark cache size must be positive")
+		errs = append(errs, errors.New("high watermark cache size must be positive"))
 	}
 
-	return nil
+	return pkgmodels.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
 type Worker struct {

@@ -14,9 +14,11 @@ workers (default 4; must be positive), independent of the number of Kafka partit
 partition (default 2,000,000; must be positive). Full queues evict the latest-due
 pending entry before insertion and warn once per claim; see the
 [scheduler contract](scheduler/README.md) for eviction and deduplication behavior.
-`balanceWorker.scheduledRecalculation.timeout` caps each calculation, including
-lock waits (default 120s; must be positive). Claim loss and process shutdown
-cancel it sooner. Scheduled calculations run once, without Watermill middleware
+`balanceWorker.scheduledRecalculation.timeout` sets the cancellation deadline for
+each calculation, including lock waits (default 120s; must be positive). Claim loss,
+process shutdown and live preemption can cancel it sooner. In-flight queries and
+publication must return before the calculation releases its lease; the deadline
+does not force them to stop. Scheduled calculations run once, without Watermill middleware
 or the Kafka consumer's timeout and retry settings. Errors and recovered callback
 panics are logged and counted as failures; the occurrence is removed without a
 retry or Kafka DLQ delivery. A later seed can try again. A callback panic does not
@@ -48,6 +50,11 @@ watermark filtering, so even a live event that is later filtered out can interru
 periodic work. Cancellation is cooperative; a connector that ignores it can still
 consume the live event's timeout budget. An already-started publication cannot be
 retracted.
+
+Snapshot publication stores the event in the PostgreSQL system-event outbox using
+the calculation context. Kafka delivery happens asynchronously after commit and
+does not hold the entitlement lease. Live preemption cancels a blocked outbox
+insert; it cannot retract an enqueue that already committed.
 
 Periodic recalculation is best effort: an ongoing calculation can replace a
 periodic seed even when its calculation timestamp precedes the seed's due time.

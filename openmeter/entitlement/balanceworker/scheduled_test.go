@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
+	"os"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -13,11 +15,14 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/IBM/sarama"
 	"github.com/ThreeDotsLabs/watermill"
 	"github.com/ThreeDotsLabs/watermill/message"
 	"github.com/ThreeDotsLabs/watermill/pubsub/gochannel"
+	"github.com/oklog/ulid/v2"
 	"github.com/samber/lo"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric/noop"
@@ -34,13 +39,19 @@ import (
 	metered "github.com/openmeterio/openmeter/openmeter/entitlement/metered"
 	"github.com/openmeterio/openmeter/openmeter/entitlement/snapshot"
 	eventmodels "github.com/openmeterio/openmeter/openmeter/event/models"
+	"github.com/openmeterio/openmeter/openmeter/meter"
 	"github.com/openmeterio/openmeter/openmeter/notification"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/feature"
+	progressadapter "github.com/openmeterio/openmeter/openmeter/progressmanager/adapter"
 	"github.com/openmeterio/openmeter/openmeter/registry"
+	"github.com/openmeterio/openmeter/openmeter/streaming"
+	streamingclickhouse "github.com/openmeterio/openmeter/openmeter/streaming/clickhouse"
 	"github.com/openmeterio/openmeter/openmeter/subject"
+	"github.com/openmeterio/openmeter/openmeter/testutils"
 	"github.com/openmeterio/openmeter/openmeter/watermill/driver/kafka"
 	"github.com/openmeterio/openmeter/openmeter/watermill/eventbus"
 	"github.com/openmeterio/openmeter/openmeter/watermill/marshaler"
+	"github.com/openmeterio/openmeter/openmeter/watermill/outbox"
 	"github.com/openmeterio/openmeter/openmeter/watermill/router"
 	"github.com/openmeterio/openmeter/pkg/models"
 	"github.com/openmeterio/openmeter/pkg/pagination"
@@ -154,16 +165,20 @@ func TestScheduledRecalculationFailedPublicationRemainsEligible(t *testing.T) {
 		require.Equal(t, int32(1), f.transport.attempts.Load())
 		require.Empty(t, f.snapshots(t))
 
-		// Then a later seed can publish because the failed attempt did not advance the watermark.
-		require.NoError(t, f.worker.executeScheduledRecalculation(t.Context(), event))
-
-		// Successful publication still makes older live events unnecessary.
-		require.Equal(t, int32(2), f.entitlements.calls.Load())
-		require.Equal(t, int32(2), f.transport.attempts.Load())
-		require.Len(t, f.snapshots(t), 1)
+		// Then an older live event still calculates and publishes: the failed
+		// scheduled publication must not have advanced the watermark.
 		require.NoError(t, f.worker.handleEntitlementEvent(t.Context(), f.id,
 			WithEventAt(event.RecalculateAt), WithSnapshotSource("live")))
 		require.Equal(t, int32(2), f.entitlements.calls.Load())
+		require.Equal(t, int32(2), f.transport.attempts.Load())
+		require.Len(t, f.snapshots(t), 1)
+
+		// Successful publication makes that same older live event unnecessary.
+		require.NoError(t, f.worker.handleEntitlementEvent(t.Context(), f.id,
+			WithEventAt(event.RecalculateAt), WithSnapshotSource("live")))
+		require.Equal(t, int32(2), f.entitlements.calls.Load())
+		require.Equal(t, int32(2), f.transport.attempts.Load())
+		require.Len(t, f.snapshots(t), 1)
 	})
 }
 
@@ -913,6 +928,331 @@ func TestLiveEventPreemptsPeriodicThroughRouter(t *testing.T) {
 	}
 }
 
+func TestLiveEventPreemptsPeriodicClickHouseQuery(t *testing.T) {
+	dsn := os.Getenv("TEST_CLICKHOUSE_DSN")
+	if dsn == "" {
+		t.Skip("TEST_CLICKHOUSE_DSN is not set; skipping ClickHouse integration test")
+	}
+
+	// Given a real native ClickHouse meter query that takes about 90 seconds.
+	opts, err := clickhouse.ParseDSN(dsn)
+	require.NoError(t, err)
+	conn, err := clickhouse.Open(opts)
+	require.NoError(t, err)
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	database := "periodic_cancel_" + ulid.Make().String()
+	require.NoError(t, conn.Exec(ctx, "CREATE DATABASE "+database))
+	defer func() { require.NoError(t, conn.Exec(t.Context(), "DROP DATABASE "+database+" SYNC")) }()
+	require.NoError(t, conn.Exec(ctx, fmt.Sprintf(`CREATE VIEW %s.events AS
+		SELECT 'test' AS namespace, 'test-event' AS type, now() AS time,
+		'test-subject' AS subject, toJSONString(map('value', sleepEachRow(1) + 1)) AS data
+		FROM numbers(90)`, database)))
+	f := newScheduledWorkerFixture(t)
+	connector, err := streamingclickhouse.New(ctx, streamingclickhouse.Config{
+		Logger:             f.worker.opts.Logger,
+		ClickHouse:         conn,
+		Database:           database,
+		EventsTableName:    "events",
+		SkipCreateTables:   true,
+		ProgressManager:    progressadapter.NewMockProgressManager(),
+		MeterQuerySettings: map[string]string{"max_block_size": "1"},
+	})
+	require.NoError(t, err)
+	queryID := ulid.Make().String()
+	queryError := make(chan error, 1)
+	f.entitlements.query = func(ctx context.Context, at time.Time) (entitlement.EntitlementValue, error) {
+		if f.entitlements.calls.Load() == 1 {
+			_, err := connector.QueryMeter(clickhouse.Context(ctx, clickhouse.WithQueryID(queryID)), "test", meter.Meter{
+				Key:           "test-meter",
+				EventType:     "test-event",
+				Aggregation:   meter.MeterAggregationSum,
+				ValueProperty: lo.ToPtr("$.value"),
+			}, streaming.QueryParams{From: lo.ToPtr(at.Add(-time.Hour)), To: lo.ToPtr(at.Add(time.Minute))})
+			queryError <- err
+
+			return nil, err
+		}
+
+		return &metered.MeteredEntitlementValue{Balance: 1}, nil
+	}
+	routerOpts := f.worker.opts.Router
+	routerOpts.Config.ProcessingTimeout = 30 * time.Second
+	routerOpts.Config.Retry = config.RetryConfiguration{
+		MaxRetries:      10,
+		InitialInterval: 10 * time.Millisecond,
+		MaxInterval:     time.Second,
+		MaxElapsedTime:  time.Minute,
+	}
+	routerOpts.Config.DLQ = config.DLQConfiguration{Enabled: true, Topic: "dlq"}
+	r, err := router.NewDefaultRouter(routerOpts)
+	require.NoError(t, err)
+	liveDone := make(chan error, 10)
+	r.AddConsumerHandler("live", "balance", routerOpts.Subscriber, func(msg *message.Message) error {
+		err := f.worker.nonPublishingHandler.Handle(msg)
+		liveDone <- err
+
+		return err
+	})
+	routerDone := make(chan error, 1)
+	go func() { routerDone <- r.Run(ctx) }()
+	<-r.Running()
+	defer func() {
+		cancel()
+		require.NoError(t, r.Close())
+		require.NoError(t, <-routerDone)
+	}()
+	schedules := f.worker.opts.PeriodicRecalculationScheduler
+	claim := kafka.PartitionClaim{Topic: "balance", ID: 1}
+	schedules.ClaimStarted(ctx, claim)
+	require.NoError(t, schedules.Enqueue(scheduler.EnqueueInput{
+		Claim: claim,
+		Event: events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: time.Now()},
+	}))
+	scheduledDone := make(chan error, 1)
+	go func() { scheduledDone <- schedules.Run(ctx, f.worker.executeScheduledRecalculation) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-scheduledDone)
+	}()
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		var running uint64
+		require.NoError(c, conn.QueryRow(ctx, "SELECT count() FROM system.processes WHERE query_id = ?", queryID).Scan(&running))
+		require.Equal(c, uint64(1), running)
+	}, 5*time.Second, 10*time.Millisecond)
+
+	// When live work arrives, cancellation must reach ClickHouse instead of
+	// waiting for the periodic deadline and exhausting the live retry budget.
+	live := events.RecalculateEvent{Entitlement: f.id, AsOf: time.Now().Add(-time.Hour), OriginalEventSource: "live", SourceOperation: events.OperationTypeIngest}
+	msg, err := f.worker.opts.EventBus.Marshaler().Marshal(live)
+	require.NoError(t, err)
+	msg.SetContext(ctx)
+	require.NoError(t, routerOpts.Subscriber.(*gochannel.GoChannel).Publish("balance", msg))
+	select {
+	case err := <-liveDone:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("live event did not finish after preempting the ClickHouse query")
+	}
+
+	// Then the native query reports cancellation and only live work publishes.
+	require.ErrorIs(t, <-queryError, context.Canceled)
+	require.Equal(t, int32(2), f.entitlements.calls.Load())
+	require.Equal(t, []string{"system"}, f.transport.topics)
+	require.Len(t, f.snapshots(t), 1)
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		var running uint64
+		require.NoError(c, conn.QueryRow(ctx, "SELECT count() FROM system.processes WHERE query_id = ?", queryID).Scan(&running))
+		require.Zero(c, running)
+	}, 5*time.Second, 10*time.Millisecond)
+}
+
+func TestLiveEventPreemptsBlockedPeriodicOutbox(t *testing.T) {
+	// Given a periodic snapshot blocked on the real PostgreSQL outbox table.
+	testDB := testutils.InitPostgresDB(t, testutils.PostgresDBStateAtlasMigrated)
+	defer testDB.Close(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	f := newScheduledWorkerFixture(t)
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	defer func() { require.NoError(t, provider.Shutdown(t.Context())) }()
+	schedules, err := scheduler.New(scheduler.Config{
+		Workers:      1,
+		Timeout:      120 * time.Second,
+		MaxQueueSize: 2_000_000,
+		Logger:       f.worker.opts.Logger,
+		MetricMeter:  provider.Meter("test"),
+	})
+	require.NoError(t, err)
+	f.worker.opts.PeriodicRecalculationScheduler = schedules
+	publisher, err := outbox.NewPublisher(ctx, outbox.Config{
+		DB:               testDB.EntDriver.Client(),
+		Publisher:        f.transport,
+		OutboxTopics:     []string{"system"},
+		Logger:           f.worker.opts.Logger,
+		DrainLimit:       100,
+		DrainTimeout:     30 * time.Second,
+		DrainConcurrency: 1,
+		RetryInterval:    time.Hour,
+		MaxAttempts:      10,
+	})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, publisher.Close()) }()
+	bus, err := eventbus.New(eventbus.Options{
+		Publisher:    publisher,
+		TopicMapping: eventbus.TopicMapping{SystemEventsTopic: "system", IngestEventsTopic: "ingest", BalanceWorkerEventsTopic: "balance"},
+		Logger:       f.worker.opts.Logger,
+	})
+	require.NoError(t, err)
+	f.worker.opts.EventBus = bus
+
+	blocker, err := testDB.PGDriver.DB().BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = blocker.Rollback() }()
+	_, err = blocker.ExecContext(ctx, "LOCK TABLE event_outboxes IN ACCESS EXCLUSIVE MODE")
+	require.NoError(t, err)
+	liveQueryStarted := make(chan struct{})
+	f.entitlements.query = func(context.Context, time.Time) (entitlement.EntitlementValue, error) {
+		if f.entitlements.calls.Load() == 2 {
+			close(liveQueryStarted)
+		}
+
+		return &metered.MeteredEntitlementValue{Balance: 1}, nil
+	}
+	opts := f.worker.opts.Router
+	opts.Config.ProcessingTimeout = 30 * time.Second
+	opts.Config.Retry = config.RetryConfiguration{
+		MaxRetries:      10,
+		InitialInterval: 10 * time.Millisecond,
+		MaxInterval:     time.Second,
+		MaxElapsedTime:  time.Minute,
+	}
+	opts.Config.DLQ = config.DLQConfiguration{Enabled: true, Topic: "dlq"}
+	r, err := router.NewDefaultRouter(opts)
+	require.NoError(t, err)
+	liveDone := make(chan error, 10)
+	r.AddConsumerHandler("live", "balance", opts.Subscriber, func(msg *message.Message) error {
+		err := f.worker.nonPublishingHandler.Handle(msg)
+		liveDone <- err
+
+		return err
+	})
+	routerDone := make(chan error, 1)
+	go func() { routerDone <- r.Run(ctx) }()
+	<-r.Running()
+	defer func() {
+		cancel()
+		require.NoError(t, r.Close())
+		require.NoError(t, <-routerDone)
+	}()
+	claim := kafka.PartitionClaim{Topic: "balance", ID: 1}
+	schedules.ClaimStarted(ctx, claim)
+	require.NoError(t, schedules.Enqueue(scheduler.EnqueueInput{
+		Claim: claim,
+		Event: events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: time.Now()},
+	}))
+	scheduledDone := make(chan error, 1)
+	go func() { scheduledDone <- schedules.Run(ctx, f.worker.executeScheduledRecalculation) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-scheduledDone)
+	}()
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		var blocked bool
+		err := testDB.PGDriver.DB().QueryRowContext(ctx, `SELECT EXISTS (
+			SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+			AND wait_event_type = 'Lock' AND query LIKE 'INSERT INTO "event_outboxes"%'
+		)`).Scan(&blocked)
+		require.NoError(c, err)
+		require.True(c, blocked)
+	}, 5*time.Second, 10*time.Millisecond)
+
+	// When an older live event arrives, it cancels the blocked enqueue. The
+	// table stays locked until live work acquires the entitlement lease.
+	live := events.RecalculateEvent{Entitlement: f.id, AsOf: time.Now().Add(-time.Hour), OriginalEventSource: "live", SourceOperation: events.OperationTypeIngest}
+	msg, err := bus.Marshaler().Marshal(live)
+	require.NoError(t, err)
+	msg.SetContext(ctx)
+	require.NoError(t, opts.Subscriber.(*gochannel.GoChannel).Publish("balance", msg))
+	select {
+	case <-liveQueryStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("live event did not acquire the lease after canceling the blocked outbox insert")
+	}
+
+	require.NoError(t, blocker.Rollback())
+	select {
+	case err := <-liveDone:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("live event did not finish within its first processing attempt")
+	}
+
+	// Then only the live snapshot is delivered. The canceled enqueue never
+	// advanced the watermark, so the older live event was still eligible.
+	require.Eventually(t, func() bool { return f.transport.attempts.Load() == 1 }, 5*time.Second, 10*time.Millisecond)
+	cancel()
+	require.NoError(t, publisher.Close())
+	require.Equal(t, int32(2), f.entitlements.calls.Load())
+	require.Equal(t, []string{"system"}, f.transport.topics)
+	require.Len(t, f.snapshots(t), 1)
+	metrics := readScheduledMetrics(t, reader)
+	executions := metrics["balance_worker.scheduled.executions"].(metricdata.Sum[int64])
+	require.Len(t, executions.DataPoints, 1)
+	require.Equal(t, int64(1), executions.DataPoints[0].Value)
+	require.Equal(t, attribute.NewSet(attribute.String("outcome", "preempted")), executions.DataPoints[0].Attributes)
+}
+
+func TestPeriodicRecalculationYieldsToWaitingLiveEvent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given an entitlement lease with a live handler waiting to acquire it.
+		f := newScheduledWorkerFixture(t)
+		holder, err := f.worker.calculations.acquire(t.Context(), calculationLockInput{
+			Entitlement: f.id,
+			Operation:   snapshot.ValueOperationUpdate,
+			Source:      EventSourceLive,
+		})
+		require.NoError(t, err)
+		defer holder.release()
+		liveCtx, cancelLive := context.WithCancel(t.Context())
+		defer cancelLive()
+		liveDone := make(chan error, 1)
+		go func() {
+			liveDone <- f.worker.handleEntitlementEvent(liveCtx, f.id, WithEventAt(time.Now()))
+		}()
+		synctest.Wait()
+		require.Equal(t, 1, holder.calculation.liveWaiters)
+
+		reader := sdkmetric.NewManualReader()
+		provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+		defer func() { require.NoError(t, provider.Shutdown(t.Context())) }()
+		var logs bytes.Buffer
+		schedules, err := scheduler.New(scheduler.Config{
+			Workers:      1,
+			Timeout:      120 * time.Second,
+			MaxQueueSize: 2_000_000,
+			Logger:       slog.New(slog.NewTextHandler(&logs, nil)),
+			MetricMeter:  provider.Meter("test"),
+		})
+		require.NoError(t, err)
+		f.worker.opts.PeriodicRecalculationScheduler = schedules
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		claim := kafka.PartitionClaim{Topic: "balance", ID: 1}
+		schedules.ClaimStarted(ctx, claim)
+
+		// When the scheduler calls the real periodic handler, it yields before
+		// acquiring the lease, without querying or publishing a balance.
+		require.NoError(t, schedules.Enqueue(scheduler.EnqueueInput{
+			Claim: claim,
+			Event: events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: time.Now()},
+		}))
+		done := make(chan error, 1)
+		go func() { done <- schedules.Run(ctx, f.worker.executeScheduledRecalculation) }()
+		synctest.Wait()
+		require.Equal(t, []scheduler.PartitionStats{{Topic: "balance"}}, schedules.Stats())
+
+		// Then the discarded occurrence is counted once as preempted, without
+		// a failure warning or another attempt after its execution timeout.
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+		require.Zero(t, f.entitlements.calls.Load())
+		require.Zero(t, f.transport.attempts.Load())
+		metrics := readScheduledMetrics(t, reader)
+		executions := metrics["balance_worker.scheduled.executions"].(metricdata.Sum[int64])
+		require.Len(t, executions.DataPoints, 1)
+		require.Equal(t, int64(1), executions.DataPoints[0].Value)
+		require.Equal(t, attribute.NewSet(attribute.String("outcome", "preempted")), executions.DataPoints[0].Attributes)
+		require.NotContains(t, logs.String(), "scheduled entitlement recalculation failed")
+		cancel()
+		require.NoError(t, <-done)
+		cancelLive()
+		require.ErrorIs(t, <-liveDone, context.Canceled)
+	})
+}
+
 func TestCalculationLockLivePriorityAndCanceledWaiters(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Given a periodic calculation and three live events waiting for cleanup.
@@ -1192,6 +1532,72 @@ func TestOverduePeriodicRecalculationQueriesExecutionTime(t *testing.T) {
 		require.Len(t, snapshots, 1)
 		require.True(t, executionTime.Equal(*snapshots[0].CalculatedAt))
 	})
+}
+
+func TestWorkerOptionsValidation(t *testing.T) {
+	// Given valid worker options with several independent configuration errors.
+	f := newScheduledWorkerFixture(t)
+	opts := f.worker.opts
+	require.NoError(t, opts.Validate())
+	opts.PeriodicRecalculationScheduler = nil
+	opts.SystemEventsTopic = ""
+	opts.HighWatermarkCacheSize = -1
+
+	// When construction validates the options, report every invalid field.
+	worker, err := New(opts)
+	require.Nil(t, worker)
+	require.True(t, models.IsGenericValidationError(err))
+	require.ErrorContains(t, err, "periodic recalculation scheduler is required")
+	require.ErrorContains(t, err, "system events topic is required")
+	require.ErrorContains(t, err, "high watermark cache size must be positive")
+}
+
+func TestHandleEntitlementEventOptionsValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		options handleEntitlementEventOptions
+		wantErr string
+	}{
+		{
+			name: "live with event time",
+			options: handleEntitlementEventOptions{
+				source:  EventSourceLive,
+				eventAt: time.Now(),
+			},
+		},
+		{
+			name:    "periodic without event time",
+			options: handleEntitlementEventOptions{source: EventSourcePeriodicRecalculation},
+		},
+		{
+			name:    "live without event time",
+			options: handleEntitlementEventOptions{source: EventSourceLive},
+			wantErr: "eventAt is required",
+		},
+		{
+			name:    "invalid source",
+			options: handleEntitlementEventOptions{source: EventSource("unknown")},
+			wantErr: "source: validation error: invalid event source: unknown",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.options.Validate()
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+
+			require.True(t, models.IsGenericValidationError(err))
+			require.ErrorContains(t, err, tc.wantErr)
+			f := newScheduledWorkerFixture(t)
+			err = f.worker.handleEntitlementEvent(t.Context(), f.id,
+				WithSource(tc.options.source), WithEventAt(tc.options.eventAt))
+			require.True(t, models.IsGenericValidationError(err))
+			require.ErrorContains(t, err, tc.wantErr)
+			require.Zero(t, f.entitlements.calls.Load())
+			require.Zero(t, f.transport.attempts.Load())
+		})
+	}
 }
 
 func TestEventSourceValidation(t *testing.T) {
