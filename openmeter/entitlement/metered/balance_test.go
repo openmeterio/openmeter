@@ -1420,6 +1420,23 @@ func TestGetEntitlementHistory(t *testing.T) {
 			require.Equal(t, usage, window.UsageInPeriod, "hour %d", i)
 		}
 
+		t.Run("hourly openings in Kathmandu", func(t *testing.T) {
+			zone, err := time.LoadLocation("Asia/Kathmandu")
+			require.NoError(t, err)
+			from := start.Add(15 * time.Minute)
+			to := from.Add(3 * time.Hour)
+			windows, _, err := connector.GetEntitlementBalanceHistory(ctx, owner, meteredentitlement.BalanceHistoryParams{
+				From: &from, To: &to, WindowSize: meteredentitlement.WindowSizeHour, WindowTimeZone: *zone,
+			})
+			require.NoError(t, err)
+			require.Len(t, windows, 3)
+			for i, want := range []struct{ balance, usage float64 }{{100, 2}, {98, 2}, {98, 3}} {
+				require.Equal(t, from.Add(time.Duration(i)*time.Hour), windows[i].From.UTC())
+				require.Equal(t, want.balance, windows[i].BalanceAtStart)
+				require.Equal(t, want.usage, windows[i].UsageInPeriod)
+			}
+		})
+
 		t.Run("a reset starts a new distinct count", func(t *testing.T) {
 			// The hourly value occurs on both sides of this mid-window reset.
 			reset := start.Add(360*time.Hour + 10*time.Minute)
@@ -1574,6 +1591,13 @@ func TestGetEntitlementHistory(t *testing.T) {
 					assert.True(t, at.Equal(windows[i].From))
 					assert.Equal(t, tc.windowUsage[i], windows[i].UsageInPeriod)
 					assert.Equal(t, want, opening{windows[i].BalanceAtStart, windows[i].OverageAtStart}, "window at hour %d", i)
+				}
+
+				if tc.aggregation == meter.MeterAggregationLatest {
+					// The engine burns both the pre-grant overage and the new reading.
+					point, err := connector.GetEntitlementBalance(ctx, owner, windows[2].From)
+					require.NoError(t, err)
+					assert.Equal(t, opening{point.Balance, point.Overage}, opening{windows[2].BalanceAtStart, windows[2].OverageAtStart})
 				}
 
 				point, err := connector.GetEntitlementBalance(ctx, owner, windows[len(windows)-1].From)

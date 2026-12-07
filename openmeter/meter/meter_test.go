@@ -385,3 +385,43 @@ func Test_EventTypeFilter(t *testing.T) {
 		})
 	}
 }
+
+func TestHourlyBoundariesAfterHalfHourDSTChange(t *testing.T) {
+	zone, err := time.LoadLocation("Australia/Lord_Howe")
+	require.NoError(t, err)
+	// ClickHouse starts elapsed hours at midnight. On this 23.5-hour day,
+	// the last bucket closes after half an hour when the next day starts.
+	at := time.Date(2025, time.October, 5, 23, 45, 0, 0, zone)
+	start, err := WindowSizeHour.Truncate(at)
+	require.NoError(t, err)
+	require.Equal(t, time.Date(2025, time.October, 5, 23, 30, 0, 0, zone), start)
+	next, err := WindowSizeHour.NextBoundary(start)
+	require.NoError(t, err)
+	require.Equal(t, time.Date(2025, time.October, 6, 0, 0, 0, 0, zone), next)
+}
+
+func TestDailyBoundariesWhenMidnightIsSkipped(t *testing.T) {
+	zone, err := time.LoadLocation("America/Santiago")
+	require.NoError(t, err)
+	before := time.Date(2025, time.September, 6, 0, 0, 0, 0, zone)
+	gapDay, err := WindowSizeDay.NextBoundary(before)
+	require.NoError(t, err)
+	require.Equal(t, time.Date(2025, time.September, 7, 1, 0, 0, 0, zone), gapDay)
+	start, err := WindowSizeDay.Truncate(gapDay.Add(3 * time.Hour))
+	require.NoError(t, err)
+	require.Equal(t, gapDay, start)
+	after, err := WindowSizeDay.NextBoundary(gapDay)
+	require.NoError(t, err)
+	require.Equal(t, time.Date(2025, time.September, 8, 0, 0, 0, 0, zone), after)
+}
+
+func TestDailyBoundaryWhenMidnightRepeats(t *testing.T) {
+	zone, err := time.LoadLocation("America/Havana")
+	require.NoError(t, err)
+	midnight := time.Date(2025, time.November, 2, 4, 0, 0, 0, time.UTC)
+	for _, elapsed := range []time.Duration{15 * time.Minute, 75 * time.Minute} {
+		start, err := WindowSizeDay.Truncate(midnight.Add(elapsed).In(zone))
+		require.NoError(t, err)
+		require.Equal(t, midnight, start.UTC())
+	}
+}

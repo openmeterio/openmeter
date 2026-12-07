@@ -119,6 +119,23 @@ func (w WindowSize) AddTo(t time.Time) (time.Time, error) {
 	}
 }
 
+// NextBoundary advances an aligned window start. After a fractional DST change,
+// ClickHouse realigns hourly buckets at the next local midnight.
+func (w WindowSize) NextBoundary(start time.Time) (time.Time, error) {
+	if w == WindowSizeDay {
+		// Noon on the following local date is unambiguous when midnight is skipped.
+		noon := time.Date(start.Year(), start.Month(), start.Day()+1, 12, 0, 0, 0, start.Location())
+		return startOfMeterDay(noon), nil
+	}
+
+	next, err := w.AddTo(start)
+	if err == nil && w == WindowSizeHour && start.Day() != next.Day() {
+		return w.Truncate(next)
+	}
+
+	return next, err
+}
+
 func (w WindowSize) Truncate(t time.Time) (time.Time, error) {
 	switch w {
 	case WindowSizeSecond:
@@ -126,14 +143,42 @@ func (w WindowSize) Truncate(t time.Time) (time.Time, error) {
 	case WindowSizeMinute:
 		return t.Truncate(time.Minute), nil
 	case WindowSizeHour:
-		return t.Truncate(time.Hour), nil
+		// ClickHouse starts hourly buckets at local midnight and counts elapsed hours.
+		day := startOfMeterDay(t)
+		return day.Add(t.Sub(day).Truncate(time.Hour)), nil
 	case WindowSizeDay:
-		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location()), nil
+		return startOfMeterDay(t), nil
 	case WindowSizeMonth:
 		return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location()), nil
 	default:
 		return time.Time{}, fmt.Errorf("invalid window size: %s", w)
 	}
+}
+
+// A meter day starts at the first instant of the local date. time.Date can
+// choose either side of a clock change when midnight is skipped or repeated.
+func startOfMeterDay(t time.Time) time.Time {
+	midnight := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+	if midnight.Day() != t.Day() {
+		_, transition := midnight.ZoneBounds()
+		return transition
+	}
+
+	if midnight.Hour() != 0 || midnight.Minute() != 0 || midnight.Second() != 0 {
+		transition, _ := midnight.ZoneBounds()
+		return transition
+	}
+
+	_, offset := midnight.Zone()
+	_, previousOffset := midnight.Add(-24 * time.Hour).Zone()
+	if previousOffset > offset {
+		earlier := midnight.Add(time.Duration(offset-previousOffset) * time.Second)
+		if earlier.Day() == t.Day() && earlier.Hour() == 0 && earlier.Minute() == 0 && earlier.Second() == 0 {
+			return earlier
+		}
+	}
+
+	return midnight
 }
 
 // OrderBy is the order by clause for features

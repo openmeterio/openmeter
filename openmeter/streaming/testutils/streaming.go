@@ -163,19 +163,6 @@ func (m *MockStreamingConnector) ValidateJSONPath(ctx context.Context, jsonPath 
 	return strings.HasPrefix(jsonPath, "$."), nil
 }
 
-func (m *MockStreamingConnector) windowSizeDuration(windowSize meter.WindowSize) time.Duration {
-	switch windowSize {
-	case meter.WindowSizeMinute:
-		return time.Minute
-	case meter.WindowSizeHour:
-		return time.Hour
-	case meter.WindowSizeDay:
-		return 24 * time.Hour
-	default:
-		return 0
-	}
-}
-
 // filterStoredAt evaluates a FilterTimeUnix predicate against storedAt using Unix-second precision,
 // matching the ClickHouse stored_at column behavior. Composite $and/$or filters are evaluated
 // recursively.
@@ -263,25 +250,19 @@ func (m *MockStreamingConnector) aggregateEvents(mm meter.Meter, params streamin
 		from = from.In(params.WindowTimeZone)
 		to = to.In(params.WindowTimeZone)
 
-		windowingStart, _ := params.WindowSize.Truncate(from) // The first truncated time that from query falls into
-		windowingEnd, _ := params.WindowSize.Truncate(to)     // The last truncated time that to query falls into
-		if !to.Equal(windowingEnd) {
-			windowingEnd, _ = params.WindowSize.AddTo(windowingEnd)
+		start, err := params.WindowSize.Truncate(from)
+		if err != nil {
+			return nil, err
 		}
 
-		numOfWindows := int(windowingEnd.Sub(windowingStart).Seconds()) / int(m.windowSizeDuration(*params.WindowSize).Seconds())
+		for start.Before(to) {
+			end, err := params.WindowSize.NextBoundary(start)
+			if err != nil {
+				return nil, err
+			}
 
-		if numOfWindows == 0 {
-			return nil, fmt.Errorf("couldnt calculate windows")
-		}
-
-		for i := 0; i < numOfWindows; i++ {
-			rows = append(rows, meter.MeterQueryRow{
-				Value:       0,
-				WindowStart: windowingStart.Add(m.windowSizeDuration(*params.WindowSize) * time.Duration(i)),
-				WindowEnd:   windowingStart.Add(m.windowSizeDuration(*params.WindowSize) * time.Duration(i+1)),
-				GroupBy:     map[string]*string{},
-			})
+			rows = append(rows, meter.MeterQueryRow{WindowStart: start, WindowEnd: end, GroupBy: map[string]*string{}})
+			start = end
 		}
 	} else {
 		rows = append(rows, meter.MeterQueryRow{
@@ -312,7 +293,7 @@ func (m *MockStreamingConnector) aggregateEvents(mm meter.Meter, params streamin
 			}
 
 			// windowend is exclusive when doing this rounding
-			eventWindowEnd, err := effectiveWindowSize.AddTo(eventWindowStart)
+			eventWindowEnd, err := effectiveWindowSize.NextBoundary(eventWindowStart)
 			if err != nil {
 				return nil, fmt.Errorf("failed calculate window end in event aggregation")
 			}
