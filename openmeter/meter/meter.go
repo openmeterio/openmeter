@@ -125,10 +125,10 @@ func (w WindowSize) NextBoundary(start time.Time) (time.Time, error) {
 	switch w {
 	case WindowSizeHour:
 		next := start.Add(time.Hour)
-		// Hourly buckets count from local midnight, so after a fractional DST
-		// change the last one of the day is cut short there.
+		// Realign to the hour containing next. A rollback can put it on
+		// the previous local date, many hours after that day's midnight.
 		if next.Day() != start.Day() {
-			return startOfMeterDay(next), nil
+			return w.Truncate(next)
 		}
 
 		return next, nil

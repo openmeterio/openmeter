@@ -400,6 +400,16 @@ func TestHourlyBoundariesAfterHalfHourDSTChange(t *testing.T) {
 	require.Equal(t, time.Date(2025, time.October, 6, 0, 0, 0, 0, zone), next)
 }
 
+func TestHourlyBoundaryWhenClockRollsBackAcrossMidnight(t *testing.T) {
+	zone, err := time.LoadLocation("Antarctica/Casey")
+	require.NoError(t, err)
+	// Casey went from 01:59 on March 5 back to 23:00 on March 4.
+	start := time.Date(2010, time.March, 4, 14, 0, 0, 0, time.UTC).In(zone)
+	next, err := WindowSizeHour.NextBoundary(start)
+	require.NoError(t, err)
+	require.Equal(t, start.Add(time.Hour), next)
+}
+
 func TestDailyBoundariesWhenMidnightIsSkipped(t *testing.T) {
 	zone, err := time.LoadLocation("America/Santiago")
 	require.NoError(t, err)

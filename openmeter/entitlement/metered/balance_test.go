@@ -1362,6 +1362,43 @@ func TestGetEntitlementHistory(t *testing.T) {
 	feat, err := deps.featureRepo.CreateFeature(t.Context(), exampleFeature)
 	require.NoError(t, err)
 
+	t.Run("fractional grants keep the same balance across empty windows", func(t *testing.T) {
+		ctx := t.Context()
+		start := getAnchor(t)
+		// Given three grants in one segment and no usage in the requested period.
+		deps.streamingConnector.Reset()
+		deps.streamingConnector.AddSimpleEvent(meterSlug, 1, start.Add(-time.Hour))
+		name := testutils.NameGenerator.Generate()
+		customer := createCustomerAndSubject(t, deps.subjectService, deps.customerService, namespace, name.Key, name.Name)
+		input := getEntitlement(t, feat, customer.GetUsageAttribution())
+		input.MeasureUsageFrom = &start
+		ent, err := deps.entitlementRepo.CreateEntitlement(ctx, input)
+		require.NoError(t, err)
+		owner := models.NamespacedID{Namespace: namespace, ID: ent.ID}
+		for _, amount := range []float64{0.1, 0.2, 0.3} {
+			_, err := deps.creditConnector.CreateGrant(ctx, owner, credit.CreateGrantInput{Amount: amount, EffectiveAt: start})
+			require.NoError(t, err)
+		}
+
+		// When reading a week of hourly windows.
+		const hours = 7 * 24
+		windows, history, err := connector.GetEntitlementBalanceHistory(ctx, owner, meteredentitlement.BalanceHistoryParams{
+			From: &start, To: lo.ToPtr(start.Add(hours * time.Hour)), WindowSize: meteredentitlement.WindowSizeHour, WindowTimeZone: *time.UTC,
+		})
+		require.NoError(t, err)
+		require.Len(t, history.Segments(), 1)
+		require.Len(t, windows, hours)
+
+		// Then every opening reports exactly the same total, including its rounding.
+		first := windows[0].BalanceAtStart
+		require.InDelta(t, 0.6, first, 1e-15)
+		for _, window := range windows {
+			require.Equal(t, first, window.BalanceAtStart)
+			require.Zero(t, window.UsageInPeriod)
+			require.Zero(t, window.OverageAtStart)
+		}
+	})
+
 	t.Run("distinct count across 720 populated hours", func(t *testing.T) {
 		ctx := t.Context()
 		clock.FreezeTime(time.Date(2025, time.February, 1, 0, 0, 0, 0, time.UTC))

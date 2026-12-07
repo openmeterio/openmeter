@@ -340,10 +340,9 @@ type historyWindowGrid struct {
 	usageByWindowStart map[int64]float64
 }
 
-// needsMeterQuery tells whether we have to ask the meter how much the segment
-// used before segment.windows[i] opens. Otherwise the previous window's usage
-// is enough to carry the running total forward.
-func (g historyWindowGrid) needsMeterQuery(segment historySegmentWindows, i int) bool {
+// A segment usage delta covers [segment.From, window.From). We need it when
+// the previous window's usage can't tell us how much to deduct at this opening.
+func (g historyWindowGrid) needsSegmentUsageDelta(segment historySegmentWindows, i int) bool {
 	if !segment.windows[i].From.After(segment.From) {
 		// The window opens together with the segment, nothing was used yet.
 		return false
@@ -377,7 +376,7 @@ func (g historyWindowGrid) distinctCountsAtOpenings(ctx context.Context, source 
 	for _, segment := range g.segments {
 		var openings []time.Time
 		for i, window := range segment.windows {
-			if g.needsMeterQuery(segment, i) {
+			if g.needsSegmentUsageDelta(segment, i) {
 				openings = append(openings, window.From)
 			}
 		}
@@ -430,35 +429,35 @@ func (g historyWindowGrid) withOpeningBalances(usageBetween func(from, to time.T
 	windows := make([]EntitlementBalanceHistoryWindow, 0)
 
 	for _, segment := range g.segments {
+		grantBalance := segment.BalanceAtStart.Balance()
 		// Usage in the segment before the current window opens.
 		var usage float64
 
 		for i, window := range segment.windows {
-			// A window opening together with the segment shows where the segment
-			// starts. Later ones deduct the usage since then.
-			balance, overage := segment.BalanceAtStart.Balance(), segment.OverageAtStart
-			if window.From.After(segment.From) {
-				if g.needsMeterQuery(segment, i) {
-					var err error
-
-					usage, err = usageBetween(segment.From, window.From)
-					if err != nil {
-						return nil, fmt.Errorf("failed to get usage at window opening: %w", err)
-					}
-				} else {
-					previous, hasEvents := g.usageByWindowStart[segment.windows[i-1].From.Unix()]
-
-					switch g.owner.Meter.Aggregation {
-					case meter.MeterAggregationLatest:
-						// The last reading stays in effect through windows without events.
-						if hasEvents {
-							usage = previous
-						}
-					default:
-						usage += previous
-					}
+			if g.needsSegmentUsageDelta(segment, i) {
+				delta, err := usageBetween(segment.From, window.From)
+				if err != nil {
+					return nil, fmt.Errorf("failed to get usage at window opening: %w", err)
 				}
 
+				usage = delta
+			} else if i > 0 {
+				previous, hasEvents := g.usageByWindowStart[segment.windows[i-1].From.Unix()]
+				switch g.owner.Meter.Aggregation {
+				case meter.MeterAggregationLatest:
+					// The last reading stays in effect through windows without events.
+					if hasEvents {
+						usage = previous
+					}
+				default:
+					usage += previous
+				}
+			}
+
+			// A window opening together with the segment shows where the segment
+			// starts. Later ones deduct the usage since then.
+			balance, overage := grantBalance, segment.OverageAtStart
+			if window.From.After(segment.From) {
 				// FIXME: clean up these calculations
 				// deduct balance and increase overage if needed
 				overage += usage
