@@ -14,6 +14,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/payment"
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
 	"github.com/openmeterio/openmeter/pkg/models"
+	"github.com/samber/lo"
 )
 
 type Adapter interface {
@@ -171,4 +172,42 @@ type RealizationRunInvoiceUsageAdapter interface {
 type RealizationRunPaymentAdapter interface {
 	CreateRunPayment(ctx context.Context, runID RealizationRunID, in payment.InvoicedCreate) (payment.Invoiced, error)
 	UpdateRunPayment(ctx context.Context, in payment.Invoiced) (payment.Invoiced, error)
+}
+
+type CreditThenInvoiceRealizationRevenueRecords []CreditThenInvoiceRealizationRevenueRecord
+
+func (r CreditThenInvoiceRealizationRevenueRecords) RealizationRuns() []CreditThenInvoiceRealizationRun {
+	return lo.Map(r, func(run CreditThenInvoiceRealizationRevenueRecord, _ int) CreditThenInvoiceRealizationRun {
+		return run.RealizationRun
+	})
+}
+
+func (r CreditThenInvoiceRealizationRevenueRecords) RecognizedRevenues() []CreditThenInvoiceRecognizedRevenue {
+	return lo.Map(r, func(run CreditThenInvoiceRealizationRevenueRecord, _ int) CreditThenInvoiceRecognizedRevenue {
+		return run.RecognizedRevenue
+	})
+}
+
+type CreditThenInvoiceRealizationRevenueRecord struct {
+	RealizationRun    CreditThenInvoiceRealizationRun
+	RecognizedRevenue CreditThenInvoiceRecognizedRevenue
+}
+
+type CreditsOnlyRealizationRevenueRecords []CreditsOnlyRealizationRevenueRecord
+
+func (r CreditsOnlyRealizationRevenueRecords) RealizationRuns() []CreditsOnlyRealizationRun {
+	return lo.Map(r, func(run CreditsOnlyRealizationRevenueRecord, _ int) CreditsOnlyRealizationRun {
+		return run.RealizationRun
+	})
+}
+
+func (r CreditsOnlyRealizationRevenueRecords) RecognizedRevenues() []CreditsOnlyRecognizedRevenue {
+	return lo.Map(r, func(run CreditsOnlyRealizationRevenueRecord, _ int) CreditsOnlyRecognizedRevenue {
+		return run.RecognizedRevenue
+	})
+}
+
+type CreditsOnlyRealizationRevenueRecord struct {
+	RealizationRun    CreditsOnlyRealizationRun
+	RecognizedRevenue CreditsOnlyRecognizedRevenue
 }

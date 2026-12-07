@@ -316,8 +316,8 @@ func (r RealizationRunBase) IsVoidedBillingHistory() bool {
 type CreditThenInvoiceRealizationRun struct {
 	RealizationRunBase
 
-	LineID    string `json:"lineId"`
-	InvoiceID string `json:"invoiceId"`
+	LineID    *string `json:"lineId"`
+	InvoiceID *string `json:"invoiceId"`
 
 	Payment                       *payment.Invoiced              `json:"payment"`
 	FiatOverageCreditRealizations creditrealization.Realizations `json:"fiatOverageCreditRealizations"`
@@ -347,11 +347,11 @@ func (r CreditThenInvoiceRealizationRun) Validate() error {
 		errs = append(errs, err)
 	}
 
-	if r.LineID == "" {
+	if r.LineID != nil && *r.LineID == "" {
 		errs = append(errs, fmt.Errorf("line id must be set"))
 	}
 
-	if r.InvoiceID == "" {
+	if r.InvoiceID != nil && *r.InvoiceID == "" {
 		errs = append(errs, fmt.Errorf("invoice id must be set"))
 	}
 
