@@ -7,11 +7,13 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/engine"
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
+	creditmetrics "github.com/openmeterio/openmeter/openmeter/credit/metrics"
 	"github.com/openmeterio/openmeter/openmeter/entitlement"
 	"github.com/openmeterio/openmeter/openmeter/meter"
 	"github.com/openmeterio/openmeter/openmeter/streaming"
@@ -56,16 +58,13 @@ type BalanceHistoryParams struct {
 }
 
 func (e *connector) GetEntitlementBalance(ctx context.Context, entitlementID models.NamespacedID, at time.Time) (*EntitlementBalance, error) {
-	ctx, span := e.tracer.Start(ctx, "meteredentitlement.GetEntitlementBalance", trace.WithAttributes(
-		attribute.String("entitlement_id", entitlementID.ID),
-		attribute.String("at", at.Format(time.RFC3339)),
-	))
+	ctx, span := e.tracer.Start(ctx, "meteredentitlement.GetEntitlementBalance")
 	defer span.End()
-
-	e.logger.DebugContext(ctx, "Getting entitlement balance", "entitlement", entitlementID, "at", at)
 
 	res, err := e.balanceConnector.GetBalanceAt(ctx, entitlementID, at)
 	if err != nil {
+		span.SetStatus(codes.Error, "")
+
 		var missing grant.OwnerNotFoundError
 		if errors.As(err, &missing) {
 			return nil, &entitlement.NotFoundError{EntitlementID: entitlementID}
@@ -73,6 +72,8 @@ func (e *connector) GetEntitlementBalance(ctx context.Context, entitlementID mod
 
 		return nil, fmt.Errorf("failed to get balance since snapshot: %w", err)
 	}
+
+	span.SetAttributes(creditmetrics.MeterAggregation(res.RunParams.Meter.Aggregation))
 
 	grantBalances := make(map[string]float64, len(res.Snapshot.Balances))
 	for grantID, balance := range res.Snapshot.Balances {
@@ -90,9 +91,15 @@ func (e *connector) GetEntitlementBalance(ctx context.Context, entitlementID mod
 	}, nil
 }
 
-func (e *connector) GetEntitlementBalanceHistory(ctx context.Context, entitlementID models.NamespacedID, params BalanceHistoryParams) ([]EntitlementBalanceHistoryWindow, engine.GrantBurnDownHistory, error) {
+func (e *connector) GetEntitlementBalanceHistory(ctx context.Context, entitlementID models.NamespacedID, params BalanceHistoryParams) (_ []EntitlementBalanceHistoryWindow, _ engine.GrantBurnDownHistory, err error) {
 	ctx, span := e.tracer.Start(ctx, "meteredentitlement.GetEntitlementBalanceHistory")
-	defer span.End()
+	defer func() {
+		if err != nil {
+			span.SetStatus(codes.Error, "")
+		}
+
+		span.End()
+	}()
 
 	// TODO: we should guard against abuse, getting history is expensive
 
@@ -158,6 +165,13 @@ func (e *connector) GetEntitlementBalanceHistory(ctx context.Context, entitlemen
 		return nil, engine.GrantBurnDownHistory{}, err
 	}
 
+	span.SetAttributes(
+		creditmetrics.MeterAggregation(owner.Meter.Aggregation),
+		attribute.String("query.window_size", string(windowSize)),
+		attribute.Float64("query.range_seconds", period.To.Sub(period.From).Seconds()),
+		attribute.Int("query.group_filter_count", len(owner.DefaultQueryParams.FilterGroupBy)),
+	)
+
 	// Due to windowing, it is possible that a window is before the entitlement's startOfMeasurement, we need to filter these out
 	if firstWindowStart.Before(ent.MeasureUsageFrom) {
 		firstWindowStart, err = windowSize.NextBoundary(firstWindowStart)
@@ -179,6 +193,7 @@ func (e *connector) GetEntitlementBalanceHistory(ctx context.Context, entitlemen
 	}
 
 	if !firstWindowStart.Before(period.To) {
+		span.SetAttributes(attribute.Int("query.window_count", 0))
 		return []EntitlementBalanceHistoryWindow{}, result.History, nil
 	}
 
@@ -221,6 +236,8 @@ func (e *connector) GetEntitlementBalanceHistory(ctx context.Context, entitlemen
 		return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("failed to query windowed usage: %w", err)
 	}
 
+	span.SetAttributes(attribute.Int("query.window_rows", len(rows)))
+
 	// Clickhouse only returns rows where there is usage data. The history response needs to contain each window even if there is no usage data, so we need to fill in the missing windows with 0 usage
 	// Zero usage isn't the same as no events, so windows without rows stay out of the map.
 	usageByWindowStart := make(map[int64]float64, len(rows))
@@ -245,6 +262,7 @@ func (e *connector) GetEntitlementBalanceHistory(ctx context.Context, entitlemen
 	// Where the windowed usage can't tell how much a segment used before a window
 	// opens, we ask the meter.
 	var usageBetween func(from, to time.Time) (float64, error)
+	var openingQueries int
 
 	switch owner.Meter.Aggregation {
 	case meter.MeterAggregationUniqueCount:
@@ -265,14 +283,18 @@ func (e *connector) GetEntitlementBalanceHistory(ctx context.Context, entitlemen
 		})
 
 		usageBetween = func(from, to time.Time) (float64, error) {
+			openingQueries++
 			return querier.QueryUsage(ctx, timeutil.ClosedPeriod{From: from, To: to})
 		}
 	}
 
 	windows, err := grid.withOpeningBalances(usageBetween)
+	span.SetAttributes(attribute.Int("query.opening_usage_reads", openingQueries))
 	if err != nil {
 		return nil, engine.GrantBurnDownHistory{}, err
 	}
+
+	span.SetAttributes(attribute.Int("query.window_count", len(windows)))
 
 	return windows, result.History, nil
 }
@@ -358,6 +380,7 @@ func (g historyWindowGrid) needsSegmentUsageDelta(segment historySegmentWindows,
 // lets one meter query cover a whole usage period.
 func (g historyWindowGrid) distinctCountsAtOpenings(ctx context.Context, source streaming.Connector) (map[int64]float64, error) {
 	boundsByPeriodStart := make(map[int64][]time.Time)
+	boundaryCount := 0
 	for _, segment := range g.segments {
 		var openings []time.Time
 		for i, window := range segment.windows {
@@ -379,7 +402,13 @@ func (g historyWindowGrid) distinctCountsAtOpenings(ctx context.Context, source 
 		key := period.From.Unix()
 		boundsByPeriodStart[key] = append(boundsByPeriodStart[key], segment.From)
 		boundsByPeriodStart[key] = append(boundsByPeriodStart[key], openings...)
+		boundaryCount += 1 + len(openings)
 	}
+
+	trace.SpanFromContext(ctx).SetAttributes(
+		attribute.Int("query.distinct_batches_planned", len(boundsByPeriodStart)),
+		attribute.Int("query.distinct_boundaries_planned", boundaryCount),
+	)
 
 	counts := make(map[int64]float64)
 	for periodStart, bounds := range boundsByPeriodStart {

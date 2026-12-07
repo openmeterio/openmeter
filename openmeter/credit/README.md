@@ -146,6 +146,18 @@ usable checkpoint or from measurement start.
 This rule is what makes snapshot pruning safe and prevents balance correctness
 from depending on which checkpoints happen to exist.
 
+### Observing replay
+
+| OpenTelemetry instrument | What it tells you |
+| --- | --- |
+| `openmeter.credit.snapshot.lookups` | One selection per balance read, history opening, reset, or standalone lookup (`purpose`). `hit` means the saved opening passed compatibility checks; `missing`, `incompatible`, and `error` distinguish the other outcomes. |
+| `openmeter.credit.snapshot.replay_age` | Seconds from the selected opening to the requested time when replay starts. The histogram uses the same purpose and outcome as the lookup. A history query counts the replay needed to build its opening once. |
+| `openmeter.credit.snapshot.writes` | Checkpoint decisions by trigger (`balance` or `reset`). `saved` counts committed writes. Other outcomes distinguish read-only reads, unsupported aggregation, missing or ineligible breakpoints, skipped locks and errors. |
+
+For the point-in-time hit rate, select `purpose=balance` and divide `hit` by the sum of `hit`, `missing`, and `incompatible`. Track errors separately. A hit can still require weeks of replay. Filter the age histogram to `outcome=hit` to see how far back those reads went.
+
+Balance and history spans record meter aggregation, time ranges as durations, and counts of grants, resets, segments, and history windows. Use these to tell a long replay from a history request with many small windows. The attributes omit identifiers, absolute timestamps, usage amounts, and filter values. These spans work with ClickHouse SQL tracing disabled.
+
 ## Boundaries
 
 - The owner supplies metering, usage attribution, reset timing, and conversion

@@ -6,12 +6,11 @@ import (
 	"time"
 
 	"github.com/samber/lo"
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/engine"
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
+	creditmetrics "github.com/openmeterio/openmeter/openmeter/credit/metrics"
 	"github.com/openmeterio/openmeter/openmeter/streaming/cache"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/framework/transaction"
@@ -57,10 +56,10 @@ func WithoutBalanceSnapshotWrites(ctx context.Context) context.Context {
 }
 
 func (m *connector) GetBalanceAt(ctx context.Context, ownerID models.NamespacedID, at time.Time) (BalanceAtResult, error) {
-	ctx, span := m.Tracer.Start(ctx, "credit.GetBalanceAt", cTrace.WithOwner(ownerID), trace.WithAttributes(attribute.String("at", at.String())))
+	ctx, span := m.Tracer.Start(ctx, "credit.GetBalanceAt")
 	defer span.End()
 
-	read, err := m.prepareBalanceRead(ctx, ownerID, at)
+	read, err := m.prepareBalanceRead(ctx, ownerID, at, creditmetrics.LookupPurposeBalance)
 	if err != nil {
 		return BalanceAtResult{}, err
 	}
@@ -74,10 +73,8 @@ func (m *connector) GetBalanceAt(ctx context.Context, ownerID models.NamespacedI
 }
 
 func (m *connector) GetBalanceForPeriod(ctx context.Context, ownerID models.NamespacedID, period timeutil.ClosedPeriod) (engine.RunResult, error) {
-	ctx, span := m.Tracer.Start(ctx, "credit.GetBalanceForPeriod", cTrace.WithOwner(ownerID), cTrace.WithPeriod(period))
+	ctx, span := m.Tracer.Start(ctx, "credit.GetBalanceForPeriod", cTrace.WithPeriod(period))
 	defer span.End()
-
-	m.Logger.Debug("calculating history for owner", "owner", ownerID.ID, "period", period)
 
 	var def engine.RunResult
 
@@ -90,7 +87,7 @@ func (m *connector) GetBalanceForPeriod(ctx context.Context, ownerID models.Name
 	// History starts at the requested boundary even when the latest saved
 	// opening is earlier. Calculate that starting balance with the same owner
 	// and period definition the remainder of this run will use.
-	read, err := m.prepareBalanceRead(ctx, ownerID, period.From)
+	read, err := m.prepareBalanceRead(ctx, ownerID, period.From, creditmetrics.LookupPurposeHistory)
 	if err != nil {
 		return def, err
 	}
@@ -150,7 +147,7 @@ func (m *connector) GetBalanceForPeriod(ctx context.Context, ownerID models.Name
 }
 
 func (m *connector) ResetUsageForOwner(ctx context.Context, ownerID models.NamespacedID, params ResetUsageForOwnerParams) (*balance.Snapshot, error) {
-	ctx, span := m.Tracer.Start(ctx, "credit.ResetUsageForOwner", cTrace.WithOwner(ownerID), trace.WithAttributes(attribute.String("at", params.At.String())))
+	ctx, span := m.Tracer.Start(ctx, "credit.ResetUsageForOwner")
 	defer span.End()
 
 	// Cannot reset for the future
@@ -190,10 +187,11 @@ func (m *connector) ResetUsageForOwner(ctx context.Context, ownerID models.Names
 		return nil, models.NewGenericValidationError(fmt.Errorf("reset at %s is before last reset at %s", at, lastReset))
 	}
 
-	bal, err := m.getLastValidSnapshotAt(ctx, snapshotLookupParams{
+	bal, lookupOutcome, err := m.getLastValidSnapshotAt(ctx, snapshotLookupParams{
 		ownerID: ownerID,
 		at:      at,
 		owner:   &owner,
+		purpose: creditmetrics.LookupPurposeReset,
 	})
 	if err != nil {
 		return nil, err
@@ -247,6 +245,7 @@ func (m *connector) ResetUsageForOwner(ctx context.Context, ownerID models.Names
 		return nil, err
 	}
 
+	m.SnapshotMetrics.Replay(ctx, creditmetrics.LookupPurposeReset, lookupOutcome, queriedPeriod.To.Sub(bal.At))
 	res, err := m.runEngineInSpan(ctx, eng, engine.RunParams{
 		Grants:           grants,
 		StartingSnapshot: bal,
@@ -276,7 +275,6 @@ func (m *connector) ResetUsageForOwner(ctx context.Context, ownerID models.Names
 			grants:     grants,
 			owner:      ownerID,
 			notAfter:   at,
-			meter:      owner.Meter,
 			unitConfig: owner.UnitConfig,
 		}, snap)
 		if err != nil {
@@ -295,8 +293,11 @@ func (m *connector) ResetUsageForOwner(ctx context.Context, ownerID models.Names
 		return nil, nil
 	})
 	if err != nil {
+		m.recordSnapshotWrite(ctx, creditmetrics.WriteTriggerReset, creditmetrics.WriteOutcomeError)
 		return nil, err
 	}
+
+	m.recordSnapshotWrite(ctx, creditmetrics.WriteTriggerReset, creditmetrics.WriteOutcomeSaved)
 
 	return &snap, nil
 }

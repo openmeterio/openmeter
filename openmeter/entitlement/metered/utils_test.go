@@ -10,12 +10,14 @@ import (
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/openmeterio/openmeter/openmeter/credit"
 	credit_postgres_adapter "github.com/openmeterio/openmeter/openmeter/credit/adapter"
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
+	creditmetrics "github.com/openmeterio/openmeter/openmeter/credit/metrics"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	customeradapter "github.com/openmeterio/openmeter/openmeter/customer/adapter"
 	customerservice "github.com/openmeterio/openmeter/openmeter/customer/service"
@@ -80,8 +82,13 @@ var m sync.Mutex
 
 // builds connector with mock streaming and real PG
 func setupConnector(t *testing.T) (meteredentitlement.Connector, *dependencies) {
+	t.Helper()
+	return setupConnectorWithTelemetry(t, noop.NewTracerProvider().Tracer("test"), nil)
+}
+
+func setupConnectorWithTelemetry(t *testing.T, tracer trace.Tracer, snapshotMetrics *creditmetrics.Snapshots) (meteredentitlement.Connector, *dependencies) {
+	t.Helper()
 	testLogger := testutils.NewLogger(t)
-	tracer := noop.NewTracerProvider().Tracer("test")
 	streamingConnector := streamingtestutils.NewMockStreamingConnector(t)
 	testMeterID := ulid.Make().String()
 	testMeters := []meter.Meter{{
@@ -166,6 +173,7 @@ func setupConnector(t *testing.T) (meteredentitlement.Connector, *dependencies) 
 
 	creditConnector := credit.NewCreditConnector(
 		credit.CreditConnectorConfig{
+			SnapshotMetrics:        snapshotMetrics,
 			GrantRepo:              grantRepo,
 			BalanceSnapshotService: snapshotService,
 			OwnerConnector:         ownerConnector,

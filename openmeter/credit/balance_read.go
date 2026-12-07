@@ -6,12 +6,10 @@ import (
 	"slices"
 	"time"
 
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/trace"
-
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/engine"
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
+	creditmetrics "github.com/openmeterio/openmeter/openmeter/credit/metrics"
 	"github.com/openmeterio/openmeter/openmeter/meter"
 	"github.com/openmeterio/openmeter/openmeter/streaming/cache"
 	"github.com/openmeterio/openmeter/pkg/clock"
@@ -27,11 +25,13 @@ type balanceRead struct {
 	periodStart      time.Time
 	firstPeriodStart time.Time
 	opening          balance.Snapshot
+	lookupPurpose    creditmetrics.LookupPurpose
+	lookupOutcome    creditmetrics.LookupOutcome
 	grants           []grant.Grant
 	resets           timeutil.SimpleTimeline
 }
 
-func (m *connector) prepareBalanceRead(ctx context.Context, ownerID models.NamespacedID, at time.Time) (balanceRead, error) {
+func (m *connector) prepareBalanceRead(ctx context.Context, ownerID models.NamespacedID, at time.Time, purpose creditmetrics.LookupPurpose) (balanceRead, error) {
 	// Include usage from the current partial minute.
 	if minute := at.Truncate(time.Minute); minute.Before(at) {
 		at = minute.Add(time.Minute)
@@ -39,14 +39,19 @@ func (m *connector) prepareBalanceRead(ctx context.Context, ownerID models.Names
 
 	// A reset commits its snapshot and new period definition together. Read the
 	// candidate first so we cannot pair a post-reset opening with pre-reset periods.
-	saved, err := m.readSavedOpening(ctx, ownerID, at)
+	saved, err := m.lookupSavedOpening(ctx, snapshotLookupParams{ownerID: ownerID, at: at, purpose: purpose})
 	if err != nil {
 		return balanceRead{}, err
 	}
 
-	owner, err := m.OwnerConnector.DescribeOwner(ctx, ownerID)
-	if err != nil {
-		return balanceRead{}, fmt.Errorf("failed to describe owner %s: %w", ownerID.ID, err)
+	owner := saved.owner
+	if owner == nil {
+		resolved, err := m.OwnerConnector.DescribeOwner(ctx, ownerID)
+		if err != nil {
+			return balanceRead{}, fmt.Errorf("failed to describe owner %s: %w", ownerID.ID, err)
+		}
+
+		owner = &resolved
 	}
 
 	if owner.Periods == nil {
@@ -58,13 +63,9 @@ func (m *connector) prepareBalanceRead(ctx context.Context, ownerID models.Names
 		return balanceRead{}, fmt.Errorf("get usage period start at %s for owner %s: %w", at, owner.ID, err)
 	}
 
-	if saved != nil && !m.canResume(ctx, *saved, owner) {
-		saved = nil
-	}
-
 	period := timeutil.ClosedPeriod{From: owner.MeasureUsageFrom, To: at}
-	if saved != nil {
-		period.From = saved.At
+	if saved.snapshot != nil {
+		period.From = saved.snapshot.At
 	}
 
 	firstPeriodStart, err := owner.Periods.GetUsagePeriodStartAt(period.From)
@@ -83,27 +84,29 @@ func (m *connector) prepareBalanceRead(ctx context.Context, ownerID models.Names
 	}
 
 	var opening balance.Snapshot
-	if saved == nil {
+	if saved.snapshot == nil {
 		opening = balance.NewStartingSnapshot(grants, period.From)
 	} else {
-		opening = *saved
+		opening = *saved.snapshot
 		// Grants that become effective at the opening may be absent from the saved balances.
 		m.populateBalanceSnapshotWithMissingGrantsActiveAt(&opening, grants, period.From)
 	}
 
 	return balanceRead{
-		owner:            owner,
+		owner:            *owner,
 		period:           period,
 		periodStart:      periodStart,
 		firstPeriodStart: firstPeriodStart,
 		opening:          opening,
+		lookupOutcome:    saved.outcome,
+		lookupPurpose:    purpose,
 		grants:           grants,
 		resets:           resets,
 	}, nil
 }
 
 func (m *connector) runBalanceRead(ctx context.Context, read balanceRead) (engine.RunResult, error) {
-	ctx, span := m.Tracer.Start(ctx, "credit.GetBalanceSinceSnapshot", cTrace.WithOwner(read.owner.NamespacedID), trace.WithAttributes(attribute.String("at", read.period.To.String())))
+	ctx, span := m.Tracer.Start(ctx, "credit.GetBalanceSinceSnapshot", cTrace.WithPeriod(read.period))
 	defer span.End()
 
 	query := buildEngineForOwnerParams{
@@ -115,11 +118,16 @@ func (m *connector) runBalanceRead(ctx context.Context, read balanceRead) (engin
 	}
 
 	var checkpoint *snapshotParams
-	if ctx.Value(skipBalanceSnapshotWrite{}) != true && read.owner.Meter.Aggregation != meter.MeterAggregationLatest {
+	writeOutcome := creditmetrics.WriteOutcomeNoBreakpoint
+	switch {
+	case ctx.Value(skipBalanceSnapshotWrite{}) == true:
+		writeOutcome = creditmetrics.WriteOutcomeReadOnly
+	case read.owner.Meter.Aggregation == meter.MeterAggregationLatest:
+		writeOutcome = creditmetrics.WriteOutcomeUnsupported
+	default:
 		checkpoint = &snapshotParams{
 			owner:      read.owner.NamespacedID,
 			grants:     read.grants,
-			meter:      read.owner.Meter,
 			unitConfig: read.owner.UnitConfig,
 			notAfter:   m.getSnapshotNotAfter(read.periodStart, clock.Now()),
 		}
@@ -148,6 +156,7 @@ func (m *connector) runBalanceRead(ctx context.Context, read balanceRead) (engin
 		return engine.RunResult{}, err
 	}
 
+	m.SnapshotMetrics.Replay(ctx, read.lookupPurpose, read.lookupOutcome, read.period.To.Sub(read.opening.At))
 	result, err := m.runEngineInSpan(ctx, eng, engine.RunParams{
 		Grants:           read.grants,
 		StartingSnapshot: read.opening,
@@ -168,9 +177,12 @@ func (m *connector) runBalanceRead(ctx context.Context, read balanceRead) (engin
 	// first possible breakpoint for a new snapshot. Additional checkpoints within a
 	// long single phase would require more meter queries.
 	if checkpoint != nil && len(result.History.Segments()) >= 2 {
-		if err := m.snapshotEngineResult(ctx, *checkpoint, result); err != nil {
-			return engine.RunResult{}, fmt.Errorf("save balance snapshot: %w", err)
-		}
+		writeOutcome, err = m.snapshotEngineResult(ctx, *checkpoint, result)
+	}
+
+	m.recordSnapshotWrite(ctx, creditmetrics.WriteTriggerBalance, writeOutcome)
+	if err != nil {
+		return engine.RunResult{}, fmt.Errorf("save balance snapshot: %w", err)
 	}
 
 	return result, nil

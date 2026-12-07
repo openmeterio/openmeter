@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
 	"github.com/openmeterio/openmeter/openmeter/meter"
@@ -66,6 +68,7 @@ func (u *usageQuerier) QueryUsage(ctx context.Context, period timeutil.ClosedPer
 		)
 
 		if !periodStart.Equal(period.To) {
+			trace.SpanFromContext(ctx).SetAttributes(attribute.Float64("query.distinct_end_read_range_seconds", period.To.Sub(periodStart).Seconds()))
 			rows, err := u.StreamingConnector.QueryMeter(ctx, owner.Namespace, owner.Meter, params)
 			if err != nil {
 				return 0.0, fmt.Errorf("failed to query meter %s: %w", owner.Meter.Key, err)
@@ -81,6 +84,7 @@ func (u *usageQuerier) QueryUsage(ctx context.Context, period timeutil.ClosedPer
 
 		// If the two times are different we need to query the value at `from`
 		if !params.From.Equal(*params.To) && !periodStart.Equal(period.From) {
+			trace.SpanFromContext(ctx).SetAttributes(attribute.Float64("query.distinct_start_read_range_seconds", period.From.Sub(periodStart).Seconds()))
 			rows, err := u.StreamingConnector.QueryMeter(ctx, owner.Namespace, owner.Meter, params)
 			if err != nil {
 				return 0.0, fmt.Errorf("failed to query meter %s: %w", owner.Meter.Key, err)
