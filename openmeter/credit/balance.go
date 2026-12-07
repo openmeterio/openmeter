@@ -3,6 +3,7 @@ package credit
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/samber/lo"
@@ -81,8 +82,24 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, owner grant.Own
 	// This is only possible in case the grant becomes active exactly at the start of the current period
 	m.populateBalanceSnapshotWithMissingGrantsActiveAt(&snap, grants, period.From)
 
+	// Phases that can feed a saved snapshot query source usage instead of the usage
+	// cache, so the engine needs the snapshot cutoff while it runs. The cutoff costs
+	// a period lookup: resolve it at most once, and only when it is needed.
+	var snapshotNotAfter func() (time.Time, error)
+	if ctx.Value(skipBalanceSnapshotWrite{}) != true && owner.Meter.Aggregation != meter.MeterAggregationLatest {
+		snapshotNotAfter = sync.OnceValues(func() (time.Time, error) {
+			periodStart, err := m.OwnerConnector.GetUsagePeriodStartAt(ctx, ownerID, at)
+			if err != nil {
+				return time.Time{}, fmt.Errorf("failed to get usage period start at %s for owner %s: %w", at, ownerID.ID, err)
+			}
+
+			return m.getSnapshotNotAfter(periodStart, clock.Now()), nil
+		})
+	}
+
 	eng, err := m.buildEngineForOwner(ctx, buildEngineForOwnerParams{
 		usageCachePolicy:      cache.CachePolicyEnabled,
+		snapshotNotAfter:      snapshotNotAfter,
 		owner:                 owner,
 		queryBounds:           period,
 		inbetweenPeriodStarts: resetTimesInclusive,
@@ -125,9 +142,9 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, owner grant.Own
 		return result, nil
 	}
 
-	periodStart, err := m.OwnerConnector.GetUsagePeriodStartAt(ctx, ownerID, at)
+	notAfter, err := snapshotNotAfter()
 	if err != nil {
-		return def, fmt.Errorf("failed to get usage period start at %s for owner %s: %w", at, ownerID.ID, err)
+		return def, err
 	}
 
 	// Let's see if a snapshot should be saved
@@ -136,7 +153,7 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, owner grant.Own
 	if err := m.snapshotEngineResult(ctx, snapshotParams{
 		grants:     grants,
 		owner:      ownerID,
-		notAfter:   m.getSnapshotNotAfter(periodStart, clock.Now()),
+		notAfter:   notAfter,
 		meter:      owner.Meter,
 		unitConfig: owner.UnitConfig,
 	}, result); err != nil {
