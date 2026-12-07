@@ -249,6 +249,9 @@ type snapshotParams struct {
 	owner models.NamespacedID
 	// Snapshot is saved if the segment is not after this time & the start of the current usage period (at time of snapshot)
 	notAfter time.Time
+	// When set, the snapshot must also start before this time: the phase ending
+	// here may have used the usage cache, and cached usage is never persisted.
+	before time.Time
 	// unitConfig is the owner's current conversion regime, stamped onto the saved
 	// snapshot so the resume path can detect a later regime change (OM-400). Nil = raw.
 	unitConfig *unitconfig.UnitConfig
@@ -273,6 +276,10 @@ func (m *connector) snapshotEngineResult(ctx context.Context, snapParams snapsho
 		seg := segs[i]
 
 		// We can save a segment if its not after the current period start (this way backfilling, granting, resetting, etc... will work for the current UsagePeriod)
+		if !snapParams.before.IsZero() && !seg.From.Before(snapParams.before) {
+			continue
+		}
+
 		if !seg.From.After(snapParams.notAfter) {
 			// Acquire the owner lock only when there is a new eligible checkpoint;
 			// balance reads without one need no snapshot transaction or locking read.

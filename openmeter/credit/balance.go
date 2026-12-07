@@ -89,6 +89,9 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, owner grant.Own
 	var (
 		snapshotNotAfter func(context.Context) (time.Time, error)
 		sourceUsageOnly  func(context.Context, time.Time) (bool, error)
+		// End of the earliest phase that may have used the cache. No snapshot is
+		// saved at or after it, whatever the decisions below predicted.
+		cachedPhaseEnd time.Time
 	)
 
 	if ctx.Value(skipBalanceSnapshotWrite{}) != true && owner.Meter.Aggregation != meter.MeterAggregationLatest {
@@ -104,27 +107,35 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, owner grant.Own
 
 		// The cutoff is the later of the grace cutoff and the usage period start.
 		graceCutoff := m.getSnapshotNotAfter(time.Time{}, now)
-		resetAtQueryEnd := slices.ContainsFunc(resetTimesInclusive.GetTimes(), func(reset time.Time) bool {
+
+		// A read ending on a reset or a grant recurrence gets a zero-length final
+		// segment, so a snapshot can be saved at the query time itself. Otherwise
+		// nothing follows the phase ending there and it cannot feed a snapshot.
+		terminalSegmentAtQueryEnd := slices.ContainsFunc(resetTimesInclusive.GetTimes(), func(reset time.Time) bool {
 			return reset.Equal(at)
+		}) || slices.ContainsFunc(grants, func(g grant.Grant) bool {
+			return grantRecursAt(g, at)
 		})
 
 		sourceUsageOnly = func(ctx context.Context, phaseEnd time.Time) (bool, error) {
-			if !phaseEnd.After(graceCutoff) {
-				return true, nil
+			sourceOnly := !phaseEnd.After(graceCutoff)
+
+			if phaseEnd.Equal(at) && !terminalSegmentAtQueryEnd {
+				sourceOnly = false
+			} else if !sourceOnly {
+				notAfter, err := snapshotNotAfter(ctx)
+				if err != nil {
+					return false, err
+				}
+
+				sourceOnly = !phaseEnd.After(notAfter)
 			}
 
-			// The phase ending at the query time can only reach the cutoff when the
-			// usage period starts there, which requires a reset at the query time.
-			if phaseEnd.Equal(at) && !resetAtQueryEnd {
-				return false, nil
+			if !sourceOnly && (cachedPhaseEnd.IsZero() || phaseEnd.Before(cachedPhaseEnd)) {
+				cachedPhaseEnd = phaseEnd
 			}
 
-			notAfter, err := snapshotNotAfter(ctx)
-			if err != nil {
-				return false, err
-			}
-
-			return !phaseEnd.After(notAfter), nil
+			return sourceOnly, nil
 		}
 	}
 
@@ -185,6 +196,7 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, owner grant.Own
 		grants:     grants,
 		owner:      ownerID,
 		notAfter:   notAfter,
+		before:     cachedPhaseEnd,
 		meter:      owner.Meter,
 		unitConfig: owner.UnitConfig,
 	}, result); err != nil {
@@ -193,6 +205,18 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, owner grant.Own
 
 	// return balance
 	return result, nil
+}
+
+// grantRecursAt reports whether the grant recurs exactly at the given time, which
+// makes the engine end a run at that time with a zero-length segment.
+func grantRecursAt(g grant.Grant, at time.Time) bool {
+	if g.Recurrence == nil || !g.ActiveAt(at) {
+		return false
+	}
+
+	next, err := g.Recurrence.NextAfter(at, timeutil.Inclusive)
+	// Treat an unresolvable recurrence as recurring: reading source usage is always safe.
+	return err != nil || next.Equal(at)
 }
 
 func (m *connector) GetBalanceAt(ctx context.Context, ownerID models.NamespacedID, at time.Time) (engine.RunResult, error) {

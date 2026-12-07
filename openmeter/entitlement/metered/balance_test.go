@@ -1146,7 +1146,9 @@ func TestEntitlementUsageCacheSnapshotAtReadEndUsesSourceUsage(t *testing.T) {
 		warmAt    time.Time
 		warmClock time.Time
 		readClock time.Time
-		assert    func(t *testing.T, snapshot balance.Snapshot)
+		// Where the last snapshot is after the read, and what it must contain.
+		snapshotAt time.Time
+		assert     func(t *testing.T, snapshot balance.Snapshot)
 	}{
 		{
 			name:            "read ends at a grant recurrence",
@@ -1154,8 +1156,9 @@ func TestEntitlementUsageCacheSnapshotAtReadEndUsesSourceUsage(t *testing.T) {
 			grantRecurrence: &timeutil.Recurrence{Anchor: start, Interval: timeutil.RecurrencePeriodDaily},
 			warmAt:          readAt,
 			// The recurrence is inside the seven-day grace period, then outside it.
-			warmClock: readAt.Add(6 * 24 * time.Hour),
-			readClock: readAt.Add(8 * 24 * time.Hour),
+			warmClock:  readAt.Add(6 * 24 * time.Hour),
+			readClock:  readAt.Add(8 * 24 * time.Hour),
+			snapshotAt: readAt,
 			assert: func(t *testing.T, snapshot balance.Snapshot) {
 				require.Equal(t, 30.0, snapshot.UsageSnapshot.Usage)
 			},
@@ -1164,12 +1167,23 @@ func TestEntitlementUsageCacheSnapshotAtReadEndUsesSourceUsage(t *testing.T) {
 			name:        "read ends at a usage period reset with rollover",
 			usagePeriod: timeutil.RecurrencePeriodDaily,
 			// A read before the reset caches the phase; the reset itself is eligible at once.
-			warmAt:    readAt.Add(-time.Hour),
-			warmClock: readAt,
-			readClock: readAt,
+			warmAt:     readAt.Add(-time.Hour),
+			warmClock:  readAt,
+			readClock:  readAt,
+			snapshotAt: readAt,
 			assert: func(t *testing.T, snapshot balance.Snapshot) {
 				require.Equal(t, 70.0, snapshot.Balance())
 			},
+		},
+		{
+			// Nothing follows the phase, so no snapshot can be saved and repeated
+			// historical reads keep using the cache.
+			name:        "read ends before the grace cutoff without a boundary",
+			usagePeriod: timeutil.RecurrencePeriodYear,
+			warmAt:      readAt,
+			warmClock:   readAt.Add(8 * 24 * time.Hour),
+			readClock:   readAt.Add(8 * 24 * time.Hour),
+			snapshotAt:  start,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1272,11 +1286,14 @@ func TestEntitlementUsageCacheSnapshotAtReadEndUsesSourceUsage(t *testing.T) {
 			_, err = connector.GetEntitlementBalance(t.Context(), ownerID, readAt)
 			require.NoError(t, err)
 
-			// Then the saved snapshot reflects source usage.
+			// Then a saved snapshot reflects source usage.
 			snapshot, err := credits.GetLastValidSnapshotAt(t.Context(), ownerID, readAt)
 			require.NoError(t, err)
-			require.Equal(t, readAt, snapshot.At.UTC())
-			tc.assert(t, snapshot)
+			require.Equal(t, tc.snapshotAt, snapshot.At.UTC())
+
+			if tc.assert != nil {
+				tc.assert(t, snapshot)
+			}
 		})
 	}
 }
