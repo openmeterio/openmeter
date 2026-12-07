@@ -1,0 +1,61 @@
+# Balance worker
+
+Live events and scheduled recalculations use the same notification-rule and
+high-watermark filters, value calculation, and snapshot publication. Scheduling
+seeds only add disposable work to the owning Kafka partition's queue; they do
+not wait for the calculation. See the [scheduler contract](scheduler/README.md)
+for daily slots, coalescing, and partition-loss behavior.
+
+## Scheduled execution
+
+`balanceWorker.scheduledRecalculation.workers` selects a process-wide pool of
+1–4 workers (default 1), independent of the number of Kafka partitions.
+`balanceWorker.scheduledRecalculation.timeout` caps each calculation, including
+lock waits (default 120s; must be positive). Claim loss and process shutdown
+cancel it sooner. Scheduled calculations run once, without Watermill middleware
+or the Kafka consumer's timeout and retry settings. Errors and recovered callback
+panics are logged and counted as failures; the occurrence is removed without a
+retry or Kafka DLQ delivery. A later seed can try again. A callback panic does not
+stop the scheduler worker from processing other entitlements.
+
+The due time is the filter's event time, not a request for a historical balance.
+Execution calculates the current value. For example, a seed due at 10:00 can be
+skipped when live work already published a calculation at 10:05. Reset events
+still bypass the ordinary high-watermark check and calculate at the current
+usage period's start.
+
+Within one process, calculations for the same namespaced entitlement are
+serialized from filtering through snapshot publication and watermark recording.
+The calculation timestamp is captured after acquiring that lock. A periodic seed
+skips immediately when the same entitlement already has a current-state calculation
+running after passing the notification and high-watermark filters. It still waits for an ongoing reset, because a period-start snapshot
+cannot replace a current balance. Live events and resets always wait for the same entitlement.
+
+A skipped periodic seed stays discarded even if the running calculation fails;
+recovery relies on later seed runs. Failed publication leaves the high-watermark
+unchanged so live retries remain eligible. Active calculations are stored in a small slice
+protected by a single mutex and found by a sequential scan. This is fast because
+only a few balance-worker calculations run concurrently. Entries are removed
+when calculations finish; unrelated entitlements proceed independently.
+
+This coordination is local, not a distributed lock or fencing protocol. A
+rebalance cancels old scheduled work but cannot retract an already-published
+snapshot or prevent a connector that ignores cancellation from finishing a
+remote operation. Queue contents are not transferred between owners. Deployment
+must tolerate lost seeds until the next periodic seed run; successful occurrences
+do not automatically reschedule themselves.
+
+## Metrics
+
+The scheduler owns the `balance_worker.scheduled` instruments and their collection
+lifecycle. The worker reports busy skips. These instruments report accepted
+`seeds` (including coalesced duplicates) and completed `executions` by
+`outcome` (`success`, `error`, `timeout`, `canceled`). Success includes work skipped by the
+existing filters or because the entitlement is already being calculated.
+`busy_skips` counts the latter. `duration` includes lock waits;
+`lateness` measures execution start minus due time. Both histograms use seconds.
+
+`pending` and `executing` gauges are broken down by topic and partition.
+Executing includes the dispatcher's single reserved job waiting for a worker,
+so it can be one higher than the worker count. Revoked partitions disappear
+from the gauges. Entitlement IDs are not metric labels.

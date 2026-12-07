@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"time"
 
 	"github.com/spf13/viper"
 
@@ -9,8 +10,9 @@ import (
 )
 
 type BalanceWorkerConfiguration struct {
-	ConsumerConfiguration `mapstructure:",squash"`
-	StateStorage          BalanceWorkerStateStorageConfiguration
+	ConsumerConfiguration  `mapstructure:",squash"`
+	StateStorage           BalanceWorkerStateStorageConfiguration
+	ScheduledRecalculation BalanceWorkerScheduledRecalculationConfiguration
 }
 
 func (c BalanceWorkerConfiguration) Validate() error {
@@ -22,6 +24,10 @@ func (c BalanceWorkerConfiguration) Validate() error {
 
 	if err := c.StateStorage.Validate(); err != nil {
 		errs = append(errs, errorsx.WithPrefix(err, "stateStorage"))
+	}
+
+	if err := c.ScheduledRecalculation.Validate(); err != nil {
+		errs = append(errs, errorsx.WithPrefix(err, "scheduledRecalculation"))
 	}
 
 	return errors.Join(errs...)
@@ -55,8 +61,30 @@ func (c BalanceWorkerHighWatermarkCacheConfiguration) Validate() error {
 
 func ConfigureBalanceWorker(v *viper.Viper) {
 	ConfigureConsumer(v, "balanceWorker")
+	v.SetDefault("balanceWorker.scheduledRecalculation.workers", 1)
+	v.SetDefault("balanceWorker.scheduledRecalculation.timeout", 120*time.Second)
 	v.SetDefault("balanceWorker.dlq.topic", "om_sys.balance_worker_dlq")
 	v.SetDefault("balanceWorker.consumerGroupName", "om_balance_worker")
 
 	v.SetDefault("balanceWorker.stateStorage.highWatermarkCache.lruCacheSize", 100_000)
+}
+
+// BalanceWorkerScheduledRecalculationConfiguration controls the process-wide pool,
+// independently of Kafka's partition count. Timeout caps each scheduled calculation,
+// including time spent waiting for another calculation of the same entitlement.
+type BalanceWorkerScheduledRecalculationConfiguration struct {
+	Workers int
+	Timeout time.Duration
+}
+
+func (c BalanceWorkerScheduledRecalculationConfiguration) Validate() error {
+	if c.Timeout <= 0 {
+		return errors.New("timeout must be positive")
+	}
+
+	if c.Workers < 1 || c.Workers > 4 {
+		return errors.New("workers must be between 1 and 4")
+	}
+
+	return nil
 }

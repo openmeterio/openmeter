@@ -1,0 +1,757 @@
+package balanceworker
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/IBM/sarama"
+	"github.com/ThreeDotsLabs/watermill"
+	"github.com/ThreeDotsLabs/watermill/message"
+	"github.com/ThreeDotsLabs/watermill/pubsub/gochannel"
+	"github.com/samber/lo"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric/noop"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	tracenoop "go.opentelemetry.io/otel/trace/noop"
+
+	"github.com/openmeterio/openmeter/app/config"
+	"github.com/openmeterio/openmeter/openmeter/customer"
+	"github.com/openmeterio/openmeter/openmeter/entitlement"
+	"github.com/openmeterio/openmeter/openmeter/entitlement/balanceworker/events"
+	"github.com/openmeterio/openmeter/openmeter/entitlement/balanceworker/scheduler"
+	metered "github.com/openmeterio/openmeter/openmeter/entitlement/metered"
+	"github.com/openmeterio/openmeter/openmeter/entitlement/snapshot"
+	"github.com/openmeterio/openmeter/openmeter/notification"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog/feature"
+	"github.com/openmeterio/openmeter/openmeter/registry"
+	"github.com/openmeterio/openmeter/openmeter/subject"
+	"github.com/openmeterio/openmeter/openmeter/watermill/driver/kafka"
+	"github.com/openmeterio/openmeter/openmeter/watermill/eventbus"
+	"github.com/openmeterio/openmeter/openmeter/watermill/router"
+	"github.com/openmeterio/openmeter/pkg/models"
+	"github.com/openmeterio/openmeter/pkg/pagination"
+	"github.com/openmeterio/openmeter/pkg/timeutil"
+)
+
+func TestScheduledRecalculationUsesCurrentStateAndHighWatermark(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a real worker, scheduler and event bus with a seed due in one minute.
+		f := newScheduledWorkerFixture(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		claim := kafka.PartitionClaim{Topic: "balance", ID: 1}
+		f.worker.opts.PeriodicRecalculationScheduler.ClaimStarted(ctx, claim)
+		event := events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: time.Now().Add(time.Minute)}
+		require.NoError(t, f.worker.opts.PeriodicRecalculationScheduler.Enqueue(scheduler.EnqueueInput{Claim: claim, Event: event}))
+		done := make(chan error, 1)
+		go func() { done <- f.worker.Run(ctx) }()
+		synctest.Wait()
+		require.Zero(t, f.entitlements.calls.Load())
+
+		// When the schedule is due, it calculates current state and publishes the usual snapshot.
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		require.Equal(t, int32(1), f.entitlements.calls.Load())
+		snapshots := f.snapshots(t)
+		require.Len(t, snapshots, 1)
+		require.Equal(t, time.Now(), *snapshots[0].CalculatedAt)
+		require.Equal(t, "customer-key", *snapshots[0].Customer.Key)
+		require.Equal(t, 12.0, *snapshots[0].Value.Overage)
+		require.Equal(t, snapshot.ValueOperationUpdate, snapshots[0].Operation)
+		require.Equal(t, f.entitlements.entity.CurrentUsagePeriod, snapshots[0].CurrentUsagePeriod)
+
+		// Then an overdue duplicate covered by the live watermark needs no new calculation.
+		time.Sleep(time.Second)
+		event.RecalculateAt = event.RecalculateAt.Add(-time.Hour)
+		require.NoError(t, f.worker.opts.PeriodicRecalculationScheduler.Enqueue(scheduler.EnqueueInput{Claim: claim, Event: event}))
+		synctest.Wait()
+		require.Equal(t, int32(1), f.entitlements.calls.Load())
+		require.Equal(t, []scheduler.PartitionStats{{Topic: "balance"}}, f.worker.opts.PeriodicRecalculationScheduler.Stats())
+		require.NoError(t, f.worker.Close())
+		require.NoError(t, <-done)
+		require.Empty(t, f.worker.opts.PeriodicRecalculationScheduler.Stats())
+	})
+}
+
+func TestScheduledAndLiveRecalculationSerializeThroughPublication(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a scheduled calculation whose snapshot publication is still in flight.
+		f := newScheduledWorkerFixture(t)
+		release := make(chan struct{})
+		f.transport.beforePublish = func(ctx context.Context, attempt int32) error {
+			if attempt == 1 {
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+
+			return nil
+		}
+		scheduled := events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: time.Now().Add(-time.Hour)}
+		scheduledDone := make(chan error, 1)
+		go func() { scheduledDone <- f.worker.executeScheduledRecalculation(t.Context(), scheduled) }()
+		synctest.Wait()
+		require.Equal(t, int32(1), f.entitlements.calls.Load())
+		require.Equal(t, int32(1), f.transport.attempts.Load())
+
+		// When a newer Kafka event arrives, it waits through publication, not just calculation.
+		time.Sleep(10 * time.Millisecond)
+		live := events.RecalculateEvent{Entitlement: f.id, AsOf: time.Now(), SourceOperation: events.OperationTypeIngest, OriginalEventSource: "test-ingest"}
+		msg, err := f.worker.opts.EventBus.Marshaler().Marshal(live)
+		require.NoError(t, err)
+		msg.SetContext(t.Context())
+		liveDone := make(chan error, 1)
+		go func() { liveDone <- f.worker.nonPublishingHandler.Handle(msg) }()
+		synctest.Wait()
+		require.Equal(t, int32(1), f.entitlements.calls.Load())
+		require.Equal(t, int32(1), f.transport.attempts.Load())
+
+		// Then publications and watermarks advance in calculation order.
+		close(release)
+		require.NoError(t, <-scheduledDone)
+		require.NoError(t, <-liveDone)
+		snapshots := f.snapshots(t)
+		require.Len(t, snapshots, 2)
+		require.True(t, snapshots[1].CalculatedAt.After(*snapshots[0].CalculatedAt))
+		require.NoError(t, f.worker.executeScheduledRecalculation(t.Context(), scheduled))
+		require.Equal(t, int32(2), f.entitlements.calls.Load(), "older seed must reuse the newer completed calculation")
+	})
+}
+
+func TestScheduledRecalculationFailedPublicationRemainsEligible(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a publish failure after a successful value calculation.
+		f := newScheduledWorkerFixture(t)
+		f.transport.beforePublish = func(_ context.Context, attempt int32) error {
+			if attempt == 1 {
+				return errors.New("temporary publish failure")
+			}
+
+			return nil
+		}
+		event := events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: time.Now().Add(-time.Hour)}
+
+		// When publication fails, return the error without retrying.
+		require.ErrorContains(t, f.worker.executeScheduledRecalculation(t.Context(), event), "temporary publish failure")
+		require.Equal(t, int32(1), f.entitlements.calls.Load())
+		require.Equal(t, int32(1), f.transport.attempts.Load())
+		require.Empty(t, f.snapshots(t))
+
+		// Then a later seed can publish because the failed attempt did not advance the watermark.
+		require.NoError(t, f.worker.executeScheduledRecalculation(t.Context(), event))
+
+		// Successful publication makes subsequent older seeds unnecessary.
+		require.Equal(t, int32(2), f.entitlements.calls.Load())
+		require.Equal(t, int32(2), f.transport.attempts.Load())
+		require.Len(t, f.snapshots(t), 1)
+		require.NoError(t, f.worker.executeScheduledRecalculation(t.Context(), event))
+		require.Equal(t, int32(2), f.entitlements.calls.Load())
+	})
+}
+
+func TestScheduledRecalculationUsesCallerDeadlineWithoutRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a value query that waits for cancellation, with a one-second Kafka timeout.
+		f := newScheduledWorkerFixture(t)
+		f.entitlements.query = func(ctx context.Context, _ time.Time) (entitlement.EntitlementValue, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		started := time.Now()
+		event := events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: started}
+
+		// When the scheduler supplies a longer deadline, ignore the Kafka timeout.
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		err := f.worker.executeScheduledRecalculation(ctx, event)
+
+		// Then only one calculation runs, using the supplied deadline.
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Equal(t, int32(1), f.entitlements.calls.Load())
+		require.Equal(t, 3*time.Second, time.Since(started))
+		require.Empty(t, f.worker.calculations.ongoing)
+		require.Zero(t, f.transport.attempts.Load())
+	})
+}
+
+func TestScheduledRecalculationClaimLossCancelsWithoutPublishing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given one in-flight calculation and a second seed owned by the same claim.
+		f := newScheduledWorkerFixture(t)
+		f.entitlements.query = func(ctx context.Context, _ time.Time) (entitlement.EntitlementValue, error) {
+			<-ctx.Done()
+			// Even a connector returning a value after cancellation must not publish it.
+			return &metered.MeteredEntitlementValue{Balance: 1}, nil
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		claim := kafka.PartitionClaim{Topic: "balance", ID: 1}
+		f.worker.opts.PeriodicRecalculationScheduler.ClaimStarted(ctx, claim)
+		event := events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: time.Now()}
+		require.NoError(t, f.worker.opts.PeriodicRecalculationScheduler.Enqueue(scheduler.EnqueueInput{Claim: claim, Event: event}))
+		event.Entitlement.ID = "pending"
+		event.RecalculateAt = time.Now().Add(time.Hour)
+		require.NoError(t, f.worker.opts.PeriodicRecalculationScheduler.Enqueue(scheduler.EnqueueInput{Claim: claim, Event: event}))
+		done := make(chan error, 1)
+		go func() { done <- f.worker.Run(ctx) }()
+		synctest.Wait()
+		require.Equal(t, int32(1), f.entitlements.calls.Load())
+
+		// When the partition is revoked, both the running calculation and pending seed disappear.
+		f.worker.opts.PeriodicRecalculationScheduler.ClaimStopped(claim)
+		synctest.Wait()
+
+		// Then no retry or snapshot escapes the old claim; a replacement starts empty.
+		require.Zero(t, f.transport.attempts.Load())
+		require.Empty(t, f.worker.opts.PeriodicRecalculationScheduler.Stats())
+		claim.ID++
+		f.worker.opts.PeriodicRecalculationScheduler.ClaimStarted(ctx, claim)
+		require.Equal(t, []scheduler.PartitionStats{{Topic: "balance"}}, f.worker.opts.PeriodicRecalculationScheduler.Stats())
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		require.Equal(t, int32(1), f.entitlements.calls.Load())
+		cancel()
+		require.NoError(t, <-done)
+	})
+}
+
+func TestScheduledRecalculationPreservesResetAndNotificationFiltering(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a completed ordinary calculation with a fresh high-watermark.
+		f := newScheduledWorkerFixture(t)
+		event := events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: time.Now().Add(-time.Hour)}
+		require.NoError(t, f.worker.executeScheduledRecalculation(t.Context(), event))
+
+		// When a reset arrives, it still calculates at the current usage period start.
+		require.NoError(t, f.worker.handleEntitlementEvent(t.Context(), f.id,
+			WithSnapshotSource("reset"), WithEventAt(f.entitlements.entity.CurrentUsagePeriod.From), WithSourceOperation(snapshot.ValueOperationReset)))
+		snapshots := f.snapshots(t)
+		require.Len(t, snapshots, 2)
+		require.Equal(t, snapshot.ValueOperationReset, snapshots[1].Operation)
+		require.Equal(t, f.entitlements.entity.CurrentUsagePeriod.From, *snapshots[1].CalculatedAt)
+
+		// Then reset does not move the ordinary high-watermark backwards.
+		event.RecalculateAt = time.Now().Add(-time.Minute)
+		require.NoError(t, f.worker.executeScheduledRecalculation(t.Context(), event))
+		require.Equal(t, int32(2), f.entitlements.calls.Load())
+
+		// An entitlement with no matching notification rule needs no scheduled calculation.
+		excluded := newScheduledWorkerFixture(t)
+		excluded.notifications.features = []string{"another-feature"}
+		require.NoError(t, excluded.worker.executeScheduledRecalculation(t.Context(), event))
+		require.Zero(t, excluded.entitlements.calls.Load())
+		require.Zero(t, excluded.transport.attempts.Load())
+	})
+}
+
+func TestCalculationLockCancellationAndIndependence(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a held entitlement lock and a waiting calculation of the same entitlement.
+		locks := &calculationLocks{}
+		key := models.NamespacedID{Namespace: "test", ID: "ent"}
+		lease, err := locks.acquire(t.Context(), calculationLockInput{Entitlement: key, Operation: snapshot.ValueOperationUpdate})
+		require.NoError(t, err)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			_, err := locks.acquire(ctx, calculationLockInput{Entitlement: key, Operation: snapshot.ValueOperationUpdate})
+			done <- err
+		}()
+		synctest.Wait()
+
+		// When another namespace uses the same ID it is independent, and canceled waiters exit promptly.
+		otherKey := models.NamespacedID{Namespace: "other", ID: key.ID}
+		other, err := locks.acquire(t.Context(), calculationLockInput{Entitlement: otherKey, Operation: snapshot.ValueOperationUpdate})
+		require.NoError(t, err)
+		other.release()
+		cancel()
+		require.ErrorIs(t, <-done, context.Canceled)
+		lease.release()
+
+		// Then a canceled waiter has not retained ownership or prevented future calculations.
+		next, err := locks.acquire(t.Context(), calculationLockInput{Entitlement: key, Operation: snapshot.ValueOperationUpdate})
+		require.NoError(t, err)
+		next.release()
+	})
+}
+
+func TestScheduledSeedRequiresDeliveryMetadata(t *testing.T) {
+	f := newScheduledWorkerFixture(t)
+	event := events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: time.Now()}
+	require.ErrorContains(t, f.worker.enqueueScheduledRecalculation(t.Context(), &event), "partition metadata")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.ErrorIs(t, f.worker.enqueueScheduledRecalculation(ctx, &event), context.Canceled)
+	require.Empty(t, f.worker.opts.PeriodicRecalculationScheduler.Stats())
+}
+
+type scheduledWorkerFixture struct {
+	worker        *Worker
+	id            models.NamespacedID
+	entitlements  *scheduledEntitlementService
+	notifications *scheduledNotificationService
+	transport     *scheduledTestTransport
+}
+
+func newScheduledWorkerFixture(t *testing.T) *scheduledWorkerFixture {
+	t.Helper()
+	logger := slog.New(slog.DiscardHandler)
+	meter := noop.NewMeterProvider().Meter("test")
+	schedules, err := scheduler.New(scheduler.Config{Timeout: 120 * time.Second, Workers: 1, Logger: logger, MetricMeter: meter})
+	require.NoError(t, err)
+	transport := &scheduledTestTransport{}
+	bus, err := eventbus.New(eventbus.Options{
+		Publisher:    transport,
+		TopicMapping: eventbus.TopicMapping{SystemEventsTopic: "system", IngestEventsTopic: "ingest", BalanceWorkerEventsTopic: "balance"},
+		Logger:       logger,
+	})
+	require.NoError(t, err)
+	entitlements := &scheduledEntitlementService{entity: entitlement.Entitlement{
+		Namespace:          "test",
+		ID:                 "ent",
+		CustomerID:         "customer",
+		FeatureID:          "feature",
+		FeatureKey:         "feature-key",
+		EntitlementType:    entitlement.EntitlementTypeMetered,
+		CurrentUsagePeriod: &timeutil.ClosedPeriod{From: time.Now().Add(-24 * time.Hour), To: time.Now().Add(24 * time.Hour)},
+	}}
+	notifications := &scheduledNotificationService{}
+	subscriber := gochannel.NewGoChannel(gochannel.Config{}, watermill.NewSlogLogger(logger))
+	t.Cleanup(func() { require.NoError(t, subscriber.Close()) })
+	worker, err := New(WorkerOptions{
+		SystemEventsTopic:              "system",
+		IngestEventsTopic:              "ingest",
+		BalanceWorkerEventsTopic:       "balance",
+		PeriodicRecalculationScheduler: schedules,
+		Router: router.Options{
+			Subscriber:  subscriber,
+			Publisher:   transport,
+			Logger:      logger,
+			MetricMeter: meter,
+			Tracer:      tracenoop.NewTracerProvider().Tracer("test"),
+			Config: config.ConsumerConfiguration{
+				ConsumerGroupName: "test",
+				ProcessingTimeout: time.Second,
+				Retry:             config.RetryConfiguration{MaxRetries: 3, InitialInterval: time.Millisecond, MaxInterval: time.Millisecond},
+			},
+		},
+		EventBus:               bus,
+		Entitlement:            &registry.Entitlement{Entitlement: entitlements, Feature: &scheduledFeatureConnector{}},
+		Repo:                   &scheduledTestRepo{},
+		NotificationService:    notifications,
+		Subject:                &scheduledSubjectService{},
+		Customer:               &scheduledCustomerService{},
+		MetricMeter:            meter,
+		Logger:                 logger,
+		HighWatermarkCacheSize: 10,
+	})
+	require.NoError(t, err)
+
+	return &scheduledWorkerFixture{worker: worker, id: models.NamespacedID{Namespace: "test", ID: "ent"}, entitlements: entitlements, notifications: notifications, transport: transport}
+}
+
+func (f *scheduledWorkerFixture) snapshots(t *testing.T) []snapshot.SnapshotEvent {
+	t.Helper()
+	f.transport.mu.Lock()
+	messages := slices.Clone(f.transport.messages)
+	f.transport.mu.Unlock()
+	snapshots := make([]snapshot.SnapshotEvent, len(messages))
+	for i, msg := range messages {
+		require.NoError(t, f.worker.opts.EventBus.Marshaler().Unmarshal(msg, &snapshots[i]))
+	}
+
+	return snapshots
+}
+
+type scheduledTestTransport struct {
+	mu            sync.Mutex
+	messages      []*message.Message
+	attempts      atomic.Int32
+	beforePublish func(context.Context, int32) error
+}
+
+func (p *scheduledTestTransport) Publish(_ string, messages ...*message.Message) error {
+	for _, msg := range messages {
+		attempt := p.attempts.Add(1)
+		if p.beforePublish != nil {
+			if err := p.beforePublish(msg.Context(), attempt); err != nil {
+				return err
+			}
+		}
+
+		p.mu.Lock()
+		p.messages = append(p.messages, msg)
+		p.mu.Unlock()
+	}
+
+	return nil
+}
+func (*scheduledTestTransport) Close() error { return nil }
+
+type scheduledEntitlementService struct {
+	entitlement.Service
+	entity entitlement.Entitlement
+	calls  atomic.Int32
+	query  func(context.Context, time.Time) (entitlement.EntitlementValue, error)
+}
+
+func (s *scheduledEntitlementService) ListEntitlements(_ context.Context, _ entitlement.ListEntitlementsParams) (pagination.Result[entitlement.Entitlement], error) {
+	return pagination.Result[entitlement.Entitlement]{Items: []entitlement.Entitlement{s.entity}}, nil
+}
+func (s *scheduledEntitlementService) GetEntitlementValue(ctx context.Context, _, _, _ string, at time.Time) (entitlement.EntitlementValue, error) {
+	s.calls.Add(1)
+	if s.query != nil {
+		return s.query(ctx, at)
+	}
+
+	return &metered.MeteredEntitlementValue{UsageInPeriod: 32, Overage: 12, TotalAvailableGrantAmount: 20}, nil
+}
+
+type scheduledFeatureConnector struct{ feature.FeatureConnector }
+
+func (*scheduledFeatureConnector) GetFeature(_ context.Context, namespace, id string, _ feature.IncludeArchivedFeature) (*feature.Feature, error) {
+	return &feature.Feature{Namespace: namespace, ID: id, Key: "feature-key"}, nil
+}
+
+type scheduledNotificationService struct {
+	notification.Service
+	features []string
+}
+
+func (s *scheduledNotificationService) ListRules(context.Context, notification.ListRulesInput) (notification.ListRulesResult, error) {
+	return notification.ListRulesResult{Items: []notification.Rule{{Config: notification.RuleConfig{BalanceThreshold: &notification.BalanceThresholdRuleConfig{Features: s.features}}}}}, nil
+}
+
+type scheduledCustomerService struct{ customer.Service }
+
+func (*scheduledCustomerService) GetCustomer(_ context.Context, input customer.GetCustomerInput) (*customer.Customer, error) {
+	return &customer.Customer{Namespace: input.CustomerID.Namespace, ID: input.CustomerID.ID, Name: "Test customer", Key: lo.ToPtr("customer-key"), CreatedAt: time.Now().Add(-time.Hour), UpdatedAt: time.Now().Add(-time.Hour)}, nil
+}
+
+type scheduledSubjectService struct{ subject.Service }
+type scheduledTestRepo struct{ BalanceWorkerRepository }
+
+func TestScheduledSeedKafkaDeliveryDoesNotBlockLiveWork(t *testing.T) {
+	// Given a real Kafka subscriber and router, backed by Sarama's protocol test broker.
+	f := newScheduledWorkerFixture(t)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer listener.Close()
+	subscriber, err := kafka.NewSubscriber(kafka.SubscriberOptions{
+		Broker: kafka.BrokerOptions{
+			KafkaConfig: config.KafkaConfiguration{Broker: listener.Addr().String()},
+			ClientID:    "test-schedule", Logger: f.worker.opts.Logger, MetricMeter: f.worker.opts.MetricMeter,
+		},
+		ConsumerGroupName: "test",
+		PartitionObserver: f.worker.opts.PeriodicRecalculationScheduler,
+	})
+	require.NoError(t, err)
+	defer subscriber.Close()
+	// Configure Sarama's process-global logger before starting the mock broker goroutines.
+	broker := sarama.NewMockBrokerListener(t, 0, listener)
+	defer broker.Close()
+	broker.SetLatency(time.Millisecond)
+	seed := events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: time.Now().Add(time.Hour)}
+	live := events.RecalculateEvent{Entitlement: f.id, AsOf: time.Now(), OriginalEventSource: "test-ingest", SourceOperation: events.OperationTypeIngest}
+	seedMsg, err := f.worker.opts.EventBus.Marshaler().Marshal(seed)
+	require.NoError(t, err)
+	liveMsg, err := f.worker.opts.EventBus.Marshaler().Marshal(live)
+	require.NoError(t, err)
+	fetch := &sarama.FetchResponse{Version: 12}
+	for i, msg := range []*message.Message{seedMsg, liveMsg} {
+		fetch.AddRecord("balance", 0, sarama.StringEncoder("ent"), sarama.ByteEncoder(msg.Payload), int64(i))
+		record := fetch.Blocks["balance"][0].RecordsSet[0].RecordBatch.Records[i]
+		for key, value := range msg.Metadata {
+			record.Headers = append(record.Headers, &sarama.RecordHeader{Key: []byte(key), Value: []byte(value)})
+		}
+	}
+
+	fetch.Blocks["balance"][0].HighWaterMarkOffset = 2
+	broker.SetHandlerByMap(map[string]sarama.MockResponse{
+		"MetadataRequest":        sarama.NewMockMetadataResponse(t).SetBroker(broker.Addr(), broker.BrokerID()).SetLeader("balance", 0, broker.BrokerID()),
+		"OffsetRequest":          sarama.NewMockOffsetResponse(t).SetOffset("balance", 0, sarama.OffsetOldest, 0).SetOffset("balance", 0, sarama.OffsetNewest, 2),
+		"FindCoordinatorRequest": sarama.NewMockFindCoordinatorResponse(t).SetCoordinator(sarama.CoordinatorGroup, "test", broker),
+		"HeartbeatRequest":       sarama.NewMockHeartbeatResponse(t),
+		"JoinGroupRequest":       sarama.NewMockJoinGroupResponse(t).SetGroupProtocol(sarama.RangeBalanceStrategyName).SetMemberId("member").SetLeaderId("leader"),
+		"SyncGroupRequest":       sarama.NewMockSyncGroupResponse(t).SetMemberAssignment(&sarama.ConsumerGroupMemberAssignment{Topics: map[string][]int32{"balance": {0}}}),
+		"OffsetFetchRequest":     sarama.NewMockOffsetFetchResponse(t).SetOffset("test", "balance", 0, 0, "", sarama.ErrNoError),
+		"FetchRequest":           sarama.NewMockSequence(fetch, sarama.NewMockFetchResponse(t, 1).SetHighWaterMark("balance", 0, 2)),
+		"OffsetCommitRequest":    sarama.NewMockOffsetCommitResponse(t),
+		"LeaveGroupRequest":      sarama.NewMockLeaveGroupResponse(t),
+	})
+	r, err := message.NewRouter(message.RouterConfig{}, watermill.NewSlogLogger(f.worker.opts.Logger))
+	require.NoError(t, err)
+	defer r.Close()
+	r.AddConsumerHandler("balance", "balance", subscriber, f.worker.nonPublishingHandler.Handle)
+	published := make(chan struct{}, 1)
+	f.transport.beforePublish = func(context.Context, int32) error { published <- struct{}{}; return nil }
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- r.Run(ctx) }()
+
+	// When the future seed is followed by live work on the same Kafka partition,
+	// the live event completes without waiting for the seed's due time.
+	select {
+	case <-published:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Kafka seed blocked live work or was not handled")
+	}
+
+	// Then the seed is in the claim-owned queue and the ordinary calculation ran once.
+	require.Equal(t, []scheduler.PartitionStats{{Topic: "balance", Pending: 1}}, f.worker.opts.PeriodicRecalculationScheduler.Stats())
+	require.Equal(t, int32(1), f.entitlements.calls.Load())
+	cancel()
+	require.NoError(t, r.Close())
+	require.NoError(t, <-done)
+	require.Empty(t, f.worker.opts.PeriodicRecalculationScheduler.Stats(), "subscriber shutdown must revoke queued work")
+}
+
+func TestCalculationLockIndependentPeriodicCalculations(t *testing.T) {
+	// Given a current-state calculation running for one entitlement.
+	locks := &calculationLocks{}
+	first := models.NamespacedID{Namespace: "test", ID: "first"}
+	lease, err := locks.acquire(t.Context(), calculationLockInput{Entitlement: first, Operation: snapshot.ValueOperationUpdate})
+	require.NoError(t, err)
+	lease.markCalculating()
+
+	// When another entitlement is scheduled, it proceeds independently.
+	second := models.NamespacedID{Namespace: "test", ID: "second"}
+	other, err := locks.acquire(t.Context(), calculationLockInput{Entitlement: second, Operation: snapshot.ValueOperationUpdate, SkipIfRunning: true})
+	require.NoError(t, err)
+	require.NotNil(t, other)
+	other.markCalculating()
+	lease.release()
+
+	// Then removing the first calculation preserves the second's busy-skip behavior.
+	duplicate, err := locks.acquire(t.Context(), calculationLockInput{Entitlement: second, Operation: snapshot.ValueOperationUpdate, SkipIfRunning: true})
+	require.NoError(t, err)
+	require.Nil(t, duplicate)
+	other.release()
+	require.Empty(t, locks.ongoing)
+}
+
+func TestScheduledRecalculationMetrics(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given real scheduler instruments, its worker callback, and one future seed.
+		f := newScheduledWorkerFixture(t)
+		reader := sdkmetric.NewManualReader()
+		provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+		defer func() { require.NoError(t, provider.Shutdown(t.Context())) }()
+		schedules, err := scheduler.New(scheduler.Config{Timeout: 120 * time.Second, Workers: 1, Logger: f.worker.opts.Logger, MetricMeter: provider.Meter("test")})
+		require.NoError(t, err)
+		f.worker.opts.PeriodicRecalculationScheduler = schedules
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		claim := kafka.PartitionClaim{Topic: "balance", Partition: 2, ID: 1}
+		schedules.ClaimStarted(ctx, claim)
+		queued := events.ScheduleRecalculationEvent{Entitlement: models.NamespacedID{Namespace: "test", ID: "future"}, RecalculateAt: time.Now().Add(time.Hour)}
+		require.NoError(t, schedules.Enqueue(scheduler.EnqueueInput{Claim: claim, Event: queued}))
+		done := make(chan error, 1)
+		go func() { done <- schedules.Run(ctx, f.worker.executeScheduledRecalculation) }()
+
+		// When work succeeds, is filtered, fails once, and is canceled, count each outcome.
+		event := events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: time.Now().Add(-time.Hour)}
+		for range 2 {
+			require.NoError(t, schedules.Enqueue(scheduler.EnqueueInput{Claim: claim, Event: event}))
+			synctest.Wait()
+		}
+
+		time.Sleep(time.Second)
+		event.RecalculateAt = time.Now()
+		f.entitlements.query = func(context.Context, time.Time) (entitlement.EntitlementValue, error) {
+			return nil, errors.New("query failed")
+		}
+		require.NoError(t, schedules.Enqueue(scheduler.EnqueueInput{Claim: claim, Event: event}))
+		time.Sleep(10 * time.Millisecond)
+		synctest.Wait()
+		f.entitlements.query = func(ctx context.Context, _ time.Time) (entitlement.EntitlementValue, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		require.NoError(t, schedules.Enqueue(scheduler.EnqueueInput{Claim: claim, Event: event}))
+		synctest.Wait()
+		metrics := readScheduledMetrics(t, reader)
+		pending := metrics["balance_worker.scheduled.pending"].(metricdata.Gauge[int64])
+		require.Len(t, pending.DataPoints, 1)
+		require.Equal(t, int64(1), pending.DataPoints[0].Value)
+		require.Equal(t, attribute.NewSet(attribute.String("topic", "balance"), attribute.Int("partition", 2)), pending.DataPoints[0].Attributes)
+		schedules.ClaimStopped(claim)
+		synctest.Wait()
+
+		// Then revoked partitions disappear and final outcomes include the canceled callback.
+		metrics = readScheduledMetrics(t, reader)
+		outcomes := make(map[string]int64)
+		for _, point := range metrics["balance_worker.scheduled.executions"].(metricdata.Sum[int64]).DataPoints {
+			outcome, ok := point.Attributes.Value("outcome")
+			require.True(t, ok)
+			outcomes[outcome.AsString()] = point.Value
+		}
+
+		require.Equal(t, map[string]int64{"success": 2, "error": 1, "canceled": 1}, outcomes)
+		require.Contains(t, metrics, "balance_worker.scheduled.duration")
+		require.Contains(t, metrics, "balance_worker.scheduled.lateness")
+		if pending, ok := metrics["balance_worker.scheduled.pending"]; ok {
+			require.Empty(t, pending.(metricdata.Gauge[int64]).DataPoints)
+		}
+
+		cancel()
+		require.NoError(t, <-done)
+	})
+}
+
+func readScheduledMetrics(t *testing.T, reader *sdkmetric.ManualReader) map[string]metricdata.Aggregation {
+	t.Helper()
+	var collected metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(t.Context(), &collected))
+	metrics := make(map[string]metricdata.Aggregation)
+	for _, scope := range collected.ScopeMetrics {
+		for _, item := range scope.Metrics {
+			metrics[item.Name] = item.Data
+		}
+	}
+
+	return metrics
+}
+
+func TestPeriodicDuplicateSkipsRunningLiveCalculation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a live calculation blocked in publication for this entitlement.
+		f := newScheduledWorkerFixture(t)
+		release := make(chan struct{})
+		f.transport.beforePublish = func(ctx context.Context, attempt int32) error {
+			if attempt == 1 {
+				select {
+				case <-release:
+					return errors.New("publish failed")
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+
+			return nil
+		}
+		first := make(chan error, 1)
+		go func() {
+			first <- f.worker.handleEntitlementEvent(t.Context(), f.id, WithEventAt(time.Now()), WithSnapshotSource("live"))
+		}()
+		synctest.Wait()
+		event := events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: time.Now().Add(-time.Hour)}
+
+		// When a periodic duplicate arrives, it skips immediately; newer live work still waits.
+		require.NoError(t, f.worker.executeScheduledRecalculation(t.Context(), event))
+		require.Equal(t, int32(1), f.entitlements.calls.Load())
+		time.Sleep(10 * time.Millisecond)
+		newer := make(chan error, 1)
+		go func() {
+			newer <- f.worker.handleEntitlementEvent(t.Context(), f.id, WithEventAt(time.Now()), WithSnapshotSource("new-live"))
+		}()
+		synctest.Wait()
+		require.Equal(t, int32(1), f.entitlements.calls.Load())
+
+		// Then failure of the first publication does not revive the disposable periodic
+		// seed, but the newer live event still calculates and publishes successfully.
+		close(release)
+		require.ErrorContains(t, <-first, "publish failed")
+		require.NoError(t, <-newer)
+		require.Equal(t, int32(2), f.entitlements.calls.Load())
+		require.Len(t, f.snapshots(t), 1)
+	})
+}
+
+func TestPeriodicCalculationWaitsForOngoingReset(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a reset snapshot being published at the historical period start.
+		f := newScheduledWorkerFixture(t)
+		release := make(chan struct{})
+		f.transport.beforePublish = func(ctx context.Context, attempt int32) error {
+			if attempt == 1 {
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+
+			return nil
+		}
+		reset := make(chan error, 1)
+		go func() {
+			reset <- f.worker.handleEntitlementEvent(t.Context(), f.id, WithEventAt(time.Now()), WithSnapshotSource("reset"), WithSourceOperation(snapshot.ValueOperationReset))
+		}()
+		synctest.Wait()
+		event := events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: time.Now().Add(-time.Hour)}
+		periodic := make(chan error, 1)
+		go func() { periodic <- f.worker.executeScheduledRecalculation(t.Context(), event) }()
+		synctest.Wait()
+
+		// When a periodic update arrives, the reset cannot substitute for a current balance.
+		select {
+		case err := <-periodic:
+			t.Fatalf("periodic work was skipped behind a reset: %v", err)
+		default:
+		}
+
+		require.Equal(t, int32(1), f.entitlements.calls.Load())
+		close(release)
+		require.NoError(t, <-reset)
+		require.NoError(t, <-periodic)
+
+		// Then both snapshots are published, with their original distinct calculation times.
+		snapshots := f.snapshots(t)
+		require.Len(t, snapshots, 2)
+		require.Equal(t, snapshot.ValueOperationReset, snapshots[0].Operation)
+		require.Equal(t, snapshot.ValueOperationUpdate, snapshots[1].Operation)
+		require.Equal(t, f.entitlements.entity.CurrentUsagePeriod.From, *snapshots[0].CalculatedAt)
+		require.True(t, snapshots[1].CalculatedAt.After(*snapshots[0].CalculatedAt))
+	})
+}
+
+func TestPeriodicDuplicateWaitsForFilteringWithoutCalculation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a live event still checking whether its older event time is in scope.
+		locks := &calculationLocks{}
+		key := models.NamespacedID{Namespace: "test", ID: "ent"}
+		live, err := locks.acquire(t.Context(), calculationLockInput{Entitlement: key, Operation: snapshot.ValueOperationUpdate})
+		require.NoError(t, err)
+		done := make(chan error, 1)
+		go func() {
+			periodic, err := locks.acquire(t.Context(), calculationLockInput{Entitlement: key, Operation: snapshot.ValueOperationUpdate, SkipIfRunning: true})
+			if err == nil {
+				if periodic == nil {
+					err = errors.New("filter-only work incorrectly satisfied the periodic seed")
+				} else {
+					periodic.release()
+				}
+			}
+
+			done <- err
+		}()
+		synctest.Wait()
+
+		// When the old event is filtered out, it releases ownership without ever calculating.
+		select {
+		case err := <-done:
+			t.Fatalf("periodic work skipped before filtering completed: %v", err)
+		default:
+		}
+
+		live.release()
+
+		// Then the periodic seed acquires ownership and can calculate the current balance.
+		require.NoError(t, <-done)
+	})
+}

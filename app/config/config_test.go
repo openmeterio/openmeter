@@ -393,6 +393,7 @@ func TestComplete(t *testing.T) {
 			},
 		},
 		BalanceWorker: BalanceWorkerConfiguration{
+			ScheduledRecalculation: BalanceWorkerScheduledRecalculationConfiguration{Workers: 1, Timeout: 120 * time.Second},
 			ConsumerConfiguration: ConsumerConfiguration{
 				ProcessingTimeout: 30 * time.Second,
 				Retry: RetryConfiguration{
@@ -545,4 +546,33 @@ func TestComplete(t *testing.T) {
 	}
 
 	assert.Equal(t, expected, actual)
+}
+
+func TestBalanceWorkerScheduledRecalculationConfiguration(t *testing.T) {
+	v := viper.New()
+	ConfigureBalanceWorker(v)
+	assert.Equal(t, 1, v.GetInt("balanceWorker.scheduledRecalculation.workers"))
+	assert.Equal(t, 120*time.Second, v.GetDuration("balanceWorker.scheduledRecalculation.timeout"))
+	assert.Error(t, (BalanceWorkerScheduledRecalculationConfiguration{Workers: 1}).Validate())
+	assert.Error(t, (BalanceWorkerScheduledRecalculationConfiguration{Workers: 1, Timeout: -time.Second}).Validate())
+	for _, tc := range []struct {
+		name    string
+		workers int
+		valid   bool
+	}{
+		{name: "zero", workers: 0},
+		{name: "negative", workers: -1},
+		{name: "one", workers: 1, valid: true},
+		{name: "four", workers: 4, valid: true},
+		{name: "above limit", workers: 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := (BalanceWorkerScheduledRecalculationConfiguration{Workers: tc.workers, Timeout: 120 * time.Second}).Validate()
+			if tc.valid {
+				assert.NoError(t, err)
+			} else {
+				assert.Error(t, err)
+			}
+		})
+	}
 }
