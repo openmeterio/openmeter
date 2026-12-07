@@ -71,10 +71,12 @@ snapshot semantics.
 [streaming cache](../streaming/cache/README.md). It defaults to `false`;
 `minimumCachePeriod` defaults to `4h`: shorter cached event-time prefixes pass
 through, excluding the visibility delay from that duration.
-`refreshInterval` defaults to `24h` and `visibilityDelay` to `5m`. Both durations
-must be positive, with visibility delay shorter than the refresh interval.
+`minRefreshInterval` defaults to `24h`, `maxRefreshInterval` to `72h`, and
+`visibilityDelay` to `5m`. They must satisfy `0 < visibilityDelay < minRefreshInterval <= maxRefreshInterval`.
+The CRC32 of the cache identifier picks a stable interval within those bounds,
+shared by all segments of the entitlement. Equal bounds disable jitter.
 Freshness is measured from the stored-at cutoff, so the visibility delay
-consumes part of the refresh interval. Missing entries build synchronously;
+consumes part of the interval. Missing entries build synchronously;
 old entries remain usable while a background worker rebuilds them. The defaults
 are `refreshWorkers: 16`, `refreshQueueSize: 8192` and `refreshTimeout: 60s`, all
 positive. Queue capacity and worker count apply per process. The queue suppresses
