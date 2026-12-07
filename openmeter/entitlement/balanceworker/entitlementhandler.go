@@ -12,6 +12,7 @@ import (
 
 	"github.com/openmeterio/openmeter/openmeter/entitlement"
 	"github.com/openmeterio/openmeter/openmeter/entitlement/balanceworker/filters"
+	"github.com/openmeterio/openmeter/openmeter/entitlement/balanceworker/scheduler"
 	entitlementdriver "github.com/openmeterio/openmeter/openmeter/entitlement/driver"
 	entitlementmetrics "github.com/openmeterio/openmeter/openmeter/entitlement/metrics"
 	"github.com/openmeterio/openmeter/openmeter/entitlement/snapshot"
@@ -107,16 +108,16 @@ func getOptions(opts ...handleOption) handleEntitlementEventOptions {
 
 // BalanceWorker simply calculates the entitlement value when a relevant lifecycle change occurs (e.g. granting, voiding, entitlement creation, etc...), thus we can have a unified handler for multiple event types.
 // The handler usually fetches the live state of dependent resources which helps with migration across event versions.
-func (w *Worker) handleEntitlementEvent(ctx context.Context, entitlementID pkgmodels.NamespacedID, options ...handleOption) error {
+func (w *Worker) handleEntitlementEvent(ctx context.Context, entitlementID pkgmodels.NamespacedID, options ...handleOption) (resultErr error) {
 	opts := getOptions(options...)
 	if err := opts.Validate(); err != nil {
 		return fmt.Errorf("handling entitlement event: %w", err)
 	}
 
 	lease, err := w.calculations.acquire(ctx, calculationLockInput{
-		Entitlement:   entitlementID,
-		Operation:     lo.FromPtrOr(opts.sourceOperation, snapshot.ValueOperationUpdate),
-		SkipIfRunning: opts.source == EventSourcePeriodicRecalculation,
+		Entitlement: entitlementID,
+		Operation:   lo.FromPtrOr(opts.sourceOperation, snapshot.ValueOperationUpdate),
+		Source:      opts.source,
 	})
 	if err != nil {
 		return fmt.Errorf("wait for entitlement calculation: %w", err)
@@ -128,6 +129,14 @@ func (w *Worker) handleEntitlementEvent(ctx context.Context, entitlementID pkgmo
 	}
 
 	defer lease.release()
+	ctx = lease.ctx
+	defer func() {
+		// Only cooperative cancellation is preemption. A query or publication
+		// failure racing with live work must still be reported as a failure.
+		if errors.Is(resultErr, context.Canceled) && errors.Is(context.Cause(ctx), scheduler.ErrRecalculationPreempted) {
+			resultErr = scheduler.ErrRecalculationPreempted
+		}
+	}()
 
 	// Capture time after waiting so serialized calculations cannot move the watermark backwards.
 	calculatedAt := time.Now()

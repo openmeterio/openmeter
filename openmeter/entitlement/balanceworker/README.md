@@ -9,7 +9,7 @@ for daily slots, coalescing, and partition-loss behavior.
 ## Scheduled execution
 
 `balanceWorker.scheduledRecalculation.workers` selects a process-wide pool of
-1–4 workers (default 1), independent of the number of Kafka partitions.
+1–4 workers (default 4), independent of the number of Kafka partitions.
 `balanceWorker.scheduledRecalculation.maxQueueSize` limits pending work per
 partition (default 2,000,000; must be positive). Full queues evict the latest-due
 pending entry before insertion and warn once per claim; see the
@@ -32,15 +32,25 @@ Within one process, calculations for the same namespaced entitlement are
 serialized from filtering through snapshot publication and watermark recording.
 The calculation timestamp is captured after acquiring that lock. A periodic seed
 skips immediately when the same entitlement already has a current-state calculation
-running after passing the notification and high-watermark filters. It still waits for an ongoing reset, because a period-start snapshot
-cannot replace a current balance. Live events and resets always wait for the same entitlement.
+running after passing the notification and high-watermark filters. If that
+calculation has already been canceled, the seed waits for cleanup and may
+calculate instead. It still waits for an ongoing reset, because a period-start
+snapshot cannot replace a current balance. Live events and resets cancel an ongoing periodic
+calculation, then wait for its query or publication to return and release the lock.
+Waiting live events take priority over new periodic seeds. Live work never cancels
+other live work, including resets. Cancellation happens before notification and
+watermark filtering, so even a live event that is later filtered out can interrupt
+periodic work. Cancellation is cooperative; a connector that ignores it can still
+consume the live event's timeout budget. An already-started publication cannot be
+retracted.
 
 A skipped periodic seed stays discarded even if the running calculation fails;
 recovery relies on later seed runs. Failed publication leaves the high-watermark
 unchanged so live retries remain eligible. Active calculations are stored in a small slice
 protected by a single mutex and found by a sequential scan. This is fast because
 only a few balance-worker calculations run concurrently. Entries are removed
-when calculations finish; unrelated entitlements proceed independently.
+when calculations and their waiting callers finish; unrelated entitlements
+proceed independently.
 
 This coordination is local, not a distributed lock or fencing protocol. A
 rebalance cancels old scheduled work but cannot retract an already-published
@@ -54,12 +64,16 @@ do not automatically reschedule themselves.
 The scheduler owns the `balance_worker.scheduled` instruments and their collection
 lifecycle. The worker reports busy skips. These instruments report accepted
 `seeds` (including coalesced duplicates) and completed `executions` by
-`outcome` (`success`, `error`, `timeout`, `canceled`). Success includes work skipped by the
-existing filters or because the entitlement is already being calculated.
-`busy_skips` counts the latter. `duration` includes lock waits;
+`outcome` (`success`, `error`, `timeout`, `canceled`, `preempted`). Success includes
+work skipped by the existing filters or because the entitlement is already being
+calculated.
+`busy_skips` counts the latter. `preempted` counts periodic calculations canceled
+for live work and periodic seeds discarded to give waiting live events priority;
+these do not log a warning or retry. Genuine query/publication errors and panics
+remain failures even if live work requests cancellation at the same time.
+`duration` includes lock waits;
 `lateness` measures execution start minus due time. Both histograms use seconds.
 
 `pending` and `executing` gauges are broken down by topic and partition.
-Executing includes the dispatcher's single reserved job waiting for a worker,
-so it can be one higher than the worker count. Revoked partitions disappear
-from the gauges. Entitlement IDs are not metric labels.
+Dispatched and running work together cannot exceed the worker count. Revoked
+partitions disappear from the gauges. Entitlement IDs are not metric labels.

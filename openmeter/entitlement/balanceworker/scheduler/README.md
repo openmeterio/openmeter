@@ -43,7 +43,7 @@ due time; identity breaks ties so equal due times never overwrite other entitlem
 
 ## Execution and ownership
 
-One configurable pool of 1–4 workers serves all partition queues. The dispatcher
+One configurable pool of 1–4 workers (default 4) serves all partition queues. The dispatcher
 waits for worker capacity before removing the earliest available partition head.
 Seeds waiting for capacity remain pending and coalescible; dispatched and running
 occurrences together cannot exceed the worker count. Concurrent callbacks can
@@ -60,7 +60,10 @@ dumping private error fields. They remain failures even if cancellation or the
 calculation deadline occurs at the same time. The scheduler removes the occurrence and continues
 with the next job, without retrying. A subsequent seed can try again. Kafka
 acknowledgement, DLQ handling, and coordination with ordinary balance-worker
-calculations belong to the caller.
+calculations belong to the caller. A callback returning `ErrRecalculationPreempted`
+means periodic work yielded to a waiting live event, either before calculation or
+by canceling an ongoing calculation. The scheduler records
+`outcome=preempted`, removes the occurrence, and continues without a warning or retry.
 
 Claim-context cancellation discards pending schedules and cancels in-flight
 callbacks without waiting for Watermill to finish acknowledging its message and

@@ -394,7 +394,7 @@ func TestComplete(t *testing.T) {
 		},
 		BalanceWorker: BalanceWorkerConfiguration{
 			ScheduledRecalculation: BalanceWorkerScheduledRecalculationConfiguration{
-				Workers:      1,
+				Workers:      4,
 				Timeout:      120 * time.Second,
 				MaxQueueSize: 2_000_000,
 			},
@@ -555,7 +555,7 @@ func TestComplete(t *testing.T) {
 func TestBalanceWorkerScheduledRecalculationConfiguration(t *testing.T) {
 	v := viper.New()
 	ConfigureBalanceWorker(v)
-	assert.Equal(t, 1, v.GetInt("balanceWorker.scheduledRecalculation.workers"))
+	assert.Equal(t, 4, v.GetInt("balanceWorker.scheduledRecalculation.workers"))
 	assert.Equal(t, 2_000_000, v.GetInt("balanceWorker.scheduledRecalculation.maxQueueSize"))
 	assert.Equal(t, 120*time.Second, v.GetDuration("balanceWorker.scheduledRecalculation.timeout"))
 	assert.Error(t, (BalanceWorkerScheduledRecalculationConfiguration{Workers: 1, MaxQueueSize: 2_000_000}).Validate())

@@ -61,7 +61,7 @@ func (c BalanceWorkerHighWatermarkCacheConfiguration) Validate() error {
 
 func ConfigureBalanceWorker(v *viper.Viper) {
 	ConfigureConsumer(v, "balanceWorker")
-	v.SetDefault("balanceWorker.scheduledRecalculation.workers", 1)
+	v.SetDefault("balanceWorker.scheduledRecalculation.workers", 4)
 	v.SetDefault("balanceWorker.scheduledRecalculation.maxQueueSize", 2_000_000)
 	v.SetDefault("balanceWorker.scheduledRecalculation.timeout", 120*time.Second)
 	v.SetDefault("balanceWorker.dlq.topic", "om_sys.balance_worker_dlq")

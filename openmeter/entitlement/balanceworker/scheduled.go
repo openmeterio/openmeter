@@ -62,7 +62,10 @@ func (w *Worker) executeScheduledRecalculation(ctx context.Context, event events
 	// periodic recalculation unnecessary.
 	err := w.handleEntitlementEvent(ctx, event.Entitlement,
 		WithSnapshotSource(event.EventMetadata().Source), WithEventAt(event.RecalculateAt), WithSource(EventSourcePeriodicRecalculation))
-	if err != nil {
+	switch {
+	case errors.Is(err, scheduler.ErrRecalculationPreempted):
+		span.SetAttributes(attribute.Bool("preempted", true))
+	case err != nil:
 		span.RecordError(err)
 	}
 
