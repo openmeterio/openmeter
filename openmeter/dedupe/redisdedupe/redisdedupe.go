@@ -56,27 +56,20 @@ func (d Deduplicator) IsUnique(ctx context.Context, namespace string, ev event.E
 		keyHash := GetKeyHash(item.Key())
 		return d.setKey(ctx, keyHash)
 	case DedupeModeKeyHashMigration:
-		keyHash := GetKeyHash(item.Key())
-		isUnique, err := d.setKey(ctx, keyHash)
+		// Migration to the new hashing format
+		// Let's check if the key exists in the old format before setting the new one, so that a failed
+		// check does not leave a key behind that makes the retry look like a duplicate
+		isSet, err := d.Redis.Exists(ctx, item.Key()).Result()
 		if err != nil {
 			return false, err
 		}
 
-		// Migration to the new hashing format
-		if isUnique {
-			// We might have succeeded setting the key only because the key just exist in the old format
-			// Let's check if the old key exists
-			isSet, err := d.Redis.Exists(ctx, item.Key()).Result()
-			if err != nil {
-				return false, err
-			}
-
-			keyExists := isSet == 1
-
-			return !keyExists, nil
+		isUnique, err := d.setKey(ctx, GetKeyHash(item.Key()))
+		if err != nil {
+			return false, err
 		}
 
-		return false, nil
+		return isUnique && isSet == 0, nil
 	}
 
 	return false, fmt.Errorf("unknown status")

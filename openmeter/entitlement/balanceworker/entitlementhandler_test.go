@@ -89,7 +89,7 @@ func (p failingOnceContextPublisher) PublishIfNoError(event marshaler.Event, err
 }
 
 func TestDeleteSnapshotIsPublishedOnRetryAfterPublishFailure(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	now := time.Now()
 
 	ent := entitlement.Entitlement{
