@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ThreeDotsLabs/watermill/message/router/middleware"
 	"github.com/google/btree"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/openmeterio/openmeter/openmeter/entitlement/balanceworker/events"
 	"github.com/openmeterio/openmeter/openmeter/watermill/driver/kafka"
+	"github.com/openmeterio/openmeter/pkg/log"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
@@ -30,6 +30,8 @@ const (
 var (
 	ErrClaimNotOwned    = errors.New("partition claim is not owned")
 	ErrSchedulerStopped = errors.New("scheduler is stopped")
+
+	errRecalculationPanicked = errors.New("scheduled recalculation panicked")
 
 	_ kafka.PartitionObserver = (*PeriodicRecalculationScheduler)(nil)
 	_ models.Validator        = Config{}
@@ -397,18 +399,17 @@ func (s *PeriodicRecalculationScheduler) work(ctx context.Context, jobs <-chan s
 			started := time.Now()
 			s.metrics.lateness.Record(executionCtx, max(0, started.Sub(job.event.RecalculateAt).Seconds()))
 			outcome := recalculationOutcomeSuccess
-			if err := executeRecalculation(executionCtx, job.event, execute); err != nil {
+			if err := s.executeRecalculation(executionCtx, job.event, execute); err != nil {
 				outcome = recalculationOutcomeError
 				// Cancellation must not hide a panic or replace its failure metric.
-				var panicErr middleware.RecoveredPanicError
-				if !errors.As(err, &panicErr) && executionCtx.Err() != nil {
+				if err != errRecalculationPanicked && executionCtx.Err() != nil {
 					outcome = recalculationOutcomeCanceled
 					if ctx.Err() == nil && job.partition.ctx.Err() == nil && errors.Is(executionCtx.Err(), context.DeadlineExceeded) {
 						outcome = recalculationOutcomeTimeout
 					}
 				}
 
-				if outcome != recalculationOutcomeCanceled {
+				if err != errRecalculationPanicked && outcome != recalculationOutcomeCanceled {
 					s.config.Logger.WarnContext(executionCtx, "scheduled entitlement recalculation failed",
 						"error", err, "entitlement", job.event.Entitlement, "recalculate_at", job.event.RecalculateAt)
 				}
@@ -428,13 +429,13 @@ func (s *PeriodicRecalculationScheduler) work(ctx context.Context, jobs <-chan s
 
 // Recover per calculation so a panic releases the occurrence and the worker
 // can process the next entitlement. Failed occurrences are not retried.
-func executeRecalculation(ctx context.Context, event events.ScheduleRecalculationEvent, execute func(context.Context, events.ScheduleRecalculationEvent) error) (err error) {
+func (s *PeriodicRecalculationScheduler) executeRecalculation(ctx context.Context, event events.ScheduleRecalculationEvent, execute func(context.Context, events.ScheduleRecalculationEvent) error) (err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			err = middleware.RecoveredPanicError{
-				V:          recovered,
-				Stacktrace: string(debug.Stack()),
-			}
+			s.config.Logger.ErrorContext(ctx, "scheduled entitlement recalculation panicked",
+				"error", fmt.Sprintf("%v", recovered), log.OTelCodeStackTrace, string(debug.Stack()),
+				"entitlement", event.Entitlement, "recalculate_at", event.RecalculateAt)
+			err = errRecalculationPanicked
 		}
 	}()
 

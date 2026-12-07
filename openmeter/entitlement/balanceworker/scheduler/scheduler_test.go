@@ -400,33 +400,44 @@ func TestSchedulerClaimContextCancellation(t *testing.T) {
 }
 
 func TestSchedulerExecutionFailureDoesNotBlockOtherWork(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		// Given an executor that returns an error.
-		var calls atomic.Int32
-		s := newTestScheduler(t, 1, func(context.Context, events.ScheduleRecalculationEvent) error {
-			calls.Add(1)
-			return errors.New("execution failed")
-		})
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		claim := kafka.PartitionClaim{Topic: "balance", ID: 1}
-		s.ClaimStarted(ctx, claim)
-		for _, id := range []string{"first", "second"} {
-			require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent(id, time.Now())}))
-		}
+	cases := []struct {
+		name string
+		err  error
+	}{
+		{name: "ordinary error", err: errors.New("execution failed")},
+		{name: "cyclic error", err: &cyclicCallbackError{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given an executor that returns an error.
+				var calls atomic.Int32
+				s := newTestScheduler(t, 1, func(context.Context, events.ScheduleRecalculationEvent) error {
+					calls.Add(1)
+					return tc.err
+				})
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				claim := kafka.PartitionClaim{Topic: "balance", ID: 1}
+				s.ClaimStarted(ctx, claim)
+				for _, id := range []string{"first", "second"} {
+					require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent(id, time.Now())}))
+				}
 
-		// When it fails, release the entry and execution slot rather than retrying in a tight loop.
-		done := make(chan error, 1)
-		go func() { done <- s.Run(ctx) }()
-		synctest.Wait()
-		require.Equal(t, int32(2), calls.Load())
-		require.Empty(t, s.partitions[partitionKey{topic: "balance"}].entries)
-		time.Sleep(time.Hour)
-		synctest.Wait()
-		require.Equal(t, int32(2), calls.Load())
-		cancel()
-		require.NoError(t, <-done)
-	})
+				// When it fails, release the entry and execution slot rather than retrying in a tight loop.
+				done := make(chan error, 1)
+				go func() { done <- s.Run(ctx) }()
+				synctest.Wait()
+				require.Equal(t, int32(2), calls.Load())
+				require.Empty(t, s.partitions[partitionKey{topic: "balance"}].entries)
+				time.Sleep(time.Hour)
+				synctest.Wait()
+				require.Equal(t, int32(2), calls.Load())
+				cancel()
+				require.NoError(t, <-done)
+			})
+		})
+	}
 }
 
 func TestSchedulerValidation(t *testing.T) {
@@ -644,38 +655,71 @@ func TestSchedulerRecalculationTimeoutReleasesWorker(t *testing.T) {
 	})
 }
 
+type cyclicCallbackError struct{}
+
+func (*cyclicCallbackError) Error() string {
+	return "execution failed"
+}
+
+func (e *cyclicCallbackError) Unwrap() error {
+	return e
+}
+
+type privateCallbackError struct {
+	secret string
+}
+
+func (privateCallbackError) Error() string {
+	return "broken calculation"
+}
+
 func TestSchedulerPanicReleasesOccurrenceAndContinues(t *testing.T) {
 	cases := []struct {
-		name      string
-		interrupt func(context.Context, context.CancelFunc, context.CancelFunc)
-		advance   time.Duration
-		calls     []string
-		outcomes  map[string]int64
+		name       string
+		panicValue any
+		interrupt  func(context.Context, context.CancelFunc, context.CancelFunc)
+		advance    time.Duration
+		calls      []string
+		outcomes   map[string]int64
 	}{
 		{
-			name:      "panic",
-			interrupt: func(context.Context, context.CancelFunc, context.CancelFunc) {},
-			calls:     []string{"panicking", "next"},
-			outcomes:  map[string]int64{"error": 1, "success": 1},
+			name:       "error with private fields",
+			panicValue: privateCallbackError{secret: "private-panic-secret"},
+			interrupt:  func(context.Context, context.CancelFunc, context.CancelFunc) {},
+			calls:      []string{"panicking", "next"},
+			outcomes:   map[string]int64{"error": 1, "success": 1},
 		},
 		{
-			name:      "claim canceled before panic",
-			interrupt: func(_ context.Context, cancelClaim, _ context.CancelFunc) { cancelClaim() },
-			calls:     []string{"panicking", "next"},
-			outcomes:  map[string]int64{"error": 1, "success": 1},
+			name:       "panic",
+			panicValue: "broken calculation",
+			interrupt:  func(context.Context, context.CancelFunc, context.CancelFunc) {},
+			calls:      []string{"panicking", "next"},
+			outcomes:   map[string]int64{"error": 1, "success": 1},
 		},
 		{
-			name:      "shutdown before panic",
-			interrupt: func(_ context.Context, _, cancelRun context.CancelFunc) { cancelRun() },
-			calls:     []string{"panicking"},
-			outcomes:  map[string]int64{"error": 1},
+			name:       "claim canceled before panic",
+			panicValue: "broken calculation",
+			interrupt:  func(_ context.Context, cancelClaim, _ context.CancelFunc) { cancelClaim() },
+			calls:      []string{"panicking", "next"},
+			outcomes:   map[string]int64{"error": 1, "success": 1},
 		},
 		{
-			name:      "deadline before panic",
-			interrupt: func(ctx context.Context, _, _ context.CancelFunc) { <-ctx.Done() },
-			advance:   120 * time.Second,
-			calls:     []string{"panicking", "next"},
-			outcomes:  map[string]int64{"error": 1, "success": 1},
+			name:       "shutdown before panic",
+			panicValue: "broken calculation",
+			interrupt: func(ctx context.Context, _, cancelRun context.CancelFunc) {
+				cancelRun()
+				<-ctx.Done()
+			},
+			calls:    []string{"panicking"},
+			outcomes: map[string]int64{"error": 1},
+		},
+		{
+			name:       "deadline before panic",
+			panicValue: "broken calculation",
+			interrupt:  func(ctx context.Context, _, _ context.CancelFunc) { <-ctx.Done() },
+			advance:    120 * time.Second,
+			calls:      []string{"panicking", "next"},
+			outcomes:   map[string]int64{"error": 1, "success": 1},
 		},
 	}
 	for _, tc := range cases {
@@ -715,7 +759,7 @@ func TestSchedulerPanicReleasesOccurrenceAndContinues(t *testing.T) {
 						if event.Entitlement.ID == "panicking" {
 							failedContext = ctx
 							tc.interrupt(ctx, cancelClaim, cancel)
-							panic("broken calculation")
+							panic(tc.panicValue)
 						}
 
 						return nil
@@ -734,7 +778,13 @@ func TestSchedulerPanicReleasesOccurrenceAndContinues(t *testing.T) {
 				}
 
 				require.Error(t, failedContext.Err())
-				require.Contains(t, logs.String(), "panic occurred:")
+				require.Equal(t, 1, strings.Count(logs.String(), "scheduled entitlement recalculation panicked"))
+				require.Contains(t, logs.String(), "level=ERROR")
+				require.NotContains(t, logs.String(), "scheduled entitlement recalculation failed")
+				require.NotContains(t, logs.String(), "private-panic-secret")
+				require.Contains(t, logs.String(), "code.stacktrace=")
+				require.Contains(t, logs.String(), "entitlement=")
+				require.Contains(t, logs.String(), "recalculate_at=")
 				require.Contains(t, logs.String(), "broken calculation")
 				require.Contains(t, logs.String(), "runtime/debug.Stack")
 				var collected metricdata.ResourceMetrics

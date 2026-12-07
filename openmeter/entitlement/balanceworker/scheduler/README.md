@@ -55,7 +55,8 @@ the job; time waiting in the queue does not consume that budget. Timeout cancell
 is cooperative: the callback must return before the worker can take another job.
 The scheduler records queue, lateness, duration and outcome metrics around the
 callback. Errors and callback panics are logged and counted as failed executions;
-panics include a stack trace and remain failures even if cancellation or the
+panics are logged once at error level with their message and stack trace, without
+dumping private error fields. They remain failures even if cancellation or the
 calculation deadline occurs at the same time. The scheduler removes the occurrence and continues
 with the next job, without retrying. A subsequent seed can try again. Kafka
 acknowledgement, DLQ handling, and coordination with ordinary balance-worker
