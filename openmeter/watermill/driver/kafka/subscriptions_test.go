@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 
 	"github.com/IBM/sarama"
@@ -204,15 +205,18 @@ type subscriptionTestClaim struct {
 	sarama.ConsumerGroupClaim
 	topic     string
 	partition int32
+	messages  chan *sarama.ConsumerMessage
 }
 
-func (c subscriptionTestClaim) Topic() string    { return c.topic }
-func (c subscriptionTestClaim) Partition() int32 { return c.partition }
+func (c subscriptionTestClaim) Topic() string                            { return c.topic }
+func (c subscriptionTestClaim) Partition() int32                         { return c.partition }
+func (c subscriptionTestClaim) Messages() <-chan *sarama.ConsumerMessage { return c.messages }
 
 type subscriptionTestHandler struct {
 	started  chan int32
 	setupErr error
 	claimErr error
+	drain    <-chan struct{}
 }
 
 func (h *subscriptionTestHandler) Setup(sarama.ConsumerGroupSession) error   { return h.setupErr }
@@ -223,7 +227,14 @@ func (h *subscriptionTestHandler) ConsumeClaim(session sarama.ConsumerGroupSessi
 	}
 
 	h.started <- claim.Partition()
-	<-session.Context().Done()
+	select {
+	case <-session.Context().Done():
+	case <-claim.Messages():
+	}
+
+	if h.drain != nil {
+		<-h.drain
+	}
 
 	return nil
 }
@@ -234,3 +245,242 @@ type subscriptionTestSubscriber struct {
 }
 
 func (s *subscriptionTestSubscriber) Close() error { return s.closeErr }
+
+func TestPartitionObserverClaimLifecycle(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status *SubscriptionStatus
+	}{
+		{name: "with readiness", status: NewSubscriptionStatus([]string{"events"})},
+		{name: "without readiness"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given two active claims sharing a session and lifecycle observer.
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			session := &subscriptionTestSession{ctx: ctx, claims: map[string][]int32{"events": {0, 1}}}
+			observer := newSubscriptionTestPartitionObserver(tc.status)
+			delegate := &subscriptionTestHandler{started: make(chan int32, 2)}
+			handler := (subscriptionObserver{status: tc.status, partitions: observer}).WrapConsumerGroupHandler(delegate)
+			require.NoError(t, handler.Setup(session))
+			claims := []subscriptionTestClaim{
+				{topic: "events", partition: 0, messages: make(chan *sarama.ConsumerMessage)},
+				{topic: "events", partition: 1, messages: make(chan *sarama.ConsumerMessage)},
+			}
+			finished := make(chan error, 2)
+			var started []subscriptionTestClaimObservation
+			for _, claim := range claims {
+				go func() { finished <- handler.ConsumeClaim(session, claim) }()
+				started = append(started, <-observer.started)
+				<-delegate.started
+			}
+
+			require.Equal(t, "events", started[0].claim.Topic)
+			require.Equal(t, int32(0), started[0].claim.Partition)
+			require.NotZero(t, started[0].claim.ID)
+			require.NotEqual(t, started[0].claim.ID, started[1].claim.ID)
+			if tc.status != nil {
+				require.True(t, tc.status.Snapshot().Ready)
+			}
+
+			// When cooperative revocation closes just one claim's message stream.
+			close(claims[0].messages)
+			stopped := <-observer.stopped
+			require.NoError(t, <-finished)
+
+			// Then its context is canceled before notification; the retained claim stays live.
+			require.Equal(t, started[0].claim, stopped.claim)
+			require.ErrorIs(t, stopped.contextErr, context.Canceled)
+			require.NoError(t, ctx.Err())
+			require.NoError(t, started[1].ctx.Err())
+			require.Equal(t, []PartitionClaim{started[1].claim}, observer.activeClaims())
+			if tc.status != nil {
+				require.Equal(t, []int32{1}, tc.status.Snapshot().Initialized["events"])
+			}
+
+			// When the session shuts down, the remaining claim is stopped exactly once.
+			cancel()
+			stopped = <-observer.stopped
+			require.NoError(t, <-finished)
+			require.Equal(t, started[1].claim, stopped.claim)
+			require.ErrorIs(t, stopped.contextErr, context.Canceled)
+			require.NoError(t, handler.Cleanup(session))
+			require.Empty(t, observer.activeClaims())
+			require.Empty(t, observer.stopped, "session cleanup must not repeat claim notifications")
+		})
+	}
+}
+
+func TestPartitionObserverReplacementClaim(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		replaceSession bool
+	}{
+		{name: "replacement within session"},
+		{name: "replacement session", replaceSession: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a claim with partition-owned state that is still draining.
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			status := NewSubscriptionStatus([]string{"events"})
+			observer := newSubscriptionTestPartitionObserver(status)
+			delegate := &subscriptionTestHandler{started: make(chan int32, 2)}
+			handler := (subscriptionObserver{status: status, partitions: observer}).WrapConsumerGroupHandler(delegate)
+			oldSession := &subscriptionTestSession{ctx: ctx, claims: map[string][]int32{"events": {0}}}
+			require.NoError(t, handler.Setup(oldSession))
+			oldClaim := subscriptionTestClaim{topic: "events", messages: make(chan *sarama.ConsumerMessage)}
+			finished := make(chan error, 2)
+			go func() { finished <- handler.ConsumeClaim(oldSession, oldClaim) }()
+			oldStarted := <-observer.started
+			<-delegate.started
+
+			// When the same topic/partition is acquired again before old cleanup arrives.
+			newSession := oldSession
+			if tc.replaceSession {
+				newSession = &subscriptionTestSession{ctx: ctx, claims: map[string][]int32{"events": {0}}}
+				require.NoError(t, handler.Setup(newSession))
+			}
+
+			go func() { finished <- handler.ConsumeClaim(newSession, subscriptionTestClaim{topic: "events"}) }()
+			newStarted := <-observer.started
+			<-delegate.started
+			require.NotEqual(t, oldStarted.claim.ID, newStarted.claim.ID)
+			close(oldClaim.messages)
+			oldStopped := <-observer.stopped
+			require.NoError(t, <-finished)
+			if tc.replaceSession {
+				require.NoError(t, handler.Cleanup(oldSession))
+			}
+
+			// Then the old identity cannot clear readiness or the observer's replacement state.
+			require.Equal(t, oldStarted.claim, oldStopped.claim)
+			require.True(t, status.Snapshot().Ready)
+			require.Equal(t, []PartitionClaim{newStarted.claim}, observer.activeClaims())
+			require.NoError(t, newStarted.ctx.Err())
+			cancel()
+			require.Equal(t, newStarted.claim, (<-observer.stopped).claim)
+			require.NoError(t, <-finished)
+			require.NoError(t, handler.Cleanup(newSession))
+		})
+	}
+}
+
+func TestPartitionObserverClaimFailure(t *testing.T) {
+	// Given an observer without readiness tracking and a failing delegated claim.
+	observer := newSubscriptionTestPartitionObserver(nil)
+	claimErr := errors.New("claim failed")
+	handler := (subscriptionObserver{partitions: observer}).WrapConsumerGroupHandler(&subscriptionTestHandler{claimErr: claimErr})
+	session := &subscriptionTestSession{ctx: t.Context()}
+	require.NoError(t, handler.Setup(session))
+
+	// When the delegate fails, preserve its error and release the claim's state.
+	require.ErrorIs(t, handler.ConsumeClaim(session, subscriptionTestClaim{topic: "events", partition: 7}), claimErr)
+	started := <-observer.started
+	stopped := <-observer.stopped
+	require.Equal(t, started.claim, stopped.claim)
+	require.ErrorIs(t, stopped.contextErr, context.Canceled)
+	require.Empty(t, observer.activeClaims())
+	require.NoError(t, handler.Cleanup(session))
+}
+
+// This observer models a consumer of partition-owned state, including identity-aware
+// removal. Snapshot calls also verify that callbacks run outside the readiness lock.
+type subscriptionTestPartitionObserver struct {
+	mu       sync.Mutex
+	status   *SubscriptionStatus
+	active   map[subscriptionTestPartition]PartitionClaim
+	contexts map[uint64]context.Context
+	started  chan subscriptionTestClaimObservation
+	stopped  chan subscriptionTestClaimObservation
+}
+
+type subscriptionTestPartition struct {
+	topic     string
+	partition int32
+}
+
+type subscriptionTestClaimObservation struct {
+	claim      PartitionClaim
+	ctx        context.Context
+	contextErr error
+}
+
+func newSubscriptionTestPartitionObserver(status *SubscriptionStatus) *subscriptionTestPartitionObserver {
+	return &subscriptionTestPartitionObserver{
+		status:   status,
+		active:   make(map[subscriptionTestPartition]PartitionClaim),
+		contexts: make(map[uint64]context.Context),
+		started:  make(chan subscriptionTestClaimObservation, 4),
+		stopped:  make(chan subscriptionTestClaimObservation, 4),
+	}
+}
+
+func (o *subscriptionTestPartitionObserver) ClaimStarted(ctx context.Context, claim PartitionClaim) {
+	if o.status != nil {
+		o.status.Snapshot()
+	}
+
+	o.mu.Lock()
+	o.active[subscriptionTestPartition{topic: claim.Topic, partition: claim.Partition}] = claim
+	o.contexts[claim.ID] = ctx
+	o.mu.Unlock()
+	o.started <- subscriptionTestClaimObservation{claim: claim, ctx: ctx}
+}
+
+func (o *subscriptionTestPartitionObserver) ClaimStopped(claim PartitionClaim) {
+	if o.status != nil {
+		o.status.Snapshot()
+	}
+
+	o.mu.Lock()
+	key := subscriptionTestPartition{topic: claim.Topic, partition: claim.Partition}
+	if o.active[key].ID == claim.ID {
+		delete(o.active, key)
+	}
+
+	ctx := o.contexts[claim.ID]
+	delete(o.contexts, claim.ID)
+	o.mu.Unlock()
+	o.stopped <- subscriptionTestClaimObservation{claim: claim, contextErr: ctx.Err()}
+}
+
+func (o *subscriptionTestPartitionObserver) activeClaims() []PartitionClaim {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	claims := make([]PartitionClaim, 0, len(o.active))
+	for _, claim := range o.active {
+		claims = append(claims, claim)
+	}
+
+	return claims
+}
+
+func TestPartitionObserverSessionCancellationWhileDraining(t *testing.T) {
+	// Given a delegated consume loop that needs time to drain after cancellation.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	drainCtx, finishDrain := context.WithCancel(t.Context())
+	defer finishDrain()
+	observer := newSubscriptionTestPartitionObserver(nil)
+	delegate := &subscriptionTestHandler{started: make(chan int32, 1), drain: drainCtx.Done()}
+	handler := (subscriptionObserver{partitions: observer}).WrapConsumerGroupHandler(delegate)
+	session := &subscriptionTestSession{ctx: ctx}
+	require.NoError(t, handler.Setup(session))
+	finished := make(chan error, 1)
+	go func() { finished <- handler.ConsumeClaim(session, subscriptionTestClaim{topic: "events"}) }()
+	started := <-observer.started
+	<-delegate.started
+
+	// When the session ends, claim-owned work is canceled without waiting for draining.
+	cancel()
+	require.ErrorIs(t, started.ctx.Err(), context.Canceled)
+	require.Empty(t, observer.stopped)
+
+	// Then the stop callback follows the delegated loop's exit, exactly once.
+	finishDrain()
+	require.Equal(t, started.claim, (<-observer.stopped).claim)
+	require.NoError(t, <-finished)
+	require.NoError(t, handler.Cleanup(session))
+	require.Empty(t, observer.stopped)
+}
