@@ -24,6 +24,9 @@ type QueryParams struct {
 	GroupBy        []string
 	WindowSize     *meter.WindowSize
 	WindowTimeZone *time.Location
+
+	// UniqueCountAt returns one distinct count for each [From, boundary) prefix.
+	UniqueCountAt []time.Time
 }
 
 // Clone copies query bounds, slices and filter trees so queries can be adjusted
@@ -51,6 +54,7 @@ func (p QueryParams) Clone() QueryParams {
 
 	p.FilterCustomer = slices.Clone(p.FilterCustomer)
 	p.FilterSubject = slices.Clone(p.FilterSubject)
+	p.UniqueCountAt = slices.Clone(p.UniqueCountAt)
 	p.GroupBy = slices.Clone(p.GroupBy)
 	p.FilterGroupBy = maps.Clone(p.FilterGroupBy)
 	for key, value := range p.FilterGroupBy {
@@ -77,6 +81,15 @@ func (p *QueryParams) Validate() error {
 
 		if p.From.After(*p.To) {
 			errs = append(errs, errors.New("from must be before to"))
+		}
+	}
+
+	if len(p.UniqueCountAt) > 0 {
+		switch {
+		case p.From == nil || p.To == nil || p.WindowSize != nil || len(p.GroupBy) > 0:
+			errs = append(errs, errors.New("distinct count boundaries require a bounded, ungrouped query"))
+		case !slices.IsSortedFunc(p.UniqueCountAt, time.Time.Compare) || p.UniqueCountAt[0].Before(*p.From) || p.UniqueCountAt[len(p.UniqueCountAt)-1].After(*p.To):
+			errs = append(errs, errors.New("distinct count boundaries must be ordered and within the query period"))
 		}
 	}
 

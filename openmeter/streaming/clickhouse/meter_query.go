@@ -42,6 +42,7 @@ func (v *NullDecimal) Scan(src any) error {
 }
 
 type queryMeter struct {
+	UniqueCountAt          []time.Time
 	Database               string
 	EventsTableName        string
 	Namespace              string
@@ -109,6 +110,10 @@ func (d *queryMeter) toCountRowSQL() (string, []interface{}) {
 
 // toSQL returns the SQL query for the meter query.
 func (d *queryMeter) toSQL() (string, []interface{}, error) {
+	if len(d.UniqueCountAt) > 0 && d.Meter.Aggregation != meterpkg.MeterAggregationUniqueCount {
+		return "", nil, fmt.Errorf("distinct count boundaries require a UNIQUE_COUNT meter")
+	}
+
 	tableName := getTableName(d.Database, d.EventsTableName)
 	getColumn := columnFactory(d.EventsTableName)
 	timeColumn := getColumn("time")
@@ -211,7 +216,13 @@ func (d *queryMeter) toSQL() (string, []interface{}, error) {
 	case meterpkg.MeterAggregationCount:
 		selectColumns = append(selectColumns, fmt.Sprintf("%s(*) AS value", sqlAggregation))
 	case meterpkg.MeterAggregationUniqueCount:
-		selectColumns = append(selectColumns, fmt.Sprintf("%s(nullIf(JSON_VALUE(%s, %s), 'null')) AS value", sqlAggregation, getColumn("data"), query.Var(*d.Meter.ValueProperty)))
+		value := fmt.Sprintf("nullIf(JSON_VALUE(%s, %s), 'null')", getColumn("data"), query.Var(*d.Meter.ValueProperty))
+		if len(d.UniqueCountAt) > 0 {
+			selectColumns = []string{value + " AS distinct_value", "min(" + timeColumn + ") AS first_seen"}
+			groupByColumns = []string{"distinct_value"}
+		} else {
+			selectColumns = append(selectColumns, fmt.Sprintf("%s(%s) AS value", sqlAggregation, value))
+		}
 	case meterpkg.MeterAggregationLatest:
 		if d.EnableDecimalPrecision {
 			selectColumns = append(selectColumns, fmt.Sprintf("%s(toDecimal128OrNull(nullIf(JSON_VALUE(%s, %s), 'null'), 19), %s) AS value", sqlAggregation, getColumn("data"), query.Var(*d.Meter.ValueProperty), timeColumn))
@@ -354,6 +365,27 @@ func (d *queryMeter) toSQL() (string, []interface{}, error) {
 
 		sqlBeforeApplyingDataWheres = strings.Replace(sqlBeforeApplyingDataWheres, "WHERE", "PREWHERE", 1)
 		sql = fmt.Sprintf("%s%s", sqlBeforeApplyingDataWheres, sqlAfter)
+	}
+
+	if len(d.UniqueCountAt) > 0 {
+		// Each distinct value contributes once, at its first event. Ordering a
+		// boundary before events at the same second keeps the upper bound exclusive.
+		sql = `SELECT toDateTime(at, 'UTC') AS windowstart, windowstart AS windowend, total AS value
+FROM (
+	SELECT at, boundary, sum(new_values) OVER (ORDER BY at, boundary DESC ROWS UNBOUNDED PRECEDING) AS total
+	FROM (
+		SELECT toInt64(toUnixTimestamp(first_seen)) AS at, 0 AS boundary, count() AS new_values
+		FROM (` + sql + `) WHERE isNotNull(distinct_value) GROUP BY at
+		UNION ALL
+		SELECT arrayJoin(?) AS at, 1 AS boundary, toUInt64(0) AS new_values
+	)
+) WHERE boundary = 1 ORDER BY at`
+		bounds := make([]int64, len(d.UniqueCountAt))
+		for i, at := range d.UniqueCountAt {
+			bounds[i] = at.Unix()
+		}
+
+		args = append(args, bounds)
 	}
 
 	// Add settings

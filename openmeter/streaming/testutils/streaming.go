@@ -233,6 +233,26 @@ func (m *MockStreamingConnector) aggregateEvents(mm meter.Meter, params streamin
 		})
 	}
 
+	if len(params.UniqueCountAt) > 0 {
+		var rows []meter.MeterQueryRow
+		seen := make(map[float64]struct{})
+		i := 0
+		for _, at := range params.UniqueCountAt {
+			for i < len(events) && events[i].Time.Before(at) {
+				if !events[i].Time.Before(*params.From) {
+					seen[events[i].Value] = struct{}{}
+				}
+
+				i++
+			}
+
+			value := float64(len(seen))
+			rows = append(rows, meter.MeterQueryRow{WindowStart: *params.From, WindowEnd: at, Value: value, ValueDecimal: alpacadecimal.NewFromFloat(value)})
+		}
+
+		return rows, nil
+	}
+
 	// Let's truncate the window size to the second, as clickhouse does not support sub-second precision
 	from := params.From.Truncate(streaming.MinimumWindowSizeDuration)
 	to := params.To.Truncate(streaming.MinimumWindowSizeDuration)

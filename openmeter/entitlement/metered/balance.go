@@ -247,9 +247,21 @@ func (e *connector) GetEntitlementBalanceHistory(ctx context.Context, entitlemen
 		first:  first,
 		usage:  usageByStart,
 	}
-	windows, err := grid.withOpeningBalances(segments, owner.Meter.Aggregation, func(from, to time.Time) (float64, error) {
+	queryUsage := func(from, to time.Time) (float64, error) {
 		return querier.QueryUsage(ctx, owner.NamespacedID, timeutil.ClosedPeriod{From: from, To: to})
-	})
+	}
+	if owner.Meter.Aggregation == meter.MeterAggregationUniqueCount {
+		counts, err := e.distinctCountsAtOpenings(ctx, grid, segments, owner, ent.UsagePeriod)
+		if err != nil {
+			return nil, engine.GrantBurnDownHistory{}, err
+		}
+
+		queryUsage = func(from, to time.Time) (float64, error) {
+			return owner.ConvertUsage(counts[to.Unix()] - counts[from.Unix()]), nil
+		}
+	}
+
+	windows, err := grid.withOpeningBalances(segments, owner.Meter.Aggregation, queryUsage)
 	if err != nil {
 		return nil, engine.GrantBurnDownHistory{}, err
 	}
@@ -262,6 +274,74 @@ type historyWindowGrid struct {
 	size   meter.WindowSize
 	first  time.Time
 	usage  map[int64]float64
+}
+
+// A value can occur in many windows and still consume credit only once in the
+// usage period. Get the counts at both ends of each segment-to-opening delta.
+func (e *connector) distinctCountsAtOpenings(ctx context.Context, grid historyWindowGrid, segments []engine.GrantBurnDownHistorySegment, owner grant.Owner, recurrence entitlement.UsagePeriod) (map[int64]float64, error) {
+	boundsByPeriod := make(map[int64][]time.Time)
+	start := grid.first
+	for _, segment := range segments {
+		var bounds []time.Time
+		var previous time.Time
+		for start.Before(segment.To) && start.Before(grid.period.To) {
+			_, observed := grid.usage[previous.Unix()]
+			if start.After(segment.From) && grid.needsUsageDelta(previous, meter.MeterAggregationUniqueCount, observed) {
+				if len(bounds) == 0 {
+					bounds = append(bounds, segment.From)
+				}
+
+				bounds = append(bounds, start)
+			}
+
+			next, err := grid.size.AddTo(start)
+			if err != nil {
+				return nil, err
+			}
+
+			previous, start = start, next
+		}
+
+		if len(bounds) == 0 {
+			continue
+		}
+
+		period, err := recurrence.GetCurrentPeriodAt(segment.From)
+		if err != nil {
+			return nil, err
+		}
+
+		key := period.From.Unix()
+		boundsByPeriod[key] = append(boundsByPeriod[key], bounds...)
+	}
+
+	counts := make(map[int64]float64)
+	for periodStart, bounds := range boundsByPeriod {
+		from := time.Unix(periodStart, 0)
+		query := owner.DefaultQueryParams.Clone()
+		query.From, query.To = &from, &bounds[len(bounds)-1]
+		query.UniqueCountAt = bounds
+		rows, err := e.streamingConnector.QueryMeter(ctx, owner.Namespace, owner.Meter, query)
+		if err != nil {
+			return nil, fmt.Errorf("failed to query distinct counts at window openings: %w", err)
+		}
+
+		if len(rows) != len(bounds) {
+			return nil, fmt.Errorf("expected %d distinct counts, got %d", len(bounds), len(rows))
+		}
+
+		for _, row := range rows {
+			counts[row.WindowEnd.Unix()] = row.Value
+		}
+	}
+
+	return counts, nil
+}
+
+// Partial windows need a delta from the segment start. Distinct counts also
+// need that delta after any populated window, since values can repeat.
+func (g historyWindowGrid) needsUsageDelta(previous time.Time, aggregation meter.MeterAggregation, observed bool) bool {
+	return previous.Before(g.period.From) || (aggregation == meter.MeterAggregationUniqueCount && observed)
 }
 
 func (g historyWindowGrid) withOpeningBalances(segments []engine.GrantBurnDownHistorySegment, aggregation meter.MeterAggregation, queryUsage func(from, to time.Time) (float64, error)) ([]EntitlementBalanceHistoryWindow, error) {
@@ -286,7 +366,7 @@ func (g historyWindowGrid) withOpeningBalances(segments []engine.GrantBurnDownHi
 			if start.After(segment.From) {
 				value, observed := g.usage[previous.Unix()]
 				switch {
-				case previous.Before(g.period.From) || (aggregation == meter.MeterAggregationUniqueCount && observed):
+				case g.needsUsageDelta(previous, aggregation, observed):
 					// A grant or reset can start a segment partway through the previous window.
 					// We need to query the usage between the two timestamps. Distinct
 					// counts also need a period-wide delta when a window has events.
