@@ -27,18 +27,6 @@ func (c BalanceWorkerConfiguration) Validate() error {
 	return errors.Join(errs...)
 }
 
-type BalanceWorkerStateStorageDriver string
-
-const (
-	BalanceWorkerStateStorageDriverRedis    BalanceWorkerStateStorageDriver = "redis"
-	BalanceWorkerStateStorageDriverInMemory BalanceWorkerStateStorageDriver = "in-memory"
-)
-
-type rawBalanceWorkerStateStorageConfiguration struct {
-	Driver BalanceWorkerStateStorageDriver
-	Config map[string]any
-}
-
 type BalanceWorkerStateStorageConfiguration struct {
 	HighWatermarkCache BalanceWorkerHighWatermarkCacheConfiguration
 }

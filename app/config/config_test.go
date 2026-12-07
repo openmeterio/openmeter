@@ -413,7 +413,7 @@ func TestComplete(t *testing.T) {
 			},
 			StateStorage: BalanceWorkerStateStorageConfiguration{
 				HighWatermarkCache: BalanceWorkerHighWatermarkCacheConfiguration{
-					LRUCacheSize: 100_000,
+					LRUCacheSize: 12_345,
 				},
 			},
 		},
