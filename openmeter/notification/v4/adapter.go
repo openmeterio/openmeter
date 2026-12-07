@@ -97,6 +97,42 @@ func (i GetEventDeliveryStatusForUpdateInput) Validate() error {
 	))
 }
 
+// GetResourcesForUpdateInput selects exact namespace–ID pairs across namespaces.
+// IDs must be nonempty and unique as pairs. Missing rows are omitted.
+type GetResourcesForUpdateInput struct {
+	IDs          []models.NamespacedID
+	LockBehavior LockBehavior
+}
+
+var _ models.Validator = GetResourcesForUpdateInput{}
+
+func (i GetResourcesForUpdateInput) Validate() error {
+	var errs []error
+
+	if len(i.IDs) == 0 {
+		errs = append(errs, errors.New("resource ids are required"))
+	}
+
+	seen := make(map[models.NamespacedID]struct{}, len(i.IDs))
+	for idx, id := range i.IDs {
+		if err := (ResourceInput{NamespacedID: id}).Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("invalid resource ids[%d]: %w", idx, err))
+		}
+
+		if _, ok := seen[id]; ok {
+			errs = append(errs, fmt.Errorf("resource ids[%d] is duplicated", idx))
+		}
+
+		seen[id] = struct{}{}
+	}
+
+	if err := i.LockBehavior.Validate(); err != nil {
+		errs = append(errs, err)
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
 // Adapter provides transactional persistence for Notification resources.
 type Adapter interface {
 	entutils.TxCreator
@@ -109,6 +145,14 @@ type Adapter interface {
 
 // ChannelAdapter stores Channel state without contacting delivery providers.
 type ChannelAdapter interface {
+	// GetChannelsForUpdate locks matching rows in ID order in the caller's transaction.
+	// Missing rows are omitted; SkipLocked also omits locked rows. NoWait returns
+	// the database lock error.
+	GetChannelsForUpdate(
+		ctx context.Context,
+		input GetResourcesForUpdateInput,
+	) ([]ManagedChannel, error)
+
 	// ListChannels applies the supplied filters, including Deleted, and cursor pagination.
 	ListChannels(
 		ctx context.Context,
@@ -156,6 +200,14 @@ type ChannelAdapter interface {
 // RuleAdapter stores Rule configuration and manages its persisted revision.
 // The service validates configuration against the Registry before mutations.
 type RuleAdapter interface {
+	// GetRulesForUpdate locks matching rows in ID order in the caller's transaction.
+	// Missing rows are omitted; SkipLocked also omits locked rows. NoWait returns
+	// the database lock error.
+	GetRulesForUpdate(
+		ctx context.Context,
+		input GetResourcesForUpdateInput,
+	) ([]*Rule, error)
+
 	// ListRules applies the supplied filters, including Deleted, and cursor pagination.
 	ListRules(
 		ctx context.Context,
@@ -201,6 +253,14 @@ type RuleAdapter interface {
 // EventAdapter persists Events without resolving live Rules or contacting providers.
 // Producers must deduplicate before creating an Event.
 type EventAdapter interface {
+	// GetEventsForUpdate locks matching rows in ID order in the caller's transaction.
+	// Missing rows are omitted; SkipLocked also omits locked rows. NoWait returns
+	// the database lock error.
+	GetEventsForUpdate(
+		ctx context.Context,
+		input GetResourcesForUpdateInput,
+	) ([]*Event, error)
+
 	// ListEvents applies filters and cursor pagination to persisted Events.
 	ListEvents(
 		ctx context.Context,
@@ -229,6 +289,14 @@ type EventAdapter interface {
 // EventDeliveryStatusAdapter persists the destinations and state supplied by
 // the service. It does not select Channels or decide delivery state transitions.
 type EventDeliveryStatusAdapter interface {
+	// GetEventDeliveryStatusesForUpdate locks matching rows in ID order in the caller's transaction.
+	// Missing rows are omitted; SkipLocked also omits locked rows. NoWait returns
+	// the database lock error. Delivery statuses are selected by their own IDs.
+	GetEventDeliveryStatusesForUpdate(
+		ctx context.Context,
+		input GetResourcesForUpdateInput,
+	) ([]*EventDeliveryStatus, error)
+
 	// ListEventDeliveryStatuses applies the supplied filters and cursor pagination.
 	ListEventDeliveryStatuses(
 		ctx context.Context,

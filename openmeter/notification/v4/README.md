@@ -380,6 +380,12 @@ returns the database error immediately on row-lock contention;
 `LockBehaviorSkipLocked` returns `nil, nil` when the row is locked or absent.
 Callers using skip-locked must check the result before accessing it and must not
 interpret an unacquired row as proof that the resource does not exist.
+Batch `Get…ForUpdate` methods take `GetResourcesForUpdateInput` with a nonempty list
+of unique `models.NamespacedID` pairs and lock behavior. Batches can span namespaces;
+each row must match a complete pair. They lock and return matching
+rows in ID order, omitting missing rows and, with skip-locked, contended rows.
+Delivery-status batches use delivery-status IDs. Callers must check the returned
+set before performing operations that require every requested resource.
 A conflicting change under repeatable-read isolation fails the transaction rather
 than allowing validation against stale state.
 

@@ -14,6 +14,7 @@ import (
 
 	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
 	eventdb "github.com/openmeterio/openmeter/openmeter/ent/db/notificationevent"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/predicate"
 	"github.com/openmeterio/openmeter/openmeter/notification/internal/eventpayload"
 	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	"github.com/openmeterio/openmeter/pkg/filter"
@@ -81,6 +82,60 @@ func (a *adapter) GetEventForUpdate(ctx context.Context, input v4.GetEventForUpd
 	return a.getEvent(ctx, getEventInput{
 		GetEventForUpdateInput: input,
 		ForUpdate:              true,
+	})
+}
+
+// GetEventsForUpdate acquires matching rows in ID order until the caller's transaction ends.
+func (a *adapter) GetEventsForUpdate(ctx context.Context, input v4.GetResourcesForUpdateInput) ([]*v4.Event, error) {
+	return tracexv2.NewSpan(
+		a.tracer,
+		"notification.adapter.get_events_for_update",
+		trace.WithAttributes(
+			attribute.Int("notification.resource.count", len(input.IDs)),
+		),
+	).Do2(ctx, func(ctx context.Context) ([]*v4.Event, error) {
+		if err := input.Validate(); err != nil {
+			return nil, fmt.Errorf("invalid get events for update input: %w", err)
+		}
+
+		if _, err := entutils.GetDriverFromContext(ctx); err != nil {
+			return nil, fmt.Errorf("failed to get events transaction: %w", err)
+		}
+
+		fn := func(ctx context.Context, a *adapter) ([]*v4.Event, error) {
+			predicates := make([]predicate.NotificationEvent, 0, len(input.IDs))
+			for _, id := range input.IDs {
+				predicates = append(predicates, eventdb.And(
+					eventdb.Namespace(id.Namespace),
+					eventdb.ID(id.ID),
+				))
+			}
+
+			entities, err := a.db.NotificationEvent.Query().
+				Where(
+					eventdb.Or(predicates...),
+				).Where(selectEventAnnotations).
+				Order(eventdb.ByID()).
+				ForUpdate(toLockOptions(input.LockBehavior)...).
+				All(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("failed to get events for update: %w", err)
+			}
+
+			result := make([]*v4.Event, 0, len(entities))
+			for _, entity := range entities {
+				resource, err := FromDBNotificationEvent(entity)
+				if err != nil {
+					return nil, err
+				}
+
+				result = append(result, resource)
+			}
+
+			return result, nil
+		}
+
+		return entutils.TransactingRepo(ctx, a, fn)
 	})
 }
 

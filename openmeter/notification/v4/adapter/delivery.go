@@ -17,6 +17,7 @@ import (
 	channeldb "github.com/openmeterio/openmeter/openmeter/ent/db/notificationchannel"
 	eventdb "github.com/openmeterio/openmeter/openmeter/ent/db/notificationevent"
 	statusdb "github.com/openmeterio/openmeter/openmeter/ent/db/notificationeventdeliverystatus"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/predicate"
 	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	"github.com/openmeterio/openmeter/pkg/filter"
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
@@ -102,6 +103,60 @@ func (a *adapter) GetEventDeliveryStatusForUpdate(ctx context.Context, input v4.
 	return a.getEventDeliveryStatus(ctx, getEventDeliveryStatusInput{
 		GetEventDeliveryStatusForUpdateInput: input,
 		ForUpdate:                            true,
+	})
+}
+
+// GetEventDeliveryStatusesForUpdate acquires matching rows in ID order until the caller's transaction ends.
+func (a *adapter) GetEventDeliveryStatusesForUpdate(ctx context.Context, input v4.GetResourcesForUpdateInput) ([]*v4.EventDeliveryStatus, error) {
+	return tracexv2.NewSpan(
+		a.tracer,
+		"notification.adapter.get_event_delivery_statuses_for_update",
+		trace.WithAttributes(
+			attribute.Int("notification.resource.count", len(input.IDs)),
+		),
+	).Do2(ctx, func(ctx context.Context) ([]*v4.EventDeliveryStatus, error) {
+		if err := input.Validate(); err != nil {
+			return nil, fmt.Errorf("invalid get event delivery statuses for update input: %w", err)
+		}
+
+		if _, err := entutils.GetDriverFromContext(ctx); err != nil {
+			return nil, fmt.Errorf("failed to get event delivery statuses transaction: %w", err)
+		}
+
+		fn := func(ctx context.Context, a *adapter) ([]*v4.EventDeliveryStatus, error) {
+			predicates := make([]predicate.NotificationEventDeliveryStatus, 0, len(input.IDs))
+			for _, id := range input.IDs {
+				predicates = append(predicates, statusdb.And(
+					statusdb.Namespace(id.Namespace),
+					statusdb.ID(id.ID),
+				))
+			}
+
+			entities, err := a.db.NotificationEventDeliveryStatus.Query().
+				Where(
+					statusdb.Or(predicates...),
+				).
+				Order(statusdb.ByID()).
+				ForUpdate(toLockOptions(input.LockBehavior)...).
+				All(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("failed to get event delivery statuses for update: %w", err)
+			}
+
+			result := make([]*v4.EventDeliveryStatus, 0, len(entities))
+			for _, entity := range entities {
+				resource, err := FromDBNotificationEventDeliveryStatus(entity)
+				if err != nil {
+					return nil, err
+				}
+
+				result = append(result, resource)
+			}
+
+			return result, nil
+		}
+
+		return entutils.TransactingRepo(ctx, a, fn)
 	})
 }
 

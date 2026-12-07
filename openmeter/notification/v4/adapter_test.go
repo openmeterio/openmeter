@@ -518,3 +518,111 @@ func TestLockedReadInputValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestGetResourcesForUpdateInputValidation(t *testing.T) {
+	type test struct {
+		name      string
+		input     v4.GetResourcesForUpdateInput
+		wantError string
+	}
+
+	cases := []test{
+		{
+			name: "default wait",
+			input: v4.GetResourcesForUpdateInput{
+				IDs: []models.NamespacedID{
+					{
+						Namespace: "test",
+						ID:        "a",
+					},
+					{
+						Namespace: "other",
+						ID:        "b",
+					},
+				},
+			},
+		},
+		{
+			name: "same id in different namespaces",
+			input: v4.GetResourcesForUpdateInput{
+				IDs: []models.NamespacedID{
+					{
+						Namespace: "first",
+						ID:        "a",
+					},
+					{
+						Namespace: "second",
+						ID:        "a",
+					},
+				},
+			},
+		},
+		{
+			name: "missing namespace",
+			input: v4.GetResourcesForUpdateInput{
+				IDs: []models.NamespacedID{
+					{ID: "a"},
+				},
+			},
+			wantError: "namespace is required",
+		},
+		{
+			name:      "empty ids",
+			input:     v4.GetResourcesForUpdateInput{},
+			wantError: "resource ids are required",
+		},
+		{
+			name: "blank id",
+			input: v4.GetResourcesForUpdateInput{
+				IDs: []models.NamespacedID{
+					{
+						Namespace: "test",
+						ID:        " ",
+					},
+				},
+			},
+			wantError: "id is required",
+		},
+		{
+			name: "duplicate id",
+			input: v4.GetResourcesForUpdateInput{
+				IDs: []models.NamespacedID{
+					{
+						Namespace: "test",
+						ID:        "a",
+					},
+					{
+						Namespace: "test",
+						ID:        "a",
+					},
+				},
+			},
+			wantError: "duplicated",
+		},
+		{
+			name: "invalid behavior",
+			input: v4.GetResourcesForUpdateInput{
+				IDs: []models.NamespacedID{
+					{
+						Namespace: "test",
+						ID:        "a",
+					},
+				},
+				LockBehavior: v4.LockBehavior(-1),
+			},
+			wantError: "invalid lock behavior",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.input.Validate()
+			if tc.wantError == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.wantError)
+				require.ErrorAs(t, err, new(*models.GenericValidationError))
+			}
+		})
+	}
+}

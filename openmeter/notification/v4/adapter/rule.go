@@ -13,6 +13,7 @@ import (
 
 	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/notificationrule"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/predicate"
 	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/filter"
@@ -71,6 +72,60 @@ func (a *adapter) GetRuleForUpdate(ctx context.Context, input v4.GetRuleForUpdat
 	return a.getRule(ctx, getRuleInput{
 		GetRuleForUpdateInput: input,
 		ForUpdate:             true,
+	})
+}
+
+// GetRulesForUpdate acquires matching rows in ID order until the caller's transaction ends.
+func (a *adapter) GetRulesForUpdate(ctx context.Context, input v4.GetResourcesForUpdateInput) ([]*v4.Rule, error) {
+	return tracexv2.NewSpan(
+		a.tracer,
+		"notification.adapter.get_rules_for_update",
+		trace.WithAttributes(
+			attribute.Int("notification.resource.count", len(input.IDs)),
+		),
+	).Do2(ctx, func(ctx context.Context) ([]*v4.Rule, error) {
+		if err := input.Validate(); err != nil {
+			return nil, fmt.Errorf("invalid get rules for update input: %w", err)
+		}
+
+		if _, err := entutils.GetDriverFromContext(ctx); err != nil {
+			return nil, fmt.Errorf("failed to get rules transaction: %w", err)
+		}
+
+		fn := func(ctx context.Context, a *adapter) ([]*v4.Rule, error) {
+			predicates := make([]predicate.NotificationRule, 0, len(input.IDs))
+			for _, id := range input.IDs {
+				predicates = append(predicates, notificationrule.And(
+					notificationrule.Namespace(id.Namespace),
+					notificationrule.ID(id.ID),
+				))
+			}
+
+			entities, err := a.db.NotificationRule.Query().
+				Where(
+					notificationrule.Or(predicates...),
+				).
+				Order(notificationrule.ByID()).
+				ForUpdate(toLockOptions(input.LockBehavior)...).
+				All(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("failed to get rules for update: %w", err)
+			}
+
+			result := make([]*v4.Rule, 0, len(entities))
+			for _, entity := range entities {
+				resource, err := FromDBNotificationRule(entity)
+				if err != nil {
+					return nil, err
+				}
+
+				result = append(result, resource)
+			}
+
+			return result, nil
+		}
+
+		return entutils.TransactingRepo(ctx, a, fn)
 	})
 }
 
