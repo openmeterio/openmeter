@@ -3,10 +3,14 @@ package scheduler
 import (
 	"context"
 
+	"github.com/google/btree"
+
 	"github.com/openmeterio/openmeter/openmeter/entitlement/balanceworker/events"
 	"github.com/openmeterio/openmeter/openmeter/watermill/driver/kafka"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
+
+const recalculationTreeDegree = 32
 
 type partitionKey struct {
 	topic     string
@@ -14,55 +18,39 @@ type partitionKey struct {
 }
 
 type partitionQueue struct {
-	claim   kafka.PartitionClaim
-	ctx     context.Context
-	cancel  context.CancelFunc
-	queue   recalculationHeap
-	entries map[models.NamespacedID]*recalculation
+	claim           kafka.PartitionClaim
+	ctx             context.Context
+	cancel          context.CancelFunc
+	queue           *btree.BTreeG[*recalculation]
+	warnedQueueFull bool
+	entries         map[models.NamespacedID]*recalculation
 }
 
 func (p *partitionQueue) stop() {
 	p.cancel()
 	// A running calculation may still reference this partition after ownership
 	// is lost. Free its pending schedules now, without waiting for it to finish.
-	p.queue = nil
+	p.queue.Clear(false)
 	p.entries = nil
 }
 
 type recalculation struct {
 	event events.ScheduleRecalculationEvent
-	index int
 	// Keep running calculations in the map so duplicate messages cannot start them again.
 	inFlight bool
 	next     *events.ScheduleRecalculationEvent
 }
 
-type recalculationHeap []*recalculation
+func (r *recalculation) less(other *recalculation) bool {
+	if order := r.event.RecalculateAt.Compare(other.event.RecalculateAt); order != 0 {
+		return order < 0
+	}
 
-func (h recalculationHeap) Len() int { return len(h) }
+	// The tree treats equal keys as the same entry. Keep different entitlements
+	// with the same due time distinct, including IDs reused across namespaces.
+	if r.event.Entitlement.Namespace != other.event.Entitlement.Namespace {
+		return r.event.Entitlement.Namespace < other.event.Entitlement.Namespace
+	}
 
-func (h recalculationHeap) Less(i, j int) bool {
-	return h[i].event.RecalculateAt.Before(h[j].event.RecalculateAt)
-}
-
-func (h recalculationHeap) Swap(i, j int) {
-	h[i], h[j] = h[j], h[i]
-	h[i].index = i
-	h[j].index = j
-}
-
-func (h *recalculationHeap) Push(value any) {
-	entry := value.(*recalculation)
-	entry.index = len(*h)
-	*h = append(*h, entry)
-}
-
-func (h *recalculationHeap) Pop() any {
-	last := len(*h) - 1
-	entry := (*h)[last]
-	(*h)[last] = nil
-	*h = (*h)[:last]
-	entry.index = -1
-
-	return entry
+	return r.event.Entitlement.ID < other.event.Entitlement.ID
 }

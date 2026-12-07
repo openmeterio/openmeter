@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -74,7 +75,7 @@ func TestSchedulerDueTimesAndOrdering(t *testing.T) {
 		require.Len(t, executed.snapshot(), 4)
 		for _, partition := range s.partitions {
 			require.Empty(t, partition.entries)
-			require.Empty(t, partition.queue)
+			require.Zero(t, partition.queue.Len())
 		}
 
 		cancel()
@@ -289,7 +290,7 @@ func TestSchedulerRevocationDuringExecution(t *testing.T) {
 		s.ClaimStarted(ctx, replacement)
 		synctest.Wait()
 		require.True(t, oldCanceled.Load())
-		require.Empty(t, oldPartition.queue)
+		require.Zero(t, oldPartition.queue.Len())
 		require.Empty(t, oldPartition.entries)
 		require.NoError(t, s.Enqueue(EnqueueInput{Claim: replacement, Event: testEvent("ent", now.Add(time.Second))}))
 		s.ClaimStopped(old)
@@ -378,6 +379,12 @@ func TestSchedulerValidation(t *testing.T) {
 	require.Error(t, (Config{Workers: 5}).Validate())
 	require.Error(t, (EnqueueInput{}).Validate())
 	s := newTestScheduler(t, 1, func(context.Context, events.ScheduleRecalculationEvent) error { return nil })
+	invalidSize := s.config
+	for _, size := range []int{0, -1} {
+		invalidSize.MaxQueueSize = size
+		require.ErrorContains(t, invalidSize.Validate(), "max queue size must be positive")
+	}
+
 	invalidTimeout := s.config
 	invalidTimeout.Timeout = 0
 	require.ErrorContains(t, invalidTimeout.Validate(), "timeout must be positive")
@@ -390,7 +397,7 @@ func TestSchedulerValidation(t *testing.T) {
 
 func TestSchedulerDeduplicationIncludesNamespace(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		// Given equal entitlement IDs belonging to different namespaces in one partition.
+		// Given equal due times, including IDs shared across namespaces and distinct IDs in one namespace.
 		executed := &executionRecorder{}
 		s := newTestScheduler(t, 1, func(_ context.Context, event events.ScheduleRecalculationEvent) error {
 			executed.record(event)
@@ -403,17 +410,20 @@ func TestSchedulerDeduplicationIncludesNamespace(t *testing.T) {
 		first := testEvent("ent", time.Now())
 		second := first
 		second.Entitlement.Namespace = "other"
+		third := first
+		third.Entitlement.ID = "another"
 
 		// When each seed is duplicated, only occurrences within the same namespace coalesce.
 		for range 2 {
 			require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: first}))
 			require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: second}))
+			require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: third}))
 		}
 
 		done := make(chan error, 1)
 		go func() { done <- s.Run(ctx) }()
 		synctest.Wait()
-		require.ElementsMatch(t, []events.ScheduleRecalculationEvent{first, second}, executed.snapshot())
+		require.ElementsMatch(t, []events.ScheduleRecalculationEvent{first, second, third}, executed.snapshot())
 		cancel()
 		require.NoError(t, <-done)
 	})
@@ -422,10 +432,11 @@ func TestSchedulerDeduplicationIncludesNamespace(t *testing.T) {
 func newTestScheduler(t *testing.T, workers int, execute func(context.Context, events.ScheduleRecalculationEvent) error) *testScheduler {
 	t.Helper()
 	s, err := New(Config{
-		Workers:     workers,
-		Timeout:     120 * time.Second,
-		MetricMeter: noop.NewMeterProvider().Meter("test"),
-		Logger:      slog.New(slog.DiscardHandler),
+		MaxQueueSize: 2_000_000,
+		Workers:      workers,
+		Timeout:      120 * time.Second,
+		MetricMeter:  noop.NewMeterProvider().Meter("test"),
+		Logger:       slog.New(slog.DiscardHandler),
 	})
 	require.NoError(t, err)
 
@@ -506,10 +517,11 @@ func TestSchedulerRecalculationTimeoutReleasesWorker(t *testing.T) {
 		provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 		defer func() { require.NoError(t, provider.Shutdown(t.Context())) }()
 		s, err := New(Config{
-			Workers:     1,
-			Timeout:     2 * time.Second,
-			Logger:      slog.New(slog.DiscardHandler),
-			MetricMeter: provider.Meter("test"),
+			MaxQueueSize: 2_000_000,
+			Workers:      1,
+			Timeout:      2 * time.Second,
+			Logger:       slog.New(slog.DiscardHandler),
+			MetricMeter:  provider.Meter("test"),
 		})
 		require.NoError(t, err)
 		ctx, cancel := context.WithCancel(t.Context())
@@ -585,10 +597,11 @@ func TestSchedulerPanicReleasesOccurrenceAndContinues(t *testing.T) {
 		defer func() { require.NoError(t, provider.Shutdown(t.Context())) }()
 		var logs bytes.Buffer
 		s, err := New(Config{
-			Workers:     1,
-			Timeout:     120 * time.Second,
-			Logger:      slog.New(slog.NewTextHandler(&logs, nil)),
-			MetricMeter: provider.Meter("test"),
+			MaxQueueSize: 2_000_000,
+			Workers:      1,
+			Timeout:      120 * time.Second,
+			Logger:       slog.New(slog.NewTextHandler(&logs, nil)),
+			MetricMeter:  provider.Meter("test"),
 		})
 		require.NoError(t, err)
 		ctx, cancel := context.WithCancel(t.Context())
@@ -646,4 +659,118 @@ func TestSchedulerPanicReleasesOccurrenceAndContinues(t *testing.T) {
 		cancel()
 		require.NoError(t, <-done)
 	})
+}
+
+func TestSchedulerQueueLimitEvictsLatestBeforeInsert(t *testing.T) {
+	// Given a full queue populated in arbitrary due-time order.
+	var logs bytes.Buffer
+	s := newTestScheduler(t, 1, func(context.Context, events.ScheduleRecalculationEvent) error { return nil })
+	s.config.MaxQueueSize = 5
+	s.config.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+	claim := kafka.PartitionClaim{Topic: "balance", ID: 1}
+	s.ClaimStarted(t.Context(), claim)
+	now := time.Now()
+	for _, hour := range []int{1, 9, 3, 7, 5} {
+		require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent(fmt.Sprint(hour), now.Add(time.Duration(hour)*time.Hour))}))
+	}
+
+	// When a duplicate moves earlier, no entry is evicted and the tree ordering is updated.
+	require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent("9", now.Add(2*time.Hour))}))
+	require.Empty(t, logs.String())
+	require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent("4", now.Add(4*time.Hour))}))
+	partition := s.partitions[partitionKey{topic: "balance"}]
+	require.NotContains(t, partition.entries, testEvent("7", now).Entitlement)
+
+	// Even a new later seed is admitted: eviction happens before insertion.
+	require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent("20", now.Add(20*time.Hour))}))
+	require.NotContains(t, partition.entries, testEvent("5", now).Entitlement)
+	require.Equal(t, 5, partition.queue.Len())
+	require.Len(t, partition.entries, 5)
+	require.Equal(t, 1, strings.Count(logs.String(), "scheduled recalculation queue full"))
+
+	// Then only the retained entries execute, in chronological order.
+	for _, id := range []string{"1", "9", "3", "4", "20"} {
+		job, _ := s.next(now.Add(24 * time.Hour))
+		require.NotNil(t, job)
+		require.Equal(t, id, job.event.Entitlement.ID)
+		s.finish(*job)
+	}
+
+	require.Zero(t, partition.queue.Len())
+	require.Empty(t, partition.entries)
+	// An evicted entitlement can be seeded again; no deduplication entry survives eviction.
+	require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent("7", now)}))
+	job, _ := s.next(now)
+	require.NotNil(t, job)
+	require.Equal(t, "7", job.event.Entitlement.ID)
+	s.finish(*job)
+}
+
+func TestSchedulerQueueLimitPreservesRunningWorkAndBoundsFollowup(t *testing.T) {
+	// Given one running calculation and a full pending queue.
+	s := newTestScheduler(t, 1, func(context.Context, events.ScheduleRecalculationEvent) error { return nil })
+	s.config.MaxQueueSize = 2
+	claim := kafka.PartitionClaim{Topic: "balance", ID: 1}
+	s.ClaimStarted(t.Context(), claim)
+	now := time.Now()
+	require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent("running", now)}))
+	running, _ := s.next(now)
+	require.NotNil(t, running)
+	for _, hour := range []int{1, 2, 4} {
+		require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent(fmt.Sprint(hour), now.Add(time.Duration(hour)*time.Hour))}))
+	}
+
+	partition := s.partitions[partitionKey{topic: "balance"}]
+	require.Same(t, running.entry, partition.entries[running.event.Entitlement])
+	require.Equal(t, 2, partition.queue.Len())
+	require.Len(t, partition.entries, 3)
+
+	// When a follow-up seed arrives during execution, it must also make room on completion.
+	require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent("running", now.Add(3*time.Hour))}))
+	s.finish(*running)
+
+	// Then the follow-up replaces the latest pending entry without exceeding the limit.
+	require.Equal(t, 2, partition.queue.Len())
+	require.Len(t, partition.entries, 2)
+	require.NotContains(t, partition.entries, testEvent("4", now).Entitlement)
+	for _, id := range []string{"1", "running"} {
+		job, _ := s.next(now.Add(24 * time.Hour))
+		require.NotNil(t, job)
+		require.Equal(t, id, job.event.Entitlement.ID)
+		s.finish(*job)
+	}
+
+	require.Empty(t, partition.entries)
+}
+
+func TestSchedulerQueueLimitWarnsOncePerClaim(t *testing.T) {
+	// Given two independently bounded partition queues with equal due times.
+	var logs bytes.Buffer
+	s := newTestScheduler(t, 1, func(context.Context, events.ScheduleRecalculationEvent) error { return nil })
+	s.config.MaxQueueSize = 1
+	s.config.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+	now := time.Now()
+	for _, claim := range []kafka.PartitionClaim{
+		{Topic: "balance", Partition: 0, ID: 1},
+		{Topic: "balance", Partition: 1, ID: 2},
+		{Topic: "balance", Partition: 0, ID: 3},
+	} {
+		s.ClaimStarted(t.Context(), claim)
+		// When each queue overflows repeatedly, only its first eviction warns.
+		for _, id := range []string{"first", "second", "third"} {
+			require.NoError(t, s.Enqueue(EnqueueInput{Claim: claim, Event: testEvent(id, now)}))
+		}
+
+		partition := s.partitions[partitionKey{topic: claim.Topic, partition: claim.Partition}]
+		require.Equal(t, 1, partition.queue.Len())
+		require.Len(t, partition.entries, 1)
+		require.Contains(t, partition.entries, testEvent("third", now).Entitlement)
+	}
+
+	// Then each claim warns once, including a new claim for a previously owned partition.
+	require.Equal(t, 3, strings.Count(logs.String(), "scheduled recalculation queue full"))
+	oldPartition := s.partitions[partitionKey{topic: "balance", partition: 0}]
+	s.ClaimStopped(kafka.PartitionClaim{Topic: "balance", ID: 3})
+	require.Zero(t, oldPartition.queue.Len())
+	require.Empty(t, oldPartition.entries)
 }

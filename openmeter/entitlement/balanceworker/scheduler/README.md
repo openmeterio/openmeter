@@ -26,6 +26,21 @@ until the running callback returns. Successful execution removes the occurrence;
 the scheduler does not automatically schedule tomorrow. A duplicate delivered
 after completion may execute again: there is no completed-occurrence store.
 
+Each partition has a configurable `MaxQueueSize` for pending recalculations.
+Before inserting into a full queue, evict its latest-due pending entry and remove
+it from deduplication. The incoming seed is always admitted, even if it is due
+later than the evicted seed. Duplicate seeds only update their existing entry;
+they do not trigger eviction. A follow-up retained during execution is subject
+to the same limit when it returns to the pending queue. Running and dispatched
+calculations are excluded from the limit and cannot be evicted.
+
+The queue warns once per partition claim on its first eviction. A replacement
+claim gets a fresh warning allowance. Evicted work relies on subsequent seed
+runs for recovery. A single B-tree orders pending entries by due time, namespace and
+entitlement ID. It selects the earliest execution and latest eviction without
+scanning the queue. Rescheduling removes the old tree entry before changing its
+due time; identity breaks ties so equal due times never overwrite other entitlements.
+
 ## Execution and ownership
 
 One configurable pool of 1–4 workers serves all partition queues. The dispatcher

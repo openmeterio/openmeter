@@ -1,7 +1,6 @@
 package scheduler
 
 import (
-	"container/heap"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/btree"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
@@ -37,6 +37,8 @@ var (
 type Config struct {
 	// Workers is the total number of recalculations that can run across all partitions.
 	Workers int
+	// MaxQueueSize limits pending recalculations per partition; running jobs are excluded.
+	MaxQueueSize int
 	// Timeout limits each recalculation, including time spent waiting for a calculation lock.
 	Timeout     time.Duration
 	Logger      *slog.Logger
@@ -45,6 +47,10 @@ type Config struct {
 
 func (c Config) Validate() error {
 	var errs []error
+	if c.MaxQueueSize <= 0 {
+		errs = append(errs, errors.New("max queue size must be positive"))
+	}
+
 	if c.Timeout <= 0 {
 		errs = append(errs, errors.New("timeout must be positive"))
 	}
@@ -136,6 +142,7 @@ func (s *PeriodicRecalculationScheduler) ClaimStarted(ctx context.Context, claim
 		claim:   claim,
 		ctx:     claimCtx,
 		cancel:  cancel,
+		queue:   btree.NewG(recalculationTreeDegree, (*recalculation).less),
 		entries: make(map[models.NamespacedID]*recalculation),
 	}
 	s.notify()
@@ -185,9 +192,11 @@ func (s *PeriodicRecalculationScheduler) Enqueue(input EnqueueInput) error {
 		}
 
 		if input.Event.RecalculateAt.Before(entry.event.RecalculateAt) {
+			// Remove the old ordering key before changing its due time.
+			partition.queue.Delete(entry)
 			entry.event = input.Event
-			heap.Fix(&partition.queue, entry.index)
-			if entry.index == 0 {
+			partition.queue.ReplaceOrInsert(entry)
+			if first, _ := partition.queue.Min(); first == entry {
 				s.notify()
 			}
 		}
@@ -196,15 +205,33 @@ func (s *PeriodicRecalculationScheduler) Enqueue(input EnqueueInput) error {
 	}
 
 	entry := &recalculation{event: input.Event}
-	partition.entries[input.Event.Entitlement] = entry
-	heap.Push(&partition.queue, entry)
+	s.enqueuePending(partition, entry)
 	// Wake the dispatcher only when the next due time changes. A seed batch can
 	// contain many entitlements that are scheduled for later.
-	if entry.index == 0 {
+	if first, _ := partition.queue.Min(); first == entry {
 		s.notify()
 	}
 
 	return nil
+}
+
+// enqueuePending makes room before admitting new work, including a follow-up
+// seed saved during a running calculation. Evicted seeds rely on a later seed run.
+// The caller holds s.mu.
+func (s *PeriodicRecalculationScheduler) enqueuePending(partition *partitionQueue, entry *recalculation) {
+	for partition.queue.Len() >= s.config.MaxQueueSize {
+		if !partition.warnedQueueFull {
+			s.config.Logger.WarnContext(partition.ctx, "scheduled recalculation queue full; dropping latest-due entries",
+				"topic", partition.claim.Topic, "partition", partition.claim.Partition, "max_queue_size", s.config.MaxQueueSize)
+			partition.warnedQueueFull = true
+		}
+
+		evicted, _ := partition.queue.DeleteMax()
+		delete(partition.entries, evicted.event.Entitlement)
+	}
+
+	partition.entries[entry.event.Entitlement] = entry
+	partition.queue.ReplaceOrInsert(entry)
 }
 
 // Run starts the worker pool and waits for shutdown. Call it once per scheduler.
@@ -304,13 +331,16 @@ func (s *PeriodicRecalculationScheduler) next(now time.Time) (*scheduledJob, tim
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var earliest *partitionQueue
+	var first *recalculation
 	for _, partition := range s.partitions {
-		if partition.ctx.Err() != nil || len(partition.queue) == 0 {
+		if partition.ctx.Err() != nil || partition.queue.Len() == 0 {
 			continue
 		}
 
-		if earliest == nil || partition.queue[0].event.RecalculateAt.Before(earliest.queue[0].event.RecalculateAt) {
+		candidate, _ := partition.queue.Min()
+		if first == nil || candidate.event.RecalculateAt.Before(first.event.RecalculateAt) {
 			earliest = partition
+			first = candidate
 		}
 	}
 
@@ -318,12 +348,12 @@ func (s *PeriodicRecalculationScheduler) next(now time.Time) (*scheduledJob, tim
 		return nil, -1
 	}
 
-	delay := earliest.queue[0].event.RecalculateAt.Sub(now)
+	delay := first.event.RecalculateAt.Sub(now)
 	if delay > 0 {
 		return nil, delay
 	}
 
-	entry := heap.Pop(&earliest.queue).(*recalculation)
+	entry, _ := earliest.queue.DeleteMin()
 	entry.inFlight = true
 
 	return &scheduledJob{partition: earliest, entry: entry, event: entry.event}, 0
@@ -392,7 +422,7 @@ func (s *PeriodicRecalculationScheduler) finish(job scheduledJob) {
 		job.entry.event = *job.entry.next
 		job.entry.next = nil
 		job.entry.inFlight = false
-		heap.Push(&partition.queue, job.entry)
+		s.enqueuePending(partition, job.entry)
 	} else {
 		delete(partition.entries, job.event.Entitlement)
 	}
@@ -440,8 +470,8 @@ func (s *PeriodicRecalculationScheduler) Stats() []PartitionStats {
 		stats = append(stats, PartitionStats{
 			Topic:     key.topic,
 			Partition: key.partition,
-			Pending:   len(partition.queue),
-			Executing: len(partition.entries) - len(partition.queue),
+			Pending:   partition.queue.Len(),
+			Executing: len(partition.entries) - partition.queue.Len(),
 		})
 	}
 
