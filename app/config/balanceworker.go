@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/viper"
 
 	"github.com/openmeterio/openmeter/pkg/errorsx"
+	"github.com/openmeterio/openmeter/pkg/models"
 )
 
 type BalanceWorkerConfiguration struct {
@@ -80,17 +81,18 @@ type BalanceWorkerScheduledRecalculationConfiguration struct {
 }
 
 func (c BalanceWorkerScheduledRecalculationConfiguration) Validate() error {
+	var errs []error
 	if c.MaxQueueSize <= 0 {
-		return errors.New("max queue size must be positive")
+		errs = append(errs, errors.New("max queue size must be positive"))
 	}
 
 	if c.Timeout <= 0 {
-		return errors.New("timeout must be positive")
+		errs = append(errs, errors.New("timeout must be positive"))
 	}
 
-	if c.Workers < 1 || c.Workers > 4 {
-		return errors.New("workers must be between 1 and 4")
+	if c.Workers < 1 {
+		errs = append(errs, errors.New("workers must be positive"))
 	}
 
-	return nil
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }

@@ -3,7 +3,6 @@ package events
 import (
 	"errors"
 	"fmt"
-	"hash/crc32"
 	"time"
 
 	"github.com/openmeterio/openmeter/openmeter/event/metadata"
@@ -12,8 +11,6 @@ import (
 )
 
 const ScheduleRecalculationEventName metadata.EventName = "scheduleEntitlementRecalculation"
-
-const secondsPerDay = 24 * 60 * 60
 
 var (
 	_ marshaler.Event  = ScheduleRecalculationEvent{}
@@ -35,8 +32,8 @@ type ScheduleRecalculationEvent struct {
 }
 
 type ScheduleRecalculationInput struct {
-	Entitlement models.NamespacedID
-	Now         time.Time
+	Entitlement   models.NamespacedID
+	RecalculateAt time.Time
 }
 
 func (i ScheduleRecalculationInput) Validate() error {
@@ -45,31 +42,23 @@ func (i ScheduleRecalculationInput) Validate() error {
 		errs = append(errs, fmt.Errorf("entitlement: %w", err))
 	}
 
-	if i.Now.IsZero() {
-		errs = append(errs, errors.New("now is required"))
+	if i.RecalculateAt.IsZero() {
+		errs = append(errs, errors.New("recalculateAt is required"))
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-// NewScheduleRecalculationEvent spreads periodic recalculations across UTC days.
-// An entitlement keeps the same second each day, independent of the seed run time.
+// NewScheduleRecalculationEvent uses the due time chosen by the publisher.
+// Past times remain overdue so delivery delays and retries do not postpone work.
 func NewScheduleRecalculationEvent(input ScheduleRecalculationInput) (ScheduleRecalculationEvent, error) {
 	if err := input.Validate(); err != nil {
 		return ScheduleRecalculationEvent{}, fmt.Errorf("schedule recalculation: %w", err)
 	}
 
-	now := input.Now.UTC()
-	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	offset := time.Duration(crc32.ChecksumIEEE([]byte(input.Entitlement.ID))%secondsPerDay) * time.Second
-	recalculateAt := day.Add(offset)
-	if recalculateAt.Before(now) {
-		recalculateAt = recalculateAt.AddDate(0, 0, 1)
-	}
-
 	return ScheduleRecalculationEvent{
 		Entitlement:   input.Entitlement,
-		RecalculateAt: recalculateAt,
+		RecalculateAt: input.RecalculateAt.UTC(),
 	}, nil
 }
 

@@ -57,11 +57,10 @@ func (w *Worker) executeScheduledRecalculation(ctx context.Context, event events
 		attribute.String("recalculate_at", event.RecalculateAt.Format(time.RFC3339Nano)),
 	)
 
-	// Calculate the balance now, not at the scheduled time. Use the scheduled
-	// time for filtering: a live calculation completed after it can make this
-	// periodic recalculation unnecessary.
+	// The handler captures execution time after acquiring the lease and uses
+	// it for both the high-watermark check and the current balance query.
 	err := w.handleEntitlementEvent(ctx, event.Entitlement,
-		WithSnapshotSource(event.EventMetadata().Source), WithEventAt(event.RecalculateAt), WithSource(EventSourcePeriodicRecalculation))
+		WithSnapshotSource(event.EventMetadata().Source), WithSource(EventSourcePeriodicRecalculation))
 	switch {
 	case errors.Is(err, scheduler.ErrRecalculationPreempted):
 		span.SetAttributes(attribute.Bool("preempted", true))

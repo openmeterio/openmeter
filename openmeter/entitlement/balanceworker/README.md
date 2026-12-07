@@ -4,12 +4,12 @@ Live events and scheduled recalculations use the same notification-rule and
 high-watermark filters, value calculation, and snapshot publication. Scheduling
 seeds only add disposable work to the owning Kafka partition's queue; they do
 not wait for the calculation. See the [scheduler contract](scheduler/README.md)
-for daily slots, coalescing, and partition-loss behavior.
+for explicit due times, coalescing, and partition-loss behavior.
 
 ## Scheduled execution
 
 `balanceWorker.scheduledRecalculation.workers` selects a process-wide pool of
-1–4 workers (default 4), independent of the number of Kafka partitions.
+workers (default 4; must be positive), independent of the number of Kafka partitions.
 `balanceWorker.scheduledRecalculation.maxQueueSize` limits pending work per
 partition (default 2,000,000; must be positive). Full queues evict the latest-due
 pending entry before insertion and warn once per claim; see the
@@ -22,17 +22,22 @@ panics are logged and counted as failures; the occurrence is removed without a
 retry or Kafka DLQ delivery. A later seed can try again. A callback panic does not
 stop the scheduler worker from processing other entitlements.
 
-The due time is the filter's event time, not a request for a historical balance.
-Execution calculates the current value. For example, a seed due at 10:00 can be
-skipped when live work already published a calculation at 10:05. Reset events
-still bypass the ordinary high-watermark check and calculate at the current
-usage period's start.
+A scheduled run captures execution time after acquiring its calculation lease.
+It uses that same instant for the high-watermark check, balance query and
+published snapshot. `RecalculateAt` controls queue ordering and lateness; it is
+not the watermark cutoff or a request for a historical balance. For example, a
+run due at 10:00 that executes at 10:30 is not suppressed by a 10:05 watermark,
+including after an intervening reset. Ordinary past watermarks therefore do
+not suppress scheduled runs. The shared filter still skips work for deleted
+entries or sufficiently future watermarks. Live events keep their original event
+time for filtering. Reset events still bypass the ordinary high-watermark check and
+calculate at the current usage period's start.
 
 Within one process, calculations for the same namespaced entitlement are
 serialized from filtering through snapshot publication and watermark recording.
 The calculation timestamp is captured after acquiring that lock. A periodic seed
 skips immediately when the same entitlement already has a current-state calculation
-running after passing the notification and high-watermark filters. If that
+running after passing the notification, high-watermark, and activation checks. If that
 calculation has already been canceled, the seed waits for cleanup and may
 calculate instead. It still waits for an ongoing reset, because a period-start
 snapshot cannot replace a current balance. Live events and resets cancel an ongoing periodic
@@ -43,6 +48,13 @@ watermark filtering, so even a live event that is later filtered out can interru
 periodic work. Cancellation is cooperative; a connector that ignores it can still
 consume the live event's timeout budget. An already-started publication cannot be
 retracted.
+
+Periodic recalculation is best effort: an ongoing calculation can replace a
+periodic seed even when its calculation timestamp precedes the seed's due time.
+For example, a seed due at 10:00 can skip behind a calculation started at 09:59;
+that snapshot will not reflect a grant expiring at 10:00. A later live event or
+seed must refresh it. The due time does not guarantee a snapshot calculated at
+or after that instant.
 
 A skipped periodic seed stays discarded even if the running calculation fails;
 recovery relies on later seed runs. Failed publication leaves the high-watermark

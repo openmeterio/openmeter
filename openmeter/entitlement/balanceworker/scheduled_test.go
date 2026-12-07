@@ -29,6 +29,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/entitlement"
 	"github.com/openmeterio/openmeter/openmeter/entitlement/balanceworker/events"
+	"github.com/openmeterio/openmeter/openmeter/entitlement/balanceworker/filters"
 	"github.com/openmeterio/openmeter/openmeter/entitlement/balanceworker/scheduler"
 	metered "github.com/openmeterio/openmeter/openmeter/entitlement/metered"
 	"github.com/openmeterio/openmeter/openmeter/entitlement/snapshot"
@@ -74,12 +75,15 @@ func TestScheduledRecalculationUsesCurrentStateAndHighWatermark(t *testing.T) {
 		require.True(t, f.entitlements.entity.CurrentUsagePeriod.From.Equal(snapshots[0].CurrentUsagePeriod.From))
 		require.True(t, f.entitlements.entity.CurrentUsagePeriod.To.Equal(snapshots[0].CurrentUsagePeriod.To))
 
-		// Then an overdue duplicate covered by the live watermark needs no new calculation.
+		// Then an overdue occurrence runs again using its execution time.
 		time.Sleep(time.Second)
 		event.RecalculateAt = event.RecalculateAt.Add(-time.Hour)
 		require.NoError(t, f.worker.opts.PeriodicRecalculationScheduler.Enqueue(scheduler.EnqueueInput{Claim: claim, Event: event}))
 		synctest.Wait()
-		require.Equal(t, int32(1), f.entitlements.calls.Load())
+		require.Equal(t, int32(2), f.entitlements.calls.Load())
+		snapshots = f.snapshots(t)
+		require.Len(t, snapshots, 2)
+		require.True(t, time.Now().Equal(*snapshots[1].CalculatedAt))
 		require.Equal(t, []scheduler.PartitionStats{{Topic: "balance"}}, f.worker.opts.PeriodicRecalculationScheduler.Stats())
 		require.NoError(t, f.worker.Close())
 		require.NoError(t, <-done)
@@ -127,7 +131,7 @@ func TestScheduledAndLiveRecalculationSerializeThroughPublication(t *testing.T) 
 		require.Len(t, snapshots, 2)
 		require.True(t, snapshots[1].CalculatedAt.After(*snapshots[0].CalculatedAt))
 		require.NoError(t, f.worker.executeScheduledRecalculation(t.Context(), scheduled))
-		require.Equal(t, int32(2), f.entitlements.calls.Load(), "older seed must reuse the newer completed calculation")
+		require.Equal(t, int32(3), f.entitlements.calls.Load(), "an overdue run uses execution time rather than the older due time")
 	})
 }
 
@@ -153,11 +157,12 @@ func TestScheduledRecalculationFailedPublicationRemainsEligible(t *testing.T) {
 		// Then a later seed can publish because the failed attempt did not advance the watermark.
 		require.NoError(t, f.worker.executeScheduledRecalculation(t.Context(), event))
 
-		// Successful publication makes subsequent older seeds unnecessary.
+		// Successful publication still makes older live events unnecessary.
 		require.Equal(t, int32(2), f.entitlements.calls.Load())
 		require.Equal(t, int32(2), f.transport.attempts.Load())
 		require.Len(t, f.snapshots(t), 1)
-		require.NoError(t, f.worker.executeScheduledRecalculation(t.Context(), event))
+		require.NoError(t, f.worker.handleEntitlementEvent(t.Context(), f.id,
+			WithEventAt(event.RecalculateAt), WithSnapshotSource("live")))
 		require.Equal(t, int32(2), f.entitlements.calls.Load())
 	})
 }
@@ -244,8 +249,8 @@ func TestScheduledRecalculationPreservesResetAndNotificationFiltering(t *testing
 		require.True(t, f.entitlements.entity.CurrentUsagePeriod.From.Equal(*snapshots[1].CalculatedAt))
 
 		// Then reset does not move the ordinary high-watermark backwards.
-		event.RecalculateAt = time.Now().Add(-time.Minute)
-		require.NoError(t, f.worker.executeScheduledRecalculation(t.Context(), event))
+		require.NoError(t, f.worker.handleEntitlementEvent(t.Context(), f.id,
+			WithEventAt(time.Now().Add(-time.Minute)), WithSnapshotSource("live")))
 		require.Equal(t, int32(2), f.entitlements.calls.Load())
 
 		// An entitlement with no matching notification rule needs no scheduled calculation.
@@ -412,12 +417,17 @@ func (*scheduledTestTransport) Close() error { return nil }
 
 type scheduledEntitlementService struct {
 	entitlement.Service
-	entity entitlement.Entitlement
-	calls  atomic.Int32
-	query  func(context.Context, time.Time) (entitlement.EntitlementValue, error)
+	entity     entitlement.Entitlement
+	calls      atomic.Int32
+	query      func(context.Context, time.Time) (entitlement.EntitlementValue, error)
+	beforeList func(context.Context)
 }
 
-func (s *scheduledEntitlementService) ListEntitlements(_ context.Context, _ entitlement.ListEntitlementsParams) (pagination.Result[entitlement.Entitlement], error) {
+func (s *scheduledEntitlementService) ListEntitlements(ctx context.Context, _ entitlement.ListEntitlementsParams) (pagination.Result[entitlement.Entitlement], error) {
+	if s.beforeList != nil {
+		s.beforeList(ctx)
+	}
+
 	return pagination.Result[entitlement.Entitlement]{Items: []entitlement.Entitlement{s.entity}}, nil
 }
 
@@ -581,7 +591,7 @@ func TestScheduledRecalculationMetrics(t *testing.T) {
 		done := make(chan error, 1)
 		go func() { done <- schedules.Run(ctx, f.worker.executeScheduledRecalculation) }()
 
-		// When work succeeds, is filtered, fails once, and is canceled, count each outcome.
+		// When two runs succeed, one fails, and one is canceled, count each outcome.
 		event := events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: time.Now().Add(-time.Hour)}
 		for range 2 {
 			require.NoError(t, schedules.Enqueue(scheduler.EnqueueInput{Claim: claim, Event: event}))
@@ -1108,4 +1118,169 @@ func TestCalculationLockPeriodicWaitsForPreemptedHolder(t *testing.T) {
 		next.release()
 		require.Empty(t, locks.ongoing)
 	})
+}
+
+func TestPeriodicRecalculationWaitsForActivation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a live request captured before activation, still loading the
+		// entitlement when its activation time arrives.
+		f := newScheduledWorkerFixture(t)
+		activation := time.Now().Add(time.Minute)
+		f.entitlements.entity.ActiveFrom = &activation
+		releaseList := make(chan struct{})
+		var liveLease *calculationLease
+		f.entitlements.beforeList = func(context.Context) {
+			if liveLease != nil {
+				return
+			}
+
+			f.worker.calculations.mu.Lock()
+			liveLease = f.worker.calculations.ongoing[0].holder
+			f.worker.calculations.mu.Unlock()
+			<-releaseList
+		}
+		liveDone := make(chan error, 1)
+		go func() {
+			liveDone <- f.worker.handleEntitlementEvent(t.Context(), f.id, WithEventAt(time.Now()), WithSnapshotSource("live"))
+		}()
+		synctest.Wait()
+		require.NotNil(t, liveLease)
+		time.Sleep(time.Minute)
+
+		// When a periodic seed arrives at activation, it waits for the older
+		// live request instead of treating its filter-only work as a balance.
+		periodicDone := make(chan error, 1)
+		go func() {
+			periodicDone <- f.worker.executeScheduledRecalculation(t.Context(), events.ScheduleRecalculationEvent{
+				Entitlement:   f.id,
+				RecalculateAt: activation,
+			})
+		}()
+		synctest.Wait()
+		require.Empty(t, periodicDone)
+		close(releaseList)
+		require.NoError(t, <-liveDone)
+		require.NoError(t, <-periodicDone)
+
+		// Then the inactive request never marked itself as calculating, and
+		// only the periodic request publishes the now-active balance.
+		require.False(t, liveLease.calculating)
+		require.Equal(t, int32(1), f.entitlements.calls.Load())
+		snapshots := f.snapshots(t)
+		require.Len(t, snapshots, 1)
+		require.True(t, activation.Equal(*snapshots[0].CalculatedAt))
+	})
+}
+
+func TestOverduePeriodicRecalculationQueriesExecutionTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a seed whose due time differs from the time it is executed.
+		f := newScheduledWorkerFixture(t)
+		var queriedAt time.Time
+		f.entitlements.query = func(_ context.Context, at time.Time) (entitlement.EntitlementValue, error) {
+			queriedAt = at
+			return &metered.MeteredEntitlementValue{Balance: 1}, nil
+		}
+		executionTime := time.Now()
+		event := events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: executionTime.Add(-time.Hour)}
+
+		// When the overdue seed runs, both the query and snapshot use current time.
+		require.NoError(t, f.worker.executeScheduledRecalculation(t.Context(), event))
+		require.True(t, executionTime.Equal(queriedAt))
+		require.False(t, event.RecalculateAt.Equal(queriedAt))
+		snapshots := f.snapshots(t)
+		require.Len(t, snapshots, 1)
+		require.True(t, executionTime.Equal(*snapshots[0].CalculatedAt))
+	})
+}
+
+func TestEventSourceValidation(t *testing.T) {
+	for _, source := range []EventSource{EventSourceLive, EventSourcePeriodicRecalculation} {
+		t.Run(string(source), func(t *testing.T) {
+			require.NoError(t, source.Validate())
+		})
+	}
+
+	for _, source := range []EventSource{"", "unknown"} {
+		t.Run("invalid "+string(source), func(t *testing.T) {
+			err := source.Validate()
+			require.True(t, models.IsGenericValidationError(err))
+			require.ErrorContains(t, err, "invalid event source")
+		})
+	}
+}
+
+func TestOverduePeriodicRecalculationAfterReset(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a scheduled due time followed by a live calculation and a reset.
+		f := newScheduledWorkerFixture(t)
+		event := events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: time.Now()}
+		var queryTimes []time.Time
+		f.entitlements.query = func(_ context.Context, at time.Time) (entitlement.EntitlementValue, error) {
+			queryTimes = append(queryTimes, at)
+			return &metered.MeteredEntitlementValue{Balance: 1}, nil
+		}
+		time.Sleep(5 * time.Minute)
+		require.NoError(t, f.worker.handleEntitlementEvent(t.Context(), f.id,
+			WithEventAt(time.Now()), WithSnapshotSource("live")))
+		time.Sleep(15 * time.Minute)
+		resetAt := time.Now()
+		f.entitlements.entity.CurrentUsagePeriod = &timeutil.ClosedPeriod{
+			From: resetAt,
+			To:   resetAt.Add(24 * time.Hour),
+		}
+		require.NoError(t, f.worker.handleEntitlementEvent(t.Context(), f.id,
+			WithEventAt(resetAt), WithSnapshotSource("reset"), WithSourceOperation(snapshot.ValueOperationReset)))
+		require.Equal(t, 2, len(queryTimes))
+		require.True(t, resetAt.Equal(queryTimes[1]))
+
+		// When the overdue run executes after the reset, the pre-reset watermark
+		// cannot suppress a calculation requested at execution time.
+		time.Sleep(10 * time.Minute)
+		executionTime := time.Now()
+		require.NoError(t, f.worker.executeScheduledRecalculation(t.Context(), event))
+
+		// Then it queries and publishes the current balance in the new period.
+		require.Len(t, queryTimes, 3)
+		require.True(t, executionTime.Equal(queryTimes[2]))
+		snapshots := f.snapshots(t)
+		require.Len(t, snapshots, 3)
+		require.Equal(t, snapshot.ValueOperationReset, snapshots[1].Operation)
+		require.Equal(t, snapshot.ValueOperationUpdate, snapshots[2].Operation)
+		require.True(t, executionTime.Equal(*snapshots[2].CalculatedAt))
+		require.True(t, resetAt.Equal(snapshots[2].CurrentUsagePeriod.From))
+	})
+}
+
+func TestScheduledRecalculationStillAppliesHighWatermarkFilter(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		watermarkOffset time.Duration
+		deleted         bool
+	}{
+		{name: "future watermark", watermarkOffset: time.Minute},
+		{name: "deleted entitlement marker", watermarkOffset: -time.Hour, deleted: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given a watermark that excludes a calculation at execution time.
+				f := newScheduledWorkerFixture(t)
+				require.NoError(t, f.worker.filters.RecordLastCalculation(t.Context(), filters.RecordLastCalculationRequest{
+					Entitlement:  f.entitlements.entity,
+					CalculatedAt: time.Now().Add(tc.watermarkOffset),
+					IsDeleted:    tc.deleted,
+				}))
+
+				// When periodic work runs, it still uses the shared high-watermark filter.
+				require.NoError(t, f.worker.executeScheduledRecalculation(t.Context(), events.ScheduleRecalculationEvent{
+					Entitlement:   f.id,
+					RecalculateAt: time.Now().Add(-time.Hour),
+				}))
+
+				// Then neither a value query nor publication occurs.
+				require.Zero(t, f.entitlements.calls.Load())
+				require.Empty(t, f.snapshots(t))
+			})
+		})
+	}
 }

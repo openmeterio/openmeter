@@ -442,9 +442,17 @@ func TestSchedulerExecutionFailureDoesNotBlockOtherWork(t *testing.T) {
 
 func TestSchedulerValidation(t *testing.T) {
 	require.Error(t, (Config{}).Validate())
-	require.Error(t, (Config{Workers: 5}).Validate())
 	require.Error(t, (EnqueueInput{}).Validate())
 	s := newTestScheduler(t, 1, func(context.Context, events.ScheduleRecalculationEvent) error { return nil })
+	workerConfig := s.config
+	for _, workers := range []int{0, -1} {
+		workerConfig.Workers = workers
+		require.ErrorContains(t, workerConfig.Validate(), "workers must be positive")
+	}
+
+	workerConfig.Workers = 8
+	require.NoError(t, workerConfig.Validate())
+
 	invalidSize := s.config
 	for _, size := range []int{0, -1} {
 		invalidSize.MaxQueueSize = size

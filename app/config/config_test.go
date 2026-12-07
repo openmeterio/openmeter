@@ -553,6 +553,14 @@ func TestComplete(t *testing.T) {
 }
 
 func TestBalanceWorkerScheduledRecalculationConfiguration(t *testing.T) {
+	t.Run("all invalid fields are reported together", func(t *testing.T) {
+		err := (BalanceWorkerScheduledRecalculationConfiguration{}).Validate()
+		assert.True(t, models.IsGenericValidationError(err))
+		assert.ErrorContains(t, err, "max queue size must be positive")
+		assert.ErrorContains(t, err, "timeout must be positive")
+		assert.ErrorContains(t, err, "workers must be positive")
+	})
+
 	v := viper.New()
 	ConfigureBalanceWorker(v)
 	assert.Equal(t, 4, v.GetInt("balanceWorker.scheduledRecalculation.workers"))
@@ -583,7 +591,7 @@ func TestBalanceWorkerScheduledRecalculationConfiguration(t *testing.T) {
 		{name: "negative", workers: -1},
 		{name: "one", workers: 1, valid: true},
 		{name: "four", workers: 4, valid: true},
-		{name: "above limit", workers: 5},
+		{name: "above four", workers: 5, valid: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := (BalanceWorkerScheduledRecalculationConfiguration{

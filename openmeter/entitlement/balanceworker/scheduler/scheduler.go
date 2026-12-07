@@ -67,8 +67,8 @@ func (c Config) Validate() error {
 		errs = append(errs, errors.New("metric meter is required"))
 	}
 
-	if c.Workers < 1 || c.Workers > 4 {
-		errs = append(errs, errors.New("workers must be between 1 and 4"))
+	if c.Workers < 1 {
+		errs = append(errs, errors.New("workers must be positive"))
 	}
 
 	if c.Logger == nil {

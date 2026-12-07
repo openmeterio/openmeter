@@ -39,7 +39,7 @@ func (s EventSource) Validate() error {
 	case EventSourceLive, EventSourcePeriodicRecalculation:
 		return nil
 	default:
-		return fmt.Errorf("invalid event source: %s", s)
+		return pkgmodels.NewGenericValidationError(fmt.Errorf("invalid event source: %s", s))
 	}
 }
 
@@ -48,7 +48,7 @@ type handleEntitlementEventOptions struct {
 	// snapshotSource preserves the upstream resource path in the published snapshot's CloudEvents source.
 	snapshotSource string
 
-	// EventAt is the time of the event, e.g. the "time" field from the upstream cloudevents event causing the change
+	// eventAt is the upstream live event time. Periodic runs use their execution time.
 	eventAt time.Time
 
 	// SourceOperation is the operation that caused the entitlement change (if empty update is assumed)
@@ -58,7 +58,7 @@ type handleEntitlementEventOptions struct {
 }
 
 func (o *handleEntitlementEventOptions) Validate() error {
-	if o.eventAt.IsZero() {
+	if o.source == EventSourceLive && o.eventAt.IsZero() {
 		return errors.New("eventAt is required")
 	}
 
@@ -140,6 +140,12 @@ func (w *Worker) handleEntitlementEvent(ctx context.Context, entitlementID pkgmo
 
 	// Capture time after waiting so serialized calculations cannot move the watermark backwards.
 	calculatedAt := time.Now()
+	filterEventAt := opts.eventAt
+	if opts.source == EventSourcePeriodicRecalculation {
+		// An overdue run checks the balance now. Earlier calculations must not
+		// suppress it just because they completed after its scheduled due time.
+		filterEventAt = calculatedAt
+	}
 
 	inScope, err := w.filters.IsNamespaceInScope(ctx, entitlementID.Namespace)
 	if err != nil {
@@ -174,7 +180,7 @@ func (w *Worker) handleEntitlementEvent(ctx context.Context, entitlementID pkgmo
 
 	inScope, err = w.filters.IsEntitlementInScope(ctx, filters.EntitlementFilterRequest{
 		Entitlement: entitlementEntity,
-		EventAt:     opts.eventAt,
+		EventAt:     filterEventAt,
 		Operation:   lo.FromPtrOr(opts.sourceOperation, snapshot.ValueOperationUpdate),
 	})
 	if err != nil {
@@ -182,6 +188,12 @@ func (w *Worker) handleEntitlementEvent(ctx context.Context, entitlementID pkgmo
 	}
 
 	if !inScope {
+		return nil
+	}
+
+	if entitlementEntity.ActiveFrom != nil && entitlementEntity.ActiveFrom.After(calculatedAt) {
+		// This request will not calculate a balance. A periodic seed waiting
+		// for activation must not skip behind it as an ongoing calculation.
 		return nil
 	}
 
@@ -196,11 +208,6 @@ func (w *Worker) processEntitlementEntity(ctx context.Context, entitlementEntity
 	}
 
 	opts := getOptions(options...)
-
-	if entitlementEntity.ActiveFrom != nil && entitlementEntity.ActiveFrom.After(calculatedAt) {
-		// Not yet active entitlement we don't need to process it yet
-		return nil
-	}
 
 	if entitlementEntity.DeletedAt != nil ||
 		(entitlementEntity.ActiveTo != nil && entitlementEntity.ActiveTo.Before(calculatedAt)) {
