@@ -157,6 +157,7 @@ func (c *Connector) QueryMeter(ctx context.Context, namespace string, meter mete
 		FilterStoredAt:         params.FilterStoredAt,
 		GroupBy:                groupBy,
 		WindowSize:             params.WindowSize,
+		UniqueCountAt:          params.UniqueCountAt,
 		WindowTimeZone:         params.WindowTimeZone,
 		QuerySettings:          c.config.MeterQuerySettings,
 		EnablePrewhere:         c.config.EnablePrewhere,
@@ -189,7 +190,8 @@ func (c *Connector) QueryMeter(ctx context.Context, namespace string, meter mete
 				values[i].WindowStart = *params.From
 			}
 
-			if params.To != nil {
+			// Distinct count rows keep their own boundary as the window end.
+			if params.To != nil && len(params.UniqueCountAt) == 0 {
 				values[i].WindowEnd = *params.To
 			}
 		}

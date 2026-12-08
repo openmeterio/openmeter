@@ -54,10 +54,6 @@ type PlanRateCard struct {
 	Annotations models.Annotations `json:"annotations,omitempty"`
 	// EntitlementTemplate holds the value of the "entitlement_template" field.
 	EntitlementTemplate *productcatalog.EntitlementTemplate `json:"entitlement_template,omitempty"`
-	// TaxConfig holds the value of the "tax_config" field.
-	//
-	// Deprecated: legacy JSON, replaced by tax_code_id and tax_behavior; the column is dropped in a later release
-	TaxConfig *productcatalog.TaxConfig `json:"tax_config,omitempty"`
 	// BillingCadence holds the value of the "billing_cadence" field.
 	BillingCadence *datetime.ISODurationString `json:"billing_cadence,omitempty"`
 	// Price holds the value of the "price" field.
@@ -152,8 +148,6 @@ func (*PlanRateCard) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullTime)
 		case planratecard.FieldEntitlementTemplate:
 			values[i] = planratecard.ValueScanner.EntitlementTemplate.ScanValue()
-		case planratecard.FieldTaxConfig:
-			values[i] = planratecard.ValueScanner.TaxConfig.ScanValue()
 		case planratecard.FieldPrice:
 			values[i] = planratecard.ValueScanner.Price.ScanValue()
 		case planratecard.FieldDiscounts:
@@ -273,12 +267,6 @@ func (_m *PlanRateCard) assignValues(columns []string, values []any) error {
 				return err
 			} else {
 				_m.EntitlementTemplate = value
-			}
-		case planratecard.FieldTaxConfig:
-			if value, err := planratecard.ValueScanner.TaxConfig.FromValue(values[i]); err != nil {
-				return err
-			} else {
-				_m.TaxConfig = value
 			}
 		case planratecard.FieldBillingCadence:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -439,11 +427,6 @@ func (_m *PlanRateCard) String() string {
 	builder.WriteString(", ")
 	if v := _m.EntitlementTemplate; v != nil {
 		builder.WriteString("entitlement_template=")
-		builder.WriteString(fmt.Sprintf("%v", *v))
-	}
-	builder.WriteString(", ")
-	if v := _m.TaxConfig; v != nil {
-		builder.WriteString("tax_config=")
 		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
 	builder.WriteString(", ")

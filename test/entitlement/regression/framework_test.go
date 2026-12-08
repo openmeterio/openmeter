@@ -107,9 +107,10 @@ func setupDependencies(t *testing.T) Dependencies {
 				},
 				Name: "Meter 1",
 			},
-			Key:         "meter-1",
-			Aggregation: meter.MeterAggregationCount,
-			EventType:   "test",
+			Key:           "meter-1",
+			Aggregation:   meter.MeterAggregationSum,
+			ValueProperty: lo.ToPtr("$.value"),
+			EventType:     "test",
 		},
 	}
 

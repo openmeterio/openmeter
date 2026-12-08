@@ -41,8 +41,6 @@ const (
 	FieldServicePeriodStart = "service_period_start"
 	// FieldServicePeriodEnd holds the string denoting the service_period_end field in the database.
 	FieldServicePeriodEnd = "service_period_end"
-	// FieldTaxConfig holds the string denoting the tax_config field in the database.
-	FieldTaxConfig = "tax_config"
 	// FieldPriceType holds the string denoting the price_type field in the database.
 	FieldPriceType = "price_type"
 	// FieldFeatureKey holds the string denoting the feature_key field in the database.
@@ -187,11 +185,6 @@ var Columns = []string{
 func ValidColumn(column string) bool {
 	for i := range Columns {
 		if column == Columns[i] {
-			return true
-		}
-	}
-	for _, f := range [...]string{FieldTaxConfig} {
-		if column == f {
 			return true
 		}
 	}

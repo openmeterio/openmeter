@@ -7,12 +7,16 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric/noop"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
+	"github.com/openmeterio/openmeter/openmeter/currencies"
+	"github.com/openmeterio/openmeter/openmeter/customer"
+	"github.com/openmeterio/openmeter/openmeter/ledger/customerbalance"
 	"github.com/openmeterio/openmeter/openmeter/rte"
 	"github.com/openmeterio/openmeter/openmeter/testutils"
 	"github.com/openmeterio/openmeter/openmeter/watermill/marshaler"
@@ -112,4 +116,55 @@ func TestRecorderBoundsBlockedPublicationAndReportsLoss(t *testing.T) {
 
 		require.Equal(t, map[string]int64{"queue_full": 1, "failed": 1, "stopped": queueCapacity + 1}, counts)
 	})
+}
+
+func TestRecorderSamplesEachKindIndependently(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		overrides rte.ShadowSamplePercentOverrides
+		want      []rte.CalculationKind
+	}{
+		{
+			name:      "credit only",
+			overrides: rte.ShadowSamplePercentOverrides{MeteredEntitlement: lo.ToPtr(0)},
+			want:      []rte.CalculationKind{rte.CalculationKindCreditBalance},
+		},
+		{
+			name:      "metered only",
+			overrides: rte.ShadowSamplePercentOverrides{CreditBalance: lo.ToPtr(0)},
+			want:      []rte.CalculationKind{rte.CalculationKindMeteredEntitlement, rte.CalculationKindMeteredEntitlement},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given a producer with an override for one kind and a shared default for the other.
+				var published []rte.CalculationKind
+				recorder, err := NewRecorder(t.Context(), Config{
+					SamplePercent:          100,
+					SamplePercentOverrides: tc.overrides,
+					Meter:                  noop.NewMeterProvider().Meter("test"),
+					Logger:                 testutils.NewDiscardLogger(t),
+					Publish: func(_ context.Context, event marshaler.Event) error {
+						published = append(published, event.(rte.BalanceComparisonEvent).Kind)
+						return nil
+					},
+				})
+				require.NoError(t, err)
+				defer recorder.Close()
+
+				// When it observes both kinds, including a metered calculation.
+				id := models.NamespacedID{Namespace: "ns", ID: "test"}
+				recorder.ObserveCreditRead(t.Context(), customerbalance.GetBalanceServiceInput{
+					CustomerID: customer.CustomerID(id),
+					Currency:   currencies.CurrencyReference{Code: "USD"},
+				}, time.Millisecond)
+				recorder.ObserveMeteredRead(t.Context(), id, time.Millisecond)
+				recorder.ObserveMeteredCalculation(t.Context(), id, time.Millisecond)
+				synctest.Wait()
+
+				// Then only operations for the enabled kind are published.
+				require.Equal(t, tc.want, published)
+			})
+		})
+	}
 }

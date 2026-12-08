@@ -231,26 +231,6 @@ func (_u *BillingCustomerOverrideUpdate) ClearInvoiceProgressiveBilling() *Billi
 	return _u
 }
 
-// SetInvoiceDefaultTaxConfig sets the "invoice_default_tax_config" field.
-func (_u *BillingCustomerOverrideUpdate) SetInvoiceDefaultTaxConfig(v productcatalog.TaxConfig) *BillingCustomerOverrideUpdate {
-	_u.mutation.SetInvoiceDefaultTaxConfig(v)
-	return _u
-}
-
-// SetNillableInvoiceDefaultTaxConfig sets the "invoice_default_tax_config" field if the given value is not nil.
-func (_u *BillingCustomerOverrideUpdate) SetNillableInvoiceDefaultTaxConfig(v *productcatalog.TaxConfig) *BillingCustomerOverrideUpdate {
-	if v != nil {
-		_u.SetInvoiceDefaultTaxConfig(*v)
-	}
-	return _u
-}
-
-// ClearInvoiceDefaultTaxConfig clears the value of the "invoice_default_tax_config" field.
-func (_u *BillingCustomerOverrideUpdate) ClearInvoiceDefaultTaxConfig() *BillingCustomerOverrideUpdate {
-	_u.mutation.ClearInvoiceDefaultTaxConfig()
-	return _u
-}
-
 // SetTaxCodeID sets the "tax_code_id" field.
 func (_u *BillingCustomerOverrideUpdate) SetTaxCodeID(v string) *BillingCustomerOverrideUpdate {
 	_u.mutation.SetTaxCodeID(v)
@@ -371,11 +351,6 @@ func (_u *BillingCustomerOverrideUpdate) check() error {
 			return &ValidationError{Name: "invoice_collection_method", err: fmt.Errorf(`db: validator failed for field "BillingCustomerOverride.invoice_collection_method": %w`, err)}
 		}
 	}
-	if v, ok := _u.mutation.InvoiceDefaultTaxConfig(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "invoice_default_tax_config", err: fmt.Errorf(`db: validator failed for field "BillingCustomerOverride.invoice_default_tax_config": %w`, err)}
-		}
-	}
 	if v, ok := _u.mutation.TaxBehavior(); ok {
 		if err := billingcustomeroverride.TaxBehaviorValidator(v); err != nil {
 			return &ValidationError{Name: "tax_behavior", err: fmt.Errorf(`db: validator failed for field "BillingCustomerOverride.tax_behavior": %w`, err)}
@@ -455,12 +430,6 @@ func (_u *BillingCustomerOverrideUpdate) sqlSave(ctx context.Context) (_node int
 	}
 	if _u.mutation.InvoiceProgressiveBillingCleared() {
 		_spec.ClearField(billingcustomeroverride.FieldInvoiceProgressiveBilling, field.TypeBool)
-	}
-	if value, ok := _u.mutation.InvoiceDefaultTaxConfig(); ok {
-		_spec.SetField(billingcustomeroverride.FieldInvoiceDefaultTaxConfig, field.TypeJSON, value)
-	}
-	if _u.mutation.InvoiceDefaultTaxConfigCleared() {
-		_spec.ClearField(billingcustomeroverride.FieldInvoiceDefaultTaxConfig, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.TaxBehavior(); ok {
 		_spec.SetField(billingcustomeroverride.FieldTaxBehavior, field.TypeEnum, value)
@@ -744,26 +713,6 @@ func (_u *BillingCustomerOverrideUpdateOne) ClearInvoiceProgressiveBilling() *Bi
 	return _u
 }
 
-// SetInvoiceDefaultTaxConfig sets the "invoice_default_tax_config" field.
-func (_u *BillingCustomerOverrideUpdateOne) SetInvoiceDefaultTaxConfig(v productcatalog.TaxConfig) *BillingCustomerOverrideUpdateOne {
-	_u.mutation.SetInvoiceDefaultTaxConfig(v)
-	return _u
-}
-
-// SetNillableInvoiceDefaultTaxConfig sets the "invoice_default_tax_config" field if the given value is not nil.
-func (_u *BillingCustomerOverrideUpdateOne) SetNillableInvoiceDefaultTaxConfig(v *productcatalog.TaxConfig) *BillingCustomerOverrideUpdateOne {
-	if v != nil {
-		_u.SetInvoiceDefaultTaxConfig(*v)
-	}
-	return _u
-}
-
-// ClearInvoiceDefaultTaxConfig clears the value of the "invoice_default_tax_config" field.
-func (_u *BillingCustomerOverrideUpdateOne) ClearInvoiceDefaultTaxConfig() *BillingCustomerOverrideUpdateOne {
-	_u.mutation.ClearInvoiceDefaultTaxConfig()
-	return _u
-}
-
 // SetTaxCodeID sets the "tax_code_id" field.
 func (_u *BillingCustomerOverrideUpdateOne) SetTaxCodeID(v string) *BillingCustomerOverrideUpdateOne {
 	_u.mutation.SetTaxCodeID(v)
@@ -897,11 +846,6 @@ func (_u *BillingCustomerOverrideUpdateOne) check() error {
 			return &ValidationError{Name: "invoice_collection_method", err: fmt.Errorf(`db: validator failed for field "BillingCustomerOverride.invoice_collection_method": %w`, err)}
 		}
 	}
-	if v, ok := _u.mutation.InvoiceDefaultTaxConfig(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "invoice_default_tax_config", err: fmt.Errorf(`db: validator failed for field "BillingCustomerOverride.invoice_default_tax_config": %w`, err)}
-		}
-	}
 	if v, ok := _u.mutation.TaxBehavior(); ok {
 		if err := billingcustomeroverride.TaxBehaviorValidator(v); err != nil {
 			return &ValidationError{Name: "tax_behavior", err: fmt.Errorf(`db: validator failed for field "BillingCustomerOverride.tax_behavior": %w`, err)}
@@ -998,12 +942,6 @@ func (_u *BillingCustomerOverrideUpdateOne) sqlSave(ctx context.Context) (_node 
 	}
 	if _u.mutation.InvoiceProgressiveBillingCleared() {
 		_spec.ClearField(billingcustomeroverride.FieldInvoiceProgressiveBilling, field.TypeBool)
-	}
-	if value, ok := _u.mutation.InvoiceDefaultTaxConfig(); ok {
-		_spec.SetField(billingcustomeroverride.FieldInvoiceDefaultTaxConfig, field.TypeJSON, value)
-	}
-	if _u.mutation.InvoiceDefaultTaxConfigCleared() {
-		_spec.ClearField(billingcustomeroverride.FieldInvoiceDefaultTaxConfig, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.TaxBehavior(); ok {
 		_spec.SetField(billingcustomeroverride.FieldTaxBehavior, field.TypeEnum, value)

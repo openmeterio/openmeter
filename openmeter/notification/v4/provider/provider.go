@@ -21,7 +21,7 @@ import (
 // owning Provider's prefix, such as "svix.message_id". Results replace that
 // Provider's complete subset; Notification preserves other Providers' keys.
 // Values must not contain secrets.
-type Provider[C v4.ChannelConfig, U v4.ChannelConfigUpdate] interface {
+type Provider[C v4.ChannelConfig] interface {
 	// RoutingMode describes how destinations are selected for initial sends,
 	// not targeted resends. It is fixed for the lifetime of the provider instance.
 	RoutingMode() ProviderRoutingMode
@@ -49,9 +49,10 @@ type Provider[C v4.ChannelConfig, U v4.ChannelConfigUpdate] interface {
 	// The result indicates whether provisioning is complete or still pending.
 	CreateChannel(context.Context, CreateChannelInput[C]) (*CreateChannelResult, error)
 
-	// UpdateChannel applies only supplied fields to an existing Channel.
-	// Success confirms the supplied changes, not the state of omitted fields.
-	UpdateChannel(context.Context, UpdateChannelInput[U]) (*UpdateChannelResult, error)
+	// UpdateChannel reconciles an existing Channel with the complete desired state.
+	// Providers compare actual settings and avoid unnecessary mutations.
+	// Empty collections clear the corresponding provider settings.
+	UpdateChannel(context.Context, UpdateChannelInput[C]) (*UpdateChannelResult, error)
 
 	// DeleteChannel removes the provider-side Channel. Repeated deletion of an
 	// already absent Channel must succeed. Notification owns its local soft deletion.
@@ -234,45 +235,42 @@ func (i CreateChannelInput[C]) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-type UpdateChannelInput[U v4.ChannelConfigUpdate] struct {
+type UpdateChannelInput[C v4.ChannelConfig] struct {
 	Namespace string
 	ChannelID string
-	Name      *string
+	Name      string
+	Disabled  bool
+	Config    C
 
-	// Config contains independently optional configuration fields.
-	Config U
-
-	// Disabled is independent of the Event-type filter.
-	Disabled *bool
-
-	// EventTypes replaces the concrete routing filter when provided. A pointer
-	// to a nil or empty slice stops forwarding; nil preserves filtering.
-	EventTypes   *[]v4.EventType
+	// EventTypes is the complete subscription set. Nil or empty means no forwarding.
+	EventTypes   []v4.EventType
 	ProviderData map[string]string
 }
 
-var _ models.Validator = UpdateChannelInput[v4.WebhookConfigUpdate]{}
+var _ models.Validator = UpdateChannelInput[v4.WebhookConfig]{}
 
-func (i UpdateChannelInput[U]) Validate() error {
+func (i UpdateChannelInput[C]) Validate() error {
 	var errs []error
 
-	if err := (GetChannelInput{Namespace: i.Namespace, ChannelID: i.ChannelID}).Validate(); err != nil {
+	identity := GetChannelInput{
+		Namespace: i.Namespace,
+		ChannelID: i.ChannelID,
+	}
+	if err := identity.Validate(); err != nil {
 		errs = append(errs, err)
 	}
 
-	if i.Name != nil && strings.TrimSpace(*i.Name) == "" {
-		errs = append(errs, errors.New("invalid channel name: must not be blank when provided"))
+	if strings.TrimSpace(i.Name) == "" {
+		errs = append(errs, errors.New("channel name is required"))
 	}
 
 	if err := i.Config.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("invalid channel configuration: %w", err))
 	}
 
-	if i.EventTypes != nil {
-		for idx, eventType := range *i.EventTypes {
-			if err := eventType.Validate(); err != nil {
-				errs = append(errs, fmt.Errorf("invalid eventTypes[%d]: %w", idx, err))
-			}
+	for idx, eventType := range i.EventTypes {
+		if err := eventType.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("invalid eventTypes[%d]: %w", idx, err))
 		}
 	}
 

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	"github.com/openmeterio/openmeter/openmeter/watermill/eventbus"
 	"github.com/openmeterio/openmeter/pkg/models"
+	"github.com/openmeterio/openmeter/pkg/servicehooks"
 )
 
 const defaultListLimit = 100
@@ -53,6 +55,7 @@ func (c Config) Validate() error {
 
 // Service manages desired Notification state. Provider convergence happens asynchronously.
 type Service struct {
+	hooks         servicehooks.Registry[v4.LifecycleEvent]
 	eventRegistry v4.EventRegistryService
 	adapter       v4.Adapter
 	publisher     eventbus.Publisher
@@ -80,4 +83,28 @@ func New(config Config) (*Service, error) {
 		logger:        config.Logger,
 		tracer:        config.Tracer,
 	}, nil
+}
+
+// RegisterHook adds a named lifecycle hook before the first hook invocation.
+func (s *Service) RegisterHook(name string, hook servicehooks.Hook[v4.LifecycleEvent], options ...servicehooks.RegisterOption) error {
+	return s.hooks.Register(name, hook, options...)
+}
+
+// invokeLifecycleHooks validates and detaches snapshots before dispatch. The
+// hook owns any after-commit callback; failures here still roll back the mutation.
+func (s *Service) invokeLifecycleHooks(ctx context.Context, event v4.LifecycleEvent) error {
+	if err := event.Validate(); err != nil {
+		return fmt.Errorf("invalid lifecycle event: %w", err)
+	}
+
+	snapshot, err := event.Clone()
+	if err != nil {
+		return err
+	}
+
+	if err := s.hooks.Invoke(ctx, snapshot); err != nil {
+		return fmt.Errorf("failed to invoke lifecycle hooks: %w", err)
+	}
+
+	return nil
 }

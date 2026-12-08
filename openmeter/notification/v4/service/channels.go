@@ -57,6 +57,17 @@ func (s *Service) CreateChannel(ctx context.Context, input v4.CreateChannelInput
 				attribute.String("notification.channel.id", channel.ManagedFields().ID),
 			)
 
+			if err := s.invokeLifecycleHooks(ctx, v4.LifecycleEvent{
+				Kind: v4.LifecycleEventKindChannel,
+				Channel: &v4.ChannelLifecycleEvent{
+					Operation: v4.ChannelLifecycleOperationCreate,
+					Before:    nil,
+					After:     channel,
+				},
+			}); err != nil {
+				return nil, err
+			}
+
 			event, err := v4.NewChannelCreateEvent(ctx, channel)
 			if err != nil {
 				return nil, err
@@ -133,6 +144,17 @@ func (s *Service) UpdateChannel(ctx context.Context, input v4.UpdateChannelInput
 				return nil, err
 			}
 
+			if err := s.invokeLifecycleHooks(ctx, v4.LifecycleEvent{
+				Kind: v4.LifecycleEventKindChannel,
+				Channel: &v4.ChannelLifecycleEvent{
+					Operation: v4.ChannelLifecycleOperationUpdate,
+					Before:    current,
+					After:     updated,
+				},
+			}); err != nil {
+				return nil, err
+			}
+
 			event, err := v4.NewChannelUpdateEvent(ctx, updated)
 			if err != nil {
 				return nil, err
@@ -183,6 +205,17 @@ func (s *Service) DeleteChannel(ctx context.Context, input v4.DeleteChannelInput
 
 			deleted, err := s.adapter.GetChannel(ctx, input)
 			if err != nil {
+				return err
+			}
+
+			if err := s.invokeLifecycleHooks(ctx, v4.LifecycleEvent{
+				Kind: v4.LifecycleEventKindChannel,
+				Channel: &v4.ChannelLifecycleEvent{
+					Operation: v4.ChannelLifecycleOperationDelete,
+					Before:    current,
+					After:     deleted,
+				},
+			}); err != nil {
 				return err
 			}
 

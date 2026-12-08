@@ -238,26 +238,6 @@ func (_u *BillingWorkflowConfigUpdate) SetNillableEmptyInvoiceMode(v *billing.Em
 	return _u
 }
 
-// SetInvoiceDefaultTaxSettings sets the "invoice_default_tax_settings" field.
-func (_u *BillingWorkflowConfigUpdate) SetInvoiceDefaultTaxSettings(v productcatalog.TaxConfig) *BillingWorkflowConfigUpdate {
-	_u.mutation.SetInvoiceDefaultTaxSettings(v)
-	return _u
-}
-
-// SetNillableInvoiceDefaultTaxSettings sets the "invoice_default_tax_settings" field if the given value is not nil.
-func (_u *BillingWorkflowConfigUpdate) SetNillableInvoiceDefaultTaxSettings(v *productcatalog.TaxConfig) *BillingWorkflowConfigUpdate {
-	if v != nil {
-		_u.SetInvoiceDefaultTaxSettings(*v)
-	}
-	return _u
-}
-
-// ClearInvoiceDefaultTaxSettings clears the value of the "invoice_default_tax_settings" field.
-func (_u *BillingWorkflowConfigUpdate) ClearInvoiceDefaultTaxSettings() *BillingWorkflowConfigUpdate {
-	_u.mutation.ClearInvoiceDefaultTaxSettings()
-	return _u
-}
-
 // SetTaxEnabled sets the "tax_enabled" field.
 func (_u *BillingWorkflowConfigUpdate) SetTaxEnabled(v bool) *BillingWorkflowConfigUpdate {
 	_u.mutation.SetTaxEnabled(v)
@@ -420,11 +400,6 @@ func (_u *BillingWorkflowConfigUpdate) check() error {
 			return &ValidationError{Name: "empty_invoice_mode", err: fmt.Errorf(`db: validator failed for field "BillingWorkflowConfig.empty_invoice_mode": %w`, err)}
 		}
 	}
-	if v, ok := _u.mutation.InvoiceDefaultTaxSettings(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "invoice_default_tax_settings", err: fmt.Errorf(`db: validator failed for field "BillingWorkflowConfig.invoice_default_tax_settings": %w`, err)}
-		}
-	}
 	return nil
 }
 
@@ -487,12 +462,6 @@ func (_u *BillingWorkflowConfigUpdate) sqlSave(ctx context.Context) (_node int, 
 	}
 	if value, ok := _u.mutation.EmptyInvoiceMode(); ok {
 		_spec.SetField(billingworkflowconfig.FieldEmptyInvoiceMode, field.TypeEnum, value)
-	}
-	if value, ok := _u.mutation.InvoiceDefaultTaxSettings(); ok {
-		_spec.SetField(billingworkflowconfig.FieldInvoiceDefaultTaxSettings, field.TypeJSON, value)
-	}
-	if _u.mutation.InvoiceDefaultTaxSettingsCleared() {
-		_spec.ClearField(billingworkflowconfig.FieldInvoiceDefaultTaxSettings, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.TaxEnabled(); ok {
 		_spec.SetField(billingworkflowconfig.FieldTaxEnabled, field.TypeBool, value)
@@ -811,26 +780,6 @@ func (_u *BillingWorkflowConfigUpdateOne) SetNillableEmptyInvoiceMode(v *billing
 	return _u
 }
 
-// SetInvoiceDefaultTaxSettings sets the "invoice_default_tax_settings" field.
-func (_u *BillingWorkflowConfigUpdateOne) SetInvoiceDefaultTaxSettings(v productcatalog.TaxConfig) *BillingWorkflowConfigUpdateOne {
-	_u.mutation.SetInvoiceDefaultTaxSettings(v)
-	return _u
-}
-
-// SetNillableInvoiceDefaultTaxSettings sets the "invoice_default_tax_settings" field if the given value is not nil.
-func (_u *BillingWorkflowConfigUpdateOne) SetNillableInvoiceDefaultTaxSettings(v *productcatalog.TaxConfig) *BillingWorkflowConfigUpdateOne {
-	if v != nil {
-		_u.SetInvoiceDefaultTaxSettings(*v)
-	}
-	return _u
-}
-
-// ClearInvoiceDefaultTaxSettings clears the value of the "invoice_default_tax_settings" field.
-func (_u *BillingWorkflowConfigUpdateOne) ClearInvoiceDefaultTaxSettings() *BillingWorkflowConfigUpdateOne {
-	_u.mutation.ClearInvoiceDefaultTaxSettings()
-	return _u
-}
-
 // SetTaxEnabled sets the "tax_enabled" field.
 func (_u *BillingWorkflowConfigUpdateOne) SetTaxEnabled(v bool) *BillingWorkflowConfigUpdateOne {
 	_u.mutation.SetTaxEnabled(v)
@@ -1006,11 +955,6 @@ func (_u *BillingWorkflowConfigUpdateOne) check() error {
 			return &ValidationError{Name: "empty_invoice_mode", err: fmt.Errorf(`db: validator failed for field "BillingWorkflowConfig.empty_invoice_mode": %w`, err)}
 		}
 	}
-	if v, ok := _u.mutation.InvoiceDefaultTaxSettings(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "invoice_default_tax_settings", err: fmt.Errorf(`db: validator failed for field "BillingWorkflowConfig.invoice_default_tax_settings": %w`, err)}
-		}
-	}
 	return nil
 }
 
@@ -1090,12 +1034,6 @@ func (_u *BillingWorkflowConfigUpdateOne) sqlSave(ctx context.Context) (_node *B
 	}
 	if value, ok := _u.mutation.EmptyInvoiceMode(); ok {
 		_spec.SetField(billingworkflowconfig.FieldEmptyInvoiceMode, field.TypeEnum, value)
-	}
-	if value, ok := _u.mutation.InvoiceDefaultTaxSettings(); ok {
-		_spec.SetField(billingworkflowconfig.FieldInvoiceDefaultTaxSettings, field.TypeJSON, value)
-	}
-	if _u.mutation.InvoiceDefaultTaxSettingsCleared() {
-		_spec.ClearField(billingworkflowconfig.FieldInvoiceDefaultTaxSettings, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.TaxEnabled(); ok {
 		_spec.SetField(billingworkflowconfig.FieldTaxEnabled, field.TypeBool, value)

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/google/wire"
+	"go.opentelemetry.io/otel/metric"
 
 	"github.com/openmeterio/openmeter/app/config"
 	"github.com/openmeterio/openmeter/openmeter/customer"
@@ -16,12 +17,14 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/ledger/advance"
 	advanceservice "github.com/openmeterio/openmeter/openmeter/ledger/advance/service"
 	ledgerbreakage "github.com/openmeterio/openmeter/openmeter/ledger/breakage"
+	"github.com/openmeterio/openmeter/openmeter/ledger/fbo"
 	historical "github.com/openmeterio/openmeter/openmeter/ledger/historical"
 	historicaladapter "github.com/openmeterio/openmeter/openmeter/ledger/historical/adapter"
 	ledgernoop "github.com/openmeterio/openmeter/openmeter/ledger/noop"
 	"github.com/openmeterio/openmeter/openmeter/ledger/resolvers"
 	resolversadapter "github.com/openmeterio/openmeter/openmeter/ledger/resolvers/adapter"
 	"github.com/openmeterio/openmeter/openmeter/ledger/routingrules"
+	"github.com/openmeterio/openmeter/openmeter/ledger/transactions"
 	"github.com/openmeterio/openmeter/openmeter/namespace"
 	"github.com/openmeterio/openmeter/pkg/framework/lockr"
 )
@@ -172,6 +175,39 @@ func NewLedgerNamespaceHandler(accountResolver ledger.AccountResolver) namespace
 	}
 
 	return resolvers.NewNamespaceHandler(accountResolver)
+}
+
+func NewLedgerFBOService(
+	creditsConfig config.CreditsConfiguration,
+	logger *slog.Logger,
+	meter metric.Meter,
+	historicalLedger ledger.Ledger,
+	balanceQuerier ledger.BalanceQuerier,
+	accountResolver ledger.AccountResolver,
+	accountService ledgeraccount.Service,
+	breakageService ledgerbreakage.Service,
+) (fbo.Service, error) {
+	if !creditsConfig.Enabled {
+		return nil, nil
+	}
+
+	advanceService, err := NewLedgerAdvanceService(logger, historicalLedger, balanceQuerier, accountResolver, accountService, breakageService)
+	if err != nil {
+		return nil, err
+	}
+
+	return fbo.NewService(fbo.Config{
+		Logger:        logger,
+		Meter:         meter,
+		Advance:       advanceService,
+		Breakage:      breakageService,
+		AccountLocker: accountService,
+		Dependencies: transactions.ResolverDependencies{
+			AccountService: accountResolver,
+			AccountCatalog: accountService,
+			BalanceQuerier: balanceQuerier,
+		},
+	})
 }
 
 func NewLedgerAdvanceService(

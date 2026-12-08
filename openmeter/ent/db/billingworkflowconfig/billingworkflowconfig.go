@@ -49,8 +49,6 @@ const (
 	FieldSubscriptionEndProrationMode = "subscription_end_proration_mode"
 	// FieldEmptyInvoiceMode holds the string denoting the empty_invoice_mode field in the database.
 	FieldEmptyInvoiceMode = "empty_invoice_mode"
-	// FieldInvoiceDefaultTaxSettings holds the string denoting the invoice_default_tax_settings field in the database.
-	FieldInvoiceDefaultTaxSettings = "invoice_default_tax_settings"
 	// FieldTaxEnabled holds the string denoting the tax_enabled field in the database.
 	FieldTaxEnabled = "tax_enabled"
 	// FieldTaxEnforced holds the string denoting the tax_enforced field in the database.
@@ -113,11 +111,6 @@ var Columns = []string{
 func ValidColumn(column string) bool {
 	for i := range Columns {
 		if column == Columns[i] {
-			return true
-		}
-	}
-	for _, f := range [...]string{FieldInvoiceDefaultTaxSettings} {
-		if column == f {
 			return true
 		}
 	}

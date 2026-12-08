@@ -10,6 +10,7 @@ import (
 	"github.com/openmeterio/openmeter/pkg/filter"
 	"github.com/openmeterio/openmeter/pkg/models"
 	"github.com/openmeterio/openmeter/pkg/pagination/v2"
+	"github.com/openmeterio/openmeter/pkg/servicehooks"
 )
 
 // Service manages Notification resources independently of delivery providers.
@@ -17,6 +18,9 @@ type Service interface {
 	ChannelService
 	RuleService
 	EventService
+
+	// RegisterHook adds a named lifecycle hook during startup, before the first mutation.
+	RegisterHook(name string, hook servicehooks.Hook[LifecycleEvent], options ...servicehooks.RegisterOption) error
 }
 
 // ChannelService manages desired Channel state using shared inputs across Channel types.

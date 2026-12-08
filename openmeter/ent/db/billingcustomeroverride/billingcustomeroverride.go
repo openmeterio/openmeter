@@ -45,8 +45,6 @@ const (
 	FieldInvoiceCollectionMethod = "invoice_collection_method"
 	// FieldInvoiceProgressiveBilling holds the string denoting the invoice_progressive_billing field in the database.
 	FieldInvoiceProgressiveBilling = "invoice_progressive_billing"
-	// FieldInvoiceDefaultTaxConfig holds the string denoting the invoice_default_tax_config field in the database.
-	FieldInvoiceDefaultTaxConfig = "invoice_default_tax_config"
 	// FieldTaxCodeID holds the string denoting the tax_code_id field in the database.
 	FieldTaxCodeID = "tax_code_id"
 	// FieldTaxBehavior holds the string denoting the tax_behavior field in the database.
@@ -100,7 +98,7 @@ func ValidColumn(column string) bool {
 			return true
 		}
 	}
-	for _, f := range [...]string{FieldCollectionAlignment, FieldAnchoredAlignmentDetail, FieldLineCollectionPeriod, FieldInvoiceAutoAdvance, FieldInvoiceDraftPeriod, FieldInvoiceDueAfter, FieldInvoiceCollectionMethod, FieldInvoiceProgressiveBilling, FieldInvoiceDefaultTaxConfig, FieldTaxCodeID, FieldTaxBehavior} {
+	for _, f := range [...]string{FieldCollectionAlignment, FieldAnchoredAlignmentDetail, FieldLineCollectionPeriod, FieldInvoiceAutoAdvance, FieldInvoiceDraftPeriod, FieldInvoiceDueAfter, FieldInvoiceCollectionMethod, FieldInvoiceProgressiveBilling, FieldTaxCodeID, FieldTaxBehavior} {
 		if column == f {
 			return true
 		}

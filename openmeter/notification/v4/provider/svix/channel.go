@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 
@@ -105,7 +106,7 @@ func (p *Provider) CreateChannel(ctx context.Context, input notificationprovider
 			headers = map[string]string{}
 		}
 
-		endpoint, err := p.client.Endpoint().Create(ctx, input.Namespace, svix.EndpointIn{
+		endpointInput := svix.EndpointIn{
 			Uid:         &input.ChannelID,
 			Description: &input.Name,
 			Url:         config.URL,
@@ -114,24 +115,51 @@ func (p *Provider) CreateChannel(ctx context.Context, input notificationprovider
 			Channels:    channels,
 			Headers:     &headers,
 			Secret:      lo.EmptyableToPtr(config.SigningSecret),
-		}, &svix.EndpointCreateOptions{IdempotencyKey: input.IdempotencyKey})
+		}
+		options := &svix.EndpointCreateOptions{IdempotencyKey: input.IdempotencyKey}
+		endpoint, err := p.client.Endpoint().Create(ctx, input.Namespace, endpointInput, options)
 
 		var svixErr *svix.Error
 
 		if errors.As(err, &svixErr) && svixErr.Status() == http.StatusConflict {
 			// UID uniqueness survives lost responses and the provider's idempotency
 			// window. Finish reconciliation when an earlier create already succeeded.
-			result, err := p.UpdateChannel(ctx, notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{
-				Namespace: input.Namespace,
-				ChannelID: input.ChannelID,
-				Name:      &input.Name,
-				Config: v4.WebhookConfigUpdate{
-					URL:           &config.URL,
-					CustomHeaders: &config.CustomHeaders,
-					SigningSecret: lo.EmptyableToPtr(config.SigningSecret),
-				},
-				Disabled:     &input.Disabled,
-				EventTypes:   &input.EventTypes,
+			config := input.Config
+			if config.SigningSecret == "" {
+				// Creation may delegate secret generation to Svix. On replay,
+				// keep that generated secret while reconciling all other settings.
+				secret, err := p.client.Endpoint().GetSecret(ctx, input.Namespace, input.ChannelID)
+				if err != nil {
+					if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+						err = normalizeError(err)
+					}
+
+					return nil, fmt.Errorf(
+						"failed to get endpoint secret [svix.endpoint.uid=%s svix.application.uid=%s]: %w",
+						input.ChannelID,
+						input.Namespace,
+						err,
+					)
+				}
+
+				if secret == nil || secret.Key == "" {
+					return nil, fmt.Errorf(
+						"invalid endpoint secret response [svix.endpoint.uid=%s svix.application.uid=%s]: missing key",
+						input.ChannelID,
+						input.Namespace,
+					)
+				}
+
+				config.SigningSecret = secret.Key
+			}
+
+			result, err := p.UpdateChannel(ctx, notificationprovider.UpdateChannelInput[v4.WebhookConfig]{
+				Namespace:    input.Namespace,
+				ChannelID:    input.ChannelID,
+				Name:         input.Name,
+				Config:       config,
+				Disabled:     input.Disabled,
+				EventTypes:   input.EventTypes,
 				ProviderData: input.ProviderData,
 			})
 			if err != nil {
@@ -202,7 +230,7 @@ func (p *Provider) CreateChannel(ctx context.Context, input notificationprovider
 	).Do2(ctx, fn)
 }
 
-func (p *Provider) UpdateChannel(ctx context.Context, input notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]) (*notificationprovider.UpdateChannelResult, error) {
+func (p *Provider) UpdateChannel(ctx context.Context, input notificationprovider.UpdateChannelInput[v4.WebhookConfig]) (*notificationprovider.UpdateChannelResult, error) {
 	fn := func(ctx context.Context) (*notificationprovider.UpdateChannelResult, error) {
 		if err := input.Validate(); err != nil {
 			return nil, fmt.Errorf(
@@ -214,28 +242,15 @@ func (p *Provider) UpdateChannel(ctx context.Context, input notificationprovider
 		}
 
 		config := input.Config
-		patch := svix.EndpointPatch{
-			Description: input.Name,
-			Url:         config.URL,
-			Disabled:    input.Disabled,
-		}
-
-		if input.EventTypes != nil {
-			eventTypes := make([]string, 0, len(*input.EventTypes))
-			for _, eventType := range *input.EventTypes {
-				eventTypes = append(eventTypes, eventType.String())
-			}
-
-			// Svix rejects [] on PATCH. Pair null with the sentinel to prevent
-			// catch-all routing, replacing legacy Rule-ID filters atomically.
-			patch.EventTypes = svixutils.NewNullableFromPtr[[]string](nil)
-			patch.Channels = svixutils.NewNullableFromPtr[[]string](nil)
-
-			switch {
-			case len(eventTypes) == 0:
-				patch.Channels = svixutils.NewNullable([]string{nullChannel})
-			default:
-				patch.EventTypes = svixutils.NewNullable(eventTypes)
+		if config.SigningSecret == "" {
+			return nil, &notificationprovider.ProviderError{
+				Kind: notificationprovider.ProviderErrorKindConfiguration,
+				Code: notificationprovider.ProviderErrorCodeConfigurationInvalid,
+				Err: fmt.Errorf(
+					"invalid desired endpoint configuration [svix.endpoint.uid=%s svix.application.uid=%s]: signing secret is required",
+					input.ChannelID,
+					input.Namespace,
+				),
 			}
 		}
 
@@ -243,24 +258,14 @@ func (p *Provider) UpdateChannel(ctx context.Context, input notificationprovider
 		endpointID := input.ChannelID
 		endpoints := p.client.Endpoint()
 
-		var endpoint *svix.EndpointOut
-		var err error
-
-		// Header/secret-only and empty updates still require an existing endpoint.
-		switch {
-		case input.Name == nil && config.URL == nil && input.Disabled == nil && input.EventTypes == nil:
-			endpoint, err = endpoints.Get(ctx, appID, endpointID)
-		default:
-			endpoint, err = endpoints.Patch(ctx, appID, endpointID, patch)
-		}
-
+		endpoint, err := endpoints.Get(ctx, appID, endpointID)
 		if err != nil {
 			if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 				err = normalizeError(err)
 			}
 
 			return nil, fmt.Errorf(
-				"failed to update endpoint [svix.endpoint.uid=%s svix.application.uid=%s]: %w",
+				"failed to get endpoint [svix.endpoint.uid=%s svix.application.uid=%s]: %w",
 				input.ChannelID,
 				input.Namespace,
 				err,
@@ -270,7 +275,7 @@ func (p *Provider) UpdateChannel(ctx context.Context, input notificationprovider
 		result, err := fromAPIEndpointOut(endpoint)
 		if err != nil {
 			return nil, fmt.Errorf(
-				"invalid update endpoint response [svix.endpoint.id=%s svix.endpoint.uid=%s svix.application.uid=%s]: %w",
+				"invalid get endpoint response [svix.endpoint.id=%s svix.endpoint.uid=%s svix.application.uid=%s]: %w",
 				lo.FromPtr(endpoint).Id,
 				input.ChannelID,
 				input.Namespace,
@@ -282,13 +287,157 @@ func (p *Provider) UpdateChannel(ctx context.Context, input notificationprovider
 			attribute.String("svix.endpoint.id", endpoint.Id),
 		)
 
-		if config.CustomHeaders != nil {
-			headers := *config.CustomHeaders
+		// Read every managed setting before mutation. Failed observations must
+		// not be treated as empty values that could clear remote configuration.
+		actualHeaders, err := endpoints.GetHeaders(ctx, appID, endpointID)
+		if err != nil {
+			if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+				err = normalizeError(err)
+			}
+
+			return nil, fmt.Errorf(
+				"failed to get endpoint headers [svix.endpoint.id=%s svix.endpoint.uid=%s svix.application.uid=%s]: %w",
+				endpoint.Id,
+				input.ChannelID,
+				input.Namespace,
+				err,
+			)
+		}
+
+		if actualHeaders == nil {
+			return nil, fmt.Errorf(
+				"invalid endpoint headers response [svix.endpoint.id=%s svix.endpoint.uid=%s svix.application.uid=%s]: missing headers",
+				endpoint.Id,
+				input.ChannelID,
+				input.Namespace,
+			)
+		}
+
+		secret, err := endpoints.GetSecret(ctx, appID, endpointID)
+		if err != nil {
+			if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+				err = normalizeError(err)
+			}
+
+			return nil, fmt.Errorf(
+				"failed to get endpoint secret [svix.endpoint.id=%s svix.endpoint.uid=%s svix.application.uid=%s]: %w",
+				endpoint.Id,
+				input.ChannelID,
+				input.Namespace,
+				err,
+			)
+		}
+
+		if secret == nil || secret.Key == "" {
+			return nil, &notificationprovider.ProviderError{
+				Kind: notificationprovider.ProviderErrorKindTerminal,
+				Code: notificationprovider.ProviderErrorCodeRequestFailed,
+				Err: fmt.Errorf(
+					"invalid endpoint secret response [svix.endpoint.id=%s svix.endpoint.uid=%s svix.application.uid=%s]: missing key",
+					endpoint.Id,
+					input.ChannelID,
+					input.Namespace,
+				),
+			}
+		}
+
+		var patch svix.EndpointPatch
+		endpointChanged := false
+
+		if endpoint.Description != input.Name {
+			patch.Description = new(input.Name)
+			endpointChanged = true
+		}
+
+		if endpoint.Url != config.URL {
+			patch.Url = new(config.URL)
+			endpointChanged = true
+		}
+
+		if lo.FromPtr(endpoint.Disabled) != input.Disabled {
+			patch.Disabled = new(input.Disabled)
+			endpointChanged = true
+		}
+
+		eventTypes := make([]string, 0, len(input.EventTypes))
+		desiredTypes := make(map[string]struct{}, len(input.EventTypes))
+		for _, eventType := range input.EventTypes {
+			name := eventType.String()
+			if _, exists := desiredTypes[name]; !exists {
+				eventTypes = append(eventTypes, name)
+				desiredTypes[name] = struct{}{}
+			}
+		}
+
+		actualTypes := make(map[string]struct{}, len(endpoint.EventTypes))
+		for _, eventType := range endpoint.EventTypes {
+			actualTypes[eventType] = struct{}{}
+		}
+
+		routingMatches := maps.Equal(desiredTypes, actualTypes)
+		switch {
+		case len(eventTypes) == 0:
+			routingMatches = routingMatches && len(endpoint.Channels) == 1 && endpoint.Channels[0] == nullChannel
+		default:
+			routingMatches = routingMatches && len(endpoint.Channels) == 0
+		}
+
+		if !routingMatches {
+			// Clear legacy Rule restrictions and use the sentinel for no forwarding.
+			// Svix rejects [] on PATCH, so empty filters are sent as null.
+			patch.EventTypes = svixutils.NewNullableFromPtr[[]string](nil)
+			patch.Channels = svixutils.NewNullableFromPtr[[]string](nil)
+
+			switch {
+			case len(eventTypes) == 0:
+				patch.Channels = svixutils.NewNullable([]string{nullChannel})
+			default:
+				patch.EventTypes = svixutils.NewNullable(eventTypes)
+			}
+
+			endpointChanged = true
+		}
+
+		if endpointChanged {
+			updated, err := endpoints.Patch(ctx, appID, endpointID, patch)
+			if err != nil {
+				if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+					err = normalizeError(err)
+				}
+
+				return nil, fmt.Errorf(
+					"failed to update endpoint [svix.endpoint.id=%s svix.endpoint.uid=%s svix.application.uid=%s]: %w",
+					endpoint.Id,
+					input.ChannelID,
+					input.Namespace,
+					err,
+				)
+			}
+
+			result, err = fromAPIEndpointOut(updated)
+			if err != nil {
+				return nil, fmt.Errorf(
+					"invalid update endpoint response [svix.endpoint.id=%s svix.endpoint.uid=%s svix.application.uid=%s]: %w",
+					endpoint.Id,
+					input.ChannelID,
+					input.Namespace,
+					err,
+				)
+			}
+		}
+
+		// Sensitive values cannot be compared. Replace them with the authoritative
+		// desired headers rather than assuming that a redacted value matches.
+		if len(actualHeaders.Sensitive) != 0 || !maps.Equal(actualHeaders.Headers, config.CustomHeaders) {
+			headers := maps.Clone(config.CustomHeaders)
 			if headers == nil {
 				headers = map[string]string{}
 			}
 
-			if err := endpoints.SetHeaders(ctx, appID, endpointID, svix.EndpointHeadersIn{Headers: headers}); err != nil {
+			err := endpoints.SetHeaders(ctx, appID, endpointID, svix.EndpointHeadersIn{
+				Headers: headers,
+			})
+			if err != nil {
 				if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 					err = normalizeError(err)
 				}
@@ -303,54 +452,23 @@ func (p *Provider) UpdateChannel(ctx context.Context, input notificationprovider
 			}
 		}
 
-		// An omitted secret preserves the current key. Compare before rotation so
-		// retries do not rotate an already-applied key or restart its grace period.
-		if config.SigningSecret != nil {
-			secret, err := endpoints.GetSecret(ctx, appID, endpointID)
+		// Compare normalized keys so retries do not restart the rotation grace period.
+		if strings.TrimPrefix(secret.Key, webhooksecret.SigningSecretPrefix) != strings.TrimPrefix(config.SigningSecret, webhooksecret.SigningSecretPrefix) {
+			_, err := endpoints.RotateSecret(ctx, appID, endpointID, svix.EndpointSecretRotateIn{
+				Key: new(config.SigningSecret),
+			}, nil)
 			if err != nil {
 				if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 					err = normalizeError(err)
 				}
 
 				return nil, fmt.Errorf(
-					"failed to get endpoint secret [svix.endpoint.id=%s svix.endpoint.uid=%s svix.application.uid=%s]: %w",
+					"failed to rotate endpoint secret [svix.endpoint.id=%s svix.endpoint.uid=%s svix.application.uid=%s]: %w",
 					endpoint.Id,
 					input.ChannelID,
 					input.Namespace,
 					err,
 				)
-			}
-
-			if secret == nil || secret.Key == "" {
-				return nil, &notificationprovider.ProviderError{
-					Kind: notificationprovider.ProviderErrorKindTerminal,
-					Code: notificationprovider.ProviderErrorCodeRequestFailed,
-					Err: fmt.Errorf(
-						"invalid endpoint secret response [svix.endpoint.id=%s svix.endpoint.uid=%s svix.application.uid=%s]: missing key",
-						endpoint.Id,
-						input.ChannelID,
-						input.Namespace,
-					),
-				}
-			}
-
-			if strings.TrimPrefix(secret.Key, webhooksecret.SigningSecretPrefix) != strings.TrimPrefix(*config.SigningSecret, webhooksecret.SigningSecretPrefix) {
-				_, err := endpoints.RotateSecret(ctx, appID, endpointID, svix.EndpointSecretRotateIn{
-					Key: config.SigningSecret,
-				}, nil)
-				if err != nil {
-					if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-						err = normalizeError(err)
-					}
-
-					return nil, fmt.Errorf(
-						"failed to rotate endpoint secret [svix.endpoint.id=%s svix.endpoint.uid=%s svix.application.uid=%s]: %w",
-						endpoint.Id,
-						input.ChannelID,
-						input.Namespace,
-						err,
-					)
-				}
 			}
 		}
 

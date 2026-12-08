@@ -207,14 +207,11 @@ func init() {
 	// addonratecardDescEntitlementTemplate is the schema descriptor for entitlement_template field.
 	addonratecardDescEntitlementTemplate := addonratecardFields[3].Descriptor()
 	addonratecard.ValueScanner.EntitlementTemplate = addonratecardDescEntitlementTemplate.ValueScanner.(field.TypeValueScanner[*productcatalog.EntitlementTemplate])
-	// addonratecardDescTaxConfig is the schema descriptor for tax_config field.
-	addonratecardDescTaxConfig := addonratecardFields[4].Descriptor()
-	addonratecard.ValueScanner.TaxConfig = addonratecardDescTaxConfig.ValueScanner.(field.TypeValueScanner[*productcatalog.TaxConfig])
 	// addonratecardDescPrice is the schema descriptor for price field.
-	addonratecardDescPrice := addonratecardFields[6].Descriptor()
+	addonratecardDescPrice := addonratecardFields[5].Descriptor()
 	addonratecard.ValueScanner.Price = addonratecardDescPrice.ValueScanner.(field.TypeValueScanner[*productcatalog.Price])
 	// addonratecardDescCurrencyCode is the schema descriptor for currency_code field.
-	addonratecardDescCurrencyCode := addonratecardFields[7].Descriptor()
+	addonratecardDescCurrencyCode := addonratecardFields[6].Descriptor()
 	// addonratecard.CurrencyCodeValidator is a validator for the "currency_code" field. It is called by the builders before save.
 	addonratecard.CurrencyCodeValidator = func() func(string) error {
 		validators := addonratecardDescCurrencyCode.Validators
@@ -233,21 +230,21 @@ func init() {
 		}
 	}()
 	// addonratecardDescCustomCurrencyID is the schema descriptor for custom_currency_id field.
-	addonratecardDescCustomCurrencyID := addonratecardFields[8].Descriptor()
+	addonratecardDescCustomCurrencyID := addonratecardFields[7].Descriptor()
 	// addonratecard.CustomCurrencyIDValidator is a validator for the "custom_currency_id" field. It is called by the builders before save.
 	addonratecard.CustomCurrencyIDValidator = addonratecardDescCustomCurrencyID.Validators[0].(func(string) error)
 	// addonratecardDescDiscounts is the schema descriptor for discounts field.
-	addonratecardDescDiscounts := addonratecardFields[9].Descriptor()
+	addonratecardDescDiscounts := addonratecardFields[8].Descriptor()
 	addonratecard.ValueScanner.Discounts = addonratecardDescDiscounts.ValueScanner.(field.TypeValueScanner[*productcatalog.Discounts])
 	// addonratecardDescUnitConfig is the schema descriptor for unit_config field.
-	addonratecardDescUnitConfig := addonratecardFields[10].Descriptor()
+	addonratecardDescUnitConfig := addonratecardFields[9].Descriptor()
 	addonratecard.ValueScanner.UnitConfig = addonratecardDescUnitConfig.ValueScanner.(field.TypeValueScanner[*unitconfig.UnitConfig])
 	// addonratecardDescAddonID is the schema descriptor for addon_id field.
-	addonratecardDescAddonID := addonratecardFields[11].Descriptor()
+	addonratecardDescAddonID := addonratecardFields[10].Descriptor()
 	// addonratecard.AddonIDValidator is a validator for the "addon_id" field. It is called by the builders before save.
 	addonratecard.AddonIDValidator = addonratecardDescAddonID.Validators[0].(func(string) error)
 	// addonratecardDescFeatureID is the schema descriptor for feature_id field.
-	addonratecardDescFeatureID := addonratecardFields[12].Descriptor()
+	addonratecardDescFeatureID := addonratecardFields[11].Descriptor()
 	// addonratecard.FeatureIDValidator is a validator for the "feature_id" field. It is called by the builders before save.
 	addonratecard.FeatureIDValidator = addonratecardDescFeatureID.Validators[0].(func(string) error)
 	// addonratecardDescID is the schema descriptor for id field.
@@ -587,13 +584,13 @@ func init() {
 	// billinggatheringinvoiceline.CurrencyValidator is a validator for the "currency" field. It is called by the builders before save.
 	billinggatheringinvoiceline.CurrencyValidator = billinggatheringinvoicelineDescCurrency.Validators[0].(func(string) error)
 	// billinggatheringinvoicelineDescPrice is the schema descriptor for price field.
-	billinggatheringinvoicelineDescPrice := billinggatheringinvoicelineMixinFields2[6].Descriptor()
+	billinggatheringinvoicelineDescPrice := billinggatheringinvoicelineMixinFields2[5].Descriptor()
 	billinggatheringinvoiceline.ValueScanner.Price = billinggatheringinvoicelineDescPrice.ValueScanner.(field.TypeValueScanner[*productcatalog.Price])
 	// billinggatheringinvoicelineDescUnitConfig is the schema descriptor for unit_config field.
-	billinggatheringinvoicelineDescUnitConfig := billinggatheringinvoicelineMixinFields2[7].Descriptor()
+	billinggatheringinvoicelineDescUnitConfig := billinggatheringinvoicelineMixinFields2[6].Descriptor()
 	billinggatheringinvoiceline.ValueScanner.UnitConfig = billinggatheringinvoicelineDescUnitConfig.ValueScanner.(field.TypeValueScanner[*unitconfig.UnitConfig])
 	// billinggatheringinvoicelineDescRatecardDiscounts is the schema descriptor for ratecard_discounts field.
-	billinggatheringinvoicelineDescRatecardDiscounts := billinggatheringinvoicelineMixinFields2[8].Descriptor()
+	billinggatheringinvoicelineDescRatecardDiscounts := billinggatheringinvoicelineMixinFields2[7].Descriptor()
 	billinggatheringinvoiceline.ValueScanner.RatecardDiscounts = billinggatheringinvoicelineDescRatecardDiscounts.ValueScanner.(field.TypeValueScanner[*billing.Discounts])
 	// billinggatheringinvoicelineDescID is the schema descriptor for id field.
 	billinggatheringinvoicelineDescID := billinggatheringinvoicelineMixinFields1[0].Descriptor()
@@ -1013,11 +1010,11 @@ func init() {
 	// billingworkflowconfig.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
 	billingworkflowconfig.UpdateDefaultUpdatedAt = billingworkflowconfigDescUpdatedAt.UpdateDefault.(func() time.Time)
 	// billingworkflowconfigDescTaxEnabled is the schema descriptor for tax_enabled field.
-	billingworkflowconfigDescTaxEnabled := billingworkflowconfigFields[11].Descriptor()
+	billingworkflowconfigDescTaxEnabled := billingworkflowconfigFields[10].Descriptor()
 	// billingworkflowconfig.DefaultTaxEnabled holds the default value on creation for the tax_enabled field.
 	billingworkflowconfig.DefaultTaxEnabled = billingworkflowconfigDescTaxEnabled.Default.(bool)
 	// billingworkflowconfigDescTaxEnforced is the schema descriptor for tax_enforced field.
-	billingworkflowconfigDescTaxEnforced := billingworkflowconfigFields[12].Descriptor()
+	billingworkflowconfigDescTaxEnforced := billingworkflowconfigFields[11].Descriptor()
 	// billingworkflowconfig.DefaultTaxEnforced holds the default value on creation for the tax_enforced field.
 	billingworkflowconfig.DefaultTaxEnforced = billingworkflowconfigDescTaxEnforced.Default.(bool)
 	// billingworkflowconfigDescID is the schema descriptor for id field.
@@ -3131,14 +3128,11 @@ func init() {
 	// planratecardDescEntitlementTemplate is the schema descriptor for entitlement_template field.
 	planratecardDescEntitlementTemplate := planratecardFields[3].Descriptor()
 	planratecard.ValueScanner.EntitlementTemplate = planratecardDescEntitlementTemplate.ValueScanner.(field.TypeValueScanner[*productcatalog.EntitlementTemplate])
-	// planratecardDescTaxConfig is the schema descriptor for tax_config field.
-	planratecardDescTaxConfig := planratecardFields[4].Descriptor()
-	planratecard.ValueScanner.TaxConfig = planratecardDescTaxConfig.ValueScanner.(field.TypeValueScanner[*productcatalog.TaxConfig])
 	// planratecardDescPrice is the schema descriptor for price field.
-	planratecardDescPrice := planratecardFields[6].Descriptor()
+	planratecardDescPrice := planratecardFields[5].Descriptor()
 	planratecard.ValueScanner.Price = planratecardDescPrice.ValueScanner.(field.TypeValueScanner[*productcatalog.Price])
 	// planratecardDescCurrencyCode is the schema descriptor for currency_code field.
-	planratecardDescCurrencyCode := planratecardFields[7].Descriptor()
+	planratecardDescCurrencyCode := planratecardFields[6].Descriptor()
 	// planratecard.CurrencyCodeValidator is a validator for the "currency_code" field. It is called by the builders before save.
 	planratecard.CurrencyCodeValidator = func() func(string) error {
 		validators := planratecardDescCurrencyCode.Validators
@@ -3157,21 +3151,21 @@ func init() {
 		}
 	}()
 	// planratecardDescCustomCurrencyID is the schema descriptor for custom_currency_id field.
-	planratecardDescCustomCurrencyID := planratecardFields[8].Descriptor()
+	planratecardDescCustomCurrencyID := planratecardFields[7].Descriptor()
 	// planratecard.CustomCurrencyIDValidator is a validator for the "custom_currency_id" field. It is called by the builders before save.
 	planratecard.CustomCurrencyIDValidator = planratecardDescCustomCurrencyID.Validators[0].(func(string) error)
 	// planratecardDescDiscounts is the schema descriptor for discounts field.
-	planratecardDescDiscounts := planratecardFields[9].Descriptor()
+	planratecardDescDiscounts := planratecardFields[8].Descriptor()
 	planratecard.ValueScanner.Discounts = planratecardDescDiscounts.ValueScanner.(field.TypeValueScanner[*productcatalog.Discounts])
 	// planratecardDescUnitConfig is the schema descriptor for unit_config field.
-	planratecardDescUnitConfig := planratecardFields[10].Descriptor()
+	planratecardDescUnitConfig := planratecardFields[9].Descriptor()
 	planratecard.ValueScanner.UnitConfig = planratecardDescUnitConfig.ValueScanner.(field.TypeValueScanner[*unitconfig.UnitConfig])
 	// planratecardDescPhaseID is the schema descriptor for phase_id field.
-	planratecardDescPhaseID := planratecardFields[11].Descriptor()
+	planratecardDescPhaseID := planratecardFields[10].Descriptor()
 	// planratecard.PhaseIDValidator is a validator for the "phase_id" field. It is called by the builders before save.
 	planratecard.PhaseIDValidator = planratecardDescPhaseID.Validators[0].(func(string) error)
 	// planratecardDescFeatureID is the schema descriptor for feature_id field.
-	planratecardDescFeatureID := planratecardFields[12].Descriptor()
+	planratecardDescFeatureID := planratecardFields[11].Descriptor()
 	// planratecard.FeatureIDValidator is a validator for the "feature_id" field. It is called by the builders before save.
 	planratecard.FeatureIDValidator = planratecardDescFeatureID.Validators[0].(func(string) error)
 	// planratecardDescID is the schema descriptor for id field.
@@ -3211,6 +3205,9 @@ func init() {
 	rtecreditbalanceDescFeatureScope := rtecreditbalanceFields[2].Descriptor()
 	// rtecreditbalance.FeatureScopeValidator is a validator for the "feature_scope" field. It is called by the builders before save.
 	rtecreditbalance.FeatureScopeValidator = rtecreditbalanceDescFeatureScope.Validators[0].(func(string) error)
+	// rtecreditbalanceDescCheckpoints is the schema descriptor for checkpoints field.
+	rtecreditbalanceDescCheckpoints := rtecreditbalanceFields[4].Descriptor()
+	rtecreditbalance.ValueScanner.Checkpoints = rtecreditbalanceDescCheckpoints.ValueScanner.(field.TypeValueScanner[jsontext.Value])
 	rtedemandMixin := schema.RTEDemand{}.Mixin()
 	rtedemandMixinFields0 := rtedemandMixin[0].Fields()
 	_ = rtedemandMixinFields0
@@ -3612,14 +3609,11 @@ func init() {
 	// subscriptionitemDescEntitlementTemplate is the schema descriptor for entitlement_template field.
 	subscriptionitemDescEntitlementTemplate := subscriptionitemFields[12].Descriptor()
 	subscriptionitem.ValueScanner.EntitlementTemplate = subscriptionitemDescEntitlementTemplate.ValueScanner.(field.TypeValueScanner[*productcatalog.EntitlementTemplate])
-	// subscriptionitemDescTaxConfig is the schema descriptor for tax_config field.
-	subscriptionitemDescTaxConfig := subscriptionitemFields[13].Descriptor()
-	subscriptionitem.ValueScanner.TaxConfig = subscriptionitemDescTaxConfig.ValueScanner.(field.TypeValueScanner[*productcatalog.TaxConfig])
 	// subscriptionitemDescPrice is the schema descriptor for price field.
-	subscriptionitemDescPrice := subscriptionitemFields[15].Descriptor()
+	subscriptionitemDescPrice := subscriptionitemFields[14].Descriptor()
 	subscriptionitem.ValueScanner.Price = subscriptionitemDescPrice.ValueScanner.(field.TypeValueScanner[*productcatalog.Price])
 	// subscriptionitemDescCurrency is the schema descriptor for currency field.
-	subscriptionitemDescCurrency := subscriptionitemFields[16].Descriptor()
+	subscriptionitemDescCurrency := subscriptionitemFields[15].Descriptor()
 	// subscriptionitem.CurrencyValidator is a validator for the "currency" field. It is called by the builders before save.
 	subscriptionitem.CurrencyValidator = func() func(string) error {
 		validators := subscriptionitemDescCurrency.Validators
@@ -3638,14 +3632,14 @@ func init() {
 		}
 	}()
 	// subscriptionitemDescCustomCurrencyID is the schema descriptor for custom_currency_id field.
-	subscriptionitemDescCustomCurrencyID := subscriptionitemFields[17].Descriptor()
+	subscriptionitemDescCustomCurrencyID := subscriptionitemFields[16].Descriptor()
 	// subscriptionitem.CustomCurrencyIDValidator is a validator for the "custom_currency_id" field. It is called by the builders before save.
 	subscriptionitem.CustomCurrencyIDValidator = subscriptionitemDescCustomCurrencyID.Validators[0].(func(string) error)
 	// subscriptionitemDescDiscounts is the schema descriptor for discounts field.
-	subscriptionitemDescDiscounts := subscriptionitemFields[18].Descriptor()
+	subscriptionitemDescDiscounts := subscriptionitemFields[17].Descriptor()
 	subscriptionitem.ValueScanner.Discounts = subscriptionitemDescDiscounts.ValueScanner.(field.TypeValueScanner[*productcatalog.Discounts])
 	// subscriptionitemDescUnitConfig is the schema descriptor for unit_config field.
-	subscriptionitemDescUnitConfig := subscriptionitemFields[19].Descriptor()
+	subscriptionitemDescUnitConfig := subscriptionitemFields[18].Descriptor()
 	subscriptionitem.ValueScanner.UnitConfig = subscriptionitemDescUnitConfig.ValueScanner.(field.TypeValueScanner[*unitconfig.UnitConfig])
 	// subscriptionitemDescID is the schema descriptor for id field.
 	subscriptionitemDescID := subscriptionitemMixinFields0[0].Descriptor()

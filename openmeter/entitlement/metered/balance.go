@@ -3,21 +3,20 @@ package meteredentitlement
 import (
 	"context"
 	"fmt"
-	"math"
 	"time"
 
-	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/engine"
+	"github.com/openmeterio/openmeter/openmeter/credit/grant"
 	"github.com/openmeterio/openmeter/openmeter/entitlement"
 	"github.com/openmeterio/openmeter/openmeter/meter"
 	"github.com/openmeterio/openmeter/openmeter/streaming"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/convert"
 	"github.com/openmeterio/openmeter/pkg/models"
-	"github.com/openmeterio/openmeter/pkg/slicesx"
 	"github.com/openmeterio/openmeter/pkg/timeutil"
 )
 
@@ -154,233 +153,330 @@ func (e *connector) GetEntitlementBalanceHistory(ctx context.Context, entitlemen
 	// Windows are aligned in the requested time zone both by the meter query and by
 	// the grid filled below, which truncates in the location the bounds carry.
 	// FIXME: remove truncation
-	fullPeriodTruncated := timeutil.ClosedPeriod{
+	period := timeutil.ClosedPeriod{
 		From: params.From.In(&params.WindowTimeZone).Truncate(time.Minute),
 		To:   params.To.In(&params.WindowTimeZone).Truncate(time.Minute),
 	}
-
 	// If `to` time is not truncated to minute we assume to query until the next minute so fresh usage data shows up
-	if !params.To.Truncate(time.Minute).Equal(*params.To) {
-		fullPeriodTruncated.To = fullPeriodTruncated.To.Add(time.Minute)
+	if period.To.Before(*params.To) {
+		period.To = period.To.Add(time.Minute)
 	}
-
-	// 1. Let's query the windowed usage data
-	getBaseQuery := func() streaming.QueryParams {
-		base := owner.DefaultQueryParams
-
-		base.From = convert.ToPointer(fullPeriodTruncated.From)
-		base.To = convert.ToPointer(fullPeriodTruncated.To)
-		base.WindowSize = convert.ToPointer(meter.WindowSize(params.WindowSize))
-		base.WindowTimeZone = &params.WindowTimeZone
-
-		return base
-	}
-
-	// 2. and we get the windowed usage data
-	meterRows, err := e.queryMeter(ctx, owner.Namespace, owner.Meter, getBaseQuery())
-	if err != nil {
-		return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("failed to query meter: %w", err)
-	}
-
-	// If we get 0 rows that means the windowsize is larger than the queried period.
-	// In this case we simply query for the entire period.
-	if len(meterRows) == 0 {
-		nonWindowedParams := getBaseQuery()
-		nonWindowedParams.WindowSize = nil
-		nonWindowedParams.WindowTimeZone = nil
-		meterRows, err = e.queryMeter(ctx, owner.NamespacedID.Namespace, owner.Meter, nonWindowedParams)
-		if err != nil {
-			return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("failed to query meter: %w", err)
-		}
-	}
-
-	// Clickhouse only returns rows where there is usage data. The history response needs to contain each window even if there is no usage data, so we need to fill in the missing windows with 0 usage
 
 	// We need to truncate to the window size
-	startOfFirstWindowThatShouldBePresent, err := meter.WindowSize(params.WindowSize).Truncate(fullPeriodTruncated.From)
+	windowSize := meter.WindowSize(params.WindowSize)
+	firstWindowStart, err := windowSize.Truncate(period.From)
 	if err != nil {
-		return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("failed to truncate to window size: %w", err)
-	}
-
-	endOfLastWindowThatShouldBePresent, err := meter.WindowSize(params.WindowSize).Truncate(fullPeriodTruncated.To)
-	if err != nil {
-		return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("failed to truncate to window size: %w", err)
-	}
-
-	// If we did truncate we need to advance one window size to the right so the original period.To is included
-	if !endOfLastWindowThatShouldBePresent.Equal(fullPeriodTruncated.To) {
-		endOfLastWindowThatShouldBePresent, err = meter.WindowSize(params.WindowSize).AddTo(endOfLastWindowThatShouldBePresent)
-		if err != nil {
-			return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("failed to add window size: %w", err)
-		}
-	}
-
-	// Now, let's fill the missing windows
-	allRows := make([]meter.MeterQueryRow, 0)
-
-	// by this point we know we can add params.WindowSize
-	for current := startOfFirstWindowThatShouldBePresent; current.Before(endOfLastWindowThatShouldBePresent); current, _ = meter.WindowSize(params.WindowSize).AddTo(current) {
-		wEnd, _ := meter.WindowSize(params.WindowSize).AddTo(current)
-		row := meter.MeterQueryRow{
-			WindowStart: current,
-			WindowEnd:   wEnd,
-		}
-
-		// Let's see if there's a matching row in meterRows
-		matchingRow, ok := lo.Find(meterRows, func(row meter.MeterQueryRow) bool {
-			return row.WindowStart.Equal(current) && row.WindowEnd.Equal(wEnd)
-		})
-
-		if ok {
-			row.Value = owner.ConvertUsage(matchingRow.Value)
-			row.Subject = matchingRow.Subject
-			row.GroupBy = matchingRow.GroupBy
-		}
-
-		allRows = append(allRows, row)
+		return nil, engine.GrantBurnDownHistory{}, err
 	}
 
 	// Due to windowing, it is possible that a window is before the entitlement's startOfMeasurement, we need to filter these out
-	allRows = lo.Filter(allRows, func(row meter.MeterQueryRow, _ int) bool {
-		return !row.WindowStart.Before(ent.MeasureUsageFrom)
-	})
-
-	// 2. Let's get the history for the period
-	periodToQueryEngine := fullPeriodTruncated
-
-	if len(allRows) > 0 {
-		// If the window starts earlier than our period, we need to query the engine starting from the window start
-		if allRows[0].WindowStart.Before(fullPeriodTruncated.From) {
-			periodToQueryEngine.From = allRows[0].WindowStart
+	if firstWindowStart.Before(ent.MeasureUsageFrom) {
+		firstWindowStart, err = windowSize.NextBoundary(firstWindowStart)
+		if err != nil {
+			return nil, engine.GrantBurnDownHistory{}, err
 		}
 	}
 
-	historyRes, err := e.balanceConnector.GetBalanceForPeriod(ctx, owner.NamespacedID, timeutil.ClosedPeriod{
-		From: periodToQueryEngine.From,
-		To:   periodToQueryEngine.To,
-	})
+	// 1. Let's get the history for the period
+	historyPeriod := period
+	// If the window starts earlier than our period, we need to query the engine starting from the window start
+	if firstWindowStart.Before(period.From) {
+		historyPeriod.From = firstWindowStart
+	}
+
+	result, err := e.balanceConnector.GetBalanceForPeriod(ctx, owner.NamespacedID, historyPeriod)
 	if err != nil {
 		return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("failed to get balance history: %w", err)
 	}
 
-	// convert history segments to list of point-in-time balances
-	segments := historyRes.History.Segments()
-
-	if len(segments) == 0 {
-		return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("returned history is empty")
+	if !firstWindowStart.Before(period.To) {
+		return []EntitlementBalanceHistoryWindow{}, result.History, nil
 	}
 
-	// We'll use these balances to continuously deduct usage from
-	timestampedBalances := make([]struct {
-		balance   float64
-		overage   float64
-		timestamp time.Time
-	}, 0, len(segments))
-	for _, segment := range segments {
-		timestampedBalances = append(timestampedBalances, struct {
-			balance   float64
-			overage   float64
-			timestamp time.Time
-		}{
-			balance:   segment.BalanceAtStart.Balance(),
-			overage:   segment.Overage,
-			timestamp: segment.ClosedPeriod.From,
-		})
+	segments := result.History.Segments()
+
+	switch owner.Meter.Aggregation {
+	case meter.MeterAggregationLatest:
+		// Grant amounts are limits here, and the engine resets balances to them
+		// wherever a run starts. A run starting mid-period loses the reading from
+		// before the request, so the windows use the segments since the period start.
+		usagePeriod, err := ent.UsagePeriod.GetCurrentPeriodAt(historyPeriod.From)
+		if err != nil {
+			return nil, engine.GrantBurnDownHistory{}, err
+		}
+
+		from := usagePeriod.From
+		if from.Before(ent.MeasureUsageFrom) {
+			from = ent.MeasureUsageFrom
+		}
+
+		if from.Before(historyPeriod.From) {
+			full, err := e.balanceConnector.GetBalanceForPeriod(ctx, owner.NamespacedID, timeutil.ClosedPeriod{From: from, To: period.To})
+			if err != nil {
+				return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("failed to get balance history since period start: %w", err)
+			}
+
+			segments = full.History.Segments()
+		}
+	}
+
+	// 2. Let's query the windowed usage data
+	query := owner.DefaultQueryParams
+	query.From = &period.From
+	query.To = &period.To
+	query.WindowSize = &windowSize
+	query.WindowTimeZone = &params.WindowTimeZone
+
+	rows, err := e.streamingConnector.QueryMeter(ctx, owner.Namespace, owner.Meter, query)
+	if err != nil {
+		return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("failed to query windowed usage: %w", err)
+	}
+
+	// Clickhouse only returns rows where there is usage data. The history response needs to contain each window even if there is no usage data, so we need to fill in the missing windows with 0 usage
+	// Zero usage isn't the same as no events, so windows without rows stay out of the map.
+	usageByWindowStart := make(map[int64]float64, len(rows))
+	for _, row := range rows {
+		usageByWindowStart[row.WindowStart.Unix()] = owner.ConvertUsage(row.Value)
 	}
 
 	// 3. and then we merge the two
-
-	// we'll create a window for each row (same windowsize)
-	windows := make([]EntitlementBalanceHistoryWindow, 0, len(allRows))
-	visited := make(map[int]bool)
-
-	for _, row := range allRows {
-		// Lets find the last timestamped balance that was no later than the row
-		tsBalance, idx, ok := slicesx.Last(timestampedBalances, func(tsb struct {
-			balance   float64
-			overage   float64
-			timestamp time.Time
-		},
-		) bool {
-			return tsb.timestamp.Before(row.WindowStart) || tsb.timestamp.Equal(row.WindowStart)
-		})
-		if !ok {
-			return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("no balance found for time %s", row.WindowStart.Format(time.RFC3339))
-		}
-
-		// If this is the first time we're using this `tsBalance`, we need to account for the usage between it's time and the row's time
-		if !visited[idx] {
-			// We need to query the usage between the two timestamps
-			params := getBaseQuery()
-			params.From = &tsBalance.timestamp
-			params.To = &row.WindowStart
-			params.WindowSize = nil
-			params.WindowTimeZone = nil
-
-			rows, err := e.queryMeter(ctx, owner.NamespacedID.Namespace, owner.Meter, params)
-			if err != nil {
-				return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("failed to query meter: %w", err)
-			}
-
-			var usage float64
-
-			// We should have 1 row if there is usage data
-			if len(rows) == 1 {
-				usage = owner.ConvertUsage(rows[0].Value)
-			} else if len(rows) > 1 {
-				return nil, engine.GrantBurnDownHistory{}, fmt.Errorf("expected at most 1 row, got %d", len(rows))
-			}
-
-			// deduct balance and increase overage if needed
-
-			balanceAtEnd := math.Max(0, tsBalance.balance-usage)
-			deductedUsage := tsBalance.balance - balanceAtEnd
-			overage := usage - deductedUsage + tsBalance.overage
-
-			// update
-			tsBalance.balance = balanceAtEnd
-			tsBalance.overage = overage
-		}
-
-		// Let's mark this balance as visited
-		visited[idx] = true
-
-		window := EntitlementBalanceHistoryWindow{
-			From:           row.WindowStart.In(&params.WindowTimeZone),
-			To:             row.WindowEnd.In(&params.WindowTimeZone),
-			UsageInPeriod:  row.Value,
-			BalanceAtStart: tsBalance.balance,
-			OverageAtStart: tsBalance.overage,
-		}
-		windows = append(windows, window)
-
-		// FIXME: clean up these calculations
-		// deduct balance and increase overage if needed
-		usage := row.Value
-
-		balanceAtEnd := math.Max(0, tsBalance.balance-usage)
-		deductedUsage := tsBalance.balance - balanceAtEnd
-		overage := usage - deductedUsage + tsBalance.overage
-
-		// update
-		tsBalance.balance = balanceAtEnd
-		tsBalance.overage = overage
+	segmentWindows, err := layoutHistoryWindows(segments, windowSize, firstWindowStart, period.To)
+	if err != nil {
+		return nil, engine.GrantBurnDownHistory{}, err
 	}
 
-	return windows, historyRes.History, nil
+	grid := historyWindowGrid{
+		owner:              owner,
+		usagePeriod:        ent.UsagePeriod,
+		requestedFrom:      period.From,
+		usageByWindowStart: usageByWindowStart,
+		segments:           segmentWindows,
+	}
+
+	// Where the windowed usage can't tell how much a segment used before a window
+	// opens, we ask the meter.
+	var usageBetween func(from, to time.Time) (float64, error)
+
+	switch owner.Meter.Aggregation {
+	case meter.MeterAggregationUniqueCount:
+		// The usage querier runs two meter queries per distinct count delta, so we
+		// load every count up front instead.
+		counts, err := grid.distinctCountsAtOpenings(ctx, e.streamingConnector)
+		if err != nil {
+			return nil, engine.GrantBurnDownHistory{}, err
+		}
+
+		usageBetween = func(from, to time.Time) (float64, error) {
+			return owner.ConvertUsage(counts[to.Unix()] - counts[from.Unix()]), nil
+		}
+	default:
+		querier := balance.NewUsageQuerier(balance.UsageQuerierConfig{
+			StreamingConnector: e.streamingConnector,
+			DescribeOwner:      func(context.Context, models.NamespacedID) (grant.Owner, error) { return owner, nil },
+			GetUsagePeriodStartAt: func(_ context.Context, _ models.NamespacedID, at time.Time) (time.Time, error) {
+				period, err := ent.UsagePeriod.GetCurrentPeriodAt(at)
+				return period.From, err
+			},
+		})
+
+		usageBetween = func(from, to time.Time) (float64, error) {
+			return querier.QueryUsage(ctx, owner.NamespacedID, timeutil.ClosedPeriod{From: from, To: to})
+		}
+	}
+
+	windows, err := grid.withOpeningBalances(usageBetween)
+	if err != nil {
+		return nil, engine.GrantBurnDownHistory{}, err
+	}
+
+	return windows, result.History, nil
 }
 
-// queryMeter is a wrapper around streamingConnector.QueryMeter that accepts a 0 length period and returns 0 for it
-func (e *connector) queryMeter(ctx context.Context, namespace string, m meter.Meter, params streaming.QueryParams) ([]meter.MeterQueryRow, error) {
-	if params.From != nil && params.To != nil && params.From.Equal(*params.To) {
-		return []meter.MeterQueryRow{
-			{
-				Value:       0,
-				WindowStart: *params.From,
-				WindowEnd:   *params.To,
-			},
-		}, nil
+// historySegmentWindows are the windows that open during a burn-down segment.
+type historySegmentWindows struct {
+	engine.GrantBurnDownHistorySegment
+	windows []timeutil.ClosedPeriod
+}
+
+// layoutHistoryWindows files each window in [first, until) under the segment it
+// opens in. Segments without a window opening are left out.
+func layoutHistoryWindows(segments []engine.GrantBurnDownHistorySegment, size meter.WindowSize, first, until time.Time) ([]historySegmentWindows, error) {
+	var layout []historySegmentWindows
+
+	start := first
+	for _, segment := range segments {
+		var windows []timeutil.ClosedPeriod
+		for start.Before(segment.To) && start.Before(until) {
+			end, err := size.NextBoundary(start)
+			if err != nil {
+				return nil, err
+			}
+
+			windows = append(windows, timeutil.ClosedPeriod{From: start, To: end})
+			start = end
+		}
+
+		if len(windows) > 0 {
+			layout = append(layout, historySegmentWindows{GrantBurnDownHistorySegment: segment, windows: windows})
+		}
 	}
 
-	return e.streamingConnector.QueryMeter(ctx, namespace, m, params)
+	if start.Before(until) {
+		return nil, fmt.Errorf("balance history does not cover window at %s", start)
+	}
+
+	return layout, nil
+}
+
+type historyWindowGrid struct {
+	owner       grant.Owner
+	usagePeriod entitlement.UsagePeriod
+	segments    []historySegmentWindows
+
+	// The first window can start before the request, but its usage is only
+	// known from here on.
+	requestedFrom time.Time
+	// Windows without events are missing.
+	usageByWindowStart map[int64]float64
+}
+
+// A segment usage delta covers [segment.From, window.From). We need it when
+// the previous window's usage can't tell us how much to deduct at this opening.
+func (g historyWindowGrid) needsSegmentUsageDelta(segment historySegmentWindows, i int) bool {
+	if !segment.windows[i].From.After(segment.From) {
+		// The window opens together with the segment, nothing was used yet.
+		return false
+	}
+
+	// A grant, a reset or the request itself can start partway through the
+	// previous window. Its usage then doesn't line up with the segment start.
+	if i == 0 || segment.windows[i-1].From.Before(g.requestedFrom) {
+		return true
+	}
+
+	switch g.owner.Meter.Aggregation {
+	case meter.MeterAggregationUniqueCount:
+		// A distinct value in the previous window might have been charged already,
+		// so we can't just add that window's count to the running total.
+		_, hasEvents := g.usageByWindowStart[segment.windows[i-1].From.Unix()]
+
+		return hasEvents
+	default:
+		return false
+	}
+}
+
+// distinctCountsAtOpenings loads the counts behind every usage delta
+// withOpeningBalances will ask for, keyed by the time they count up to.
+// A value can occur in many windows and still consume credit only once in the
+// usage period, so every count starts at the usage period start. That also
+// lets one meter query cover a whole usage period.
+func (g historyWindowGrid) distinctCountsAtOpenings(ctx context.Context, source streaming.Connector) (map[int64]float64, error) {
+	boundsByPeriodStart := make(map[int64][]time.Time)
+	for _, segment := range g.segments {
+		var openings []time.Time
+		for i, window := range segment.windows {
+			if g.needsSegmentUsageDelta(segment, i) {
+				openings = append(openings, window.From)
+			}
+		}
+
+		if len(openings) == 0 {
+			continue
+		}
+
+		period, err := g.usagePeriod.GetCurrentPeriodAt(segment.From)
+		if err != nil {
+			return nil, err
+		}
+
+		// A delta is the count at the opening minus the count at the segment start.
+		key := period.From.Unix()
+		boundsByPeriodStart[key] = append(boundsByPeriodStart[key], segment.From)
+		boundsByPeriodStart[key] = append(boundsByPeriodStart[key], openings...)
+	}
+
+	counts := make(map[int64]float64)
+	for periodStart, bounds := range boundsByPeriodStart {
+		from := time.Unix(periodStart, 0)
+
+		query := g.owner.DefaultQueryParams.Clone()
+		query.From = &from
+		query.To = &bounds[len(bounds)-1]
+		query.UniqueCountAt = bounds
+
+		rows, err := source.QueryMeter(ctx, g.owner.Namespace, g.owner.Meter, query)
+		if err != nil {
+			return nil, fmt.Errorf("failed to query distinct counts at window openings: %w", err)
+		}
+
+		if len(rows) != len(bounds) {
+			return nil, fmt.Errorf("expected %d distinct counts, got %d", len(bounds), len(rows))
+		}
+
+		for _, row := range rows {
+			counts[row.WindowEnd.Unix()] = row.Value
+		}
+	}
+
+	return counts, nil
+}
+
+// withOpeningBalances reports each window's own usage and the balance and
+// overage it opens with. usageBetween is only asked for the usage between a
+// segment start and a later window opening.
+func (g historyWindowGrid) withOpeningBalances(usageBetween func(from, to time.Time) (float64, error)) ([]EntitlementBalanceHistoryWindow, error) {
+	windows := make([]EntitlementBalanceHistoryWindow, 0)
+
+	for _, segment := range g.segments {
+		grantBalance := segment.BalanceAtStart.Balance()
+		// Usage in the segment before the current window opens.
+		var usage float64
+
+		for i, window := range segment.windows {
+			if g.needsSegmentUsageDelta(segment, i) {
+				delta, err := usageBetween(segment.From, window.From)
+				if err != nil {
+					return nil, fmt.Errorf("failed to get usage at window opening: %w", err)
+				}
+
+				usage = delta
+			} else if i > 0 {
+				previous, hasEvents := g.usageByWindowStart[segment.windows[i-1].From.Unix()]
+				switch g.owner.Meter.Aggregation {
+				case meter.MeterAggregationLatest:
+					// The last reading stays in effect through windows without events.
+					if hasEvents {
+						usage = previous
+					}
+				default:
+					usage += previous
+				}
+			}
+
+			// A window opening together with the segment shows where the segment
+			// starts. Later ones deduct the usage since then.
+			balance, overage := grantBalance, segment.OverageAtStart
+			if window.From.After(segment.From) {
+				// FIXME: clean up these calculations
+				// deduct balance and increase overage if needed
+				overage += usage
+				if balance > 0 {
+					covered := min(balance, overage)
+					balance -= covered
+					overage -= covered
+				}
+			}
+
+			windows = append(windows, EntitlementBalanceHistoryWindow{
+				From:           window.From,
+				To:             window.To,
+				UsageInPeriod:  g.usageByWindowStart[window.From.Unix()],
+				BalanceAtStart: balance,
+				OverageAtStart: overage,
+			})
+		}
+	}
+
+	return windows, nil
 }

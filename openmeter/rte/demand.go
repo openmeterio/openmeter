@@ -138,5 +138,5 @@ type DemandRepository interface {
 
 	Deactivate(context.Context, CalculationTarget) error
 	Invalidate(context.Context, InvalidateInput) (matched int64, err error)
-	Process(context.Context, ProcessDemandInput, func(context.Context, CalculationTarget) error) (DemandWorkResult, error)
+	Process(context.Context, ProcessDemandInput, func(context.Context, RefreshDemandInput) error) (DemandWorkResult, error)
 }

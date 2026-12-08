@@ -65,6 +65,9 @@ func TestCalculateUsesCurrentCustomerBalance(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	_, supportsCheckpoints := calc.(rte.IncrementalCalculator[creditbalance.Key, creditbalance.Balance])
+	require.False(t, supportsCheckpoints)
+
 	// When RTE supplies its invocation time, it must not become a historical AsOf.
 	result, err := calc.Calculate(ctx, rte.CalculateInput[creditbalance.Key]{
 		Key: key,
