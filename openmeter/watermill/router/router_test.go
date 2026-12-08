@@ -379,9 +379,8 @@ func TestDefaultRouterCloseDuringDelivery(t *testing.T) {
 }
 
 func TestDefaultRouterTraceContext(t *testing.T) {
-	previousPropagator := otel.GetTextMapPropagator()
+	// Not restored: otel binds its default propagator to the first replacement for the life of the process.
 	otel.SetTextMapPropagator(propagation.TraceContext{})
-	t.Cleanup(func() { otel.SetTextMapPropagator(previousPropagator) })
 
 	publisherSpanContext := trace.NewSpanContext(trace.SpanContextConfig{
 		TraceID:    trace.TraceID{0x01},
