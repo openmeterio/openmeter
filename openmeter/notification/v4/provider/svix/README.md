@@ -16,50 +16,38 @@ untouched. Deleting an absent application succeeds.
 
 A Channel maps to an endpoint in its namespace's application. Its Channel ID is
 the endpoint UID; `ProviderData["svix.endpoint_id"]` carries the generated Svix
-ID. Namespace provisioning is separate: Channel operations do not create an
-application implicitly. Notification remains responsible for local soft deletion.
+ID. Namespace provisioning is separate; Channel operations do not create an
+application implicitly. Notification owns local soft deletion.
 
-Notification owns typed `v4.WebhookConfig`, `v4.WebhookConfigUpdate`, and their
-URL/signing-secret validation. The registry binds Svix to
-`Provider[WebhookConfig, WebhookConfigUpdate]`, without runtime type assertions
-or JSON decoding. Creation requires a complete configuration; updates validate
-and apply only explicitly supplied fields.
-Its serialized fields remain `url`, optional `custom_headers`, and optional
-`signing_secret`. Provided headers replace the complete map; a pointer to a nil
-or empty map clears them. Omitted headers are preserved. Omitting the secret lets
-Svix generate it on creation and preserves it on update. An explicitly empty
-update secret is invalid, not a request to generate another key.
-An explicit secret is compared before rotation to make retries safe. Secrets are
-never returned in ProviderData. Encryption and public-response redaction are
-not implemented by these configuration types.
+The registry binds Svix to `Provider[WebhookConfig]`. Creation and updates both
+receive typed configuration with `url`, `custom_headers`, and `signing_secret`.
+Service-level partial updates are merged before reaching the provider. Secrets
+never appear in ProviderData; configuration types do not implement encryption or
+public-response redaction.
 
-The Channel name becomes the endpoint description. Routing uses canonical
-Event types supplied by Notification; the provider neither expands wildcards
-nor registers Event types. Nil or empty `EventTypes` on creation means no
-forwarding. On update, an omitted pointer preserves filtering;
-a pointer to a nil or empty slice stops forwarding. The provider honors
-`Disabled` independently of filtering; an omitted update pointer preserves it.
-Notification supplies the stored resolved Event types; no pattern resolution
-occurs in the service or provider.
-Empty filters use unset `eventTypes` and `channels: ["__null_channel"]`: no
-Notification message targets that Svix channel. Updates use explicit
-`eventTypes: null` (Svix rejects `[]` on PATCH) and install the sentinel in the
-same request. Nonempty filters set `eventTypes` and clear `channels`, removing
-the sentinel or legacy Rule IDs. No intermediate catch-all state is introduced.
-Unrelated updates leave both routing filters unchanged.
+The Channel name becomes the endpoint description. Nil or empty subscription
+sets stop forwarding. `Disabled` is independent of filtering. Notification supplies concrete Event types; providers do not resolve
+patterns. Empty filters use unset `eventTypes` and
+`channels: ["__null_channel"]`; no Notification message targets that Svix channel.
+Updates use explicit `eventTypes: null` (Svix rejects `[]` on PATCH) and install
+the sentinel in the same request. Nonempty filters set `eventTypes` and clear
+`channels`, removing the sentinel or legacy Rule IDs without an intermediate
+catch-all state. Subscription ordering does not affect equality.
 
-Create retries recover UID conflicts by applying the desired configuration to
-the existing endpoint. Creation explicitly sets headers after creating the
-endpoint because some Svix servers ignore headers in the create request; a
-header failure leaves the endpoint for a retry and does not report success.
-Updates require an existing endpoint, and report success only after all supplied
-changes succeed. Empty updates only read the existing resource. Header/secret-only
-updates verify existence without patching endpoint fields. A retry reapplies the
-same supplied changes after partial failure. `in_sync` confirms those changes,
-not the state of omitted fields; full reconciliation must explicitly supply all
-managed fields. Deleting an absent endpoint
-succeeds. Get only confirms that provisioning exists; its input contains no
-desired configuration, so it cannot detect configuration drift.
+Create retries recover UID conflicts by reconciling the complete desired state.
+If creation delegated secret generation to Svix, conflict recovery reads and
+preserves that key. Creation explicitly sets headers because some Svix servers
+ignore headers in the create request. A header failure does not report success.
+
+Channel updates receive full desired state, including a resolved signing secret.
+Svix reads endpoint settings, headers and the current secret before mutating.
+Only differing fields are patched; matching settings cause no writes. Nil and
+empty header maps both clear headers. Redacted headers are replaced because their
+values cannot be compared. Equivalent secret prefixes do not cause rotation.
+After partial failure, retries observe the applied changes and finish only the
+remaining work. `in_sync` confirms all desired managed settings. Missing endpoints
+are not recreated by update; deleting an absent endpoint succeeds. Get reports
+operation state without comparing desired configuration.
 
 All provider operations preserve cancellation and deadline errors through
 contextual wrapping without classifying them as `ProviderError`. Other SDK

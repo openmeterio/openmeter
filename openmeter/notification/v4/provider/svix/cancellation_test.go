@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -46,6 +47,7 @@ func TestProviderOperationCancellation(t *testing.T) {
 	config := v4.WebhookConfig{
 		URL:           "https://example.com/webhook",
 		SigningSecret: desiredSecret,
+		CustomHeaders: map[string]string{"x-test": "desired"},
 	}
 
 	createChannel := func(ctx context.Context, provider notificationprovider.WebhookProvider) (any, error) {
@@ -58,15 +60,11 @@ func TestProviderOperationCancellation(t *testing.T) {
 	}
 
 	updateChannel := func(ctx context.Context, provider notificationprovider.WebhookProvider) (any, error) {
-		return provider.UpdateChannel(ctx, notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{
+		return provider.UpdateChannel(ctx, notificationprovider.UpdateChannelInput[v4.WebhookConfig]{
 			Namespace: namespaceID,
 			ChannelID: channelID,
-			Name:      new("Cancellation test"),
-			Config: v4.WebhookConfigUpdate{
-				URL:           &config.URL,
-				CustomHeaders: &config.CustomHeaders,
-				SigningSecret: &config.SigningSecret,
-			},
+			Name:      "Cancellation test",
+			Config:    config,
 		})
 	}
 
@@ -140,35 +138,55 @@ func TestProviderOperationCancellation(t *testing.T) {
 		},
 	}
 
-	stages := []struct {
+	type stage struct {
 		name        string
 		responses   []cancellationResponse
 		wantMessage string
-	}{
+	}
+
+	observations := []cancellationResponse{
+		{status: http.StatusOK, body: string(endpointJSON)},
+		{status: http.StatusOK, body: `{}`},
+		{status: http.StatusOK, body: string(secretJSON)},
+	}
+
+	stages := []stage{
 		{
-			name:        "patch",
-			wantMessage: "failed to update endpoint",
+			name:        "get endpoint",
+			wantMessage: "failed to get endpoint",
 		},
 		{
-			name:        "set headers",
-			responses:   []cancellationResponse{{status: http.StatusOK, body: string(endpointJSON)}},
-			wantMessage: "failed to set endpoint headers",
+			name:        "get headers",
+			responses:   observations[:1],
+			wantMessage: "failed to get endpoint headers",
 		},
 		{
-			name: "get secret",
-			responses: []cancellationResponse{
-				{status: http.StatusOK, body: string(endpointJSON)},
-				{status: http.StatusOK, body: `{}`},
-			},
+			name:        "get secret",
+			responses:   observations[:2],
 			wantMessage: "failed to get endpoint secret",
 		},
 		{
+			name:        "patch",
+			responses:   observations,
+			wantMessage: "failed to update endpoint",
+		},
+		{
+			name: "set headers",
+			responses: append(slices.Clone(observations), cancellationResponse{
+				status: http.StatusOK,
+				body:   string(endpointJSON),
+			}),
+			wantMessage: "failed to set endpoint headers",
+		},
+		{
 			name: "rotate secret",
-			responses: []cancellationResponse{
-				{status: http.StatusOK, body: string(endpointJSON)},
-				{status: http.StatusOK, body: `{}`},
-				{status: http.StatusOK, body: string(secretJSON)},
-			},
+			responses: append(slices.Clone(observations),
+				cancellationResponse{
+					status: http.StatusOK,
+					body:   string(endpointJSON),
+				},
+				cancellationResponse{status: http.StatusNoContent},
+			),
 			wantMessage: "failed to rotate endpoint secret",
 		},
 	}
@@ -361,6 +379,7 @@ type cancellationTransport struct {
 	calls       int
 	onInterrupt func()
 	requests    []string
+	bodies      []json.RawMessage
 }
 
 func (t *cancellationTransport) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -368,6 +387,16 @@ func (t *cancellationTransport) RoundTrip(request *http.Request) (*http.Response
 		defer request.Body.Close()
 	}
 
+	var body []byte
+	if request.Body != nil {
+		var err error
+		body, err = io.ReadAll(request.Body)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	t.bodies = append(t.bodies, body)
 	t.requests = append(t.requests, request.Method+" "+request.URL.RequestURI())
 
 	if err := request.Context().Err(); err != nil {
