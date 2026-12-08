@@ -358,9 +358,27 @@ func (a *adapter) ListByCustomer(ctx context.Context, input flatfee.ListByCustom
 		// so an unbounded read can exceed PostgreSQL's parameter limit for
 		// customers with many charges. The previous search-view path paged
 		// at 100 charges; keep the same bound here.
+		//
+		// Batches advance by a (created_at, id) keyset cursor, not an offset:
+		// if a charge in an earlier batch leaves the filter (for example by
+		// being finalized) between statements, offset paging would shift the
+		// remaining rows and silently skip one live charge.
 		entities := []*db.ChargeFlatFee{}
-		for offset := 0; ; offset += listByCustomerBatchSize {
-			batch, err := query.Clone().Limit(listByCustomerBatchSize).Offset(offset).All(ctx)
+		var cursorCreatedAt time.Time
+		var cursorID string
+		for {
+			batchQuery := query.Clone().Limit(listByCustomerBatchSize)
+			if cursorID != "" {
+				batchQuery = batchQuery.Where(dbchargeflatfee.Or(
+					dbchargeflatfee.CreatedAtGT(cursorCreatedAt),
+					dbchargeflatfee.And(
+						dbchargeflatfee.CreatedAtEQ(cursorCreatedAt),
+						dbchargeflatfee.IDGT(cursorID),
+					),
+				))
+			}
+
+			batch, err := batchQuery.All(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -369,6 +387,10 @@ func (a *adapter) ListByCustomer(ctx context.Context, input flatfee.ListByCustom
 			if len(batch) < listByCustomerBatchSize {
 				break
 			}
+
+			last := batch[len(batch)-1]
+			cursorCreatedAt = last.CreatedAt
+			cursorID = last.ID
 		}
 
 		out, err := slicesx.MapWithErr(entities, func(entity *db.ChargeFlatFee) (flatfee.Charge, error) {

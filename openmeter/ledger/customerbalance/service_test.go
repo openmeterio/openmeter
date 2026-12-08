@@ -1092,3 +1092,69 @@ func TestGetBalanceLiveImpactsBypassChargesSearchView(t *testing.T) {
 	})
 	require.NoError(t, err)
 }
+
+func TestListByCustomerBatchesReturnAllCharges(t *testing.T) {
+	env := newTestEnv(t)
+
+	// given more charges of each type than a single ListByCustomer batch
+	const chargeCount = 101
+	flatFeeIDs := make([]string, 0, chargeCount)
+	for i := range chargeCount {
+		created := env.createFlatFeeCharge(t, alpacadecimal.NewFromInt(int64(i+1)), productcatalog.CreditOnlySettlementMode, env.sp())
+		flatFeeIDs = append(flatFeeIDs, created.ID)
+	}
+
+	usageBasedIDs := make([]string, 0, chargeCount)
+	for i := range chargeCount {
+		created := env.createUsageBasedCharge(t, alpacadecimal.NewFromInt(int64(i+1)), productcatalog.CreditOnlySettlementMode, env.sp())
+		usageBasedIDs = append(usageBasedIDs, created.ID)
+	}
+
+	// when
+	flatFeeCharges, err := env.flatFeeService.ListByCustomer(t.Context(), flatfee.ListByCustomerInput{
+		Namespace:  env.Namespace,
+		CustomerID: env.CustomerID.ID,
+	})
+	require.NoError(t, err)
+
+	usageBasedCharges, err := env.usageBasedService.ListByCustomer(t.Context(), usagebased.ListByCustomerInput{
+		Namespace:  env.Namespace,
+		CustomerID: env.CustomerID.ID,
+	})
+	require.NoError(t, err)
+
+	// then every charge is returned exactly once, in (created_at, id) order
+	type chargeKey struct {
+		createdAt time.Time
+		id        string
+	}
+
+	flatFeeKeys := make([]chargeKey, 0, len(flatFeeCharges))
+	gotFlatFeeIDs := make([]string, 0, len(flatFeeCharges))
+	for _, charge := range flatFeeCharges {
+		flatFeeKeys = append(flatFeeKeys, chargeKey{createdAt: charge.CreatedAt, id: charge.ID})
+		gotFlatFeeIDs = append(gotFlatFeeIDs, charge.ID)
+	}
+	require.Len(t, flatFeeCharges, chargeCount)
+	require.ElementsMatch(t, flatFeeIDs, gotFlatFeeIDs)
+
+	usageBasedKeys := make([]chargeKey, 0, len(usageBasedCharges))
+	gotUsageBasedIDs := make([]string, 0, len(usageBasedCharges))
+	for _, charge := range usageBasedCharges {
+		usageBasedKeys = append(usageBasedKeys, chargeKey{createdAt: charge.CreatedAt, id: charge.ID})
+		gotUsageBasedIDs = append(gotUsageBasedIDs, charge.ID)
+	}
+	require.Len(t, usageBasedCharges, chargeCount)
+	require.ElementsMatch(t, usageBasedIDs, gotUsageBasedIDs)
+
+	for _, keys := range [][]chargeKey{flatFeeKeys, usageBasedKeys} {
+		for i := 1; i < len(keys); i++ {
+			prev, curr := keys[i-1], keys[i]
+			if prev.createdAt.Equal(curr.createdAt) {
+				require.Less(t, prev.id, curr.id, "ids must increase within equal created_at")
+			} else {
+				require.True(t, prev.createdAt.Before(curr.createdAt), "charges must be ordered by created_at")
+			}
+		}
+	}
+}
