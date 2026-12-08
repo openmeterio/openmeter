@@ -21,9 +21,10 @@ application implicitly. Notification owns local soft deletion.
 
 The registry binds Svix to `Provider[WebhookConfig]`. Creation and updates both
 receive typed configuration with `url`, `custom_headers`, and `signing_secret`.
-Service-level partial updates are merged before reaching the provider. Secrets
-never appear in ProviderData; configuration types do not implement encryption or
-public-response redaction.
+Callers must merge service-level partial updates and supply complete desired state.
+The service persists changes; reconciliation is responsible for invoking the
+provider. Secrets never appear in ProviderData; configuration types do not
+implement encryption or public-response redaction.
 
 The Channel name becomes the endpoint description. Nil or empty subscription
 sets stop forwarding. `Disabled` is independent of filtering. Notification supplies concrete Event types; providers do not resolve
@@ -36,18 +37,22 @@ catch-all state. Subscription ordering does not affect equality.
 
 Create retries recover UID conflicts by reconciling the complete desired state.
 If creation delegated secret generation to Svix, conflict recovery reads and
-preserves that key. Creation explicitly sets headers because some Svix servers
-ignore headers in the create request. A header failure does not report success.
+preserves that key. Only symmetric HMAC signing secrets are supported; Svix-generated
+Ed25519 verification keys are not supported as desired signing secrets. Creation
+explicitly sets headers because some Svix servers ignore headers in the create
+request. A header failure does not report success.
 
 Channel updates receive full desired state, including a resolved signing secret.
 Svix reads endpoint settings, headers and the current secret before mutating.
 Only differing fields are patched; matching settings cause no writes. Nil and
 empty header maps both clear headers. Redacted headers are replaced because their
 values cannot be compared. Equivalent secret prefixes do not cause rotation.
-After partial failure, retries observe the applied changes and finish only the
-remaining work. `in_sync` confirms all desired managed settings. Missing endpoints
-are not recreated by update; deleting an absent endpoint succeeds. Get reports
-operation state without comparing desired configuration.
+After partial failure, retries skip completed writes when observations confirm
+a match. Redacted headers may be written again, including when a previous header
+write succeeded but secret rotation failed. `in_sync` confirms all desired managed
+settings. Missing endpoints are not recreated by update; deleting an absent
+endpoint succeeds. Get reports operation state without comparing desired
+configuration.
 
 All provider operations preserve cancellation and deadline errors through
 contextual wrapping without classifying them as `ProviderError`. Other SDK

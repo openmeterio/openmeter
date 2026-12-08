@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/samber/lo"
@@ -304,7 +305,7 @@ func (p *Provider) UpdateChannel(ctx context.Context, input notificationprovider
 			)
 		}
 
-		if actualHeaders == nil {
+		if actualHeaders == nil || actualHeaders.Headers == nil {
 			return nil, fmt.Errorf(
 				"invalid endpoint headers response [svix.endpoint.id=%s svix.endpoint.uid=%s svix.application.uid=%s]: missing headers",
 				endpoint.Id,
@@ -349,7 +350,7 @@ func (p *Provider) UpdateChannel(ctx context.Context, input notificationprovider
 			endpointChanged = true
 		}
 
-		if endpoint.Url != config.URL {
+		if !equalURL(endpoint.Url, config.URL) {
 			patch.Url = new(config.URL)
 			endpointChanged = true
 		}
@@ -377,7 +378,7 @@ func (p *Provider) UpdateChannel(ctx context.Context, input notificationprovider
 		routingMatches := maps.Equal(desiredTypes, actualTypes)
 		switch {
 		case len(eventTypes) == 0:
-			routingMatches = routingMatches && len(endpoint.Channels) == 1 && endpoint.Channels[0] == nullChannel
+			routingMatches = routingMatches && hasNoForwardingFilter(endpoint.Channels)
 		default:
 			routingMatches = routingMatches && len(endpoint.Channels) == 0
 		}
@@ -528,6 +529,40 @@ func (p *Provider) DeleteChannel(ctx context.Context, input notificationprovider
 			attribute.String("svix.endpoint.uid", input.ChannelID),
 		),
 	).Do(ctx, fn)
+}
+
+// hasNoForwardingFilter identifies the sentinel restriction that blocks initial routing.
+// Additional channels would allow messages through and must not be treated as disabled routing.
+func hasNoForwardingFilter(channels []string) bool {
+	return len(channels) == 1 && channels[0] == nullChannel
+}
+
+// equalURL accounts for Svix adding a root slash to an empty path.
+// Nonempty paths, escaping and query parameters remain significant.
+func equalURL(actual, desired string) bool {
+	if actual == desired {
+		return true
+	}
+
+	actualURL, err := url.Parse(actual)
+	if err != nil {
+		return false
+	}
+
+	desiredURL, err := url.Parse(desired)
+	if err != nil {
+		return false
+	}
+
+	if actualURL.Path == "" {
+		actualURL.Path = "/"
+	}
+
+	if desiredURL.Path == "" {
+		desiredURL.Path = "/"
+	}
+
+	return actualURL.String() == desiredURL.String()
 }
 
 func fromAPIEndpointOut(endpoint *svix.EndpointOut) (*notificationprovider.ChannelOperationResult, error) {

@@ -146,7 +146,7 @@ func TestProviderOperationCancellation(t *testing.T) {
 
 	observations := []cancellationResponse{
 		{status: http.StatusOK, body: string(endpointJSON)},
-		{status: http.StatusOK, body: `{}`},
+		{status: http.StatusOK, body: `{"headers":{},"sensitive":[]}`},
 		{status: http.StatusOK, body: string(secretJSON)},
 	}
 

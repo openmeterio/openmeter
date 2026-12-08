@@ -95,6 +95,20 @@ func TestUpdateChannelReconcilesDesiredState(t *testing.T) {
 			patch: `{"url":"https://example.com/changed"}`,
 		},
 		{
+			name: "NormalizedRootURL",
+			modify: func(desired *notificationprovider.UpdateChannelInput[v4.WebhookConfig], actual *svix.EndpointOut, _ *svix.EndpointHeadersOut) {
+				desired.Config.URL = "https://example.com"
+				actual.Url = "https://example.com/"
+			},
+		},
+		{
+			name: "NonRootTrailingSlashIsSignificant",
+			modify: func(desired *notificationprovider.UpdateChannelInput[v4.WebhookConfig], _ *svix.EndpointOut, _ *svix.EndpointHeadersOut) {
+				desired.Config.URL = "https://example.com/webhook/"
+			},
+			patch: `{"url":"https://example.com/webhook/"}`,
+		},
+		{
 			name: "Disable",
 			modify: func(desired *notificationprovider.UpdateChannelInput[v4.WebhookConfig], _ *svix.EndpointOut, _ *svix.EndpointHeadersOut) {
 				desired.Disabled = true
@@ -329,6 +343,48 @@ func TestUpdateChannelObservationFailures(t *testing.T) {
 			wantError: "failed to get endpoint headers",
 		},
 		{
+			name: "NullHeadersResponse",
+			responses: []cancellationResponse{
+				{
+					status: http.StatusOK,
+					body:   `{"id":"ep_test","uid":"channel"}`,
+				},
+				{
+					status: http.StatusOK,
+					body:   `null`,
+				},
+			},
+			wantError: "invalid endpoint headers response",
+		},
+		{
+			name: "MissingHeaderMap",
+			responses: []cancellationResponse{
+				{
+					status: http.StatusOK,
+					body:   `{"id":"ep_test","uid":"channel"}`,
+				},
+				{
+					status: http.StatusOK,
+					body:   `{}`,
+				},
+			},
+			wantError: "invalid endpoint headers response",
+		},
+		{
+			name: "NullHeaderMap",
+			responses: []cancellationResponse{
+				{
+					status: http.StatusOK,
+					body:   `{"id":"ep_test","uid":"channel"}`,
+				},
+				{
+					status: http.StatusOK,
+					body:   `{"headers":null}`,
+				},
+			},
+			wantError: "invalid endpoint headers response",
+		},
+		{
 			name: "SecretUnavailable",
 			responses: []cancellationResponse{
 				{status: http.StatusOK, body: `{"id":"ep_test","uid":"channel"}`},
@@ -511,6 +567,42 @@ func testChannels(t *testing.T, env *testutils.TestEnv, provider notificationpro
 
 	initialSecret, err := webhooksecret.NewSigningSecretWithDefaultSize()
 	require.NoError(t, err)
+
+	t.Run("URLNormalization", func(t *testing.T) {
+		// Given a root URL without a slash, observe the representation stored by live Svix.
+		input := notificationprovider.CreateChannelInput[v4.WebhookConfig]{
+			Namespace: namespaceID,
+			ChannelID: ulid.Make().String(),
+			Name:      "URL normalization",
+			Config: v4.WebhookConfig{
+				URL:           receiver.URL,
+				SigningSecret: initialSecret,
+			},
+		}
+
+		created, err := provider.CreateChannel(t.Context(), input)
+		require.NoError(t, err)
+
+		endpoint, err := env.Client.Endpoint().Get(t.Context(), namespaceID, created.ProviderData[providerDataEndpointID])
+		require.NoError(t, err)
+		require.Equal(t, receiver.URL+"/", endpoint.Url)
+		t.Logf("Svix normalized root URL: desired=%q observed=%q", input.Config.URL, endpoint.Url)
+
+		// When the same desired URL is reconciled, its normalized form still matches.
+		updated, err := provider.UpdateChannel(t.Context(), ToUpdateChannelInput(input))
+		require.NoError(t, err)
+		require.Equal(t, notificationprovider.ChannelOperationStateInSync, updated.State)
+
+		// Then a genuinely different path must still be written.
+		desired := ToUpdateChannelInput(input)
+		desired.Config.URL = receiver.URL + "/changed"
+		_, err = provider.UpdateChannel(t.Context(), desired)
+		require.NoError(t, err)
+
+		endpoint, err = env.Client.Endpoint().Get(t.Context(), namespaceID, input.ChannelID)
+		require.NoError(t, err)
+		require.Equal(t, desired.Config.URL, endpoint.Url)
+	})
 
 	t.Run("Create", func(t *testing.T) {
 		// Given a provisioned namespace and a webhook configuration.
