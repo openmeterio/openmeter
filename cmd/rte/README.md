@@ -25,6 +25,10 @@ Individual message and calculation failures follow their respective retry polici
 | `rte.incrementalCalculations` | Allow credit balance demand refreshes to reuse [verified calculation checkpoints](../../openmeter/rte/service/checkpoints.md). Defaults to false. |
 | `rte.calculationTimeout` | Time budget for an individual demand calculation. Defaults to 30s. |
 | `rte.shadowSamplePercent` | Percentage of balance keys sampled by producers during the trial. Accepts 1–100 and defaults to 10. |
+| `rte.shadowSamplePercentOverrides.creditBalance` | Optional percentage for credit balance keys. Accepts 0–100. |
+| `rte.shadowSamplePercentOverrides.meteredEntitlement` | Optional percentage for metered entitlement keys, shared by reads and calculations. Accepts 0–100. |
+
+Omitted overrides use `rte.shadowSamplePercent`. Setting an override to 0 skips shadow observations for that kind. Source events still publish. Configure sampling on the producers that observe balance operations.
 
 The Helm chart deploys the worker when `config.rte.enabled` is true. On its telemetry listener,
 `/healthz/subscriptions` reports whether it has subscribed to both topics. Use the routing and
