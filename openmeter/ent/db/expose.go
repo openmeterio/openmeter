@@ -257,6 +257,8 @@ func NewTxClientFromRawConfig(ctx context.Context, cfg entutils.RawEntConfig) *T
 
 		RTEMeteredEntitlementBalance: NewRTEMeteredEntitlementBalanceClient(config),
 
+		StreamingCache: NewStreamingCacheClient(config),
+
 		Subject: NewSubjectClient(config),
 
 		Subscription: NewSubscriptionClient(config),

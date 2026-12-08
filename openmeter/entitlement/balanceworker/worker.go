@@ -5,16 +5,18 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/ThreeDotsLabs/watermill/message"
-	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/metric"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/entitlement"
 	"github.com/openmeterio/openmeter/openmeter/entitlement/balanceworker/events"
+	"github.com/openmeterio/openmeter/openmeter/entitlement/balanceworker/scheduler"
 	meteredentitlement "github.com/openmeterio/openmeter/openmeter/entitlement/metered"
 	"github.com/openmeterio/openmeter/openmeter/entitlement/snapshot"
 	"github.com/openmeterio/openmeter/openmeter/event/metadata"
@@ -54,66 +56,75 @@ type WorkerOptions struct {
 
 	Logger *slog.Logger
 
-	HighWatermarkCacheSize int
+	PeriodicRecalculationScheduler *scheduler.PeriodicRecalculationScheduler
+	HighWatermarkCacheSize         int
 }
 
 func (o *WorkerOptions) Validate() error {
+	var errs []error
+	if o.PeriodicRecalculationScheduler == nil {
+		errs = append(errs, errors.New("periodic recalculation scheduler is required"))
+	}
+
 	if o.Entitlement == nil {
-		return errors.New("entitlement is required")
+		errs = append(errs, errors.New("entitlement is required"))
 	}
 
 	if o.Repo == nil {
-		return errors.New("repo is required")
+		errs = append(errs, errors.New("repo is required"))
 	}
 
 	if o.EventBus == nil {
-		return errors.New("event bus is required")
+		errs = append(errs, errors.New("event bus is required"))
 	}
 
 	if o.Logger == nil {
-		return errors.New("logger is required")
+		errs = append(errs, errors.New("logger is required"))
 	}
 
 	if o.SystemEventsTopic == "" {
-		return errors.New("system events topic is required")
+		errs = append(errs, errors.New("system events topic is required"))
 	}
 
 	if o.IngestEventsTopic == "" {
-		return errors.New("ingest events topic is required")
+		errs = append(errs, errors.New("ingest events topic is required"))
 	}
 
 	if o.BalanceWorkerEventsTopic == "" {
-		return errors.New("balance worker events topic is required")
+		errs = append(errs, errors.New("balance worker events topic is required"))
 	}
 
 	if o.MetricMeter == nil {
-		return errors.New("metric meter is required")
+		errs = append(errs, errors.New("metric meter is required"))
 	}
 
 	if o.NotificationService == nil {
-		return errors.New("notification service is required")
+		errs = append(errs, errors.New("notification service is required"))
 	}
 
 	if o.Customer == nil {
-		return errors.New("customer service is required")
+		errs = append(errs, errors.New("customer service is required"))
 	}
 
 	if o.Subject == nil {
-		return errors.New("subject service is required")
+		errs = append(errs, errors.New("subject service is required"))
 	}
 
 	if o.HighWatermarkCacheSize <= 0 {
-		return errors.New("high watermark cache size must be positive")
+		errs = append(errs, errors.New("high watermark cache size must be positive"))
 	}
 
-	return nil
+	return pkgmodels.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
 type Worker struct {
 	opts   WorkerOptions
 	router *message.Router
 
-	filters *EntitlementFilters
+	filters      *EntitlementFilters
+	calculations calculationLocks
+	closing      chan struct{}
+	closeOnce    sync.Once
 
 	metricRecalculationTime metric.Int64Histogram
 
@@ -153,6 +164,7 @@ func New(opts WorkerOptions) (*Worker, error) {
 	worker := &Worker{
 		opts:    opts,
 		filters: filters,
+		closing: make(chan struct{}),
 	}
 
 	if err := worker.initMetrics(); err != nil {
@@ -218,13 +230,16 @@ func (w *Worker) eventHandler(metricMeter metric.Meter) (message.NoPublishHandle
 			})
 		}),
 
+		// Grant changes and entitlement deletion arrive through the transactional outbox.
+		// Use receipt time for their watermark cutoff: resource timestamps can predate
+		// commit, so a newer balance read may still have missed the mutation.
 		// Entitlement deleted event v2
 		grouphandler.NewGroupEventHandler(func(ctx context.Context, event *entitlement.EntitlementDeletedEventV2) error {
 			return w.opts.EventBus.Publish(ctx, events.RecalculateEvent{
 				Entitlement: pkgmodels.NamespacedID{Namespace: event.Namespace.ID, ID: event.Entitlement.ID},
 
 				OriginalEventSource: metadata.ComposeResourcePath(event.Namespace.ID, metadata.EntityEntitlement, event.Entitlement.ID),
-				AsOf:                lo.FromPtrOr(event.Entitlement.ManagedModel.DeletedAt, time.Now()),
+				AsOf:                time.Now(),
 				SourceOperation:     events.OperationTypeEntitlementDeleted,
 			})
 		}),
@@ -235,7 +250,7 @@ func (w *Worker) eventHandler(metricMeter metric.Meter) (message.NoPublishHandle
 				Entitlement: pkgmodels.NamespacedID{Namespace: event.Namespace.ID, ID: event.OwnerID},
 
 				OriginalEventSource: metadata.ComposeResourcePath(event.Namespace.ID, metadata.EntityEntitlement, event.OwnerID, metadata.EntityGrant, event.ID),
-				AsOf:                event.CreatedAt,
+				AsOf:                time.Now(),
 				SourceOperation:     events.OperationTypeGrantCreated,
 			})
 		}),
@@ -246,7 +261,7 @@ func (w *Worker) eventHandler(metricMeter metric.Meter) (message.NoPublishHandle
 				Entitlement: pkgmodels.NamespacedID{Namespace: event.Namespace.ID, ID: event.Grant.OwnerID},
 
 				OriginalEventSource: metadata.ComposeResourcePath(event.Namespace.ID, metadata.EntityEntitlement, event.Grant.OwnerID, metadata.EntityGrant, event.Grant.ID),
-				AsOf:                event.Grant.ManagedModel.CreatedAt,
+				AsOf:                time.Now(),
 				SourceOperation:     events.OperationTypeGrantCreated,
 			})
 		}),
@@ -257,7 +272,7 @@ func (w *Worker) eventHandler(metricMeter metric.Meter) (message.NoPublishHandle
 				Entitlement: pkgmodels.NamespacedID{Namespace: event.Namespace.ID, ID: event.OwnerID},
 
 				OriginalEventSource: metadata.ComposeResourcePath(event.Namespace.ID, metadata.EntityEntitlement, event.OwnerID, metadata.EntityGrant, event.ID),
-				AsOf:                event.UpdatedAt,
+				AsOf:                time.Now(),
 				SourceOperation:     events.OperationTypeGrantVoided,
 			})
 		}),
@@ -268,7 +283,7 @@ func (w *Worker) eventHandler(metricMeter metric.Meter) (message.NoPublishHandle
 				Entitlement: pkgmodels.NamespacedID{Namespace: event.Namespace.ID, ID: event.Grant.OwnerID},
 
 				OriginalEventSource: metadata.ComposeResourcePath(event.Namespace.ID, metadata.EntityEntitlement, event.Grant.OwnerID, metadata.EntityGrant, event.Grant.ID),
-				AsOf:                event.Grant.ManagedModel.UpdatedAt,
+				AsOf:                time.Now(),
 				SourceOperation:     events.OperationTypeGrantVoided,
 			})
 		}),
@@ -286,10 +301,10 @@ func (w *Worker) eventHandler(metricMeter metric.Meter) (message.NoPublishHandle
 
 		// Metered entitlement reset event v3
 		grouphandler.NewGroupEventHandler(func(ctx context.Context, event *meteredentitlement.EntitlementResetEventV3) error {
-			return w.publishEntitlementEvent(
+			return w.handleEntitlementEvent(
 				ctx,
 				pkgmodels.NamespacedID{Namespace: event.Namespace.ID, ID: event.EntitlementID},
-				WithSource(metadata.ComposeResourcePath(event.Namespace.ID, metadata.EntityEntitlement, event.EntitlementID)),
+				WithSnapshotSource(metadata.ComposeResourcePath(event.Namespace.ID, metadata.EntityEntitlement, event.EntitlementID)),
 				WithEventAt(event.ResetAt),
 				WithSourceOperation(snapshot.ValueOperationReset),
 			)
@@ -303,6 +318,8 @@ func (w *Worker) eventHandler(metricMeter metric.Meter) (message.NoPublishHandle
 
 			return w.handleBatchedIngestEvent(ctx, *event)
 		}),
+
+		grouphandler.NewGroupEventHandler(w.enqueueScheduledRecalculation),
 
 		// Balance worker triggered recalculation event
 		grouphandler.NewGroupEventHandler(func(ctx context.Context, event *events.RecalculateEvent) error {
@@ -320,7 +337,7 @@ func (w *Worker) eventHandler(metricMeter metric.Meter) (message.NoPublishHandle
 			}
 
 			options := []handleOption{
-				WithSource(event.OriginalEventSource),
+				WithSnapshotSource(event.OriginalEventSource),
 				WithEventAt(event.AsOf),
 				WithSourceOperation(snapshotOperation),
 			}
@@ -329,7 +346,7 @@ func (w *Worker) eventHandler(metricMeter metric.Meter) (message.NoPublishHandle
 				options = append(options, WithRawIngestedEvents(event.RawIngestedEvents))
 			}
 
-			return w.publishEntitlementEvent(
+			return w.handleEntitlementEvent(
 				ctx,
 				pkgmodels.NamespacedID{Namespace: event.Entitlement.Namespace, ID: event.Entitlement.ID},
 				options...,
@@ -346,13 +363,31 @@ func (w *Worker) eventHandler(metricMeter metric.Meter) (message.NoPublishHandle
 }
 
 func (w *Worker) Run(ctx context.Context) error {
-	return w.router.Run(ctx)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	group, runCtx := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		select {
+		case <-w.closing:
+			cancel()
+		case <-runCtx.Done():
+		}
+
+		return nil
+	})
+	group.Go(func() error {
+		defer cancel()
+		return w.router.Run(runCtx)
+	})
+	group.Go(func() error {
+		defer cancel()
+		return w.opts.PeriodicRecalculationScheduler.Run(runCtx, w.executeScheduledRecalculation)
+	})
+
+	return group.Wait()
 }
 
 func (w *Worker) Close() error {
-	if err := w.router.Close(); err != nil {
-		return err
-	}
-
-	return nil
+	w.closeOnce.Do(func() { close(w.closing) })
+	return w.router.Close()
 }

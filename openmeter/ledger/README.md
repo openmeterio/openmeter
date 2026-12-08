@@ -230,3 +230,10 @@ balance result is not necessarily the set of sources allocable to every charge.
 - `historical.Ledger` enforces transaction invariance, not post-transaction
   account-balance constraints. Product-specific bounds, including when a
   balance may go negative, belong to higher-level flows and collectors.
+
+The [checkpoint reader](checkpoint/reader.go) counts entries on an account and
+route through a given booking time. Since postings are append-only, a higher
+count at the same cutoff means a later write added to that history. To read the
+movement since a verified balance, use `BookedAfter` and `AsOf`. The opening is
+excluded and the end is included. Minimum-balance queries can select individual
+funding sources and always use their complete posting histories.

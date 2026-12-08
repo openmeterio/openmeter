@@ -130,10 +130,8 @@ dedupe:
 
 balanceWorker:
   stateStorage:
-    driver: redis
-    config:
-      expiration: 23h
-      address: 127.0.0.1:6379
+    highWatermarkCache:
+      lruCacheSize: 12345
 
 meters:
   - slug: m1

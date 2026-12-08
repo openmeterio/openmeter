@@ -19,6 +19,10 @@ type State[Result any] struct {
 type StoreInput[K Key, Result any] struct {
 	Key   K
 	State State[Result]
+
+	// Nil leaves the saved checkpoints as they are. Otherwise an accepted
+	// write replaces them, and an empty list clears them.
+	Checkpoints *Checkpoints
 }
 
 func (i StoreInput[K, Result]) Validate() error {
@@ -52,6 +56,14 @@ type Store[K Key, Result any] interface {
 
 	// Get returns the stored success, or NewNotCalculatedError when none exists.
 	Get(context.Context, K) (State[Result], error)
+}
+
+// CheckpointStore persists intermediate results alongside the balance.
+type CheckpointStore[K Key, Result any] interface {
+	Store[K, Result]
+
+	// GetCheckpoints returns the saved candidates. A missing balance has no candidates.
+	GetCheckpoints(context.Context, K) (Checkpoints, error)
 }
 
 func NewNotCalculatedError() error {

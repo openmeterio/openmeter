@@ -113,6 +113,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/ent/db/rtedemand"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/rtedemandlock"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/rtemeteredentitlementbalance"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/streamingcache"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subject"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subscription"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subscriptionaddon"
@@ -229,6 +230,7 @@ const (
 	TypeRTEDemand                                        = "RTEDemand"
 	TypeRTEDemandLock                                    = "RTEDemandLock"
 	TypeRTEMeteredEntitlementBalance                     = "RTEMeteredEntitlementBalance"
+	TypeStreamingCache                                   = "StreamingCache"
 	TypeSubject                                          = "Subject"
 	TypeSubscription                                     = "Subscription"
 	TypeSubscriptionAddon                                = "SubscriptionAddon"
@@ -1825,7 +1827,6 @@ type AddonRateCardMutation struct {
 	feature_key            *string
 	annotations            *models.Annotations
 	entitlement_template   **productcatalog.EntitlementTemplate
-	tax_config             **productcatalog.TaxConfig
 	billing_cadence        *datetime.ISODurationString
 	price                  **productcatalog.Price
 	currency_code          *string
@@ -2557,55 +2558,6 @@ func (m *AddonRateCardMutation) ResetEntitlementTemplate() {
 	delete(m.clearedFields, addonratecard.FieldEntitlementTemplate)
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (m *AddonRateCardMutation) SetTaxConfig(pc *productcatalog.TaxConfig) {
-	m.tax_config = &pc
-}
-
-// TaxConfig returns the value of the "tax_config" field in the mutation.
-func (m *AddonRateCardMutation) TaxConfig() (r *productcatalog.TaxConfig, exists bool) {
-	v := m.tax_config
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldTaxConfig returns the old "tax_config" field's value of the AddonRateCard entity.
-// If the AddonRateCard object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *AddonRateCardMutation) OldTaxConfig(ctx context.Context) (v *productcatalog.TaxConfig, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldTaxConfig is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldTaxConfig requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldTaxConfig: %w", err)
-	}
-	return oldValue.TaxConfig, nil
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (m *AddonRateCardMutation) ClearTaxConfig() {
-	m.tax_config = nil
-	m.clearedFields[addonratecard.FieldTaxConfig] = struct{}{}
-}
-
-// TaxConfigCleared returns if the "tax_config" field was cleared in this mutation.
-func (m *AddonRateCardMutation) TaxConfigCleared() bool {
-	_, ok := m.clearedFields[addonratecard.FieldTaxConfig]
-	return ok
-}
-
-// ResetTaxConfig resets all changes to the "tax_config" field.
-func (m *AddonRateCardMutation) ResetTaxConfig() {
-	m.tax_config = nil
-	delete(m.clearedFields, addonratecard.FieldTaxConfig)
-}
-
 // SetBillingCadence sets the "billing_cadence" field.
 func (m *AddonRateCardMutation) SetBillingCadence(dds datetime.ISODurationString) {
 	m.billing_cadence = &dds
@@ -3140,7 +3092,7 @@ func (m *AddonRateCardMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AddonRateCardMutation) Fields() []string {
-	fields := make([]string, 0, 23)
+	fields := make([]string, 0, 22)
 	if m.namespace != nil {
 		fields = append(fields, addonratecard.FieldNamespace)
 	}
@@ -3182,9 +3134,6 @@ func (m *AddonRateCardMutation) Fields() []string {
 	}
 	if m.entitlement_template != nil {
 		fields = append(fields, addonratecard.FieldEntitlementTemplate)
-	}
-	if m.tax_config != nil {
-		fields = append(fields, addonratecard.FieldTaxConfig)
 	}
 	if m.billing_cadence != nil {
 		fields = append(fields, addonratecard.FieldBillingCadence)
@@ -3246,8 +3195,6 @@ func (m *AddonRateCardMutation) Field(name string) (ent.Value, bool) {
 		return m.Annotations()
 	case addonratecard.FieldEntitlementTemplate:
 		return m.EntitlementTemplate()
-	case addonratecard.FieldTaxConfig:
-		return m.TaxConfig()
 	case addonratecard.FieldBillingCadence:
 		return m.BillingCadence()
 	case addonratecard.FieldPrice:
@@ -3301,8 +3248,6 @@ func (m *AddonRateCardMutation) OldField(ctx context.Context, name string) (ent.
 		return m.OldAnnotations(ctx)
 	case addonratecard.FieldEntitlementTemplate:
 		return m.OldEntitlementTemplate(ctx)
-	case addonratecard.FieldTaxConfig:
-		return m.OldTaxConfig(ctx)
 	case addonratecard.FieldBillingCadence:
 		return m.OldBillingCadence(ctx)
 	case addonratecard.FieldPrice:
@@ -3426,13 +3371,6 @@ func (m *AddonRateCardMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetEntitlementTemplate(v)
 		return nil
-	case addonratecard.FieldTaxConfig:
-		v, ok := value.(*productcatalog.TaxConfig)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetTaxConfig(v)
-		return nil
 	case addonratecard.FieldBillingCadence:
 		v, ok := value.(datetime.ISODurationString)
 		if !ok {
@@ -3543,9 +3481,6 @@ func (m *AddonRateCardMutation) ClearedFields() []string {
 	if m.FieldCleared(addonratecard.FieldEntitlementTemplate) {
 		fields = append(fields, addonratecard.FieldEntitlementTemplate)
 	}
-	if m.FieldCleared(addonratecard.FieldTaxConfig) {
-		fields = append(fields, addonratecard.FieldTaxConfig)
-	}
 	if m.FieldCleared(addonratecard.FieldBillingCadence) {
 		fields = append(fields, addonratecard.FieldBillingCadence)
 	}
@@ -3604,9 +3539,6 @@ func (m *AddonRateCardMutation) ClearField(name string) error {
 		return nil
 	case addonratecard.FieldEntitlementTemplate:
 		m.ClearEntitlementTemplate()
-		return nil
-	case addonratecard.FieldTaxConfig:
-		m.ClearTaxConfig()
 		return nil
 	case addonratecard.FieldBillingCadence:
 		m.ClearBillingCadence()
@@ -3678,9 +3610,6 @@ func (m *AddonRateCardMutation) ResetField(name string) error {
 		return nil
 	case addonratecard.FieldEntitlementTemplate:
 		m.ResetEntitlementTemplate()
-		return nil
-	case addonratecard.FieldTaxConfig:
-		m.ResetTaxConfig()
 		return nil
 	case addonratecard.FieldBillingCadence:
 		m.ResetBillingCadence()
@@ -11815,7 +11744,6 @@ type BillingCustomerOverrideMutation struct {
 	invoice_due_after           *datetime.ISODurationString
 	invoice_collection_method   *billing.CollectionMethod
 	invoice_progressive_billing *bool
-	invoice_default_tax_config  *productcatalog.TaxConfig
 	tax_behavior                *productcatalog.TaxBehavior
 	clearedFields               map[string]struct{}
 	customer                    *string
@@ -12567,55 +12495,6 @@ func (m *BillingCustomerOverrideMutation) ResetInvoiceProgressiveBilling() {
 	delete(m.clearedFields, billingcustomeroverride.FieldInvoiceProgressiveBilling)
 }
 
-// SetInvoiceDefaultTaxConfig sets the "invoice_default_tax_config" field.
-func (m *BillingCustomerOverrideMutation) SetInvoiceDefaultTaxConfig(pc productcatalog.TaxConfig) {
-	m.invoice_default_tax_config = &pc
-}
-
-// InvoiceDefaultTaxConfig returns the value of the "invoice_default_tax_config" field in the mutation.
-func (m *BillingCustomerOverrideMutation) InvoiceDefaultTaxConfig() (r productcatalog.TaxConfig, exists bool) {
-	v := m.invoice_default_tax_config
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldInvoiceDefaultTaxConfig returns the old "invoice_default_tax_config" field's value of the BillingCustomerOverride entity.
-// If the BillingCustomerOverride object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *BillingCustomerOverrideMutation) OldInvoiceDefaultTaxConfig(ctx context.Context) (v productcatalog.TaxConfig, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldInvoiceDefaultTaxConfig is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldInvoiceDefaultTaxConfig requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldInvoiceDefaultTaxConfig: %w", err)
-	}
-	return oldValue.InvoiceDefaultTaxConfig, nil
-}
-
-// ClearInvoiceDefaultTaxConfig clears the value of the "invoice_default_tax_config" field.
-func (m *BillingCustomerOverrideMutation) ClearInvoiceDefaultTaxConfig() {
-	m.invoice_default_tax_config = nil
-	m.clearedFields[billingcustomeroverride.FieldInvoiceDefaultTaxConfig] = struct{}{}
-}
-
-// InvoiceDefaultTaxConfigCleared returns if the "invoice_default_tax_config" field was cleared in this mutation.
-func (m *BillingCustomerOverrideMutation) InvoiceDefaultTaxConfigCleared() bool {
-	_, ok := m.clearedFields[billingcustomeroverride.FieldInvoiceDefaultTaxConfig]
-	return ok
-}
-
-// ResetInvoiceDefaultTaxConfig resets all changes to the "invoice_default_tax_config" field.
-func (m *BillingCustomerOverrideMutation) ResetInvoiceDefaultTaxConfig() {
-	m.invoice_default_tax_config = nil
-	delete(m.clearedFields, billingcustomeroverride.FieldInvoiceDefaultTaxConfig)
-}
-
 // SetTaxCodeID sets the "tax_code_id" field.
 func (m *BillingCustomerOverrideMutation) SetTaxCodeID(s string) {
 	m.tax_code = &s
@@ -12829,7 +12708,7 @@ func (m *BillingCustomerOverrideMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *BillingCustomerOverrideMutation) Fields() []string {
-	fields := make([]string, 0, 17)
+	fields := make([]string, 0, 16)
 	if m.namespace != nil {
 		fields = append(fields, billingcustomeroverride.FieldNamespace)
 	}
@@ -12871,9 +12750,6 @@ func (m *BillingCustomerOverrideMutation) Fields() []string {
 	}
 	if m.invoice_progressive_billing != nil {
 		fields = append(fields, billingcustomeroverride.FieldInvoiceProgressiveBilling)
-	}
-	if m.invoice_default_tax_config != nil {
-		fields = append(fields, billingcustomeroverride.FieldInvoiceDefaultTaxConfig)
 	}
 	if m.tax_code != nil {
 		fields = append(fields, billingcustomeroverride.FieldTaxCodeID)
@@ -12917,8 +12793,6 @@ func (m *BillingCustomerOverrideMutation) Field(name string) (ent.Value, bool) {
 		return m.InvoiceCollectionMethod()
 	case billingcustomeroverride.FieldInvoiceProgressiveBilling:
 		return m.InvoiceProgressiveBilling()
-	case billingcustomeroverride.FieldInvoiceDefaultTaxConfig:
-		return m.InvoiceDefaultTaxConfig()
 	case billingcustomeroverride.FieldTaxCodeID:
 		return m.TaxCodeID()
 	case billingcustomeroverride.FieldTaxBehavior:
@@ -12960,8 +12834,6 @@ func (m *BillingCustomerOverrideMutation) OldField(ctx context.Context, name str
 		return m.OldInvoiceCollectionMethod(ctx)
 	case billingcustomeroverride.FieldInvoiceProgressiveBilling:
 		return m.OldInvoiceProgressiveBilling(ctx)
-	case billingcustomeroverride.FieldInvoiceDefaultTaxConfig:
-		return m.OldInvoiceDefaultTaxConfig(ctx)
 	case billingcustomeroverride.FieldTaxCodeID:
 		return m.OldTaxCodeID(ctx)
 	case billingcustomeroverride.FieldTaxBehavior:
@@ -13073,13 +12945,6 @@ func (m *BillingCustomerOverrideMutation) SetField(name string, value ent.Value)
 		}
 		m.SetInvoiceProgressiveBilling(v)
 		return nil
-	case billingcustomeroverride.FieldInvoiceDefaultTaxConfig:
-		v, ok := value.(productcatalog.TaxConfig)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetInvoiceDefaultTaxConfig(v)
-		return nil
 	case billingcustomeroverride.FieldTaxCodeID:
 		v, ok := value.(string)
 		if !ok {
@@ -13154,9 +13019,6 @@ func (m *BillingCustomerOverrideMutation) ClearedFields() []string {
 	if m.FieldCleared(billingcustomeroverride.FieldInvoiceProgressiveBilling) {
 		fields = append(fields, billingcustomeroverride.FieldInvoiceProgressiveBilling)
 	}
-	if m.FieldCleared(billingcustomeroverride.FieldInvoiceDefaultTaxConfig) {
-		fields = append(fields, billingcustomeroverride.FieldInvoiceDefaultTaxConfig)
-	}
 	if m.FieldCleared(billingcustomeroverride.FieldTaxCodeID) {
 		fields = append(fields, billingcustomeroverride.FieldTaxCodeID)
 	}
@@ -13206,9 +13068,6 @@ func (m *BillingCustomerOverrideMutation) ClearField(name string) error {
 		return nil
 	case billingcustomeroverride.FieldInvoiceProgressiveBilling:
 		m.ClearInvoiceProgressiveBilling()
-		return nil
-	case billingcustomeroverride.FieldInvoiceDefaultTaxConfig:
-		m.ClearInvoiceDefaultTaxConfig()
 		return nil
 	case billingcustomeroverride.FieldTaxCodeID:
 		m.ClearTaxCodeID()
@@ -13265,9 +13124,6 @@ func (m *BillingCustomerOverrideMutation) ResetField(name string) error {
 		return nil
 	case billingcustomeroverride.FieldInvoiceProgressiveBilling:
 		m.ResetInvoiceProgressiveBilling()
-		return nil
-	case billingcustomeroverride.FieldInvoiceDefaultTaxConfig:
-		m.ResetInvoiceDefaultTaxConfig()
 		return nil
 	case billingcustomeroverride.FieldTaxCodeID:
 		m.ResetTaxCodeID()
@@ -13406,7 +13262,6 @@ type BillingGatheringInvoiceLineMutation struct {
 	currency                         *currencyx.FiatCode
 	service_period_start             *time.Time
 	service_period_end               *time.Time
-	tax_config                       *billing.StoredLineTaxConfig
 	price_type                       *productcatalog.PriceType
 	feature_key                      *string
 	price                            **productcatalog.Price
@@ -13989,55 +13844,6 @@ func (m *BillingGatheringInvoiceLineMutation) OldServicePeriodEnd(ctx context.Co
 // ResetServicePeriodEnd resets all changes to the "service_period_end" field.
 func (m *BillingGatheringInvoiceLineMutation) ResetServicePeriodEnd() {
 	m.service_period_end = nil
-}
-
-// SetTaxConfig sets the "tax_config" field.
-func (m *BillingGatheringInvoiceLineMutation) SetTaxConfig(bltc billing.StoredLineTaxConfig) {
-	m.tax_config = &bltc
-}
-
-// TaxConfig returns the value of the "tax_config" field in the mutation.
-func (m *BillingGatheringInvoiceLineMutation) TaxConfig() (r billing.StoredLineTaxConfig, exists bool) {
-	v := m.tax_config
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldTaxConfig returns the old "tax_config" field's value of the BillingGatheringInvoiceLine entity.
-// If the BillingGatheringInvoiceLine object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *BillingGatheringInvoiceLineMutation) OldTaxConfig(ctx context.Context) (v billing.StoredLineTaxConfig, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldTaxConfig is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldTaxConfig requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldTaxConfig: %w", err)
-	}
-	return oldValue.TaxConfig, nil
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (m *BillingGatheringInvoiceLineMutation) ClearTaxConfig() {
-	m.tax_config = nil
-	m.clearedFields[billinggatheringinvoiceline.FieldTaxConfig] = struct{}{}
-}
-
-// TaxConfigCleared returns if the "tax_config" field was cleared in this mutation.
-func (m *BillingGatheringInvoiceLineMutation) TaxConfigCleared() bool {
-	_, ok := m.clearedFields[billinggatheringinvoiceline.FieldTaxConfig]
-	return ok
-}
-
-// ResetTaxConfig resets all changes to the "tax_config" field.
-func (m *BillingGatheringInvoiceLineMutation) ResetTaxConfig() {
-	m.tax_config = nil
-	delete(m.clearedFields, billinggatheringinvoiceline.FieldTaxConfig)
 }
 
 // SetPriceType sets the "price_type" field.
@@ -15129,7 +14935,7 @@ func (m *BillingGatheringInvoiceLineMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *BillingGatheringInvoiceLineMutation) Fields() []string {
-	fields := make([]string, 0, 31)
+	fields := make([]string, 0, 30)
 	if m.annotations != nil {
 		fields = append(fields, billinggatheringinvoiceline.FieldAnnotations)
 	}
@@ -15162,9 +14968,6 @@ func (m *BillingGatheringInvoiceLineMutation) Fields() []string {
 	}
 	if m.service_period_end != nil {
 		fields = append(fields, billinggatheringinvoiceline.FieldServicePeriodEnd)
-	}
-	if m.tax_config != nil {
-		fields = append(fields, billinggatheringinvoiceline.FieldTaxConfig)
 	}
 	if m.price_type != nil {
 		fields = append(fields, billinggatheringinvoiceline.FieldPriceType)
@@ -15253,8 +15056,6 @@ func (m *BillingGatheringInvoiceLineMutation) Field(name string) (ent.Value, boo
 		return m.ServicePeriodStart()
 	case billinggatheringinvoiceline.FieldServicePeriodEnd:
 		return m.ServicePeriodEnd()
-	case billinggatheringinvoiceline.FieldTaxConfig:
-		return m.TaxConfig()
 	case billinggatheringinvoiceline.FieldPriceType:
 		return m.PriceType()
 	case billinggatheringinvoiceline.FieldFeatureKey:
@@ -15324,8 +15125,6 @@ func (m *BillingGatheringInvoiceLineMutation) OldField(ctx context.Context, name
 		return m.OldServicePeriodStart(ctx)
 	case billinggatheringinvoiceline.FieldServicePeriodEnd:
 		return m.OldServicePeriodEnd(ctx)
-	case billinggatheringinvoiceline.FieldTaxConfig:
-		return m.OldTaxConfig(ctx)
 	case billinggatheringinvoiceline.FieldPriceType:
 		return m.OldPriceType(ctx)
 	case billinggatheringinvoiceline.FieldFeatureKey:
@@ -15449,13 +15248,6 @@ func (m *BillingGatheringInvoiceLineMutation) SetField(name string, value ent.Va
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetServicePeriodEnd(v)
-		return nil
-	case billinggatheringinvoiceline.FieldTaxConfig:
-		v, ok := value.(billing.StoredLineTaxConfig)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetTaxConfig(v)
 		return nil
 	case billinggatheringinvoiceline.FieldPriceType:
 		v, ok := value.(productcatalog.PriceType)
@@ -15632,9 +15424,6 @@ func (m *BillingGatheringInvoiceLineMutation) ClearedFields() []string {
 	if m.FieldCleared(billinggatheringinvoiceline.FieldDescription) {
 		fields = append(fields, billinggatheringinvoiceline.FieldDescription)
 	}
-	if m.FieldCleared(billinggatheringinvoiceline.FieldTaxConfig) {
-		fields = append(fields, billinggatheringinvoiceline.FieldTaxConfig)
-	}
 	if m.FieldCleared(billinggatheringinvoiceline.FieldFeatureKey) {
 		fields = append(fields, billinggatheringinvoiceline.FieldFeatureKey)
 	}
@@ -15699,9 +15488,6 @@ func (m *BillingGatheringInvoiceLineMutation) ClearField(name string) error {
 		return nil
 	case billinggatheringinvoiceline.FieldDescription:
 		m.ClearDescription()
-		return nil
-	case billinggatheringinvoiceline.FieldTaxConfig:
-		m.ClearTaxConfig()
 		return nil
 	case billinggatheringinvoiceline.FieldFeatureKey:
 		m.ClearFeatureKey()
@@ -15782,9 +15568,6 @@ func (m *BillingGatheringInvoiceLineMutation) ResetField(name string) error {
 		return nil
 	case billinggatheringinvoiceline.FieldServicePeriodEnd:
 		m.ResetServicePeriodEnd()
-		return nil
-	case billinggatheringinvoiceline.FieldTaxConfig:
-		m.ResetTaxConfig()
 		return nil
 	case billinggatheringinvoiceline.FieldPriceType:
 		m.ResetPriceType()
@@ -21168,7 +20951,6 @@ type BillingInvoiceLineMutation struct {
 	name                                                  *string
 	description                                           *string
 	currency                                              *currencyx.FiatCode
-	tax_config                                            *billing.StoredLineTaxConfig
 	tax_behavior                                          *productcatalog.TaxBehavior
 	amount                                                *alpacadecimal.Decimal
 	taxes_total                                           *alpacadecimal.Decimal
@@ -21719,55 +21501,6 @@ func (m *BillingInvoiceLineMutation) OldCurrency(ctx context.Context) (v currenc
 // ResetCurrency resets all changes to the "currency" field.
 func (m *BillingInvoiceLineMutation) ResetCurrency() {
 	m.currency = nil
-}
-
-// SetTaxConfig sets the "tax_config" field.
-func (m *BillingInvoiceLineMutation) SetTaxConfig(bltc billing.StoredLineTaxConfig) {
-	m.tax_config = &bltc
-}
-
-// TaxConfig returns the value of the "tax_config" field in the mutation.
-func (m *BillingInvoiceLineMutation) TaxConfig() (r billing.StoredLineTaxConfig, exists bool) {
-	v := m.tax_config
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldTaxConfig returns the old "tax_config" field's value of the BillingInvoiceLine entity.
-// If the BillingInvoiceLine object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *BillingInvoiceLineMutation) OldTaxConfig(ctx context.Context) (v billing.StoredLineTaxConfig, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldTaxConfig is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldTaxConfig requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldTaxConfig: %w", err)
-	}
-	return oldValue.TaxConfig, nil
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (m *BillingInvoiceLineMutation) ClearTaxConfig() {
-	m.tax_config = nil
-	m.clearedFields[billinginvoiceline.FieldTaxConfig] = struct{}{}
-}
-
-// TaxConfigCleared returns if the "tax_config" field was cleared in this mutation.
-func (m *BillingInvoiceLineMutation) TaxConfigCleared() bool {
-	_, ok := m.clearedFields[billinginvoiceline.FieldTaxConfig]
-	return ok
-}
-
-// ResetTaxConfig resets all changes to the "tax_config" field.
-func (m *BillingInvoiceLineMutation) ResetTaxConfig() {
-	m.tax_config = nil
-	delete(m.clearedFields, billinginvoiceline.FieldTaxConfig)
 }
 
 // SetTaxCodeID sets the "tax_code_id" field.
@@ -23907,7 +23640,7 @@ func (m *BillingInvoiceLineMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *BillingInvoiceLineMutation) Fields() []string {
-	fields := make([]string, 0, 43)
+	fields := make([]string, 0, 42)
 	if m.annotations != nil {
 		fields = append(fields, billinginvoiceline.FieldAnnotations)
 	}
@@ -23934,9 +23667,6 @@ func (m *BillingInvoiceLineMutation) Fields() []string {
 	}
 	if m.currency != nil {
 		fields = append(fields, billinginvoiceline.FieldCurrency)
-	}
-	if m.tax_config != nil {
-		fields = append(fields, billinginvoiceline.FieldTaxConfig)
 	}
 	if m.tax_code != nil {
 		fields = append(fields, billinginvoiceline.FieldTaxCodeID)
@@ -24063,8 +23793,6 @@ func (m *BillingInvoiceLineMutation) Field(name string) (ent.Value, bool) {
 		return m.Description()
 	case billinginvoiceline.FieldCurrency:
 		return m.Currency()
-	case billinginvoiceline.FieldTaxConfig:
-		return m.TaxConfig()
 	case billinginvoiceline.FieldTaxCodeID:
 		return m.TaxCodeID()
 	case billinginvoiceline.FieldTaxBehavior:
@@ -24158,8 +23886,6 @@ func (m *BillingInvoiceLineMutation) OldField(ctx context.Context, name string) 
 		return m.OldDescription(ctx)
 	case billinginvoiceline.FieldCurrency:
 		return m.OldCurrency(ctx)
-	case billinginvoiceline.FieldTaxConfig:
-		return m.OldTaxConfig(ctx)
 	case billinginvoiceline.FieldTaxCodeID:
 		return m.OldTaxCodeID(ctx)
 	case billinginvoiceline.FieldTaxBehavior:
@@ -24297,13 +24023,6 @@ func (m *BillingInvoiceLineMutation) SetField(name string, value ent.Value) erro
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetCurrency(v)
-		return nil
-	case billinginvoiceline.FieldTaxConfig:
-		v, ok := value.(billing.StoredLineTaxConfig)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetTaxConfig(v)
 		return nil
 	case billinginvoiceline.FieldTaxCodeID:
 		v, ok := value.(string)
@@ -24578,9 +24297,6 @@ func (m *BillingInvoiceLineMutation) ClearedFields() []string {
 	if m.FieldCleared(billinginvoiceline.FieldDescription) {
 		fields = append(fields, billinginvoiceline.FieldDescription)
 	}
-	if m.FieldCleared(billinginvoiceline.FieldTaxConfig) {
-		fields = append(fields, billinginvoiceline.FieldTaxConfig)
-	}
 	if m.FieldCleared(billinginvoiceline.FieldTaxCodeID) {
 		fields = append(fields, billinginvoiceline.FieldTaxCodeID)
 	}
@@ -24657,9 +24373,6 @@ func (m *BillingInvoiceLineMutation) ClearField(name string) error {
 		return nil
 	case billinginvoiceline.FieldDescription:
 		m.ClearDescription()
-		return nil
-	case billinginvoiceline.FieldTaxConfig:
-		m.ClearTaxConfig()
 		return nil
 	case billinginvoiceline.FieldTaxCodeID:
 		m.ClearTaxCodeID()
@@ -24746,9 +24459,6 @@ func (m *BillingInvoiceLineMutation) ResetField(name string) error {
 		return nil
 	case billinginvoiceline.FieldCurrency:
 		m.ResetCurrency()
-		return nil
-	case billinginvoiceline.FieldTaxConfig:
-		m.ResetTaxConfig()
 		return nil
 	case billinginvoiceline.FieldTaxCodeID:
 		m.ResetTaxCodeID()
@@ -36378,7 +36088,6 @@ type BillingWorkflowConfigMutation struct {
 	invoice_progressive_billing     *bool
 	subscription_end_proration_mode *billing.SubscriptionEndProrationMode
 	empty_invoice_mode              *billing.EmptyInvoiceMode
-	invoice_default_tax_settings    *productcatalog.TaxConfig
 	tax_enabled                     *bool
 	tax_enforced                    *bool
 	clearedFields                   map[string]struct{}
@@ -37125,55 +36834,6 @@ func (m *BillingWorkflowConfigMutation) ResetEmptyInvoiceMode() {
 	m.empty_invoice_mode = nil
 }
 
-// SetInvoiceDefaultTaxSettings sets the "invoice_default_tax_settings" field.
-func (m *BillingWorkflowConfigMutation) SetInvoiceDefaultTaxSettings(pc productcatalog.TaxConfig) {
-	m.invoice_default_tax_settings = &pc
-}
-
-// InvoiceDefaultTaxSettings returns the value of the "invoice_default_tax_settings" field in the mutation.
-func (m *BillingWorkflowConfigMutation) InvoiceDefaultTaxSettings() (r productcatalog.TaxConfig, exists bool) {
-	v := m.invoice_default_tax_settings
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldInvoiceDefaultTaxSettings returns the old "invoice_default_tax_settings" field's value of the BillingWorkflowConfig entity.
-// If the BillingWorkflowConfig object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *BillingWorkflowConfigMutation) OldInvoiceDefaultTaxSettings(ctx context.Context) (v productcatalog.TaxConfig, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldInvoiceDefaultTaxSettings is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldInvoiceDefaultTaxSettings requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldInvoiceDefaultTaxSettings: %w", err)
-	}
-	return oldValue.InvoiceDefaultTaxSettings, nil
-}
-
-// ClearInvoiceDefaultTaxSettings clears the value of the "invoice_default_tax_settings" field.
-func (m *BillingWorkflowConfigMutation) ClearInvoiceDefaultTaxSettings() {
-	m.invoice_default_tax_settings = nil
-	m.clearedFields[billingworkflowconfig.FieldInvoiceDefaultTaxSettings] = struct{}{}
-}
-
-// InvoiceDefaultTaxSettingsCleared returns if the "invoice_default_tax_settings" field was cleared in this mutation.
-func (m *BillingWorkflowConfigMutation) InvoiceDefaultTaxSettingsCleared() bool {
-	_, ok := m.clearedFields[billingworkflowconfig.FieldInvoiceDefaultTaxSettings]
-	return ok
-}
-
-// ResetInvoiceDefaultTaxSettings resets all changes to the "invoice_default_tax_settings" field.
-func (m *BillingWorkflowConfigMutation) ResetInvoiceDefaultTaxSettings() {
-	m.invoice_default_tax_settings = nil
-	delete(m.clearedFields, billingworkflowconfig.FieldInvoiceDefaultTaxSettings)
-}
-
 // SetTaxEnabled sets the "tax_enabled" field.
 func (m *BillingWorkflowConfigMutation) SetTaxEnabled(b bool) {
 	m.tax_enabled = &b
@@ -37385,7 +37045,7 @@ func (m *BillingWorkflowConfigMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *BillingWorkflowConfigMutation) Fields() []string {
-	fields := make([]string, 0, 19)
+	fields := make([]string, 0, 18)
 	if m.namespace != nil {
 		fields = append(fields, billingworkflowconfig.FieldNamespace)
 	}
@@ -37434,9 +37094,6 @@ func (m *BillingWorkflowConfigMutation) Fields() []string {
 	if m.empty_invoice_mode != nil {
 		fields = append(fields, billingworkflowconfig.FieldEmptyInvoiceMode)
 	}
-	if m.invoice_default_tax_settings != nil {
-		fields = append(fields, billingworkflowconfig.FieldInvoiceDefaultTaxSettings)
-	}
 	if m.tax_enabled != nil {
 		fields = append(fields, billingworkflowconfig.FieldTaxEnabled)
 	}
@@ -37483,8 +37140,6 @@ func (m *BillingWorkflowConfigMutation) Field(name string) (ent.Value, bool) {
 		return m.SubscriptionEndProrationMode()
 	case billingworkflowconfig.FieldEmptyInvoiceMode:
 		return m.EmptyInvoiceMode()
-	case billingworkflowconfig.FieldInvoiceDefaultTaxSettings:
-		return m.InvoiceDefaultTaxSettings()
 	case billingworkflowconfig.FieldTaxEnabled:
 		return m.TaxEnabled()
 	case billingworkflowconfig.FieldTaxEnforced:
@@ -37530,8 +37185,6 @@ func (m *BillingWorkflowConfigMutation) OldField(ctx context.Context, name strin
 		return m.OldSubscriptionEndProrationMode(ctx)
 	case billingworkflowconfig.FieldEmptyInvoiceMode:
 		return m.OldEmptyInvoiceMode(ctx)
-	case billingworkflowconfig.FieldInvoiceDefaultTaxSettings:
-		return m.OldInvoiceDefaultTaxSettings(ctx)
 	case billingworkflowconfig.FieldTaxEnabled:
 		return m.OldTaxEnabled(ctx)
 	case billingworkflowconfig.FieldTaxEnforced:
@@ -37657,13 +37310,6 @@ func (m *BillingWorkflowConfigMutation) SetField(name string, value ent.Value) e
 		}
 		m.SetEmptyInvoiceMode(v)
 		return nil
-	case billingworkflowconfig.FieldInvoiceDefaultTaxSettings:
-		v, ok := value.(productcatalog.TaxConfig)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetInvoiceDefaultTaxSettings(v)
-		return nil
 	case billingworkflowconfig.FieldTaxEnabled:
 		v, ok := value.(bool)
 		if !ok {
@@ -37720,9 +37366,6 @@ func (m *BillingWorkflowConfigMutation) ClearedFields() []string {
 	if m.FieldCleared(billingworkflowconfig.FieldAnchoredAlignmentDetail) {
 		fields = append(fields, billingworkflowconfig.FieldAnchoredAlignmentDetail)
 	}
-	if m.FieldCleared(billingworkflowconfig.FieldInvoiceDefaultTaxSettings) {
-		fields = append(fields, billingworkflowconfig.FieldInvoiceDefaultTaxSettings)
-	}
 	return fields
 }
 
@@ -37748,9 +37391,6 @@ func (m *BillingWorkflowConfigMutation) ClearField(name string) error {
 		return nil
 	case billingworkflowconfig.FieldAnchoredAlignmentDetail:
 		m.ClearAnchoredAlignmentDetail()
-		return nil
-	case billingworkflowconfig.FieldInvoiceDefaultTaxSettings:
-		m.ClearInvoiceDefaultTaxSettings()
 		return nil
 	}
 	return fmt.Errorf("unknown BillingWorkflowConfig nullable field %s", name)
@@ -37807,9 +37447,6 @@ func (m *BillingWorkflowConfigMutation) ResetField(name string) error {
 		return nil
 	case billingworkflowconfig.FieldEmptyInvoiceMode:
 		m.ResetEmptyInvoiceMode()
-		return nil
-	case billingworkflowconfig.FieldInvoiceDefaultTaxSettings:
-		m.ResetInvoiceDefaultTaxSettings()
 		return nil
 	case billingworkflowconfig.FieldTaxEnabled:
 		m.ResetTaxEnabled()
@@ -117208,7 +116845,6 @@ type PlanRateCardMutation struct {
 	feature_key            *string
 	annotations            *models.Annotations
 	entitlement_template   **productcatalog.EntitlementTemplate
-	tax_config             **productcatalog.TaxConfig
 	billing_cadence        *datetime.ISODurationString
 	price                  **productcatalog.Price
 	currency_code          *string
@@ -117940,55 +117576,6 @@ func (m *PlanRateCardMutation) ResetEntitlementTemplate() {
 	delete(m.clearedFields, planratecard.FieldEntitlementTemplate)
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (m *PlanRateCardMutation) SetTaxConfig(pc *productcatalog.TaxConfig) {
-	m.tax_config = &pc
-}
-
-// TaxConfig returns the value of the "tax_config" field in the mutation.
-func (m *PlanRateCardMutation) TaxConfig() (r *productcatalog.TaxConfig, exists bool) {
-	v := m.tax_config
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldTaxConfig returns the old "tax_config" field's value of the PlanRateCard entity.
-// If the PlanRateCard object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *PlanRateCardMutation) OldTaxConfig(ctx context.Context) (v *productcatalog.TaxConfig, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldTaxConfig is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldTaxConfig requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldTaxConfig: %w", err)
-	}
-	return oldValue.TaxConfig, nil
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (m *PlanRateCardMutation) ClearTaxConfig() {
-	m.tax_config = nil
-	m.clearedFields[planratecard.FieldTaxConfig] = struct{}{}
-}
-
-// TaxConfigCleared returns if the "tax_config" field was cleared in this mutation.
-func (m *PlanRateCardMutation) TaxConfigCleared() bool {
-	_, ok := m.clearedFields[planratecard.FieldTaxConfig]
-	return ok
-}
-
-// ResetTaxConfig resets all changes to the "tax_config" field.
-func (m *PlanRateCardMutation) ResetTaxConfig() {
-	m.tax_config = nil
-	delete(m.clearedFields, planratecard.FieldTaxConfig)
-}
-
 // SetBillingCadence sets the "billing_cadence" field.
 func (m *PlanRateCardMutation) SetBillingCadence(dds datetime.ISODurationString) {
 	m.billing_cadence = &dds
@@ -118523,7 +118110,7 @@ func (m *PlanRateCardMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *PlanRateCardMutation) Fields() []string {
-	fields := make([]string, 0, 23)
+	fields := make([]string, 0, 22)
 	if m.namespace != nil {
 		fields = append(fields, planratecard.FieldNamespace)
 	}
@@ -118565,9 +118152,6 @@ func (m *PlanRateCardMutation) Fields() []string {
 	}
 	if m.entitlement_template != nil {
 		fields = append(fields, planratecard.FieldEntitlementTemplate)
-	}
-	if m.tax_config != nil {
-		fields = append(fields, planratecard.FieldTaxConfig)
 	}
 	if m.billing_cadence != nil {
 		fields = append(fields, planratecard.FieldBillingCadence)
@@ -118629,8 +118213,6 @@ func (m *PlanRateCardMutation) Field(name string) (ent.Value, bool) {
 		return m.Annotations()
 	case planratecard.FieldEntitlementTemplate:
 		return m.EntitlementTemplate()
-	case planratecard.FieldTaxConfig:
-		return m.TaxConfig()
 	case planratecard.FieldBillingCadence:
 		return m.BillingCadence()
 	case planratecard.FieldPrice:
@@ -118684,8 +118266,6 @@ func (m *PlanRateCardMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldAnnotations(ctx)
 	case planratecard.FieldEntitlementTemplate:
 		return m.OldEntitlementTemplate(ctx)
-	case planratecard.FieldTaxConfig:
-		return m.OldTaxConfig(ctx)
 	case planratecard.FieldBillingCadence:
 		return m.OldBillingCadence(ctx)
 	case planratecard.FieldPrice:
@@ -118809,13 +118389,6 @@ func (m *PlanRateCardMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetEntitlementTemplate(v)
 		return nil
-	case planratecard.FieldTaxConfig:
-		v, ok := value.(*productcatalog.TaxConfig)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetTaxConfig(v)
-		return nil
 	case planratecard.FieldBillingCadence:
 		v, ok := value.(datetime.ISODurationString)
 		if !ok {
@@ -118926,9 +118499,6 @@ func (m *PlanRateCardMutation) ClearedFields() []string {
 	if m.FieldCleared(planratecard.FieldEntitlementTemplate) {
 		fields = append(fields, planratecard.FieldEntitlementTemplate)
 	}
-	if m.FieldCleared(planratecard.FieldTaxConfig) {
-		fields = append(fields, planratecard.FieldTaxConfig)
-	}
 	if m.FieldCleared(planratecard.FieldBillingCadence) {
 		fields = append(fields, planratecard.FieldBillingCadence)
 	}
@@ -118987,9 +118557,6 @@ func (m *PlanRateCardMutation) ClearField(name string) error {
 		return nil
 	case planratecard.FieldEntitlementTemplate:
 		m.ClearEntitlementTemplate()
-		return nil
-	case planratecard.FieldTaxConfig:
-		m.ClearTaxConfig()
 		return nil
 	case planratecard.FieldBillingCadence:
 		m.ClearBillingCadence()
@@ -119061,9 +118628,6 @@ func (m *PlanRateCardMutation) ResetField(name string) error {
 		return nil
 	case planratecard.FieldEntitlementTemplate:
 		m.ResetEntitlementTemplate()
-		return nil
-	case planratecard.FieldTaxConfig:
-		m.ResetTaxConfig()
 		return nil
 	case planratecard.FieldBillingCadence:
 		m.ResetBillingCadence()
@@ -119235,6 +118799,7 @@ type RTECreditBalanceMutation struct {
 	currency_key  *string
 	feature_scope *string
 	calculated_at *time.Time
+	checkpoints   *jsontext.Value
 	booked        *alpacadecimal.Decimal
 	spendable     *alpacadecimal.Decimal
 	live          *alpacadecimal.Decimal
@@ -119644,6 +119209,55 @@ func (m *RTECreditBalanceMutation) ResetCalculatedAt() {
 	m.calculated_at = nil
 }
 
+// SetCheckpoints sets the "checkpoints" field.
+func (m *RTECreditBalanceMutation) SetCheckpoints(j jsontext.Value) {
+	m.checkpoints = &j
+}
+
+// Checkpoints returns the value of the "checkpoints" field in the mutation.
+func (m *RTECreditBalanceMutation) Checkpoints() (r jsontext.Value, exists bool) {
+	v := m.checkpoints
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCheckpoints returns the old "checkpoints" field's value of the RTECreditBalance entity.
+// If the RTECreditBalance object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RTECreditBalanceMutation) OldCheckpoints(ctx context.Context) (v jsontext.Value, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCheckpoints is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCheckpoints requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCheckpoints: %w", err)
+	}
+	return oldValue.Checkpoints, nil
+}
+
+// ClearCheckpoints clears the value of the "checkpoints" field.
+func (m *RTECreditBalanceMutation) ClearCheckpoints() {
+	m.checkpoints = nil
+	m.clearedFields[rtecreditbalance.FieldCheckpoints] = struct{}{}
+}
+
+// CheckpointsCleared returns if the "checkpoints" field was cleared in this mutation.
+func (m *RTECreditBalanceMutation) CheckpointsCleared() bool {
+	_, ok := m.clearedFields[rtecreditbalance.FieldCheckpoints]
+	return ok
+}
+
+// ResetCheckpoints resets all changes to the "checkpoints" field.
+func (m *RTECreditBalanceMutation) ResetCheckpoints() {
+	m.checkpoints = nil
+	delete(m.clearedFields, rtecreditbalance.FieldCheckpoints)
+}
+
 // SetBooked sets the "booked" field.
 func (m *RTECreditBalanceMutation) SetBooked(a alpacadecimal.Decimal) {
 	m.booked = &a
@@ -119822,7 +119436,7 @@ func (m *RTECreditBalanceMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *RTECreditBalanceMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 13)
 	if m.namespace != nil {
 		fields = append(fields, rtecreditbalance.FieldNamespace)
 	}
@@ -119846,6 +119460,9 @@ func (m *RTECreditBalanceMutation) Fields() []string {
 	}
 	if m.calculated_at != nil {
 		fields = append(fields, rtecreditbalance.FieldCalculatedAt)
+	}
+	if m.checkpoints != nil {
+		fields = append(fields, rtecreditbalance.FieldCheckpoints)
 	}
 	if m.booked != nil {
 		fields = append(fields, rtecreditbalance.FieldBooked)
@@ -119883,6 +119500,8 @@ func (m *RTECreditBalanceMutation) Field(name string) (ent.Value, bool) {
 		return m.FeatureScope()
 	case rtecreditbalance.FieldCalculatedAt:
 		return m.CalculatedAt()
+	case rtecreditbalance.FieldCheckpoints:
+		return m.Checkpoints()
 	case rtecreditbalance.FieldBooked:
 		return m.Booked()
 	case rtecreditbalance.FieldSpendable:
@@ -119916,6 +119535,8 @@ func (m *RTECreditBalanceMutation) OldField(ctx context.Context, name string) (e
 		return m.OldFeatureScope(ctx)
 	case rtecreditbalance.FieldCalculatedAt:
 		return m.OldCalculatedAt(ctx)
+	case rtecreditbalance.FieldCheckpoints:
+		return m.OldCheckpoints(ctx)
 	case rtecreditbalance.FieldBooked:
 		return m.OldBooked(ctx)
 	case rtecreditbalance.FieldSpendable:
@@ -119989,6 +119610,13 @@ func (m *RTECreditBalanceMutation) SetField(name string, value ent.Value) error 
 		}
 		m.SetCalculatedAt(v)
 		return nil
+	case rtecreditbalance.FieldCheckpoints:
+		v, ok := value.(jsontext.Value)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCheckpoints(v)
+		return nil
 	case rtecreditbalance.FieldBooked:
 		v, ok := value.(alpacadecimal.Decimal)
 		if !ok {
@@ -120050,6 +119678,9 @@ func (m *RTECreditBalanceMutation) ClearedFields() []string {
 	if m.FieldCleared(rtecreditbalance.FieldDeletedAt) {
 		fields = append(fields, rtecreditbalance.FieldDeletedAt)
 	}
+	if m.FieldCleared(rtecreditbalance.FieldCheckpoints) {
+		fields = append(fields, rtecreditbalance.FieldCheckpoints)
+	}
 	return fields
 }
 
@@ -120066,6 +119697,9 @@ func (m *RTECreditBalanceMutation) ClearField(name string) error {
 	switch name {
 	case rtecreditbalance.FieldDeletedAt:
 		m.ClearDeletedAt()
+		return nil
+	case rtecreditbalance.FieldCheckpoints:
+		m.ClearCheckpoints()
 		return nil
 	}
 	return fmt.Errorf("unknown RTECreditBalance nullable field %s", name)
@@ -120098,6 +119732,9 @@ func (m *RTECreditBalanceMutation) ResetField(name string) error {
 		return nil
 	case rtecreditbalance.FieldCalculatedAt:
 		m.ResetCalculatedAt()
+		return nil
+	case rtecreditbalance.FieldCheckpoints:
+		m.ResetCheckpoints()
 		return nil
 	case rtecreditbalance.FieldBooked:
 		m.ResetBooked()
@@ -122503,6 +122140,936 @@ func (m *RTEMeteredEntitlementBalanceMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *RTEMeteredEntitlementBalanceMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown RTEMeteredEntitlementBalance edge %s", name)
+}
+
+// StreamingCacheMutation represents an operation that mutates the StreamingCache nodes in the graph.
+type StreamingCacheMutation struct {
+	config
+	op                   Op
+	typ                  string
+	id                   *string
+	namespace            *string
+	created_at           *time.Time
+	updated_at           *time.Time
+	deleted_at           *time.Time
+	identifier           *string
+	query_hash           *string
+	from                 *time.Time
+	cached_event_time_to *time.Time
+	stored_at_cutoff     *time.Time
+	value                *alpacadecimal.Decimal
+	version              *int64
+	addversion           *int64
+	clearedFields        map[string]struct{}
+	done                 bool
+	oldValue             func(context.Context) (*StreamingCache, error)
+	predicates           []predicate.StreamingCache
+}
+
+var _ ent.Mutation = (*StreamingCacheMutation)(nil)
+
+// streamingcacheOption allows management of the mutation configuration using functional options.
+type streamingcacheOption func(*StreamingCacheMutation)
+
+// newStreamingCacheMutation creates new mutation for the StreamingCache entity.
+func newStreamingCacheMutation(c config, op Op, opts ...streamingcacheOption) *StreamingCacheMutation {
+	m := &StreamingCacheMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeStreamingCache,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withStreamingCacheID sets the ID field of the mutation.
+func withStreamingCacheID(id string) streamingcacheOption {
+	return func(m *StreamingCacheMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *StreamingCache
+		)
+		m.oldValue = func(ctx context.Context) (*StreamingCache, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().StreamingCache.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withStreamingCache sets the old StreamingCache of the mutation.
+func withStreamingCache(node *StreamingCache) streamingcacheOption {
+	return func(m *StreamingCacheMutation) {
+		m.oldValue = func(context.Context) (*StreamingCache, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m StreamingCacheMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m StreamingCacheMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("db: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of StreamingCache entities.
+func (m *StreamingCacheMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *StreamingCacheMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *StreamingCacheMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().StreamingCache.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetNamespace sets the "namespace" field.
+func (m *StreamingCacheMutation) SetNamespace(s string) {
+	m.namespace = &s
+}
+
+// Namespace returns the value of the "namespace" field in the mutation.
+func (m *StreamingCacheMutation) Namespace() (r string, exists bool) {
+	v := m.namespace
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNamespace returns the old "namespace" field's value of the StreamingCache entity.
+// If the StreamingCache object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *StreamingCacheMutation) OldNamespace(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNamespace is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNamespace requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNamespace: %w", err)
+	}
+	return oldValue.Namespace, nil
+}
+
+// ResetNamespace resets all changes to the "namespace" field.
+func (m *StreamingCacheMutation) ResetNamespace() {
+	m.namespace = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *StreamingCacheMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *StreamingCacheMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the StreamingCache entity.
+// If the StreamingCache object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *StreamingCacheMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *StreamingCacheMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *StreamingCacheMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *StreamingCacheMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the StreamingCache entity.
+// If the StreamingCache object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *StreamingCacheMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *StreamingCacheMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetDeletedAt sets the "deleted_at" field.
+func (m *StreamingCacheMutation) SetDeletedAt(t time.Time) {
+	m.deleted_at = &t
+}
+
+// DeletedAt returns the value of the "deleted_at" field in the mutation.
+func (m *StreamingCacheMutation) DeletedAt() (r time.Time, exists bool) {
+	v := m.deleted_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDeletedAt returns the old "deleted_at" field's value of the StreamingCache entity.
+// If the StreamingCache object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *StreamingCacheMutation) OldDeletedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDeletedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDeletedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDeletedAt: %w", err)
+	}
+	return oldValue.DeletedAt, nil
+}
+
+// ClearDeletedAt clears the value of the "deleted_at" field.
+func (m *StreamingCacheMutation) ClearDeletedAt() {
+	m.deleted_at = nil
+	m.clearedFields[streamingcache.FieldDeletedAt] = struct{}{}
+}
+
+// DeletedAtCleared returns if the "deleted_at" field was cleared in this mutation.
+func (m *StreamingCacheMutation) DeletedAtCleared() bool {
+	_, ok := m.clearedFields[streamingcache.FieldDeletedAt]
+	return ok
+}
+
+// ResetDeletedAt resets all changes to the "deleted_at" field.
+func (m *StreamingCacheMutation) ResetDeletedAt() {
+	m.deleted_at = nil
+	delete(m.clearedFields, streamingcache.FieldDeletedAt)
+}
+
+// SetIdentifier sets the "identifier" field.
+func (m *StreamingCacheMutation) SetIdentifier(s string) {
+	m.identifier = &s
+}
+
+// Identifier returns the value of the "identifier" field in the mutation.
+func (m *StreamingCacheMutation) Identifier() (r string, exists bool) {
+	v := m.identifier
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIdentifier returns the old "identifier" field's value of the StreamingCache entity.
+// If the StreamingCache object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *StreamingCacheMutation) OldIdentifier(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIdentifier is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIdentifier requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIdentifier: %w", err)
+	}
+	return oldValue.Identifier, nil
+}
+
+// ResetIdentifier resets all changes to the "identifier" field.
+func (m *StreamingCacheMutation) ResetIdentifier() {
+	m.identifier = nil
+}
+
+// SetQueryHash sets the "query_hash" field.
+func (m *StreamingCacheMutation) SetQueryHash(s string) {
+	m.query_hash = &s
+}
+
+// QueryHash returns the value of the "query_hash" field in the mutation.
+func (m *StreamingCacheMutation) QueryHash() (r string, exists bool) {
+	v := m.query_hash
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldQueryHash returns the old "query_hash" field's value of the StreamingCache entity.
+// If the StreamingCache object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *StreamingCacheMutation) OldQueryHash(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldQueryHash is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldQueryHash requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldQueryHash: %w", err)
+	}
+	return oldValue.QueryHash, nil
+}
+
+// ResetQueryHash resets all changes to the "query_hash" field.
+func (m *StreamingCacheMutation) ResetQueryHash() {
+	m.query_hash = nil
+}
+
+// SetFrom sets the "from" field.
+func (m *StreamingCacheMutation) SetFrom(t time.Time) {
+	m.from = &t
+}
+
+// From returns the value of the "from" field in the mutation.
+func (m *StreamingCacheMutation) From() (r time.Time, exists bool) {
+	v := m.from
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFrom returns the old "from" field's value of the StreamingCache entity.
+// If the StreamingCache object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *StreamingCacheMutation) OldFrom(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFrom is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFrom requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFrom: %w", err)
+	}
+	return oldValue.From, nil
+}
+
+// ResetFrom resets all changes to the "from" field.
+func (m *StreamingCacheMutation) ResetFrom() {
+	m.from = nil
+}
+
+// SetCachedEventTimeTo sets the "cached_event_time_to" field.
+func (m *StreamingCacheMutation) SetCachedEventTimeTo(t time.Time) {
+	m.cached_event_time_to = &t
+}
+
+// CachedEventTimeTo returns the value of the "cached_event_time_to" field in the mutation.
+func (m *StreamingCacheMutation) CachedEventTimeTo() (r time.Time, exists bool) {
+	v := m.cached_event_time_to
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCachedEventTimeTo returns the old "cached_event_time_to" field's value of the StreamingCache entity.
+// If the StreamingCache object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *StreamingCacheMutation) OldCachedEventTimeTo(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCachedEventTimeTo is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCachedEventTimeTo requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCachedEventTimeTo: %w", err)
+	}
+	return oldValue.CachedEventTimeTo, nil
+}
+
+// ResetCachedEventTimeTo resets all changes to the "cached_event_time_to" field.
+func (m *StreamingCacheMutation) ResetCachedEventTimeTo() {
+	m.cached_event_time_to = nil
+}
+
+// SetStoredAtCutoff sets the "stored_at_cutoff" field.
+func (m *StreamingCacheMutation) SetStoredAtCutoff(t time.Time) {
+	m.stored_at_cutoff = &t
+}
+
+// StoredAtCutoff returns the value of the "stored_at_cutoff" field in the mutation.
+func (m *StreamingCacheMutation) StoredAtCutoff() (r time.Time, exists bool) {
+	v := m.stored_at_cutoff
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStoredAtCutoff returns the old "stored_at_cutoff" field's value of the StreamingCache entity.
+// If the StreamingCache object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *StreamingCacheMutation) OldStoredAtCutoff(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStoredAtCutoff is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStoredAtCutoff requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStoredAtCutoff: %w", err)
+	}
+	return oldValue.StoredAtCutoff, nil
+}
+
+// ResetStoredAtCutoff resets all changes to the "stored_at_cutoff" field.
+func (m *StreamingCacheMutation) ResetStoredAtCutoff() {
+	m.stored_at_cutoff = nil
+}
+
+// SetValue sets the "value" field.
+func (m *StreamingCacheMutation) SetValue(a alpacadecimal.Decimal) {
+	m.value = &a
+}
+
+// Value returns the value of the "value" field in the mutation.
+func (m *StreamingCacheMutation) Value() (r alpacadecimal.Decimal, exists bool) {
+	v := m.value
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldValue returns the old "value" field's value of the StreamingCache entity.
+// If the StreamingCache object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *StreamingCacheMutation) OldValue(ctx context.Context) (v alpacadecimal.Decimal, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldValue is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldValue requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldValue: %w", err)
+	}
+	return oldValue.Value, nil
+}
+
+// ResetValue resets all changes to the "value" field.
+func (m *StreamingCacheMutation) ResetValue() {
+	m.value = nil
+}
+
+// SetVersion sets the "version" field.
+func (m *StreamingCacheMutation) SetVersion(i int64) {
+	m.version = &i
+	m.addversion = nil
+}
+
+// Version returns the value of the "version" field in the mutation.
+func (m *StreamingCacheMutation) Version() (r int64, exists bool) {
+	v := m.version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVersion returns the old "version" field's value of the StreamingCache entity.
+// If the StreamingCache object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *StreamingCacheMutation) OldVersion(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVersion: %w", err)
+	}
+	return oldValue.Version, nil
+}
+
+// AddVersion adds i to the "version" field.
+func (m *StreamingCacheMutation) AddVersion(i int64) {
+	if m.addversion != nil {
+		*m.addversion += i
+	} else {
+		m.addversion = &i
+	}
+}
+
+// AddedVersion returns the value that was added to the "version" field in this mutation.
+func (m *StreamingCacheMutation) AddedVersion() (r int64, exists bool) {
+	v := m.addversion
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetVersion resets all changes to the "version" field.
+func (m *StreamingCacheMutation) ResetVersion() {
+	m.version = nil
+	m.addversion = nil
+}
+
+// Where appends a list predicates to the StreamingCacheMutation builder.
+func (m *StreamingCacheMutation) Where(ps ...predicate.StreamingCache) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the StreamingCacheMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *StreamingCacheMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.StreamingCache, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *StreamingCacheMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *StreamingCacheMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (StreamingCache).
+func (m *StreamingCacheMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *StreamingCacheMutation) Fields() []string {
+	fields := make([]string, 0, 11)
+	if m.namespace != nil {
+		fields = append(fields, streamingcache.FieldNamespace)
+	}
+	if m.created_at != nil {
+		fields = append(fields, streamingcache.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, streamingcache.FieldUpdatedAt)
+	}
+	if m.deleted_at != nil {
+		fields = append(fields, streamingcache.FieldDeletedAt)
+	}
+	if m.identifier != nil {
+		fields = append(fields, streamingcache.FieldIdentifier)
+	}
+	if m.query_hash != nil {
+		fields = append(fields, streamingcache.FieldQueryHash)
+	}
+	if m.from != nil {
+		fields = append(fields, streamingcache.FieldFrom)
+	}
+	if m.cached_event_time_to != nil {
+		fields = append(fields, streamingcache.FieldCachedEventTimeTo)
+	}
+	if m.stored_at_cutoff != nil {
+		fields = append(fields, streamingcache.FieldStoredAtCutoff)
+	}
+	if m.value != nil {
+		fields = append(fields, streamingcache.FieldValue)
+	}
+	if m.version != nil {
+		fields = append(fields, streamingcache.FieldVersion)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *StreamingCacheMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case streamingcache.FieldNamespace:
+		return m.Namespace()
+	case streamingcache.FieldCreatedAt:
+		return m.CreatedAt()
+	case streamingcache.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case streamingcache.FieldDeletedAt:
+		return m.DeletedAt()
+	case streamingcache.FieldIdentifier:
+		return m.Identifier()
+	case streamingcache.FieldQueryHash:
+		return m.QueryHash()
+	case streamingcache.FieldFrom:
+		return m.From()
+	case streamingcache.FieldCachedEventTimeTo:
+		return m.CachedEventTimeTo()
+	case streamingcache.FieldStoredAtCutoff:
+		return m.StoredAtCutoff()
+	case streamingcache.FieldValue:
+		return m.Value()
+	case streamingcache.FieldVersion:
+		return m.Version()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *StreamingCacheMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case streamingcache.FieldNamespace:
+		return m.OldNamespace(ctx)
+	case streamingcache.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case streamingcache.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case streamingcache.FieldDeletedAt:
+		return m.OldDeletedAt(ctx)
+	case streamingcache.FieldIdentifier:
+		return m.OldIdentifier(ctx)
+	case streamingcache.FieldQueryHash:
+		return m.OldQueryHash(ctx)
+	case streamingcache.FieldFrom:
+		return m.OldFrom(ctx)
+	case streamingcache.FieldCachedEventTimeTo:
+		return m.OldCachedEventTimeTo(ctx)
+	case streamingcache.FieldStoredAtCutoff:
+		return m.OldStoredAtCutoff(ctx)
+	case streamingcache.FieldValue:
+		return m.OldValue(ctx)
+	case streamingcache.FieldVersion:
+		return m.OldVersion(ctx)
+	}
+	return nil, fmt.Errorf("unknown StreamingCache field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *StreamingCacheMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case streamingcache.FieldNamespace:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNamespace(v)
+		return nil
+	case streamingcache.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case streamingcache.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case streamingcache.FieldDeletedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDeletedAt(v)
+		return nil
+	case streamingcache.FieldIdentifier:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIdentifier(v)
+		return nil
+	case streamingcache.FieldQueryHash:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetQueryHash(v)
+		return nil
+	case streamingcache.FieldFrom:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFrom(v)
+		return nil
+	case streamingcache.FieldCachedEventTimeTo:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCachedEventTimeTo(v)
+		return nil
+	case streamingcache.FieldStoredAtCutoff:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStoredAtCutoff(v)
+		return nil
+	case streamingcache.FieldValue:
+		v, ok := value.(alpacadecimal.Decimal)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetValue(v)
+		return nil
+	case streamingcache.FieldVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVersion(v)
+		return nil
+	}
+	return fmt.Errorf("unknown StreamingCache field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *StreamingCacheMutation) AddedFields() []string {
+	var fields []string
+	if m.addversion != nil {
+		fields = append(fields, streamingcache.FieldVersion)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *StreamingCacheMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case streamingcache.FieldVersion:
+		return m.AddedVersion()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *StreamingCacheMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case streamingcache.FieldVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddVersion(v)
+		return nil
+	}
+	return fmt.Errorf("unknown StreamingCache numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *StreamingCacheMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(streamingcache.FieldDeletedAt) {
+		fields = append(fields, streamingcache.FieldDeletedAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *StreamingCacheMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *StreamingCacheMutation) ClearField(name string) error {
+	switch name {
+	case streamingcache.FieldDeletedAt:
+		m.ClearDeletedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown StreamingCache nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *StreamingCacheMutation) ResetField(name string) error {
+	switch name {
+	case streamingcache.FieldNamespace:
+		m.ResetNamespace()
+		return nil
+	case streamingcache.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case streamingcache.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case streamingcache.FieldDeletedAt:
+		m.ResetDeletedAt()
+		return nil
+	case streamingcache.FieldIdentifier:
+		m.ResetIdentifier()
+		return nil
+	case streamingcache.FieldQueryHash:
+		m.ResetQueryHash()
+		return nil
+	case streamingcache.FieldFrom:
+		m.ResetFrom()
+		return nil
+	case streamingcache.FieldCachedEventTimeTo:
+		m.ResetCachedEventTimeTo()
+		return nil
+	case streamingcache.FieldStoredAtCutoff:
+		m.ResetStoredAtCutoff()
+		return nil
+	case streamingcache.FieldValue:
+		m.ResetValue()
+		return nil
+	case streamingcache.FieldVersion:
+		m.ResetVersion()
+		return nil
+	}
+	return fmt.Errorf("unknown StreamingCache field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *StreamingCacheMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *StreamingCacheMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *StreamingCacheMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *StreamingCacheMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *StreamingCacheMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *StreamingCacheMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *StreamingCacheMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown StreamingCache unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *StreamingCacheMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown StreamingCache edge %s", name)
 }
 
 // SubjectMutation represents an operation that mutates the Subject nodes in the graph.
@@ -128193,7 +128760,6 @@ type SubscriptionItemMutation struct {
 	description                                  *string
 	feature_key                                  *string
 	entitlement_template                         **productcatalog.EntitlementTemplate
-	tax_config                                   **productcatalog.TaxConfig
 	billing_cadence                              *datetime.ISODurationString
 	price                                        **productcatalog.Price
 	currency                                     *string
@@ -129224,55 +129790,6 @@ func (m *SubscriptionItemMutation) ResetEntitlementTemplate() {
 	delete(m.clearedFields, subscriptionitem.FieldEntitlementTemplate)
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (m *SubscriptionItemMutation) SetTaxConfig(pc *productcatalog.TaxConfig) {
-	m.tax_config = &pc
-}
-
-// TaxConfig returns the value of the "tax_config" field in the mutation.
-func (m *SubscriptionItemMutation) TaxConfig() (r *productcatalog.TaxConfig, exists bool) {
-	v := m.tax_config
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldTaxConfig returns the old "tax_config" field's value of the SubscriptionItem entity.
-// If the SubscriptionItem object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SubscriptionItemMutation) OldTaxConfig(ctx context.Context) (v *productcatalog.TaxConfig, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldTaxConfig is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldTaxConfig requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldTaxConfig: %w", err)
-	}
-	return oldValue.TaxConfig, nil
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (m *SubscriptionItemMutation) ClearTaxConfig() {
-	m.tax_config = nil
-	m.clearedFields[subscriptionitem.FieldTaxConfig] = struct{}{}
-}
-
-// TaxConfigCleared returns if the "tax_config" field was cleared in this mutation.
-func (m *SubscriptionItemMutation) TaxConfigCleared() bool {
-	_, ok := m.clearedFields[subscriptionitem.FieldTaxConfig]
-	return ok
-}
-
-// ResetTaxConfig resets all changes to the "tax_config" field.
-func (m *SubscriptionItemMutation) ResetTaxConfig() {
-	m.tax_config = nil
-	delete(m.clearedFields, subscriptionitem.FieldTaxConfig)
-}
-
 // SetBillingCadence sets the "billing_cadence" field.
 func (m *SubscriptionItemMutation) SetBillingCadence(dds datetime.ISODurationString) {
 	m.billing_cadence = &dds
@@ -130033,7 +130550,7 @@ func (m *SubscriptionItemMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SubscriptionItemMutation) Fields() []string {
-	fields := make([]string, 0, 27)
+	fields := make([]string, 0, 26)
 	if m.namespace != nil {
 		fields = append(fields, subscriptionitem.FieldNamespace)
 	}
@@ -130093,9 +130610,6 @@ func (m *SubscriptionItemMutation) Fields() []string {
 	}
 	if m.entitlement_template != nil {
 		fields = append(fields, subscriptionitem.FieldEntitlementTemplate)
-	}
-	if m.tax_config != nil {
-		fields = append(fields, subscriptionitem.FieldTaxConfig)
 	}
 	if m.billing_cadence != nil {
 		fields = append(fields, subscriptionitem.FieldBillingCadence)
@@ -130163,8 +130677,6 @@ func (m *SubscriptionItemMutation) Field(name string) (ent.Value, bool) {
 		return m.FeatureKey()
 	case subscriptionitem.FieldEntitlementTemplate:
 		return m.EntitlementTemplate()
-	case subscriptionitem.FieldTaxConfig:
-		return m.TaxConfig()
 	case subscriptionitem.FieldBillingCadence:
 		return m.BillingCadence()
 	case subscriptionitem.FieldPrice:
@@ -130226,8 +130738,6 @@ func (m *SubscriptionItemMutation) OldField(ctx context.Context, name string) (e
 		return m.OldFeatureKey(ctx)
 	case subscriptionitem.FieldEntitlementTemplate:
 		return m.OldEntitlementTemplate(ctx)
-	case subscriptionitem.FieldTaxConfig:
-		return m.OldTaxConfig(ctx)
 	case subscriptionitem.FieldBillingCadence:
 		return m.OldBillingCadence(ctx)
 	case subscriptionitem.FieldPrice:
@@ -130389,13 +130899,6 @@ func (m *SubscriptionItemMutation) SetField(name string, value ent.Value) error 
 		}
 		m.SetEntitlementTemplate(v)
 		return nil
-	case subscriptionitem.FieldTaxConfig:
-		v, ok := value.(*productcatalog.TaxConfig)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetTaxConfig(v)
-		return nil
 	case subscriptionitem.FieldBillingCadence:
 		v, ok := value.(datetime.ISODurationString)
 		if !ok {
@@ -130507,9 +131010,6 @@ func (m *SubscriptionItemMutation) ClearedFields() []string {
 	if m.FieldCleared(subscriptionitem.FieldEntitlementTemplate) {
 		fields = append(fields, subscriptionitem.FieldEntitlementTemplate)
 	}
-	if m.FieldCleared(subscriptionitem.FieldTaxConfig) {
-		fields = append(fields, subscriptionitem.FieldTaxConfig)
-	}
 	if m.FieldCleared(subscriptionitem.FieldBillingCadence) {
 		fields = append(fields, subscriptionitem.FieldBillingCadence)
 	}
@@ -130580,9 +131080,6 @@ func (m *SubscriptionItemMutation) ClearField(name string) error {
 		return nil
 	case subscriptionitem.FieldEntitlementTemplate:
 		m.ClearEntitlementTemplate()
-		return nil
-	case subscriptionitem.FieldTaxConfig:
-		m.ClearTaxConfig()
 		return nil
 	case subscriptionitem.FieldBillingCadence:
 		m.ClearBillingCadence()
@@ -130669,9 +131166,6 @@ func (m *SubscriptionItemMutation) ResetField(name string) error {
 		return nil
 	case subscriptionitem.FieldEntitlementTemplate:
 		m.ResetEntitlementTemplate()
-		return nil
-	case subscriptionitem.FieldTaxConfig:
-		m.ResetTaxConfig()
 		return nil
 	case subscriptionitem.FieldBillingCadence:
 		m.ResetBillingCadence()

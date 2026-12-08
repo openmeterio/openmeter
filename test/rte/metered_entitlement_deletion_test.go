@@ -124,7 +124,7 @@ func (s *RTEIntegrationSuite) TestDeletedMeteredEntitlementDemand() {
 
 				transient := errors.New("storage temporarily unavailable")
 				work, err := repo.Process(ctx, rte.ProcessDemandInput{CalculationTimeout: time.Minute, RetryMinDelay: time.Minute, RetryMaxDelay: time.Minute},
-					func(context.Context, rte.CalculationTarget) error { return transient })
+					func(context.Context, rte.RefreshDemandInput) error { return transient })
 				require.NoError(t, err)
 				require.ErrorIs(t, work.CalculationError, transient)
 				processed, err := demand.Process(ctx)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	svixv2 "github.com/svix/svix-webhooks/v2/go"
 	svixmodels "github.com/svix/svix-webhooks/v2/go/models"
@@ -70,15 +71,15 @@ func fromAPIMessageAttemptOut(namespace string, attempt svixmodels.MessageAttemp
 	}
 
 	response := struct {
-		StatusCode        int16  `json:"status_code"`
-		Body              string `json:"body"`
-		DurationMs        int64  `json:"duration_ms"`
-		URL               string `json:"url"`
-		ResponseTruncated bool   `json:"response_truncated"`
+		StatusCode        int16         `json:"status_code"`
+		Body              string        `json:"body"`
+		Duration          time.Duration `json:"duration"`
+		URL               string        `json:"url"`
+		ResponseTruncated bool          `json:"response_truncated"`
 	}{
 		StatusCode: attempt.ResponseStatusCode,
 		Body:       attempt.Response,
-		DurationMs: attempt.ResponseDurationMs,
+		Duration:   time.Duration(attempt.ResponseDurationMs) * time.Millisecond,
 		URL:        attempt.Url,
 	}
 

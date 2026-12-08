@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -255,7 +256,7 @@ func (p *Provider) ResendEvent(ctx context.Context, input notificationprovider.R
 					)
 				} else {
 					outcome.EventDeliveryStatusProviderData = map[string]string{
-						providerDataDispatchGeneration: strconv.FormatUint(destination.DispatchGeneration, 10),
+						providerDataDispatchGeneration: strconv.Itoa(destination.DispatchGeneration),
 						providerDataResendBaseline:     string(baselineJSON),
 					}
 				}
@@ -271,7 +272,7 @@ func (p *Provider) ResendEvent(ctx context.Context, input notificationprovider.R
 					attribute.String("svix.message.event_id", input.Event.ID),
 					attribute.String("svix.message.id", message.Id),
 					attribute.String("svix.endpoint.uid", destination.ChannelID),
-					attribute.String("notification.dispatch_generation", strconv.FormatUint(destination.DispatchGeneration, 10)),
+					attribute.String("notification.dispatch_generation", strconv.Itoa(destination.DispatchGeneration)),
 				),
 			).Do2(ctx, fn)
 
@@ -575,7 +576,7 @@ func (p *Provider) GetEvent(ctx context.Context, input notificationprovider.GetE
 					}
 
 					data := svixProviderData(destination.EventDeliveryStatusProviderData)
-					data[providerDataDispatchGeneration] = strconv.FormatUint(destination.DispatchGeneration, 10)
+					data[providerDataDispatchGeneration] = strconv.Itoa(destination.DispatchGeneration)
 					data[providerDataObservedAttempts] = string(observedJSON)
 
 					if destination.DispatchGeneration > 1 {
@@ -615,7 +616,7 @@ func (p *Provider) GetEvent(ctx context.Context, input notificationprovider.GetE
 					attribute.String("svix.message.event_id", input.Event.ID),
 					attribute.String("svix.message.id", message.Id),
 					attribute.String("svix.endpoint.uid", destination.ChannelID),
-					attribute.String("notification.dispatch_generation", strconv.FormatUint(destination.DispatchGeneration, 10)),
+					attribute.String("notification.dispatch_generation", strconv.Itoa(destination.DispatchGeneration)),
 				),
 			).Do2(ctx, fn)
 
@@ -650,8 +651,8 @@ func (p *Provider) GetEvent(ctx context.Context, input notificationprovider.GetE
 // Reading live attempts here would absorb an accepted resend when retrying it.
 func resolveResendBaseline(destination notificationprovider.GetEventDestination) ([]string, error) {
 	generation := destination.DispatchGeneration
-	if generation < 2 {
-		return nil, errors.New("invalid resend generation: must be at least 2")
+	if generation < 2 || generation > math.MaxInt32 {
+		return nil, errors.New("invalid resend generation: must be at least 2 and at most 2147483647")
 	}
 
 	previousGeneration := generation - 1
@@ -660,10 +661,10 @@ func resolveResendBaseline(destination notificationprovider.GetEventDestination)
 	var encoded string
 
 	switch data[providerDataDispatchGeneration] {
-	case strconv.FormatUint(generation, 10):
+	case strconv.Itoa(generation):
 		encoded = data[providerDataResendBaseline]
 
-	case strconv.FormatUint(previousGeneration, 10):
+	case strconv.Itoa(previousGeneration):
 		encoded = data[providerDataObservedAttempts]
 
 	default:

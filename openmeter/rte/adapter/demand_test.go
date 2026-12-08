@@ -92,7 +92,7 @@ func TestDemandRegistrationCanonicalizesAndRepairsStoredKey(t *testing.T) {
 	require.JSONEq(t, string(f.target.Key), string(row.Key))
 
 	// When an existing clean row was created by a writer that saved raw JSON.
-	result, err := f.repository.Process(t.Context(), targeted, func(context.Context, rte.CalculationTarget) error { return nil })
+	result, err := f.repository.Process(t.Context(), targeted, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 	require.True(t, result.Processed)
 	query, args := sql.Dialect(dialect.Postgres).Update(demanddb.Table).
@@ -111,7 +111,7 @@ func TestDemandRegistrationCanonicalizesAndRepairsStoredKey(t *testing.T) {
 	require.JSONEq(t, string(f.target.Key), string(repaired.Key))
 	require.Equal(t, repaired.CompletedVersion+1, repaired.DirtyVersion)
 	require.True(t, repaired.NextAttemptAt.Equal(now))
-	result, err = f.repository.Process(t.Context(), targeted, func(context.Context, rte.CalculationTarget) error { return nil })
+	result, err = f.repository.Process(t.Context(), targeted, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 	require.True(t, result.Processed)
 
@@ -130,7 +130,7 @@ func TestDemandInvalidationCoalescesRepeatedDeliveries(t *testing.T) {
 	f := newDemandFixture(t)
 	require.NoError(t, f.repository.Activate(t.Context(), f.target))
 
-	result, err := f.repository.Process(t.Context(), f.input, func(context.Context, rte.CalculationTarget) error { return nil })
+	result, err := f.repository.Process(t.Context(), f.input, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 	require.True(t, result.Processed)
 
@@ -161,10 +161,10 @@ func TestDemandInvalidationCoalescesRepeatedDeliveries(t *testing.T) {
 	require.Equal(t, before.DirtyVersion+2, row.DirtyVersion)
 
 	// Then one calculation covers both deliveries, and deactivation stops scheduling.
-	result, err = f.repository.Process(t.Context(), f.input, func(context.Context, rte.CalculationTarget) error { return nil })
+	result, err = f.repository.Process(t.Context(), f.input, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 	require.True(t, result.Processed)
-	result, err = f.repository.Process(t.Context(), f.input, func(context.Context, rte.CalculationTarget) error {
+	result, err = f.repository.Process(t.Context(), f.input, func(context.Context, rte.RefreshDemandInput) error {
 		t.Fatal("clean key recalculated")
 		return nil
 	})
@@ -177,7 +177,7 @@ func TestDemandInvalidationCoalescesRepeatedDeliveries(t *testing.T) {
 	require.Zero(t, marked)
 	require.NoError(t, f.repository.Activate(t.Context(), f.target))
 
-	result, err = f.repository.Process(t.Context(), f.input, func(context.Context, rte.CalculationTarget) error { return nil })
+	result, err = f.repository.Process(t.Context(), f.input, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 	require.True(t, result.Processed)
 }
@@ -246,7 +246,7 @@ func TestDemandFailedAttemptRollsBackStateAndPersistsRetry(t *testing.T) {
 	require.NoError(t, f.repository.Activate(t.Context(), f.target))
 
 	failure := errors.New("attempt failed")
-	result, err := f.repository.Process(t.Context(), f.input, func(ctx context.Context, _ rte.CalculationTarget) error {
+	result, err := f.repository.Process(t.Context(), f.input, func(ctx context.Context, _ rte.RefreshDemandInput) error {
 		_, err := f.store.Store(ctx, rte.StoreInput[creditbalance.Key, creditbalance.Balance]{
 			Key:   f.key,
 			State: rte.State[creditbalance.Balance]{CalculatedAt: clock.Now(), Value: creditbalance.Balance{Live: alpacadecimal.NewFromInt(10)}},
@@ -279,7 +279,7 @@ func TestDemandFailedAttemptRollsBackStateAndPersistsRetry(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, row.DirtyVersion+1, dirty.DirtyVersion)
 	require.Equal(t, row.NextAttemptAt, dirty.NextAttemptAt)
-	result, err = f.repository.Process(t.Context(), f.input, func(context.Context, rte.CalculationTarget) error {
+	result, err = f.repository.Process(t.Context(), f.input, func(context.Context, rte.RefreshDemandInput) error {
 		t.Fatal("retry backoff ignored")
 		return nil
 	})
@@ -289,7 +289,7 @@ func TestDemandFailedAttemptRollsBackStateAndPersistsRetry(t *testing.T) {
 	// Then an immediate pull bypasses backoff and successful work clears failure.
 	input := f.input
 	input.Target = &f.target
-	result, err = f.repository.Process(t.Context(), input, func(context.Context, rte.CalculationTarget) error { return nil })
+	result, err = f.repository.Process(t.Context(), input, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 	require.True(t, result.Processed)
 	require.NoError(t, result.CalculationError)
@@ -307,7 +307,7 @@ func TestDemandCompletionRollsBackWithOuterTransaction(t *testing.T) {
 
 	abort := errors.New("simulate interrupted transaction")
 	err := transaction.RunWithNoValue(t.Context(), f.repository.(transaction.Creator), func(ctx context.Context) error {
-		result, err := f.repository.Process(ctx, f.input, func(ctx context.Context, _ rte.CalculationTarget) error {
+		result, err := f.repository.Process(ctx, f.input, func(ctx context.Context, _ rte.RefreshDemandInput) error {
 			_, err := f.store.Store(ctx, rte.StoreInput[creditbalance.Key, creditbalance.Balance]{Key: f.key, State: rte.State[creditbalance.Balance]{CalculatedAt: clock.Now()}})
 			return err
 		})
@@ -326,7 +326,7 @@ func TestDemandCompletionRollsBackWithOuterTransaction(t *testing.T) {
 	require.Greater(t, row.DirtyVersion, row.CompletedVersion)
 
 	// Then a fresh worker can recover the same work without a lease timeout.
-	result, err := f.repository.Process(t.Context(), f.input, func(context.Context, rte.CalculationTarget) error { return nil })
+	result, err := f.repository.Process(t.Context(), f.input, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 	require.True(t, result.Processed)
 }
@@ -347,7 +347,7 @@ func TestDemandConcurrentWorkersAndInvalidationDuringCalculation(t *testing.T) {
 		}
 	}()
 	go func() {
-		_, err := f.repository.Process(ctx, f.input, func(context.Context, rte.CalculationTarget) error {
+		_, err := f.repository.Process(ctx, f.input, func(context.Context, rte.RefreshDemandInput) error {
 			close(started)
 			select {
 			case <-release:
@@ -365,7 +365,7 @@ func TestDemandConcurrentWorkersAndInvalidationDuringCalculation(t *testing.T) {
 	}
 
 	// When another worker polls, it skips the key, but invalidation can commit immediately.
-	result, err := f.repository.Process(ctx, f.input, func(context.Context, rte.CalculationTarget) error {
+	result, err := f.repository.Process(ctx, f.input, func(context.Context, rte.RefreshDemandInput) error {
 		t.Error("duplicate concurrent calculation")
 		return nil
 	})
@@ -390,7 +390,7 @@ func TestDemandConcurrentWorkersAndInvalidationDuringCalculation(t *testing.T) {
 	row, err := f.client.RTEDemand.Query().Only(ctx)
 	require.NoError(t, err)
 	require.Greater(t, row.DirtyVersion, row.CompletedVersion)
-	result, err = f.repository.Process(ctx, f.input, func(context.Context, rte.CalculationTarget) error { return nil })
+	result, err = f.repository.Process(ctx, f.input, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 	require.True(t, result.Processed)
 }
@@ -411,7 +411,7 @@ func TestDemandPullWaitsForClaimedVersion(t *testing.T) {
 
 			// Given a worker is calculating the version the pull will ask for.
 			pulled := make(chan error, 1)
-			work, err := f.repository.Process(ctx, f.input, func(context.Context, rte.CalculationTarget) error {
+			work, err := f.repository.Process(ctx, f.input, func(context.Context, rte.RefreshDemandInput) error {
 				pull := func(ctx context.Context) error {
 					clean, err := f.repository.EnsurePull(ctx, rte.EnsureFreshInput{Target: f.target, PullTTL: time.Hour})
 					if err != nil || clean {
@@ -420,7 +420,7 @@ func TestDemandPullWaitsForClaimedVersion(t *testing.T) {
 
 					targeted := f.input
 					targeted.Target = &f.target
-					result, err := f.repository.Process(ctx, targeted, func(context.Context, rte.CalculationTarget) error {
+					result, err := f.repository.Process(ctx, targeted, func(context.Context, rte.RefreshDemandInput) error {
 						return errors.New("pull recalculated a version the worker already covered")
 					})
 
@@ -464,8 +464,8 @@ func TestDemandPollProcessesOneOfSeveralKeys(t *testing.T) {
 	// When independent polls process the ready queue.
 	seen := map[string]bool{}
 	for range 2 {
-		result, err := f.repository.Process(t.Context(), f.input, func(_ context.Context, target rte.CalculationTarget) error {
-			identity, err := target.Identity()
+		result, err := f.repository.Process(t.Context(), f.input, func(_ context.Context, claimed rte.RefreshDemandInput) error {
+			identity, err := claimed.Target.Identity()
 			if err != nil {
 				return err
 			}
@@ -481,7 +481,7 @@ func TestDemandPollProcessesOneOfSeveralKeys(t *testing.T) {
 
 	// Then both keys have completed once and no ready work remains.
 	require.Len(t, seen, 2)
-	result, err := f.repository.Process(t.Context(), f.input, func(context.Context, rte.CalculationTarget) error {
+	result, err := f.repository.Process(t.Context(), f.input, func(context.Context, rte.RefreshDemandInput) error {
 		t.Fatal("clean key processed")
 		return nil
 	})
@@ -501,7 +501,7 @@ func TestDemandPullExpiryAgeAndActivation(t *testing.T) {
 	require.False(t, confirmedClean)
 	targeted := f.input
 	targeted.Target = &f.target
-	result, err := f.repository.Process(t.Context(), targeted, func(context.Context, rte.CalculationTarget) error { return nil })
+	result, err := f.repository.Process(t.Context(), targeted, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 	require.True(t, result.Processed)
 
@@ -514,12 +514,12 @@ func TestDemandPullExpiryAgeAndActivation(t *testing.T) {
 	row, err := f.client.RTEDemand.Query().Only(t.Context())
 	require.NoError(t, err)
 	require.Greater(t, row.DirtyVersion, row.CompletedVersion)
-	result, err = f.repository.Process(t.Context(), targeted, func(context.Context, rte.CalculationTarget) error { return nil })
+	result, err = f.repository.Process(t.Context(), targeted, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 	require.True(t, result.Processed)
 
 	clock.FreezeTime(now.Add(2 * time.Minute))
-	result, err = f.repository.Process(t.Context(), f.input, func(context.Context, rte.CalculationTarget) error {
+	result, err = f.repository.Process(t.Context(), f.input, func(context.Context, rte.RefreshDemandInput) error {
 		t.Fatal("expired pull processed")
 		return nil
 	})
@@ -539,14 +539,14 @@ func TestDemandPullExpiryAgeAndActivation(t *testing.T) {
 	// repeated activation and elapsed time until a new fact arrives.
 	require.NoError(t, f.repository.Activate(t.Context(), f.target))
 
-	result, err = f.repository.Process(t.Context(), f.input, func(context.Context, rte.CalculationTarget) error { return nil })
+	result, err = f.repository.Process(t.Context(), f.input, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 	require.True(t, result.Processed)
 
 	clock.FreezeTime(now.Add(24 * time.Hour))
 	require.NoError(t, f.repository.Activate(t.Context(), f.target))
 
-	result, err = f.repository.Process(t.Context(), f.input, func(context.Context, rte.CalculationTarget) error {
+	result, err = f.repository.Process(t.Context(), f.input, func(context.Context, rte.RefreshDemandInput) error {
 		t.Fatal("clean key recalculated")
 		return nil
 	})
@@ -562,7 +562,7 @@ func TestDemandPullExpiryAgeAndActivation(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	result, err = f.repository.Process(t.Context(), f.input, func(context.Context, rte.CalculationTarget) error { return nil })
+	result, err = f.repository.Process(t.Context(), f.input, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 	require.True(t, result.Processed)
 }
@@ -573,7 +573,7 @@ func TestDemandClearsObsoleteDeadlineWithoutCalculating(t *testing.T) {
 	ctx := t.Context()
 	require.NoError(t, f.repository.Activate(ctx, f.target))
 
-	initial, err := f.repository.Process(ctx, f.input, func(context.Context, rte.CalculationTarget) error { return nil })
+	initial, err := f.repository.Process(ctx, f.input, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 	require.True(t, initial.Processed)
 	row, err := f.client.RTEDemand.Query().Only(ctx)
@@ -583,7 +583,7 @@ func TestDemandClearsObsoleteDeadlineWithoutCalculating(t *testing.T) {
 	require.NoError(t, f.client.RTEDemand.UpdateOne(row).SetSourceDeleteAt(past).SetNextAttemptAt(past).Exec(ctx))
 
 	// When the worker claims the old deadline, the clean balance stays untouched.
-	_, err = f.repository.Process(ctx, f.input, func(context.Context, rte.CalculationTarget) error {
+	_, err = f.repository.Process(ctx, f.input, func(context.Context, rte.RefreshDemandInput) error {
 		t.Fatal("obsolete deadline triggered a calculation")
 		return nil
 	})
@@ -605,7 +605,7 @@ func TestDemandPullOnlyCoalescesWithoutBackgroundCalculations(t *testing.T) {
 	require.False(t, confirmedClean)
 	targeted := f.input
 	targeted.Target = &f.target
-	result, err := f.repository.Process(t.Context(), targeted, func(context.Context, rte.CalculationTarget) error { return nil })
+	result, err := f.repository.Process(t.Context(), targeted, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 	require.True(t, result.Processed)
 
@@ -620,7 +620,7 @@ func TestDemandPullOnlyCoalescesWithoutBackgroundCalculations(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Equal(t, int64(1), marked)
-		result, err := f.repository.Process(t.Context(), f.input, func(context.Context, rte.CalculationTarget) error {
+		result, err := f.repository.Process(t.Context(), f.input, func(context.Context, rte.RefreshDemandInput) error {
 			t.Fatal("pull-only key processed in background")
 			return nil
 		})
@@ -629,10 +629,10 @@ func TestDemandPullOnlyCoalescesWithoutBackgroundCalculations(t *testing.T) {
 	}
 
 	// Then a single explicit pull consumes all dirtiness and the next pull is clean.
-	result, err = f.repository.Process(t.Context(), targeted, func(context.Context, rte.CalculationTarget) error { return nil })
+	result, err = f.repository.Process(t.Context(), targeted, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 	require.True(t, result.Processed)
-	result, err = f.repository.Process(t.Context(), targeted, func(context.Context, rte.CalculationTarget) error {
+	result, err = f.repository.Process(t.Context(), targeted, func(context.Context, rte.RefreshDemandInput) error {
 		t.Fatal("clean pull recalculated")
 		return nil
 	})
@@ -652,7 +652,7 @@ func TestPullRenewalSeesConcurrentInvalidation(t *testing.T) {
 	require.False(t, clean)
 	targeted := f.input
 	targeted.Target = &f.target
-	result, err := f.repository.Process(ctx, targeted, func(context.Context, rte.CalculationTarget) error { return nil })
+	result, err := f.repository.Process(ctx, targeted, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 	require.True(t, result.Processed)
 
@@ -700,7 +700,7 @@ func TestPullRenewalSeesConcurrentInvalidation(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, renewed.PullUntil.After(*row.PullUntil))
 
-	result, err = f.repository.Process(ctx, targeted, func(context.Context, rte.CalculationTarget) error { return nil })
+	result, err = f.repository.Process(ctx, targeted, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 	require.True(t, result.Processed)
 	clean, err = f.repository.EnsurePull(ctx, pull)
@@ -735,7 +735,7 @@ func TestPullRenewalRechecksTimeAfterWaiting(t *testing.T) {
 			var renewal <-chan pullResult
 			releasedAt := start.Add(65 * time.Second)
 			err = transaction.RunWithNoValue(ctx, f.repository.(transaction.Creator), func(txCtx context.Context) error {
-				result, err := f.repository.Process(txCtx, targeted, func(context.Context, rte.CalculationTarget) error { return nil })
+				result, err := f.repository.Process(txCtx, targeted, func(context.Context, rte.RefreshDemandInput) error { return nil })
 				require.NoError(t, err)
 				require.True(t, result.Processed)
 
@@ -820,7 +820,7 @@ func TestPullRenewalRechecksTimeAfterConnectionWait(t *testing.T) {
 
 	targeted := f.input
 	targeted.Target = &f.target
-	result, err := f.repository.Process(ctx, targeted, func(context.Context, rte.CalculationTarget) error { return nil })
+	result, err := f.repository.Process(ctx, targeted, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 	require.True(t, result.Processed)
 
@@ -901,7 +901,7 @@ func TestDemandAttemptTimeoutPreservesRetryAndOtherReadyKeys(t *testing.T) {
 	input.CalculationTimeout = 50 * time.Millisecond
 
 	// When the calculation writes state and exceeds only its attempt deadline.
-	result, err := f.repository.Process(t.Context(), input, func(ctx context.Context, _ rte.CalculationTarget) error {
+	result, err := f.repository.Process(t.Context(), input, func(ctx context.Context, _ rte.RefreshDemandInput) error {
 		_, err := f.store.Store(ctx, rte.StoreInput[creditbalance.Key, creditbalance.Balance]{Key: f.key, State: rte.State[creditbalance.Balance]{CalculatedAt: clock.Now()}})
 		if err != nil {
 			return err
@@ -922,8 +922,8 @@ func TestDemandAttemptTimeoutPreservesRetryAndOtherReadyKeys(t *testing.T) {
 	require.True(t, row.NextAttemptAt.After(clock.Now()))
 
 	// Then the retry has durable backoff and another ready key can make progress.
-	result, err = f.repository.Process(t.Context(), f.input, func(_ context.Context, target rte.CalculationTarget) error {
-		identity, err := target.Identity()
+	result, err = f.repository.Process(t.Context(), f.input, func(_ context.Context, claimed rte.RefreshDemandInput) error {
+		identity, err := claimed.Target.Identity()
 		if err != nil {
 			return err
 		}
@@ -950,7 +950,7 @@ func TestDemandDatabaseTimeoutPersistsRetry(t *testing.T) {
 
 	input := f.input
 	input.CalculationTimeout = 100 * time.Millisecond
-	result, err := f.repository.Process(t.Context(), input, func(ctx context.Context, _ rte.CalculationTarget) error {
+	result, err := f.repository.Process(t.Context(), input, func(ctx context.Context, _ rte.RefreshDemandInput) error {
 		driver, err := entutils.GetDriverFromContext(ctx)
 		if err != nil {
 			return err
@@ -969,8 +969,8 @@ func TestDemandDatabaseTimeoutPersistsRetry(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, row.Attempts)
 	require.True(t, row.NextAttemptAt.After(clock.Now()))
-	result, err = f.repository.Process(t.Context(), f.input, func(_ context.Context, target rte.CalculationTarget) error {
-		identity, err := target.Identity()
+	result, err = f.repository.Process(t.Context(), f.input, func(_ context.Context, claimed rte.RefreshDemandInput) error {
+		identity, err := claimed.Target.Identity()
 		if err != nil {
 			return err
 		}
@@ -998,7 +998,7 @@ func TestDemandTimeoutRecoveryRetainsConcurrentSuccess(t *testing.T) {
 	defer clock.UnFreeze()
 	require.NoError(t, f.repository.Activate(t.Context(), f.target))
 
-	_, err := f.repository.Process(t.Context(), f.input, func(context.Context, rte.CalculationTarget) error { return nil })
+	_, err := f.repository.Process(t.Context(), f.input, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 
 	before, err := f.client.RTEDemand.Query().Only(t.Context())
@@ -1019,7 +1019,7 @@ func TestDemandTimeoutRecoveryRetainsConcurrentSuccess(t *testing.T) {
 
 	// When a database timeout releases the lock and another worker finishes the
 	// same dirty version before the failed worker can record retry bookkeeping.
-	result, err := f.repository.Process(t.Context(), input, func(ctx context.Context, _ rte.CalculationTarget) error {
+	result, err := f.repository.Process(t.Context(), input, func(ctx context.Context, _ rte.RefreshDemandInput) error {
 		driver, err := entutils.GetDriverFromContext(ctx)
 		if err != nil {
 			return err
@@ -1031,7 +1031,7 @@ func TestDemandTimeoutRecoveryRetainsConcurrentSuccess(t *testing.T) {
 		defer cancel()
 		targeted := f.input
 		targeted.Target = &f.target
-		other, err := f.repository.Process(otherCtx, targeted, func(context.Context, rte.CalculationTarget) error { return nil })
+		other, err := f.repository.Process(otherCtx, targeted, func(context.Context, rte.RefreshDemandInput) error { return nil })
 		if err != nil {
 			return err
 		}
@@ -1091,8 +1091,8 @@ func TestDemandQueuePositionAcrossCalculation(t *testing.T) {
 	var first rte.DemandWorkResult
 	go func() {
 		var err error
-		first, err = f.repository.Process(ctx, f.input, func(ctx context.Context, target rte.CalculationTarget) error {
-			claimed <- target
+		first, err = f.repository.Process(ctx, f.input, func(ctx context.Context, input rte.RefreshDemandInput) error {
+			claimed <- input.Target
 			select {
 			case <-release:
 				return nil
@@ -1127,8 +1127,8 @@ func TestDemandQueuePositionAcrossCalculation(t *testing.T) {
 	clock.FreezeTime(now.Add(6 * time.Second))
 	defer clock.UnFreeze()
 	for i, want := range []rte.CalculationTarget{b, f.target} {
-		work, err := f.repository.Process(ctx, f.input, func(_ context.Context, target rte.CalculationTarget) error {
-			require.JSONEq(t, string(want.Key), string(target.Key))
+		work, err := f.repository.Process(ctx, f.input, func(_ context.Context, claimed rte.RefreshDemandInput) error {
+			require.JSONEq(t, string(want.Key), string(claimed.Target.Key))
 			return nil
 		})
 		require.NoError(t, err)
@@ -1149,7 +1149,7 @@ func TestBoundedPullConfirmsCleanAtRegistration(t *testing.T) {
 	pull := rte.EnsureFreshInput{Target: f.target, PullTTL: time.Hour, MaxAge: time.Minute}
 	// Given a continuously tracked balance with a completed calculation.
 	require.NoError(t, f.repository.Activate(ctx, f.target))
-	work, err := f.repository.Process(ctx, f.input, func(context.Context, rte.CalculationTarget) error { return nil })
+	work, err := f.repository.Process(ctx, f.input, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 	require.True(t, work.Processed)
 

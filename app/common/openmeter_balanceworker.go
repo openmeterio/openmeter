@@ -9,6 +9,7 @@ import (
 	"github.com/ThreeDotsLabs/watermill/message"
 	"github.com/google/wire"
 	"github.com/oklog/run"
+	"go.opentelemetry.io/otel/metric"
 
 	"github.com/openmeterio/openmeter/app/config"
 	"github.com/openmeterio/openmeter/openmeter/customer"
@@ -16,6 +17,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/entitlement"
 	entitlementadapter "github.com/openmeterio/openmeter/openmeter/entitlement/adapter"
 	"github.com/openmeterio/openmeter/openmeter/entitlement/balanceworker"
+	"github.com/openmeterio/openmeter/openmeter/entitlement/balanceworker/scheduler"
 	"github.com/openmeterio/openmeter/openmeter/notification"
 	"github.com/openmeterio/openmeter/openmeter/registry"
 	"github.com/openmeterio/openmeter/openmeter/subject"
@@ -29,6 +31,7 @@ var BalanceWorker = wire.NewSet(
 	BalanceWorkerProvisionTopics,
 	BalanceWorkerSubscriber,
 	NewBalanceWorkerSubscriptionStatus,
+	NewPeriodicRecalculationScheduler,
 	Entitlement,
 	NewBalanceWorkerOptions,
 	NewBalanceWorker,
@@ -80,11 +83,12 @@ func NewBalanceWorkerSubscriptionStatus(conf config.EventsConfiguration) *waterm
 }
 
 // no closer function: the subscriber is closed by the router/worker
-func BalanceWorkerSubscriber(conf config.BalanceWorkerConfiguration, brokerOptions watermillkafka.BrokerOptions, subscriptionStatus *watermillkafka.SubscriptionStatus) (message.Subscriber, error) {
+func BalanceWorkerSubscriber(conf config.BalanceWorkerConfiguration, brokerOptions watermillkafka.BrokerOptions, subscriptionStatus *watermillkafka.SubscriptionStatus, schedules *scheduler.PeriodicRecalculationScheduler) (message.Subscriber, error) {
 	subscriber, err := watermillkafka.NewSubscriber(watermillkafka.SubscriberOptions{
 		Broker:             brokerOptions,
 		ConsumerGroupName:  conf.ConsumerGroupName,
 		SubscriptionStatus: subscriptionStatus,
+		PartitionObserver:  schedules,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize Kafka subscriber: %w", err)
@@ -104,21 +108,23 @@ func NewBalanceWorkerOptions(
 	customerService customer.Service,
 	logger *slog.Logger,
 	balanceWorkerConfiguration config.BalanceWorkerConfiguration,
+	scheduler *scheduler.PeriodicRecalculationScheduler,
 ) balanceworker.WorkerOptions {
 	return balanceworker.WorkerOptions{
-		SystemEventsTopic:        eventConfig.SystemEvents.Topic,
-		IngestEventsTopic:        eventConfig.IngestEvents.Topic,
-		BalanceWorkerEventsTopic: eventConfig.BalanceWorkerEvents.Topic,
-		Router:                   routerOptions,
-		EventBus:                 eventBus,
-		Entitlement:              entitlements,
-		Repo:                     repo,
-		Subject:                  subjectService,
-		Customer:                 customerService,
-		Logger:                   logger,
-		MetricMeter:              routerOptions.MetricMeter,
-		NotificationService:      notificationService,
-		HighWatermarkCacheSize:   balanceWorkerConfiguration.StateStorage.HighWatermarkCache.LRUCacheSize,
+		SystemEventsTopic:              eventConfig.SystemEvents.Topic,
+		PeriodicRecalculationScheduler: scheduler,
+		IngestEventsTopic:              eventConfig.IngestEvents.Topic,
+		BalanceWorkerEventsTopic:       eventConfig.BalanceWorkerEvents.Topic,
+		Router:                         routerOptions,
+		EventBus:                       eventBus,
+		Entitlement:                    entitlements,
+		Repo:                           repo,
+		Subject:                        subjectService,
+		Customer:                       customerService,
+		Logger:                         logger,
+		MetricMeter:                    routerOptions.MetricMeter,
+		NotificationService:            notificationService,
+		HighWatermarkCacheSize:         balanceWorkerConfiguration.StateStorage.HighWatermarkCache.LRUCacheSize,
 	}
 }
 
@@ -154,4 +160,14 @@ func BalanceWorkerGroup(
 	group.Add(run.SignalHandler(ctx, syscall.SIGINT, syscall.SIGTERM))
 
 	return group
+}
+
+func NewPeriodicRecalculationScheduler(conf config.BalanceWorkerConfiguration, logger *slog.Logger, meter metric.Meter) (*scheduler.PeriodicRecalculationScheduler, error) {
+	return scheduler.New(scheduler.Config{
+		Workers:      conf.ScheduledRecalculation.Workers,
+		MaxQueueSize: conf.ScheduledRecalculation.MaxQueueSize,
+		Timeout:      conf.ScheduledRecalculation.Timeout,
+		MetricMeter:  meter,
+		Logger:       logger,
+	})
 }

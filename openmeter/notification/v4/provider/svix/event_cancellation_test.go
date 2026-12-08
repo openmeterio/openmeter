@@ -144,7 +144,7 @@ func TestGetEventCancellationPartialResults(t *testing.T) {
 					require.Equal(t, fixture.event.CreatedAt, completed.Attempts[0].Timestamp)
 					require.Equal(t, map[string]string{"svix.attempt_id": "atm_a"}, completed.Attempts[0].ProviderData)
 					require.JSONEq(t,
-						`{"status_code":204,"body":"","duration_ms":1,"url":"https://example.com/a","response_truncated":false}`,
+						`{"status_code":204,"body":"","duration":1000000,"url":"https://example.com/a","response_truncated":false}`,
 						string(completed.Attempts[0].Response),
 					)
 

@@ -3,13 +3,13 @@ package testutils
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/alpacahq/alpacadecimal"
 	"github.com/samber/lo"
 
 	"github.com/openmeterio/openmeter/openmeter/meter"
@@ -56,66 +56,8 @@ func (m *MockStreamingConnector) MeterQueries() []streaming.QueryParams {
 	defer m.meterQueriesMu.Unlock()
 
 	return lo.Map(m.meterQueries, func(params streaming.QueryParams, _ int) streaming.QueryParams {
-		return snapshotQueryParams(params)
+		return params.Clone()
 	})
-}
-
-// snapshotQueryParams copies the pointer, slice and map fields so the recorded
-// query history can't be changed by the caller after QueryMeter returns, or by
-// tests reading MeterQueries.
-func snapshotQueryParams(params streaming.QueryParams) streaming.QueryParams {
-	out := params
-
-	if params.ClientID != nil {
-		out.ClientID = lo.ToPtr(*params.ClientID)
-	}
-
-	if params.From != nil {
-		out.From = lo.ToPtr(*params.From)
-	}
-
-	if params.To != nil {
-		out.To = lo.ToPtr(*params.To)
-	}
-
-	if params.WindowSize != nil {
-		out.WindowSize = lo.ToPtr(*params.WindowSize)
-	}
-
-	if params.FilterStoredAt != nil {
-		out.FilterStoredAt = &filter.FilterTimeUnix{FilterTime: snapshotFilterTime(params.FilterStoredAt.FilterTime)}
-	}
-
-	out.FilterCustomer = slices.Clone(params.FilterCustomer)
-	out.FilterSubject = slices.Clone(params.FilterSubject)
-	out.FilterGroupBy = maps.Clone(params.FilterGroupBy)
-	out.GroupBy = slices.Clone(params.GroupBy)
-
-	return out
-}
-
-func snapshotFilterTime(f filter.FilterTime) filter.FilterTime {
-	out := f
-
-	for _, field := range []**time.Time{&out.Eq, &out.Gt, &out.Gte, &out.Lt, &out.Lte} {
-		if *field != nil {
-			*field = lo.ToPtr(**field)
-		}
-	}
-
-	if f.Exists != nil {
-		out.Exists = lo.ToPtr(*f.Exists)
-	}
-
-	if f.And != nil {
-		out.And = lo.ToPtr(lo.Map(*f.And, func(item filter.FilterTime, _ int) filter.FilterTime { return snapshotFilterTime(item) }))
-	}
-
-	if f.Or != nil {
-		out.Or = lo.ToPtr(lo.Map(*f.Or, func(item filter.FilterTime, _ int) filter.FilterTime { return snapshotFilterTime(item) }))
-	}
-
-	return out
 }
 
 type AddOption func(event *SimpleEvent)
@@ -151,6 +93,10 @@ func (m *MockStreamingConnector) SetSimpleEvents(meterSlug string, fn func(event
 }
 
 func (m *MockStreamingConnector) AddRow(meterSlug string, row meter.MeterQueryRow) {
+	if row.ValueDecimal.IsZero() && row.Value != 0 {
+		row.ValueDecimal = alpacadecimal.NewFromFloat(row.Value)
+	}
+
 	m.rows[meterSlug] = append(m.rows[meterSlug], row)
 }
 
@@ -185,7 +131,7 @@ func (m *MockStreamingConnector) ListEventsV2(ctx context.Context, params stream
 // it will try to approximate the result by aggregating the simple events
 func (m *MockStreamingConnector) QueryMeter(ctx context.Context, namespace string, mm meter.Meter, params streaming.QueryParams) ([]meter.MeterQueryRow, error) {
 	m.meterQueriesMu.Lock()
-	m.meterQueries = append(m.meterQueries, snapshotQueryParams(params))
+	m.meterQueries = append(m.meterQueries, params.Clone())
 	m.meterQueriesMu.Unlock()
 
 	rows := []meter.MeterQueryRow{}
@@ -215,19 +161,6 @@ func (m *MockStreamingConnector) BatchInsert(ctx context.Context, events []strea
 
 func (m *MockStreamingConnector) ValidateJSONPath(ctx context.Context, jsonPath string) (bool, error) {
 	return strings.HasPrefix(jsonPath, "$."), nil
-}
-
-func (m *MockStreamingConnector) windowSizeDuration(windowSize meter.WindowSize) time.Duration {
-	switch windowSize {
-	case meter.WindowSizeMinute:
-		return time.Minute
-	case meter.WindowSizeHour:
-		return time.Hour
-	case meter.WindowSizeDay:
-		return 24 * time.Hour
-	default:
-		return 0
-	}
 }
 
 // filterStoredAt evaluates a FilterTimeUnix predicate against storedAt using Unix-second precision,
@@ -287,6 +220,26 @@ func (m *MockStreamingConnector) aggregateEvents(mm meter.Meter, params streamin
 		})
 	}
 
+	if len(params.UniqueCountAt) > 0 {
+		var rows []meter.MeterQueryRow
+		seen := make(map[float64]struct{})
+		i := 0
+		for _, at := range params.UniqueCountAt {
+			for i < len(events) && events[i].Time.Before(at) {
+				if !events[i].Time.Before(*params.From) {
+					seen[events[i].Value] = struct{}{}
+				}
+
+				i++
+			}
+
+			value := float64(len(seen))
+			rows = append(rows, meter.MeterQueryRow{WindowStart: *params.From, WindowEnd: at, Value: value, ValueDecimal: alpacadecimal.NewFromFloat(value)})
+		}
+
+		return rows, nil
+	}
+
 	// Let's truncate the window size to the second, as clickhouse does not support sub-second precision
 	from := params.From.Truncate(streaming.MinimumWindowSizeDuration)
 	to := params.To.Truncate(streaming.MinimumWindowSizeDuration)
@@ -297,25 +250,19 @@ func (m *MockStreamingConnector) aggregateEvents(mm meter.Meter, params streamin
 		from = from.In(params.WindowTimeZone)
 		to = to.In(params.WindowTimeZone)
 
-		windowingStart, _ := params.WindowSize.Truncate(from) // The first truncated time that from query falls into
-		windowingEnd, _ := params.WindowSize.Truncate(to)     // The last truncated time that to query falls into
-		if !to.Equal(windowingEnd) {
-			windowingEnd, _ = params.WindowSize.AddTo(windowingEnd)
+		start, err := params.WindowSize.Truncate(from)
+		if err != nil {
+			return nil, err
 		}
 
-		numOfWindows := int(windowingEnd.Sub(windowingStart).Seconds()) / int(m.windowSizeDuration(*params.WindowSize).Seconds())
+		for start.Before(to) {
+			end, err := params.WindowSize.NextBoundary(start)
+			if err != nil {
+				return nil, err
+			}
 
-		if numOfWindows == 0 {
-			return nil, fmt.Errorf("couldnt calculate windows")
-		}
-
-		for i := 0; i < numOfWindows; i++ {
-			rows = append(rows, meter.MeterQueryRow{
-				Value:       0,
-				WindowStart: windowingStart.Add(m.windowSizeDuration(*params.WindowSize) * time.Duration(i)),
-				WindowEnd:   windowingStart.Add(m.windowSizeDuration(*params.WindowSize) * time.Duration(i+1)),
-				GroupBy:     map[string]*string{},
-			})
+			rows = append(rows, meter.MeterQueryRow{WindowStart: start, WindowEnd: end, GroupBy: map[string]*string{}})
+			start = end
 		}
 	} else {
 		rows = append(rows, meter.MeterQueryRow{
@@ -326,9 +273,11 @@ func (m *MockStreamingConnector) aggregateEvents(mm meter.Meter, params streamin
 		})
 	}
 
-	for i := range rows {
-		row := &rows[i]
+	observed := rows[:0]
+	for _, row := range rows {
 		var value float64
+		var hasEvents bool
+		distinct := make(map[float64]struct{})
 
 		effectiveWindowSize := lo.FromPtrOr(params.WindowSize, streaming.MinimumWindowSize)
 
@@ -344,34 +293,39 @@ func (m *MockStreamingConnector) aggregateEvents(mm meter.Meter, params streamin
 			}
 
 			// windowend is exclusive when doing this rounding
-			eventWindowEnd, err := effectiveWindowSize.AddTo(eventWindowStart)
+			eventWindowEnd, err := effectiveWindowSize.NextBoundary(eventWindowStart)
 			if err != nil {
 				return nil, fmt.Errorf("failed calculate window end in event aggregation")
 			}
 
 			if (eventWindowStart.After(row.WindowStart) || eventWindowStart.Equal(row.WindowStart)) &&
 				(eventWindowEnd.Before(row.WindowEnd) || eventWindowEnd.Equal(row.WindowEnd)) {
+				hasEvents = true
 				// TODO: Add support for more aggregation types
 				switch mm.Aggregation {
 				case meter.MeterAggregationLatest:
 					// Note: events are already sorted by time ASC when they are registered
 					value = event.Value
+				case meter.MeterAggregationUniqueCount:
+					distinct[event.Value] = struct{}{}
+					value = float64(len(distinct))
+				case meter.MeterAggregationCount:
+					value++
 				default:
 					value += event.Value
 				}
 			}
 		}
 
-		rows[i].Value = value
+		// Clickhouse doesn't return tumpled result rows if there are no rows (events) in the tumpled period
+		if hasEvents {
+			row.Value = value
+			row.ValueDecimal = alpacadecimal.NewFromFloat(value)
+			observed = append(observed, row)
+		}
 	}
 
-	// Clickhouse doesn't return tumpled result rows if there are no rows (events) in the tumpled period
-	// To simulate this for the SUM behavior, we simply filter out rows that have 0 value
-	rows = lo.Filter(rows, func(row meter.MeterQueryRow, _ int) bool {
-		return row.Value != 0
-	})
-
-	return rows, nil
+	return observed, nil
 }
 
 func (m *MockStreamingConnector) ListSubjects(ctx context.Context, params streaming.ListSubjectsParams) ([]string, error) {

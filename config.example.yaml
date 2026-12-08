@@ -95,6 +95,15 @@ server:
 
 # entitlements:
 #   gracePeriod: P1D
+#   usageCache:
+#     enabled: false
+#     minimumCachePeriod: 4h # 4 hours of cached event-time coverage
+#     minRefreshInterval: 24h
+#     maxRefreshInterval: 72h
+#     visibilityDelay: 5m
+#     refreshTimeout: 60s
+#     refreshWorkers: 16
+#     refreshQueueSize: 8192
 
 billing:
   # Always log invoice sanity failures; also block invoice app calls when true.

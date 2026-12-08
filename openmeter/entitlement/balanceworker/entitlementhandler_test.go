@@ -128,18 +128,18 @@ func TestDeleteSnapshotIsPublishedOnRetryAfterPublishFailure(t *testing.T) {
 	}
 
 	opts := []handleOption{
-		WithSource("test"),
+		WithSnapshotSource("test"),
 		WithEventAt(now),
 		WithSourceOperation(snapshot.ValueOperationDelete),
 	}
 
 	// First delivery: the broker rejects the publish
-	err = w.publishEntitlementEvent(ctx, pkgmodels.NamespacedID{Namespace: "ns", ID: "ent-1"}, opts...)
+	err = w.handleEntitlementEvent(ctx, pkgmodels.NamespacedID{Namespace: "ns", ID: "ent-1"}, opts...)
 	require.Error(t, err)
 	require.Empty(t, publisher.published)
 
 	// Redelivery: the delete snapshot must be published
-	err = w.publishEntitlementEvent(ctx, pkgmodels.NamespacedID{Namespace: "ns", ID: "ent-1"}, opts...)
+	err = w.handleEntitlementEvent(ctx, pkgmodels.NamespacedID{Namespace: "ns", ID: "ent-1"}, opts...)
 	require.NoError(t, err)
 	require.Len(t, publisher.published, 1)
 }

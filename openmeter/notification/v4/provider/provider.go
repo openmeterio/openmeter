@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -190,12 +191,11 @@ type CreateChannelInput[C v4.ChannelConfig] struct {
 	Name      string
 	Config    C
 
-	// Disabled is the effective state supplied by Notification, including when
-	// a nonempty user filter currently resolves to no Event types.
+	// Disabled is independent of the Event-type filter.
 	Disabled bool
 
 	// EventTypes contains concrete types; Providers do not expand wildcards.
-	// Nil or empty means catch-all. Disabled takes precedence over filtering.
+	// Nil or empty means no forwarding. Disabled takes precedence over filtering.
 	EventTypes   []v4.EventType
 	ProviderData map[string]string
 
@@ -242,12 +242,11 @@ type UpdateChannelInput[U v4.ChannelConfigUpdate] struct {
 	// Config contains independently optional configuration fields.
 	Config U
 
-	// Disabled is the effective state supplied by Notification, including when
-	// a nonempty user filter currently resolves to no Event types.
+	// Disabled is independent of the Event-type filter.
 	Disabled *bool
 
 	// EventTypes replaces the concrete routing filter when provided. A pointer
-	// to a nil or empty slice enables catch-all routing; nil preserves filtering.
+	// to a nil or empty slice stops forwarding; nil preserves filtering.
 	EventTypes   *[]v4.EventType
 	ProviderData map[string]string
 }
@@ -391,7 +390,7 @@ type GetEventDestination struct {
 	EventDeliveryStatusProviderData map[string]string
 	// DispatchGeneration is 1 for initial dispatch and increments only on an
 	// explicit resend, never for automatic retries or Provider attempts.
-	DispatchGeneration uint64
+	DispatchGeneration int
 }
 
 type ResendEventInput struct {
@@ -467,8 +466,8 @@ func (i GetEventInput) Validate() error {
 
 		seen[destination.ChannelID] = struct{}{}
 
-		if destination.DispatchGeneration == 0 {
-			errs = append(errs, fmt.Errorf("destinations[%d]: dispatch generation must be positive", idx))
+		if destination.DispatchGeneration < 1 || destination.DispatchGeneration > math.MaxInt32 {
+			errs = append(errs, fmt.Errorf("destinations[%d]: dispatch generation must be positive and at most 2147483647", idx))
 		}
 	}
 

@@ -3,6 +3,7 @@ package credit
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/samber/lo"
@@ -12,9 +13,12 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/engine"
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
+	"github.com/openmeterio/openmeter/openmeter/meter"
+	"github.com/openmeterio/openmeter/openmeter/streaming/cache"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/framework/transaction"
 	"github.com/openmeterio/openmeter/pkg/models"
+	"github.com/openmeterio/openmeter/pkg/syncx"
 	"github.com/openmeterio/openmeter/pkg/timeutil"
 )
 
@@ -44,12 +48,14 @@ type skipBalanceSnapshotWrite struct{}
 
 // WithoutBalanceSnapshotWrites lets a shadow reader reuse existing snapshots without
 // taking the owner lock or saving checkpoints that would change later production reads.
+// It also permits usage cache reads while preventing cache creation and refresh.
 func WithoutBalanceSnapshotWrites(ctx context.Context) context.Context {
 	return context.WithValue(ctx, skipBalanceSnapshotWrite{}, true)
 }
 
 // GetBalanceSinceSnapshot returns the result of the engine.Run since a given snapshot.
-func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.NamespacedID, snap balance.Snapshot, at time.Time) (engine.RunResult, error) {
+func (m *connector) getBalanceSinceSnapshot(ctx context.Context, owner grant.Owner, snap balance.Snapshot, at time.Time) (engine.RunResult, error) {
+	ownerID := owner.NamespacedID
 	ctx, span := m.Tracer.Start(ctx, "credit.GetBalanceSinceSnapshot", cTrace.WithOwner(ownerID), trace.WithAttributes(attribute.String("at", at.String())))
 	defer span.End()
 
@@ -67,11 +73,6 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.
 		return def, fmt.Errorf("failed to get reset times between %s and %s for owner %s: %w", period.From, period.To, ownerID.ID, err)
 	}
 
-	owner, err := m.OwnerConnector.DescribeOwner(ctx, ownerID)
-	if err != nil {
-		return def, fmt.Errorf("failed to describe owner %s: %w", ownerID.ID, err)
-	}
-
 	// get all relevant grants
 	grants, err := m.listActiveGrantsBetween(ctx, ownerID, period.From, period.To)
 	if err != nil {
@@ -82,7 +83,65 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.
 	// This is only possible in case the grant becomes active exactly at the start of the current period
 	m.populateBalanceSnapshotWithMissingGrantsActiveAt(&snap, grants, period.From)
 
+	// A saved snapshot must be computed from source usage, so phases ending at or
+	// before the snapshot cutoff bypass the usage cache. The cutoff costs a period
+	// lookup: resolve it at most once, and only when a phase cannot be decided without it.
+	var (
+		snapshotNotAfter func(context.Context) (time.Time, error)
+		sourceUsageOnly  func(context.Context, time.Time) (bool, error)
+		// End of the earliest phase that may have used the cache. No snapshot is
+		// saved at or after it, whatever the decisions below predicted.
+		cachedPhaseEnd time.Time
+	)
+
+	if ctx.Value(skipBalanceSnapshotWrite{}) != true && owner.Meter.Aggregation != meter.MeterAggregationLatest {
+		now := clock.Now()
+		snapshotNotAfter = syncx.OnceValues(func(ctx context.Context) (time.Time, error) {
+			periodStart, err := m.OwnerConnector.GetUsagePeriodStartAt(ctx, ownerID, at)
+			if err != nil {
+				return time.Time{}, fmt.Errorf("failed to get usage period start at %s for owner %s: %w", at, ownerID.ID, err)
+			}
+
+			return m.getSnapshotNotAfter(periodStart, now), nil
+		})
+
+		// The cutoff is the later of the grace cutoff and the usage period start.
+		graceCutoff := m.getSnapshotNotAfter(time.Time{}, now)
+
+		// A read ending on a reset or a grant recurrence gets a zero-length final
+		// segment, so a snapshot can be saved at the query time itself. Otherwise
+		// nothing follows the phase ending there and it cannot feed a snapshot.
+		terminalSegmentAtQueryEnd := slices.ContainsFunc(resetTimesInclusive.GetTimes(), func(reset time.Time) bool {
+			return reset.Equal(at)
+		}) || slices.ContainsFunc(grants, func(g grant.Grant) bool {
+			return grantRecursAt(g, at)
+		})
+
+		sourceUsageOnly = func(ctx context.Context, phaseEnd time.Time) (bool, error) {
+			sourceOnly := !phaseEnd.After(graceCutoff)
+
+			if phaseEnd.Equal(at) && !terminalSegmentAtQueryEnd {
+				sourceOnly = false
+			} else if !sourceOnly {
+				notAfter, err := snapshotNotAfter(ctx)
+				if err != nil {
+					return false, err
+				}
+
+				sourceOnly = !phaseEnd.After(notAfter)
+			}
+
+			if !sourceOnly && (cachedPhaseEnd.IsZero() || phaseEnd.Before(cachedPhaseEnd)) {
+				cachedPhaseEnd = phaseEnd
+			}
+
+			return sourceOnly, nil
+		}
+	}
+
 	eng, err := m.buildEngineForOwner(ctx, buildEngineForOwnerParams{
+		usageCachePolicy:      cache.CachePolicyEnabled,
+		sourceUsageOnly:       sourceUsageOnly,
 		owner:                 owner,
 		queryBounds:           period,
 		inbetweenPeriodStarts: resetTimesInclusive,
@@ -113,9 +172,21 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.
 		return result, nil
 	}
 
-	periodStart, err := m.OwnerConnector.GetUsagePeriodStartAt(ctx, ownerID, at)
+	// LATEST usage cannot resume from a cumulative checkpoint. Avoid the
+	// snapshot-only period lookup as well as persistence work for these meters.
+	if owner.Meter.Aggregation == meter.MeterAggregationLatest {
+		return result, nil
+	}
+
+	// Segment zero starts at the existing checkpoint. Without another segment
+	// there is no new breakpoint to persist, regardless of the snapshot cutoff.
+	if len(result.History.Segments()) < 2 {
+		return result, nil
+	}
+
+	notAfter, err := snapshotNotAfter(ctx)
 	if err != nil {
-		return def, fmt.Errorf("failed to get usage period start at %s for owner %s: %w", at, ownerID.ID, err)
+		return def, err
 	}
 
 	// Let's see if a snapshot should be saved
@@ -124,7 +195,8 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.
 	if err := m.snapshotEngineResult(ctx, snapshotParams{
 		grants:     grants,
 		owner:      ownerID,
-		notAfter:   m.getSnapshotNotAfter(periodStart, clock.Now()),
+		notAfter:   notAfter,
+		before:     cachedPhaseEnd,
 		meter:      owner.Meter,
 		unitConfig: owner.UnitConfig,
 	}, result); err != nil {
@@ -135,12 +207,35 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, ownerID models.
 	return result, nil
 }
 
+// grantRecursAt reports whether the grant recurs exactly at the given time, which
+// makes the engine end a run at that time with a zero-length segment.
+func grantRecursAt(g grant.Grant, at time.Time) bool {
+	if g.Recurrence == nil || !g.ActiveAt(at) {
+		return false
+	}
+
+	next, err := g.Recurrence.NextAfter(at, timeutil.Inclusive)
+	// Treat an unresolvable recurrence as recurring: reading source usage is always safe.
+	return err != nil || next.Equal(at)
+}
+
 func (m *connector) GetBalanceAt(ctx context.Context, ownerID models.NamespacedID, at time.Time) (engine.RunResult, error) {
 	ctx, span := m.Tracer.Start(ctx, "credit.GetBalanceAt", cTrace.WithOwner(ownerID), trace.WithAttributes(attribute.String("at", at.String())))
 	defer span.End()
 
 	m.Logger.Debug("getting balance of owner", "owner", ownerID.ID, "at", at)
 
+	owner, err := m.OwnerConnector.DescribeOwner(ctx, ownerID)
+	if err != nil {
+		return engine.RunResult{}, fmt.Errorf("failed to describe owner %s: %w", ownerID.ID, err)
+	}
+
+	return m.getBalanceAtForOwner(ctx, owner, at)
+}
+
+// getBalanceAtForOwner uses the same conversion configuration and attribution
+// for snapshot validation and every usage query in this calculation.
+func (m *connector) getBalanceAtForOwner(ctx context.Context, owner grant.Owner, at time.Time) (engine.RunResult, error) {
 	var def engine.RunResult
 
 	// FIXME: remove truncation
@@ -150,12 +245,16 @@ func (m *connector) GetBalanceAt(ctx context.Context, ownerID models.NamespacedI
 	}
 
 	// get last valid grantbalances
-	snap, err := m.GetLastValidSnapshotAt(ctx, ownerID, at)
+	snap, err := m.getLastValidSnapshotAt(ctx, snapshotLookupParams{
+		ownerID: owner.NamespacedID,
+		at:      at,
+		owner:   &owner,
+	})
 	if err != nil {
 		return def, err
 	}
 
-	return m.getBalanceSinceSnapshot(ctx, ownerID, snap, at)
+	return m.getBalanceSinceSnapshot(ctx, owner, snap, at)
 }
 
 func (m *connector) GetBalanceForPeriod(ctx context.Context, ownerID models.NamespacedID, period timeutil.ClosedPeriod) (engine.RunResult, error) {
@@ -184,7 +283,7 @@ func (m *connector) GetBalanceForPeriod(ctx context.Context, ownerID models.Name
 	}
 
 	// For the history result to start from the correct period start we need to start from a synthetic snapshot by calculating the balance at the period start
-	res, err := m.GetBalanceAt(ctx, ownerID, period.From)
+	res, err := m.getBalanceAtForOwner(ctx, owner, period.From)
 	if err != nil {
 		return def, err
 	}
@@ -202,6 +301,7 @@ func (m *connector) GetBalanceForPeriod(ctx context.Context, ownerID models.Name
 	m.populateBalanceSnapshotWithMissingGrantsActiveAt(&snap, grants, snap.At)
 
 	eng, err := m.buildEngineForOwner(ctx, buildEngineForOwnerParams{
+		usageCachePolicy:      cache.CachePolicyEnabled,
 		owner:                 owner,
 		queryBounds:           period,
 		inbetweenPeriodStarts: resetTimesInclusive,
@@ -266,7 +366,11 @@ func (m *connector) ResetUsageForOwner(ctx context.Context, ownerID models.Names
 		return nil, models.NewGenericValidationError(fmt.Errorf("reset at %s is before last reset at %s", at, lastReset))
 	}
 
-	bal, err := m.GetLastValidSnapshotAt(ctx, ownerID, at)
+	bal, err := m.getLastValidSnapshotAt(ctx, snapshotLookupParams{
+		ownerID: ownerID,
+		at:      at,
+		owner:   &owner,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -304,6 +408,7 @@ func (m *connector) ResetUsageForOwner(ctx context.Context, ownerID models.Names
 	}
 
 	eng, err := m.buildEngineForOwner(ctx, buildEngineForOwnerParams{
+		usageCachePolicy:      cache.CachePolicyDisabled,
 		owner:                 owner,
 		queryBounds:           queriedPeriod,
 		inbetweenPeriodStarts: resetTimesInclusive,

@@ -218,20 +218,6 @@ func (u *AddonRateCardUpdateOne) SetOrClearEntitlementTemplate(value **productca
 	return u.SetEntitlementTemplate(*value)
 }
 
-func (u *AddonRateCardUpdate) SetOrClearTaxConfig(value **productcatalog.TaxConfig) *AddonRateCardUpdate {
-	if value == nil {
-		return u.ClearTaxConfig()
-	}
-	return u.SetTaxConfig(*value)
-}
-
-func (u *AddonRateCardUpdateOne) SetOrClearTaxConfig(value **productcatalog.TaxConfig) *AddonRateCardUpdateOne {
-	if value == nil {
-		return u.ClearTaxConfig()
-	}
-	return u.SetTaxConfig(*value)
-}
-
 func (u *AddonRateCardUpdate) SetOrClearBillingCadence(value *datetime.ISODurationString) *AddonRateCardUpdate {
 	if value == nil {
 		return u.ClearBillingCadence()
@@ -666,20 +652,6 @@ func (u *BillingCustomerOverrideUpdateOne) SetOrClearInvoiceProgressiveBilling(v
 	return u.SetInvoiceProgressiveBilling(*value)
 }
 
-func (u *BillingCustomerOverrideUpdate) SetOrClearInvoiceDefaultTaxConfig(value *productcatalog.TaxConfig) *BillingCustomerOverrideUpdate {
-	if value == nil {
-		return u.ClearInvoiceDefaultTaxConfig()
-	}
-	return u.SetInvoiceDefaultTaxConfig(*value)
-}
-
-func (u *BillingCustomerOverrideUpdateOne) SetOrClearInvoiceDefaultTaxConfig(value *productcatalog.TaxConfig) *BillingCustomerOverrideUpdateOne {
-	if value == nil {
-		return u.ClearInvoiceDefaultTaxConfig()
-	}
-	return u.SetInvoiceDefaultTaxConfig(*value)
-}
-
 func (u *BillingCustomerOverrideUpdate) SetOrClearTaxCodeID(value *string) *BillingCustomerOverrideUpdate {
 	if value == nil {
 		return u.ClearTaxCodeID()
@@ -762,20 +734,6 @@ func (u *BillingGatheringInvoiceLineUpdateOne) SetOrClearDescription(value *stri
 		return u.ClearDescription()
 	}
 	return u.SetDescription(*value)
-}
-
-func (u *BillingGatheringInvoiceLineUpdate) SetOrClearTaxConfig(value *billing.StoredLineTaxConfig) *BillingGatheringInvoiceLineUpdate {
-	if value == nil {
-		return u.ClearTaxConfig()
-	}
-	return u.SetTaxConfig(*value)
-}
-
-func (u *BillingGatheringInvoiceLineUpdateOne) SetOrClearTaxConfig(value *billing.StoredLineTaxConfig) *BillingGatheringInvoiceLineUpdateOne {
-	if value == nil {
-		return u.ClearTaxConfig()
-	}
-	return u.SetTaxConfig(*value)
 }
 
 func (u *BillingGatheringInvoiceLineUpdate) SetOrClearFeatureKey(value *string) *BillingGatheringInvoiceLineUpdate {
@@ -1532,20 +1490,6 @@ func (u *BillingInvoiceLineUpdateOne) SetOrClearDescription(value *string) *Bill
 		return u.ClearDescription()
 	}
 	return u.SetDescription(*value)
-}
-
-func (u *BillingInvoiceLineUpdate) SetOrClearTaxConfig(value *billing.StoredLineTaxConfig) *BillingInvoiceLineUpdate {
-	if value == nil {
-		return u.ClearTaxConfig()
-	}
-	return u.SetTaxConfig(*value)
-}
-
-func (u *BillingInvoiceLineUpdateOne) SetOrClearTaxConfig(value *billing.StoredLineTaxConfig) *BillingInvoiceLineUpdateOne {
-	if value == nil {
-		return u.ClearTaxConfig()
-	}
-	return u.SetTaxConfig(*value)
 }
 
 func (u *BillingInvoiceLineUpdate) SetOrClearTaxCodeID(value *string) *BillingInvoiceLineUpdate {
@@ -2470,20 +2414,6 @@ func (u *BillingWorkflowConfigUpdateOne) SetOrClearAnchoredAlignmentDetail(value
 		return u.ClearAnchoredAlignmentDetail()
 	}
 	return u.SetAnchoredAlignmentDetail(*value)
-}
-
-func (u *BillingWorkflowConfigUpdate) SetOrClearInvoiceDefaultTaxSettings(value *productcatalog.TaxConfig) *BillingWorkflowConfigUpdate {
-	if value == nil {
-		return u.ClearInvoiceDefaultTaxSettings()
-	}
-	return u.SetInvoiceDefaultTaxSettings(*value)
-}
-
-func (u *BillingWorkflowConfigUpdateOne) SetOrClearInvoiceDefaultTaxSettings(value *productcatalog.TaxConfig) *BillingWorkflowConfigUpdateOne {
-	if value == nil {
-		return u.ClearInvoiceDefaultTaxSettings()
-	}
-	return u.SetInvoiceDefaultTaxSettings(*value)
 }
 
 func (u *ChargeUpdate) SetOrClearDeletedAt(value *time.Time) *ChargeUpdate {
@@ -6070,20 +6000,6 @@ func (u *PlanRateCardUpdateOne) SetOrClearEntitlementTemplate(value **productcat
 	return u.SetEntitlementTemplate(*value)
 }
 
-func (u *PlanRateCardUpdate) SetOrClearTaxConfig(value **productcatalog.TaxConfig) *PlanRateCardUpdate {
-	if value == nil {
-		return u.ClearTaxConfig()
-	}
-	return u.SetTaxConfig(*value)
-}
-
-func (u *PlanRateCardUpdateOne) SetOrClearTaxConfig(value **productcatalog.TaxConfig) *PlanRateCardUpdateOne {
-	if value == nil {
-		return u.ClearTaxConfig()
-	}
-	return u.SetTaxConfig(*value)
-}
-
 func (u *PlanRateCardUpdate) SetOrClearBillingCadence(value *datetime.ISODurationString) *PlanRateCardUpdate {
 	if value == nil {
 		return u.ClearBillingCadence()
@@ -6196,6 +6112,20 @@ func (u *RTECreditBalanceUpdateOne) SetOrClearDeletedAt(value *time.Time) *RTECr
 	return u.SetDeletedAt(*value)
 }
 
+func (u *RTECreditBalanceUpdate) SetOrClearCheckpoints(value *jsontext.Value) *RTECreditBalanceUpdate {
+	if value == nil {
+		return u.ClearCheckpoints()
+	}
+	return u.SetCheckpoints(*value)
+}
+
+func (u *RTECreditBalanceUpdateOne) SetOrClearCheckpoints(value *jsontext.Value) *RTECreditBalanceUpdateOne {
+	if value == nil {
+		return u.ClearCheckpoints()
+	}
+	return u.SetCheckpoints(*value)
+}
+
 func (u *RTEDemandUpdate) SetOrClearDeletedAt(value *time.Time) *RTEDemandUpdate {
 	if value == nil {
 		return u.ClearDeletedAt()
@@ -6260,6 +6190,20 @@ func (u *RTEMeteredEntitlementBalanceUpdate) SetOrClearDeletedAt(value *time.Tim
 }
 
 func (u *RTEMeteredEntitlementBalanceUpdateOne) SetOrClearDeletedAt(value *time.Time) *RTEMeteredEntitlementBalanceUpdateOne {
+	if value == nil {
+		return u.ClearDeletedAt()
+	}
+	return u.SetDeletedAt(*value)
+}
+
+func (u *StreamingCacheUpdate) SetOrClearDeletedAt(value *time.Time) *StreamingCacheUpdate {
+	if value == nil {
+		return u.ClearDeletedAt()
+	}
+	return u.SetDeletedAt(*value)
+}
+
+func (u *StreamingCacheUpdateOne) SetOrClearDeletedAt(value *time.Time) *StreamingCacheUpdateOne {
 	if value == nil {
 		return u.ClearDeletedAt()
 	}
@@ -6642,20 +6586,6 @@ func (u *SubscriptionItemUpdateOne) SetOrClearEntitlementTemplate(value **produc
 		return u.ClearEntitlementTemplate()
 	}
 	return u.SetEntitlementTemplate(*value)
-}
-
-func (u *SubscriptionItemUpdate) SetOrClearTaxConfig(value **productcatalog.TaxConfig) *SubscriptionItemUpdate {
-	if value == nil {
-		return u.ClearTaxConfig()
-	}
-	return u.SetTaxConfig(*value)
-}
-
-func (u *SubscriptionItemUpdateOne) SetOrClearTaxConfig(value **productcatalog.TaxConfig) *SubscriptionItemUpdateOne {
-	if value == nil {
-		return u.ClearTaxConfig()
-	}
-	return u.SetTaxConfig(*value)
 }
 
 func (u *SubscriptionItemUpdate) SetOrClearBillingCadence(value *datetime.ISODurationString) *SubscriptionItemUpdate {

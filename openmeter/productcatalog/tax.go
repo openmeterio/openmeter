@@ -139,9 +139,7 @@ func (s StripeTaxConfig) Clone() StripeTaxConfig {
 // TaxCodeConfig is the internal tax reference: a Tax Code ID plus an optional behavior.
 //
 // The omitempty on TaxCodeID matters: an empty-ID config must serialize as {}, not
-// {"tax_code_id": ""} — the CHECK constraints on rate cards and subscription items compare the
-// JSON against the column with IS NOT DISTINCT FROM, and legacy TaxConfig readers decode this
-// document.
+// {"tax_code_id": ""}, because legacy TaxConfig readers decode this document.
 type TaxCodeConfig struct {
 	Behavior  *TaxBehavior `json:"behavior,omitempty"`
 	TaxCodeID string       `json:"tax_code_id,omitempty"`
@@ -183,7 +181,7 @@ func (c TaxCodeConfig) Clone() TaxCodeConfig {
 }
 
 // EmptyAsNilPtr returns a pointer to a clone of the config, or nil when it is empty. An empty
-// config must stay nil so the line stores no tax_code_id / tax_config.
+// config must stay nil so the line stores no tax_code_id.
 func (c TaxCodeConfig) EmptyAsNilPtr() *TaxCodeConfig {
 	if c.IsEmpty() {
 		return nil
@@ -237,9 +235,8 @@ func TaxCodeConfigFrom(cfg *TaxConfig) TaxCodeConfig {
 	return out
 }
 
-// FromDBTaxColumns reads tax settings from the tax_code_id and tax_behavior columns only. The legacy
-// tax_config JSON may still hold a Stripe code on old rows, but those rows were backfilled with a
-// tax_code_id, so the columns are the source of truth.
+// FromDBTaxColumns reads tax settings from the tax_code_id and tax_behavior columns, the only place
+// they are stored.
 func FromDBTaxColumns(taxCodeID *string, behavior *TaxBehavior) *TaxCodeConfig {
 	if taxCodeID == nil && behavior == nil {
 		return nil
