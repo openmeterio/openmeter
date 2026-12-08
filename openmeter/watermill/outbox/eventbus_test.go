@@ -126,9 +126,8 @@ func (tracedEvent) Validate() error {
 }
 
 func TestEventBusKeepsTraceContextThroughOutbox(t *testing.T) {
-	previousPropagator := otel.GetTextMapPropagator()
+	// Not restored: otel binds its default propagator to the first replacement for the life of the process.
 	otel.SetTextMapPropagator(propagation.TraceContext{})
-	t.Cleanup(func() { otel.SetTextMapPropagator(previousPropagator) })
 
 	// Given an event bus that publishes through the outbox.
 	raw := newRecordingPublisher()
