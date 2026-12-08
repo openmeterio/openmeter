@@ -2,6 +2,8 @@ package credit
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/meter"
 	"github.com/openmeterio/openmeter/openmeter/streaming/cache"
 	"github.com/openmeterio/openmeter/pkg/clock"
+	"github.com/openmeterio/openmeter/pkg/framework/transaction"
 	"github.com/openmeterio/openmeter/pkg/models"
 	"github.com/openmeterio/openmeter/pkg/timeutil"
 )
@@ -32,13 +35,41 @@ type balanceRead struct {
 }
 
 func (m *connector) prepareBalanceRead(ctx context.Context, ownerID models.NamespacedID, at time.Time, purpose creditmetrics.LookupPurpose) (balanceRead, error) {
+	if _, err := transaction.GetDriverFromContext(ctx); err != nil {
+		reader := m.TransactionManager.WithOptions(sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+
+		return transaction.Run(ctx, reader, func(ctx context.Context) (balanceRead, error) {
+			return m.loadBalanceRead(ctx, ownerID, at, purpose)
+		})
+	}
+
+	// Keep the caller's uncommitted writes visible. At READ COMMITTED, a reset
+	// between the opening and owner reads means we must load both again.
+	for range 3 {
+		before, err := m.OwnerConnector.CountResets(ctx, ownerID)
+		if err != nil {
+			return balanceRead{}, fmt.Errorf("count usage resets: %w", err)
+		}
+
+		read, err := m.loadBalanceRead(ctx, ownerID, at, purpose)
+		if err != nil {
+			return balanceRead{}, err
+		}
+
+		if before == read.owner.Periods.ResetCount() {
+			return read, nil
+		}
+	}
+
+	return balanceRead{}, errors.New("usage resets changed repeatedly while loading the balance")
+}
+
+func (m *connector) loadBalanceRead(ctx context.Context, ownerID models.NamespacedID, at time.Time, purpose creditmetrics.LookupPurpose) (balanceRead, error) {
 	// Include usage from the current partial minute.
 	if minute := at.Truncate(time.Minute); minute.Before(at) {
 		at = minute.Add(time.Minute)
 	}
 
-	// A reset commits its snapshot and new period definition together. Read the
-	// candidate first so we cannot pair a post-reset opening with pre-reset periods.
 	saved, err := m.lookupSavedOpening(ctx, snapshotLookupParams{ownerID: ownerID, at: at, purpose: purpose})
 	if err != nil {
 		return balanceRead{}, err
@@ -129,6 +160,7 @@ func (m *connector) runBalanceRead(ctx context.Context, read balanceRead) (engin
 			owner:      read.owner.NamespacedID,
 			grants:     read.grants,
 			unitConfig: read.owner.UnitConfig,
+			resetCount: read.owner.Periods.ResetCount(),
 			notAfter:   m.getSnapshotNotAfter(read.periodStart, clock.Now()),
 		}
 

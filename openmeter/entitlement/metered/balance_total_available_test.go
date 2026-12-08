@@ -1,17 +1,16 @@
 package meteredentitlement_test
 
 import (
-	"context"
 	"testing"
 	"time"
 
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/openmeterio/openmeter/openmeter/credit"
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
-	"github.com/openmeterio/openmeter/openmeter/ent/db"
 	db_balancesnapshot "github.com/openmeterio/openmeter/openmeter/ent/db/balancesnapshot"
 	"github.com/openmeterio/openmeter/openmeter/entitlement"
 	meteredentitlement "github.com/openmeterio/openmeter/openmeter/entitlement/metered"
@@ -24,7 +23,8 @@ import (
 )
 
 func TestGetEntitlementBalanceTotalAvailableGrantAmountAfterSnapshot(t *testing.T) {
-	connector, deps := setupConnector(t)
+	probe := &balanceReadProbe{}
+	connector, deps := setupConnectorWithReadProbes(t, noop.NewTracerProvider().Tracer("test"), nil, probe)
 	defer deps.Teardown()
 
 	ctx := t.Context()
@@ -79,17 +79,13 @@ func TestGetEntitlementBalanceTotalAvailableGrantAmountAfterSnapshot(t *testing.
 	deps.streamingConnector.AddSimpleEvent(meterSlug, 200, periodStart.Add(time.Minute))
 
 	owner := models.NamespacedID{Namespace: namespace, ID: ent.ID}
-	var entitlementReads, grantReads balanceQueryCounter
-	deps.dbClient.Entitlement.Intercept(&entitlementReads)
-	deps.dbClient.Grant.Intercept(&grantReads)
-
 	readBalance := func(at time.Time) *meteredentitlement.EntitlementBalance {
 		t.Helper()
-		entitlementReadsBefore, grantReadsBefore := entitlementReads.count, grantReads.count
+		entitlementReadsBefore, grantReadsBefore := probe.entitlements, probe.grants
 		result, err := connector.GetEntitlementBalance(ctx, owner, at)
 		require.NoError(t, err)
-		require.Equal(t, 1, entitlementReads.count-entitlementReadsBefore, "fetch the entitlement definition once")
-		require.Equal(t, 1, grantReads.count-grantReadsBefore, "fetch the grants for the chosen opening once")
+		require.Equal(t, 1, probe.entitlements-entitlementReadsBefore, "fetch the entitlement definition once")
+		require.Equal(t, 1, probe.grants-grantReadsBefore, "fetch the grants for the chosen opening once")
 
 		return result
 	}
@@ -136,19 +132,11 @@ func TestGetEntitlementBalanceTotalAvailableGrantAmountAfterSnapshot(t *testing.
 		// after the reader has loaded the old schedule from PostgreSQL.
 		resetAt := queryAt.Add(-time.Minute)
 		resetStarted := false
-		deps.dbClient.Entitlement.Intercept(db.InterceptFunc(func(next db.Querier) db.Querier {
-			return db.QuerierFunc(func(readCtx context.Context, q db.Query) (db.Value, error) {
-				value, err := next.Query(readCtx, q)
-				if err != nil || resetStarted {
-					return value, err
-				}
-
-				resetStarted = true
-				_, err = deps.creditConnector.ResetUsageForOwner(t.Context(), owner, credit.ResetUsageForOwnerParams{At: resetAt})
-
-				return value, err
-			})
-		}))
+		probe.afterEntitlement = func() {
+			resetStarted = true
+			_, err := deps.creditConnector.ResetUsageForOwner(t.Context(), owner, credit.ResetUsageForOwnerParams{At: resetAt})
+			require.NoError(t, err)
+		}
 
 		// When the in-flight calculation finishes, its opening and period still
 		// describe the pre-reset balance (700 remaining, 300 used).
@@ -162,17 +150,6 @@ func TestGetEntitlementBalanceTotalAvailableGrantAmountAfterSnapshot(t *testing.
 		require.NoError(t, err)
 		require.True(t, afterReset.StartOfPeriod.Equal(resetAt))
 		require.Zero(t, afterReset.UsageInPeriod)
-	})
-}
-
-type balanceQueryCounter struct {
-	count int
-}
-
-func (c *balanceQueryCounter) Intercept(next db.Querier) db.Querier {
-	return db.QuerierFunc(func(ctx context.Context, query db.Query) (db.Value, error) {
-		c.count++
-		return next.Query(ctx, query)
 	})
 }
 
