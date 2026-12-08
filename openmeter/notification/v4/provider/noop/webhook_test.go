@@ -162,9 +162,11 @@ func TestWebhookProviderOperations(t *testing.T) {
 				{
 					name: "update channel",
 					run: func(ctx context.Context) (any, error) {
-						return provider.UpdateChannel(ctx, notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{
+						return provider.UpdateChannel(ctx, notificationprovider.UpdateChannelInput[v4.WebhookConfig]{
 							Namespace: channel.Namespace,
 							ChannelID: channel.ChannelID,
+							Name:      channel.Name,
+							Config:    channel.Config,
 						})
 					},
 				},
