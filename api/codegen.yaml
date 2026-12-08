@@ -5,6 +5,7 @@ generate:
   embedded-spec: true
 compatibility:
   apply-chi-middleware-first-to-last: true
+  enable-auth-scopes-on-context: true
   # See: https://github.com/oapi-codegen/oapi-codegen/issues/778
   disable-required-readonly-as-pointer: true
   always-prefix-enum-values: true
