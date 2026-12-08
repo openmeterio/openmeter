@@ -345,6 +345,24 @@ func (r CreditThenInvoiceRealizationRun) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
+func (r CreditThenInvoiceRealizationRun) GetID() string {
+	return r.ID.ID
+}
+
+func (r CreditThenInvoiceRealizationRun) GetIncludesRecognizedRevenueFrom() []RecognizedRevenueID {
+	return r.IncludesRecognizedRevenueFrom
+}
+
+func (r CreditThenInvoiceRealizationRun) GetRunID() RealizationRunID {
+	return r.ID
+}
+
+func (r *CreditThenInvoiceRealizationRun) WithDetailedLines(detailedLines mo.Option[DetailedLines]) *CreditThenInvoiceRealizationRun {
+	r.DetailedLines = detailedLines
+
+	return r
+}
+
 // CreditsOnlyRealizationRun is the realization run of a credit-only
 // charge. There is no invoice, so it carries no line, payment, or issuance
 // state.

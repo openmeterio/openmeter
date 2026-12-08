@@ -7,10 +7,12 @@ import (
 
 	"github.com/alpacahq/alpacadecimal"
 	"github.com/samber/lo"
+	"github.com/samber/mo"
 
 	"github.com/openmeterio/openmeter/openmeter/billing"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/costbasis"
+	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
 	billingfeaturemeter "github.com/openmeterio/openmeter/openmeter/billing/featuremeter"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
@@ -151,11 +153,54 @@ type GenericCharge interface {
 	// GetRealizationsBase and GetRevenueRecognitionsBase return the shared
 	// fields of the charge's records. Code that needs the invoice line, payment
 	// or invoiced usage takes the typed charge.
-	GetRealizationsBase() []RealizationRunBase
+	GetRealizationsBases() []RealizationRunBase
 	GetRevenueRecognitionsBase() []RecognizedRevenueBase
 
 	AsCharge() Charge
 	Validate() error
+}
+
+var (
+	_ MutableCharge = (*CreditThenInvoiceCharge)(nil)
+	_ MutableCharge = (*CreditsOnlyCharge)(nil)
+)
+
+type MutableCharge interface {
+	GenericCharge
+
+	MapRealizationRuns(func(MutableRealizationRun, int) (MutableRealizationRun, error)) (MutableCharge, error)
+}
+
+var (
+	_ RealizationRunAccessor = CreditThenInvoiceRealizationRun{}
+	_ RealizationRunAccessor = CreditsOnlyRealizationRun{}
+)
+
+type RealizationRunAccessor interface {
+	GetID() string
+	GetRunID() RealizationRunID
+	GetIncludesRecognizedRevenueFrom() []RecognizedRevenueID
+}
+
+type MutableRealizationRuns interface {
+	Map(mapper func(MutableRealizationRun) (MutableRealizationRun, error)) error
+}
+
+var (
+	_ MutableRealizationRun = (*CreditThenInvoiceRealizationRun)(nil)
+	_ MutableRealizationRun = (*CreditsOnlyRealizationRun)(nil)
+)
+
+type MutableRealizationRun interface {
+	RealizationRunAccessor
+	WithDetailedLines(mo.Option[usagebased.DetailedLines]) MutableRealizationRun
+}
+
+var _ CreditThenInvoiceRealizationRunAccessor = CreditThenInvoiceRealizationRun{}
+
+type CreditThenInvoiceRealizationRunAccessor interface {
+	RealizationRunAccessor
+	GetDetailedLinesIncludeCreditAllocations() bool
 }
 
 // Charge is a usage-based charge of either settlement mode. Code that only
@@ -251,6 +296,25 @@ func (c Charge) AsGenericCharge() (GenericCharge, error) {
 	return nil, fmt.Errorf("invalid charge settlement mode: %s", c.t)
 }
 
+func (c Charge) AsMutableCharge() (MutableCharge, error) {
+	switch c.t {
+	case productcatalog.CreditThenInvoiceSettlementMode:
+		if c.creditThenInvoice == nil {
+			return nil, fmt.Errorf("credit then invoice charge is nil")
+		}
+
+		return c.creditThenInvoice, nil
+	case productcatalog.CreditOnlySettlementMode:
+		if c.creditsOnly == nil {
+			return nil, fmt.Errorf("credits only charge is nil")
+		}
+
+		return c.creditsOnly, nil
+	}
+
+	return nil, fmt.Errorf("invalid charge settlement mode: %s", c.t)
+}
+
 // CreditThenInvoiceCharge is a usage-based charge that is invoiced. Its
 // realization runs belong to invoice lines.
 type CreditThenInvoiceCharge struct {
@@ -278,16 +342,42 @@ func (c CreditThenInvoiceCharge) GetExpands() Expands {
 	return c.Expands
 }
 
-func (c CreditThenInvoiceCharge) GetRealizationsBase() []RealizationRunBase {
+func (c CreditThenInvoiceCharge) GetRevenueRecognitionsBase() []RecognizedRevenueBase {
+	return lo.Map(c.RevenueRecognitions, func(revenue CreditThenInvoiceRecognizedRevenue, _ int) RecognizedRevenueBase {
+		return revenue.RecognizedRevenueBase
+	})
+}
+
+func (c CreditThenInvoiceCharge) GetRealizationsBases() []RealizationRunBase {
 	return lo.Map(c.Realizations, func(run CreditThenInvoiceRealizationRun, _ int) RealizationRunBase {
 		return run.RealizationRunBase
 	})
 }
 
-func (c CreditThenInvoiceCharge) GetRevenueRecognitionsBase() []RecognizedRevenueBase {
-	return lo.Map(c.RevenueRecognitions, func(revenue CreditThenInvoiceRecognizedRevenue, _ int) RecognizedRevenueBase {
-		return revenue.RecognizedRevenueBase
+func (c *CreditThenInvoiceCharge) MapRealizationRuns(f func(MutableRealizationRun, int) (MutableRealizationRun, error)) (MutableCharge, error) {
+	var err error
+	c.Realizations, err = lo.MapErr(c.Realizations, func(_ CreditThenInvoiceRealizationRun, idx int) (CreditThenInvoiceRealizationRun, error) {
+		updatedRun, err := f(&c.Realizations[idx], idx)
+		if err != nil {
+			return CreditThenInvoiceRealizationRun{}, fmt.Errorf("failed to update realization run at index %d: %w", i, err)
+		}
+
+		updatedRunTyped, ok := updatedRun.(*CreditThenInvoiceRealizationRun)
+		if !ok {
+			return CreditThenInvoiceRealizationRun{}, fmt.Errorf("updated realization run at index %d is not of type CreditThenInvoiceRealizationRun", i)
+		}
+
+		if updatedRunTyped == nil {
+			return CreditThenInvoiceRealizationRun{}, fmt.Errorf("updated realization run at index %d is nil", i)
+		}
+
+		return *updatedRunTyped, nil
 	})
+	if err != nil {
+		return nil, err
+	}
+
+	return c, nil
 }
 
 func (c CreditThenInvoiceCharge) Validate() error {
@@ -340,7 +430,7 @@ func (c CreditsOnlyCharge) GetExpands() Expands {
 	return c.Expands
 }
 
-func (c CreditsOnlyCharge) GetRealizationsBase() []RealizationRunBase {
+func (c CreditsOnlyCharge) GetRealizationsBases() []RealizationRunBase {
 	return lo.Map(c.Realizations, func(run CreditsOnlyRealizationRun, _ int) RealizationRunBase {
 		return run.RealizationRunBase
 	})
