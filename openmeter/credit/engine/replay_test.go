@@ -52,12 +52,17 @@ func TestRunCoincidentGrantRecurrencesAndActivation(t *testing.T) {
 		usageEvent{at: tomorrow, amount: 47},
 	)})
 
-	result, err := eng.Run(t.Context(), engine.RunParams{
-		Meter:            meter.Meter{Aggregation: meter.MeterAggregationSum},
-		Grants:           grants,
-		StartingSnapshot: balance.NewStartingSnapshot(grants, start),
-		Until:            tomorrow.Add(time.Hour),
-	})
+	newParams := func(until time.Time) engine.RunParams {
+		return engine.RunParams{
+			Meter:            meter.Meter{Aggregation: meter.MeterAggregationSum},
+			Grants:           grants,
+			StartingSnapshot: balance.NewStartingSnapshot(grants, start),
+			Until:            until,
+		}
+	}
+
+	end := tomorrow.Add(time.Hour)
+	result, err := eng.Run(t.Context(), newParams(end))
 	require.NoError(t, err)
 
 	// The bonus and both replenishments cover 5 outstanding + 47 new units.
@@ -65,6 +70,23 @@ func TestRunCoincidentGrantRecurrencesAndActivation(t *testing.T) {
 	require.Equal(t, balance.Map{"bonus": 0, "daily-primary": 0, "daily-backup": 8}, result.Snapshot.Balances)
 	require.Zero(t, result.Snapshot.Overage)
 	require.Equal(t, &balance.UsageSnapshot{Usage: 102, TotalGrantUsage: 102}, result.Snapshot.UsageSnapshot)
+
+	// Ending exactly at the boundary emits one opening for both recurrences
+	// and the activation. It pays the five carried units before new usage.
+	atBoundary, err := eng.Run(t.Context(), newParams(tomorrow))
+	require.NoError(t, err)
+	segments := atBoundary.History.Segments()
+	require.Len(t, segments, 2)
+	require.Equal(t, timeutil.ClosedPeriod{From: tomorrow, To: tomorrow}, segments[1].ClosedPeriod)
+	require.Zero(t, segments[1].TotalUsage)
+	require.Equal(t, 5.0, segments[1].OverageAtStart)
+	require.Equal(t, balance.Map{"bonus": 5, "daily-primary": 30, "daily-backup": 20}, atBoundary.Snapshot.Balances)
+
+	replay := newParams(end)
+	replay.StartingSnapshot = atBoundary.Snapshot
+	resumed, err := eng.Run(t.Context(), replay)
+	require.NoError(t, err)
+	require.Equal(t, result.Snapshot, resumed.Snapshot)
 }
 
 func TestRunOverageAcrossTwoResets(t *testing.T) {

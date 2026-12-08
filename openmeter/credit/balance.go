@@ -108,13 +108,13 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, owner grant.Own
 		// The cutoff is the later of the grace cutoff and the usage period start.
 		graceCutoff := m.getSnapshotNotAfter(time.Time{}, now)
 
-		// A read ending on a reset or a grant recurrence gets a zero-length final
+		// A read ending on a reset, grant activity change or recurrence gets a zero-length final
 		// segment, so a snapshot can be saved at the query time itself. Otherwise
 		// nothing follows the phase ending there and it cannot feed a snapshot.
 		terminalSegmentAtQueryEnd := slices.ContainsFunc(resetTimesInclusive.GetTimes(), func(reset time.Time) bool {
 			return reset.Equal(at)
 		}) || slices.ContainsFunc(grants, func(g grant.Grant) bool {
-			return grantRecursAt(g, at)
+			return g.ChangesActivityAt(at) || grantRecursAt(g, at)
 		})
 
 		sourceUsageOnly = func(ctx context.Context, phaseEnd time.Time) (bool, error) {
@@ -295,6 +295,22 @@ func (m *connector) GetBalanceForPeriod(ctx context.Context, ownerID models.Name
 	}
 
 	snap := res.Snapshot
+	segments := res.History.Segments()
+	last := len(segments) - 1
+	if owner.Meter.Aggregation != meter.MeterAggregationLatest && last >= 0 &&
+		segments[last].From.Equal(snap.At) && segments[last].OverageAtStart != snap.Overage {
+		// The point balance has already paid the overage. History shows that payment
+		// in its first segment, starting with the grant's opening balance.
+		snap, err = res.History.GetSnapshotAtStartOfSegment(last)
+		if err != nil {
+			return def, err
+		}
+
+		// Old segments can contain grants that expired before the requested history.
+		if err := m.removeInactiveGrantsFromSnapshotAt(&snap, res.RunParams.Grants, snap.At); err != nil {
+			return def, fmt.Errorf("filter grants at history opening: %w", err)
+		}
+	}
 
 	// These grants might not be present in the starting balance so lets fill them
 	// This is only possible in case the grant becomes active exactly at the start of the first period

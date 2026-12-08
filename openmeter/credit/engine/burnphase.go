@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/openmeterio/openmeter/openmeter/credit/grant"
+	"github.com/openmeterio/openmeter/openmeter/meter"
 	"github.com/openmeterio/openmeter/pkg/timeutil"
 )
 
@@ -31,9 +31,12 @@ type phasePlan struct {
 //
 // Note that grant balance does not effect the burndown order if we simply ignore grants that don't
 // have balance while burning down.
-func (e *engine) getPhases(grants []grant.Grant, period timeutil.ClosedPeriod, recurrenceEndBoundaryBehavior timeutil.Boundary) (phasePlan, error) {
-	activityChanges := e.getGrantActivityChanges(grants, period)
-	recurrenceTimes, err := e.getGrantRecurrenceTimes(grants, period, recurrenceEndBoundaryBehavior)
+func (e *engine) getPhases(params inbetweenRunParams, period timeutil.ClosedPeriod) (phasePlan, error) {
+	// The next period handles changes at a reset after rollover. Keep LATEST's
+	// phase boundaries because it resets every active grant limit per phase.
+	includeEndActivity := params.PeriodEndBoundary == timeutil.Inclusive && params.Meter.Aggregation != meter.MeterAggregationLatest
+	activityChanges := e.getGrantActivityChanges(params.Grants, period, includeEndActivity)
+	recurrenceTimes, err := e.getGrantRecurrenceTimes(params.Grants, period, params.PeriodEndBoundary)
 	if err != nil {
 		return phasePlan{}, fmt.Errorf("failed to get grant recurrence times: %w", err)
 	}
@@ -140,7 +143,7 @@ func (e *engine) getPhases(grants []grant.Grant, period timeutil.ClosedPeriod, r
 	if len(phases) > 0 {
 		lastPhase := phases[len(phases)-1]
 		terminalEvent := lastPhase.to.Equal(period.To) &&
-			len(lastPhase.grantsRecurredAtEnd) > 0
+			(lastPhase.priorityChange || len(lastPhase.grantsRecurredAtEnd) > 0)
 		if terminalEvent {
 			phases = append(phases, burnPhase{
 				from: period.To,

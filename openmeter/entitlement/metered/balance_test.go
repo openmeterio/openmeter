@@ -1146,6 +1146,7 @@ func TestEntitlementUsageCacheSnapshotAtReadEndUsesSourceUsage(t *testing.T) {
 		name            string
 		usagePeriod     timeutil.RecurrenceInterval
 		grantRecurrence *timeutil.Recurrence
+		grantExpiration *grant.ExpirationPeriod
 		// The warm read caches the phase while no snapshot can be saved at its end.
 		warmAt    time.Time
 		warmClock time.Time
@@ -1164,6 +1165,19 @@ func TestEntitlementUsageCacheSnapshotAtReadEndUsesSourceUsage(t *testing.T) {
 			readClock:  readAt.Add(8 * 24 * time.Hour),
 			snapshotAt: readAt,
 			assert: func(t *testing.T, snapshot balance.Snapshot) {
+				require.Equal(t, 30.0, snapshot.UsageSnapshot.Usage)
+			},
+		},
+		{
+			name:            "read ends at grant expiry",
+			usagePeriod:     timeutil.RecurrencePeriodYear,
+			grantExpiration: &grant.ExpirationPeriod{Count: 1, Duration: grant.ExpirationPeriodDurationDay},
+			warmAt:          readAt,
+			warmClock:       readAt.Add(6 * 24 * time.Hour),
+			readClock:       readAt.Add(8 * 24 * time.Hour),
+			snapshotAt:      readAt,
+			assert: func(t *testing.T, snapshot balance.Snapshot) {
+				require.Zero(t, snapshot.Balance())
 				require.Equal(t, 30.0, snapshot.UsageSnapshot.Usage)
 			},
 		},
@@ -1265,6 +1279,7 @@ func TestEntitlementUsageCacheSnapshotAtReadEndUsesSourceUsage(t *testing.T) {
 				EffectiveAt:      start,
 				ResetMaxRollover: 100,
 				Recurrence:       tc.grantRecurrence,
+				Expiration:       tc.grantExpiration,
 			})
 			require.NoError(t, err)
 			deps.streamingConnector.AddSimpleEvent(meterSlug, 30, start.Add(time.Hour))
@@ -1802,6 +1817,21 @@ func TestGetEntitlementHistory(t *testing.T) {
 					assert.True(t, at.Equal(windows[i].From))
 					assert.Equal(t, tc.windowUsage[i], windows[i].UsageInPeriod)
 					assert.Equal(t, want, opening{windows[i].BalanceAtStart, windows[i].OverageAtStart}, "window at hour %d", i)
+				}
+
+				if tc.grantAt == time.Hour && tc.aggregation == meter.MeterAggregationSum {
+					// A point read pays the old overage at activation. A history starting
+					// there still shows the grant and the overage before that payment.
+					at := start.Add(tc.grantAt)
+					point, err := connector.GetEntitlementBalance(ctx, owner, at)
+					require.NoError(t, err)
+					require.Equal(t, opening{70, 0}, opening{point.Balance, point.Overage})
+
+					suffixParams := params
+					suffixParams.From = &at
+					suffix, _, err := connector.GetEntitlementBalanceHistory(ctx, owner, suffixParams)
+					require.NoError(t, err)
+					require.Equal(t, windows[1:], suffix)
 				}
 
 				if tc.aggregation == meter.MeterAggregationLatest {

@@ -117,6 +117,11 @@ A balance calculation starts from the newest usable snapshot at or before the
 query time and evaluates only the inputs after it. If no snapshot is usable,
 calculation starts from the owner's measurement start.
 
+For sum, count and unique-count meters, a read ending exactly when a grant
+activates or expires includes that change. The final segment has zero duration.
+It can pay carried overage from a newly active grant. Usage stamped at that
+instant belongs to the next interval.
+
 A snapshot also records whether the engine applied grant activations and recurrences
 at its timestamp. At a reset, the rollover opening still needs those changes
 (`false`), while the following usage segment already includes them (`true`).
