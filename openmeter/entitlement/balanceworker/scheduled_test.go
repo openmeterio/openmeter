@@ -1790,12 +1790,16 @@ func TestLifecycleRecalculationUsesReceiptTime(t *testing.T) {
 				require.Len(t, f.transport.messages, 3)
 				require.Equal(t, calls, f.entitlements.calls.Load())
 
-				// A deleted marker still suppresses newly received grant events.
-				require.NoError(t, f.worker.filters.RecordLastCalculation(t.Context(), filters.RecordLastCalculationRequest{
-					Entitlement:  f.entitlements.entity,
-					CalculatedAt: time.Now(),
-					IsDeleted:    true,
-				}))
+				// Delete publication must establish its own marker. Other cases
+				// seed one to check that it suppresses newly received grant events.
+				if tc.snapshotOperation != snapshot.ValueOperationDelete {
+					require.NoError(t, f.worker.filters.RecordLastCalculation(t.Context(), filters.RecordLastCalculationRequest{
+						Entitlement:  f.entitlements.entity,
+						CalculatedAt: time.Now(),
+						IsDeleted:    true,
+					}))
+				}
+
 				time.Sleep(time.Second)
 				deletedTriggerMessage, _ := f.translateLifecycleEvent(t, grant.NewCreatedEventV2FromGrant(g, customer.Customer{ID: f.entitlements.entity.CustomerID}))
 				require.NoError(t, f.worker.nonPublishingHandler.Handle(deletedTriggerMessage))
