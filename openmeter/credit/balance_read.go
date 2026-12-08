@@ -173,9 +173,7 @@ func (m *connector) runBalanceRead(ctx context.Context, read balanceRead) (engin
 		return engine.RunResult{}, fmt.Errorf("remove inactive grants from snapshot: %w", err)
 	}
 
-	// Segment zero starts at the old opening. A second segment provides the
-	// first possible breakpoint for a new snapshot. Additional checkpoints within a
-	// long single phase would require more meter queries.
+	// The first segment starts at the opening. Only a later segment can supply a new snapshot.
 	if checkpoint != nil && len(result.History.Segments()) >= 2 {
 		writeOutcome, err = m.snapshotEngineResult(ctx, *checkpoint, result)
 	}
@@ -188,8 +186,6 @@ func (m *connector) runBalanceRead(ctx context.Context, read balanceRead) (engin
 	return result, nil
 }
 
-// grantRecursAt reports whether the grant recurs exactly at the given time, which
-// makes the engine end a run at that time with a zero-length segment.
 func grantRecursAt(g grant.Grant, at time.Time) bool {
 	if g.Recurrence == nil || !g.ActiveAt(at) {
 		return false

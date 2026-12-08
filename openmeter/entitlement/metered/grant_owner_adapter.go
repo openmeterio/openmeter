@@ -231,8 +231,7 @@ func (p ownerPeriods) GetResetTimelineInclusive(period timeutil.ClosedPeriod) (t
 		return timeutil.SimpleTimeline{}, err
 	}
 
-	// The grant timeline also includes the initial period start when the
-	// requested interval begins after it.
+	// Credit expects the original period start even when it falls outside the requested interval.
 	start := p.usagePeriod.GetOriginalValueAsUsagePeriodInput().GetTime()
 
 	return timeutil.NewSimpleTimeline(lo.Uniq(append([]time.Time{start}, times.GetTimes()...))), nil

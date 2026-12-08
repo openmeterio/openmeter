@@ -26,8 +26,7 @@ type UsageQuerierConfig struct {
 	UsageCache         cache.Service
 	UsageCachePolicy   cache.CachePolicy
 	Owner              grant.Owner
-	// UsagePeriods are ordered by start time. A boundary shared by adjacent
-	// periods belongs to the earlier one for the UNIQUE_COUNT baseline query.
+	// UsagePeriods must be ordered by start time.
 	UsagePeriods []timeutil.ClosedPeriod
 }
 

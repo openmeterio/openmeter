@@ -51,8 +51,7 @@ type snapshotLookupParams struct {
 	owner *grant.Owner
 }
 
-// The owner is fetched to validate an existing candidate. Point-in-time reads
-// reuse it for the calculation. A missing row requires no validation.
+// Keep the owner loaded during snapshot validation for the balance read.
 type savedOpening struct {
 	snapshot *balance.Snapshot
 	owner    *grant.Owner
@@ -189,8 +188,6 @@ func (m *connector) buildEngineForOwner(ctx context.Context, params buildEngineF
 		return nil, fmt.Errorf("query bounds must have both from and to set")
 	}
 
-	// These are the period boundaries that UNIQUE_COUNT needs for its two
-	// period-to-date queries. All phases reuse the same resolved owner.
 	firstPeriodStart := params.firstPeriodStart
 	times := append([]time.Time{firstPeriodStart}, params.inbetweenPeriodStarts.GetTimes()...)
 	times = append(times, params.queryBounds.To)
@@ -221,7 +218,6 @@ func (m *connector) buildEngineForOwner(ctx context.Context, params buildEngineF
 
 	usageQuerier := balance.NewUsageQuerier(usageConfig)
 
-	// Distinct counts always read period-to-date usage directly from the meter.
 	phaseCachePolicy := "disabled"
 	if usageConfig.UsageCache != nil && params.owner.Meter.Aggregation != meter.MeterAggregationUniqueCount {
 		phaseCachePolicy = string(usageConfig.UsageCachePolicy)

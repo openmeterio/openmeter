@@ -14,8 +14,7 @@ import (
 	"github.com/openmeterio/openmeter/pkg/timeutil"
 )
 
-// OwnerPeriods resolves period boundaries from the same owner definition as its
-// meter and conversion settings. Its methods perform no storage reads.
+// OwnerPeriods resolves boundaries from the loaded owner without another storage read.
 type OwnerPeriods interface {
 	GetUsagePeriodStartAt(at time.Time) (time.Time, error)
 	GetResetTimelineInclusive(period timeutil.ClosedPeriod) (timeutil.SimpleTimeline, error)
