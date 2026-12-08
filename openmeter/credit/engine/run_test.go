@@ -251,7 +251,7 @@ func TestEngine(t *testing.T) {
 							Overage: 0,
 							At:      t1,
 						},
-						Until: t1.AddDate(0, 0, 30),
+						Until: grant1.ExpiresAt.Add(-time.Minute),
 					})
 
 				assert.NoError(t, err)

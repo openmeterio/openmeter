@@ -161,37 +161,147 @@ func TestRunResumeAtRecurrenceWithOutstandingOverage(t *testing.T) {
 	recursAt := start.AddDate(0, 0, 1)
 	end := recursAt.Add(time.Hour)
 
-	grants := []grant.Grant{{
-		ID: "daily", Amount: 30, EffectiveAt: start,
-		Recurrence: &timeutil.Recurrence{Anchor: start, Interval: timeutil.RecurrencePeriodDaily},
-	}}
+	newParams := func(until time.Time) engine.RunParams {
+		grants := []grant.Grant{{
+			ID: "daily", Amount: 30, EffectiveAt: start,
+			Recurrence: &timeutil.Recurrence{Anchor: start, Interval: timeutil.RecurrencePeriodDaily},
+		}}
+		return engine.RunParams{
+			Meter:            meter.Meter{Aggregation: meter.MeterAggregationSum},
+			Grants:           grants,
+			StartingSnapshot: balance.NewStartingSnapshot(grants, start),
+			Until:            until,
+		}
+	}
+
 	eng := engine.NewEngine(engine.EngineConfig{QueryUsage: sumUsage(
 		usageEvent{at: recursAt.Add(-time.Minute), amount: 31},
 		usageEvent{at: recursAt, amount: 2},
 	)})
-	input := engine.RunParams{
-		Meter:            meter.Meter{Aggregation: meter.MeterAggregationSum},
-		Grants:           grants,
-		StartingSnapshot: balance.NewStartingSnapshot(grants, start),
-		Until:            end,
-	}
 
-	// The replenished 30 covers one unit of old overage and two units of new usage.
-	full, err := eng.Run(t.Context(), input)
-	require.NoError(t, err)
-	require.Equal(t, 27.0, full.Snapshot.Balances["daily"])
-
-	input.Until = recursAt
-	atRecurrence, err := eng.Run(t.Context(), input)
+	atRecurrence, err := eng.Run(t.Context(), newParams(recursAt))
 	require.NoError(t, err)
 	require.Equal(t, 29.0, atRecurrence.Snapshot.Balances["daily"])
 	require.Zero(t, atRecurrence.Snapshot.Overage)
 
-	// The returned snapshot already paid the overage. Resuming at its timestamp
-	// must leave exactly the same balance as replaying straight through.
-	input.StartingSnapshot = atRecurrence.Snapshot
-	input.Until = end
-	resumed, err := eng.Run(t.Context(), input)
+	// The replenished 30 covers one unit of old overage and two units of new usage.
+	full, err := eng.Run(t.Context(), newParams(end))
+	require.NoError(t, err)
+	require.Equal(t, 27.0, full.Snapshot.Balances["daily"])
+
+	resume := newParams(end)
+	resume.StartingSnapshot = atRecurrence.Snapshot.Clone()
+
+	resumed, err := eng.Run(t.Context(), resume)
 	require.NoError(t, err)
 	require.Equal(t, full.Snapshot, resumed.Snapshot)
+}
+
+func TestRunResumeFromResetWhenGrantBecomesActive(t *testing.T) {
+	start := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	resetAt := start.AddDate(0, 0, 1)
+	end := resetAt.Add(time.Hour)
+
+	// Five units of overage carry across the reset. A one-time grant of 10
+	// becomes active at the reset, and two units of usage belong to the new period.
+	eng := engine.NewEngine(engine.EngineConfig{QueryUsage: sumUsage(
+		usageEvent{at: resetAt.Add(-time.Minute), amount: 35},
+		usageEvent{at: resetAt, amount: 2},
+	)})
+	newParams := func(until time.Time) engine.RunParams {
+		grants := []grant.Grant{
+			{ID: "base", EffectiveAt: start, Amount: 30, Priority: 2},
+			{ID: "bonus", EffectiveAt: resetAt, Amount: 10, Priority: 1},
+		}
+		return engine.RunParams{
+			Meter:            meter.Meter{Aggregation: meter.MeterAggregationSum},
+			Grants:           grants,
+			StartingSnapshot: balance.NewStartingSnapshot(grants, start),
+			ResetBehavior:    grant.ResetBehavior{PreserveOverage: true},
+			Until:            until,
+		}
+	}
+
+	fullRun := newParams(end)
+	fullRun.Resets = timeutil.NewSimpleTimeline([]time.Time{resetAt})
+	full, err := eng.Run(t.Context(), fullRun)
+	require.NoError(t, err)
+	require.Equal(t, balance.Map{"base": 0, "bonus": 3}, full.Snapshot.Balances)
+
+	toReset := newParams(resetAt)
+	toReset.Resets = timeutil.NewSimpleTimeline([]time.Time{resetAt})
+	atReset, err := eng.Run(t.Context(), toReset)
+	require.NoError(t, err)
+	require.Equal(t, balance.Map{"base": 0, "bonus": 5}, atReset.Snapshot.Balances)
+	require.Zero(t, atReset.Snapshot.Overage)
+
+	// The snapshot already includes the reset and the grant. Only the two
+	// units of new usage remain to be deducted from the five left in the grant.
+	resume := newParams(end)
+	resume.StartingSnapshot = atReset.Snapshot.Clone()
+	resumed, err := eng.Run(t.Context(), resume)
+	require.NoError(t, err)
+	require.Equal(t, full.Snapshot, resumed.Snapshot)
+}
+
+func TestRunBalanceAtGrantEffectiveAt(t *testing.T) {
+	start := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	effectiveAt := start.Add(time.Hour)
+
+	balanceAtActivation := func(t *testing.T, events ...usageEvent) balance.Snapshot {
+		t.Helper()
+
+		grants := []grant.Grant{{ID: "bonus", EffectiveAt: effectiveAt, Amount: 50}}
+		eng := engine.NewEngine(engine.EngineConfig{QueryUsage: sumUsage(events...)})
+		result, err := eng.Run(t.Context(), engine.RunParams{
+			Meter:            meter.Meter{Aggregation: meter.MeterAggregationSum},
+			Grants:           grants,
+			StartingSnapshot: balance.NewStartingSnapshot(grants, start),
+			Until:            effectiveAt,
+		})
+		require.NoError(t, err)
+
+		return result.Snapshot
+	}
+
+	t.Run("grant is available before usage stamped at the same instant", func(t *testing.T) {
+		snapshot := balanceAtActivation(t, usageEvent{at: effectiveAt, amount: 2})
+
+		require.Zero(t, snapshot.UsageSnapshot.Usage)
+		require.Equal(t, balance.Map{"bonus": 50}, snapshot.Balances)
+	})
+
+	t.Run("grant immediately pays existing overage", func(t *testing.T) {
+		snapshot := balanceAtActivation(t, usageEvent{at: effectiveAt.Add(-time.Minute), amount: 30})
+
+		require.Equal(t, 30.0, snapshot.UsageSnapshot.Usage)
+		require.Equal(t, balance.Map{"bonus": 20}, snapshot.Balances)
+		require.Zero(t, snapshot.Overage)
+	})
+}
+
+func TestRunBalanceAtGrantExpiry(t *testing.T) {
+	start := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	expiresAt := start.Add(time.Hour)
+	eng := engine.NewEngine(engine.EngineConfig{QueryUsage: sumUsage(
+		usageEvent{at: start, amount: 50},
+	)})
+
+	balanceAt := func(at time.Time) float64 {
+		t.Helper()
+
+		grants := []grant.Grant{{ID: "grant", Amount: 100, EffectiveAt: start, ExpiresAt: &expiresAt}}
+		result, err := eng.Run(t.Context(), engine.RunParams{
+			Meter:            meter.Meter{Aggregation: meter.MeterAggregationSum},
+			Grants:           grants,
+			StartingSnapshot: balance.NewStartingSnapshot(grants, start),
+			Until:            at,
+		})
+		require.NoError(t, err)
+
+		return result.Snapshot.Balance()
+	}
+
+	require.Equal(t, 50.0, balanceAt(expiresAt.Add(-time.Minute)))
+	require.Zero(t, balanceAt(expiresAt))
 }
