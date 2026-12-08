@@ -393,6 +393,11 @@ func TestComplete(t *testing.T) {
 			},
 		},
 		BalanceWorker: BalanceWorkerConfiguration{
+			ScheduledRecalculation: BalanceWorkerScheduledRecalculationConfiguration{
+				Workers:      4,
+				Timeout:      120 * time.Second,
+				MaxQueueSize: 2_000_000,
+			},
 			ConsumerConfiguration: ConsumerConfiguration{
 				ProcessingTimeout: 30 * time.Second,
 				Retry: RetryConfiguration{
@@ -545,4 +550,60 @@ func TestComplete(t *testing.T) {
 	}
 
 	assert.Equal(t, expected, actual)
+}
+
+func TestBalanceWorkerScheduledRecalculationConfiguration(t *testing.T) {
+	t.Run("all invalid fields are reported together", func(t *testing.T) {
+		err := (BalanceWorkerScheduledRecalculationConfiguration{}).Validate()
+		assert.True(t, models.IsGenericValidationError(err))
+		assert.ErrorContains(t, err, "max queue size must be positive")
+		assert.ErrorContains(t, err, "timeout must be positive")
+		assert.ErrorContains(t, err, "workers must be positive")
+	})
+
+	v := viper.New()
+	ConfigureBalanceWorker(v)
+	assert.Equal(t, 4, v.GetInt("balanceWorker.scheduledRecalculation.workers"))
+	assert.Equal(t, 2_000_000, v.GetInt("balanceWorker.scheduledRecalculation.maxQueueSize"))
+	assert.Equal(t, 120*time.Second, v.GetDuration("balanceWorker.scheduledRecalculation.timeout"))
+	assert.Error(t, (BalanceWorkerScheduledRecalculationConfiguration{Workers: 1, MaxQueueSize: 2_000_000}).Validate())
+	assert.Error(t, (BalanceWorkerScheduledRecalculationConfiguration{Workers: 1, Timeout: -time.Second, MaxQueueSize: 2_000_000}).Validate())
+	for _, size := range []int{0, -1} {
+		assert.ErrorContains(t, (BalanceWorkerScheduledRecalculationConfiguration{
+			Workers:      1,
+			Timeout:      120 * time.Second,
+			MaxQueueSize: size,
+		}).Validate(), "max queue size must be positive")
+	}
+
+	v.Set("balanceWorker.scheduledRecalculation.maxQueueSize", 42)
+	var configured Configuration
+	assert.NoError(t, v.Unmarshal(&configured, viper.DecodeHook(DecodeHook())))
+	assert.Equal(t, 42, configured.BalanceWorker.ScheduledRecalculation.MaxQueueSize)
+	assert.NoError(t, configured.BalanceWorker.ScheduledRecalculation.Validate())
+
+	for _, tc := range []struct {
+		name    string
+		workers int
+		valid   bool
+	}{
+		{name: "zero", workers: 0},
+		{name: "negative", workers: -1},
+		{name: "one", workers: 1, valid: true},
+		{name: "four", workers: 4, valid: true},
+		{name: "above four", workers: 5, valid: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := (BalanceWorkerScheduledRecalculationConfiguration{
+				Workers:      tc.workers,
+				Timeout:      120 * time.Second,
+				MaxQueueSize: 2_000_000,
+			}).Validate()
+			if tc.valid {
+				assert.NoError(t, err)
+			} else {
+				assert.Error(t, err)
+			}
+		})
+	}
 }

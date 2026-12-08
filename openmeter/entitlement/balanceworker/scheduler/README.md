@@ -9,9 +9,12 @@ claims without depending on construction of the balance worker.
 
 ## Seeds and due times
 
-`events.NewScheduleRecalculationEvent` assigns an entitlement a fixed second of
-the UTC day using `CRC32/IEEE(entitlement ID) % 86400`. A slot earlier than the
-seed time advances to the following day; an exact match is due immediately.
+`events.NewScheduleRecalculationEvent` requires an explicit, nonzero
+`RecalculateAt`. The publisher chooses when the calculation is due; the event
+constructor preserves that instant in UTC, including past times and subsecond
+precision. Daily slot selection belongs to the publisher. The constructor does
+not hash the entitlement ID or advance overdue times to tomorrow.
+
 The event uses the same subject/key and balance-worker topic as immediate
 recalculation events, with a different event name.
 
@@ -43,7 +46,8 @@ due time; identity breaks ties so equal due times never overwrite other entitlem
 
 ## Execution and ownership
 
-One configurable pool of 1–4 workers serves all partition queues. The dispatcher
+One configurable pool of workers (default 4; must be positive) serves all partition
+queues. The dispatcher
 waits for worker capacity before removing the earliest available partition head.
 Seeds waiting for capacity remain pending and coalescible; dispatched and running
 occurrences together cannot exceed the worker count. Concurrent callbacks can
@@ -60,7 +64,10 @@ dumping private error fields. They remain failures even if cancellation or the
 calculation deadline occurs at the same time. The scheduler removes the occurrence and continues
 with the next job, without retrying. A subsequent seed can try again. Kafka
 acknowledgement, DLQ handling, and coordination with ordinary balance-worker
-calculations belong to the caller.
+calculations belong to the caller. A callback returning `ErrRecalculationPreempted`
+means periodic work yielded to a waiting live event, either before calculation or
+by canceling an ongoing calculation. The scheduler records
+`outcome=preempted`, removes the occurrence, and continues without a warning or retry.
 
 Claim-context cancellation discards pending schedules and cancels in-flight
 callbacks without waiting for Watermill to finish acknowledging its message and

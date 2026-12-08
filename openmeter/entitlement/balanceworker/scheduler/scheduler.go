@@ -21,15 +21,19 @@ import (
 )
 
 const (
-	recalculationOutcomeSuccess  = "success"
-	recalculationOutcomeError    = "error"
-	recalculationOutcomeCanceled = "canceled"
-	recalculationOutcomeTimeout  = "timeout"
+	recalculationOutcomeSuccess   = "success"
+	recalculationOutcomeError     = "error"
+	recalculationOutcomePreempted = "preempted"
+	recalculationOutcomeCanceled  = "canceled"
+	recalculationOutcomeTimeout   = "timeout"
 )
 
 var (
-	ErrClaimNotOwned    = errors.New("partition claim is not owned")
-	ErrSchedulerStopped = errors.New("scheduler is stopped")
+	// ErrRecalculationPreempted tells the scheduler that live work canceled this
+	// disposable occurrence. Count it separately without warning or retrying.
+	ErrRecalculationPreempted = errors.New("periodic recalculation preempted by live work")
+	ErrClaimNotOwned          = errors.New("partition claim is not owned")
+	ErrSchedulerStopped       = errors.New("scheduler is stopped")
 
 	errRecalculationPanicked = errors.New("scheduled recalculation panicked")
 
@@ -63,8 +67,8 @@ func (c Config) Validate() error {
 		errs = append(errs, errors.New("metric meter is required"))
 	}
 
-	if c.Workers < 1 || c.Workers > 4 {
-		errs = append(errs, errors.New("workers must be between 1 and 4"))
+	if c.Workers < 1 {
+		errs = append(errs, errors.New("workers must be positive"))
 	}
 
 	if c.Logger == nil {
@@ -407,16 +411,24 @@ func (s *PeriodicRecalculationScheduler) work(ctx context.Context, jobs <-chan s
 			s.metrics.lateness.Record(executionCtx, max(0, started.Sub(job.event.RecalculateAt).Seconds()))
 			outcome := recalculationOutcomeSuccess
 			if err := s.executeRecalculation(executionCtx, job.event, execute); err != nil {
-				outcome = recalculationOutcomeError
 				// Cancellation must not hide a panic or replace its failure metric.
-				if err != errRecalculationPanicked && executionCtx.Err() != nil {
+				switch {
+				case err == errRecalculationPanicked:
+					outcome = recalculationOutcomeError
+				case err == ErrRecalculationPreempted:
+					outcome = recalculationOutcomePreempted
+				case ctx.Err() == nil && job.partition.ctx.Err() == nil && errors.Is(executionCtx.Err(), context.DeadlineExceeded):
+					outcome = recalculationOutcomeTimeout
+				case executionCtx.Err() != nil:
 					outcome = recalculationOutcomeCanceled
-					if ctx.Err() == nil && job.partition.ctx.Err() == nil && errors.Is(executionCtx.Err(), context.DeadlineExceeded) {
-						outcome = recalculationOutcomeTimeout
-					}
+				default:
+					outcome = recalculationOutcomeError
 				}
 
-				if err != errRecalculationPanicked && outcome != recalculationOutcomeCanceled {
+				switch {
+				case err == errRecalculationPanicked:
+					// executeRecalculation already logged the panic with its stack trace.
+				case outcome == recalculationOutcomeError || outcome == recalculationOutcomeTimeout:
 					s.config.Logger.WarnContext(executionCtx, "scheduled entitlement recalculation failed",
 						"error", err, "entitlement", job.event.Entitlement, "recalculate_at", job.event.RecalculateAt)
 				}

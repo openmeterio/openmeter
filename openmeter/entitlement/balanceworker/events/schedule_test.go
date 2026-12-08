@@ -14,29 +14,27 @@ import (
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
-func TestScheduleRecalculationDailySlot(t *testing.T) {
-	// CRC32/IEEE("123456789") is 0xcbf43926: its daily slot is 22:31:02 UTC.
+func TestScheduleRecalculationPreservesDueTime(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		now  string
-		want string
+		at   string
 	}{
-		{name: "before slot", now: "2026-12-07T00:00:00Z", want: "2026-12-07T22:31:02Z"},
-		{name: "exact slot", now: "2026-12-07T22:31:02Z", want: "2026-12-07T22:31:02Z"},
-		{name: "past slot", now: "2026-12-07T22:31:02.000000001Z", want: "2026-12-08T22:31:02Z"},
-		{name: "UTC rather than local date", now: "2026-12-08T00:00:00+02:00", want: "2026-12-07T22:31:02Z"},
-		{name: "year boundary", now: "2026-12-31T23:59:59Z", want: "2027-01-01T22:31:02Z"},
-		{name: "leap day", now: "2028-02-28T23:00:00Z", want: "2028-02-29T22:31:02Z"},
+		{name: "overdue", at: "2000-01-01T12:34:56Z"},
+		{name: "future", at: "2028-12-07T12:34:56Z"},
+		{name: "subsecond precision", at: "2026-12-07T22:31:02.123456789Z"},
+		{name: "timezone offset", at: "2026-12-08T00:00:00+02:00"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			now, err := time.Parse(time.RFC3339Nano, tc.now)
+			recalculateAt, err := time.Parse(time.RFC3339Nano, tc.at)
 			require.NoError(t, err)
+			entitlement := models.NamespacedID{Namespace: "test", ID: "123456789"}
 			event, err := events.NewScheduleRecalculationEvent(events.ScheduleRecalculationInput{
-				Entitlement: models.NamespacedID{Namespace: "test", ID: "123456789"},
-				Now:         now,
+				Entitlement:   entitlement,
+				RecalculateAt: recalculateAt,
 			})
 			require.NoError(t, err)
-			require.Equal(t, tc.want, event.RecalculateAt.Format(time.RFC3339Nano))
+			require.Equal(t, entitlement, event.Entitlement)
+			require.Equal(t, recalculateAt.UTC(), event.RecalculateAt)
 			require.Equal(t, time.UTC, event.RecalculateAt.Location())
 		})
 	}
@@ -47,15 +45,21 @@ func TestScheduleRecalculationValidation(t *testing.T) {
 		name  string
 		input events.ScheduleRecalculationInput
 	}{
-		{name: "missing namespace", input: events.ScheduleRecalculationInput{Entitlement: models.NamespacedID{ID: "ent"}, Now: time.Now()}},
-		{name: "missing entitlement", input: events.ScheduleRecalculationInput{Entitlement: models.NamespacedID{Namespace: "test"}, Now: time.Now()}},
-		{name: "missing seed time", input: events.ScheduleRecalculationInput{Entitlement: models.NamespacedID{Namespace: "test", ID: "ent"}}},
+		{name: "missing namespace", input: events.ScheduleRecalculationInput{Entitlement: models.NamespacedID{ID: "ent"}, RecalculateAt: time.Now()}},
+		{name: "missing entitlement", input: events.ScheduleRecalculationInput{Entitlement: models.NamespacedID{Namespace: "test"}, RecalculateAt: time.Now()}},
+		{name: "missing recalculation time", input: events.ScheduleRecalculationInput{Entitlement: models.NamespacedID{Namespace: "test", ID: "ent"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := events.NewScheduleRecalculationEvent(tc.input)
 			require.Error(t, err)
+			require.True(t, models.IsGenericValidationError(err))
 		})
 	}
+
+	_, err := events.NewScheduleRecalculationEvent(events.ScheduleRecalculationInput{
+		Entitlement: models.NamespacedID{Namespace: "test", ID: "ent"},
+	})
+	require.ErrorContains(t, err, "recalculateAt is required")
 
 	require.Error(t, (events.ScheduleRecalculationEvent{Entitlement: models.NamespacedID{Namespace: "test", ID: "ent"}}).Validate())
 	require.Error(t, (events.ScheduleRecalculationEvent{RecalculateAt: time.Now()}).Validate())
@@ -77,8 +81,8 @@ func TestScheduleRecalculationRoutingAndRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	entitlement := models.NamespacedID{Namespace: "test", ID: "ent-1"}
 	scheduled, err := events.NewScheduleRecalculationEvent(events.ScheduleRecalculationInput{
-		Entitlement: entitlement,
-		Now:         time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC),
+		Entitlement:   entitlement,
+		RecalculateAt: time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC),
 	})
 	require.NoError(t, err)
 	immediate := events.RecalculateEvent{
