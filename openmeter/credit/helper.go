@@ -323,6 +323,7 @@ func (m *connector) snapshotEngineResult(ctx context.Context, snapParams snapsho
 		if errors.Is(err, errCheckpointLock) {
 			return creditmetrics.WriteOutcomeLockSkipped, nil
 		}
+
 		if err != nil {
 			return creditmetrics.WriteOutcomeError, err
 		}
