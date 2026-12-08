@@ -477,8 +477,8 @@ github.com/stripe/stripe-go/v80 v80.2.1 h1:1FQP5a/gpC4i0ezS8EPqdme3K/H9UlNWswqNH
 github.com/stripe/stripe-go/v80 v80.2.1/go.mod h1:n7tsDvdltYlzOLGXlseMSJM6ik5uv3guptqtae/VSak=
 github.com/subosito/gotenv v1.6.0 h1:9NlTDc1FTs4qu0DDq7AEtTPNw6SVm7uBMsUCUjABIf8=
 github.com/subosito/gotenv v1.6.0/go.mod h1:Dk4QP5c2W3ibzajGcXpNraDfq2IrhjMIvMSWPKKo0FU=
-github.com/svix/svix-webhooks/v2 v2.11.1 h1:ByttuNw7ZWaGtD+nRVDKc5cevmzWXIsM9zDOqj6sU0I=
-github.com/svix/svix-webhooks/v2 v2.11.1/go.mod h1:xCaumdE5/kLt+WzGHtr/NCGrW+MoHBqb86VKIn9u5po=
+github.com/svix/svix-webhooks/v2 v2.11.2 h1:i0AkngWURmobo7NQHuojTSdvYjmVT3i/IepeKY8MGvc=
+github.com/svix/svix-webhooks/v2 v2.11.2/go.mod h1:xCaumdE5/kLt+WzGHtr/NCGrW+MoHBqb86VKIn9u5po=
 github.com/tidwall/gjson v1.20.6 h1:Wk62aj5eK6e5MC+hn9fkRb4KndcvFWAtKIMVN/naHxQ=
 github.com/tidwall/gjson v1.20.6/go.mod h1:jV1Xkr7LRLVFhesDFU/nInoQ+MjVlnuqkUreTWMveUo=
 github.com/tidwall/match v1.2.0 h1:0pt8FlkOwjN2fPt4bIl4BoNxb98gGHN2ObFEDkrfZnM=
