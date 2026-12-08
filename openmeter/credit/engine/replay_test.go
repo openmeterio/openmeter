@@ -190,6 +190,7 @@ func TestRunResumeAtRecurrenceWithOutstandingOverage(t *testing.T) {
 			ID: "daily", Amount: 30, EffectiveAt: start,
 			Recurrence: &timeutil.Recurrence{Anchor: start, Interval: timeutil.RecurrencePeriodDaily},
 		}}
+
 		return engine.RunParams{
 			Meter:            meter.Meter{Aggregation: meter.MeterAggregationSum},
 			Grants:           grants,
@@ -237,6 +238,7 @@ func TestRunResumeFromResetWhenGrantBecomesActive(t *testing.T) {
 			{ID: "base", EffectiveAt: start, Amount: 30, Priority: 2},
 			{ID: "bonus", EffectiveAt: resetAt, Amount: 10, Priority: 1},
 		}
+
 		return engine.RunParams{
 			Meter:            meter.Meter{Aggregation: meter.MeterAggregationSum},
 			Grants:           grants,
@@ -281,6 +283,7 @@ func TestRunResumeFromRolloverBeforeGrantRecurrence(t *testing.T) {
 			ID: "daily", Amount: 30, EffectiveAt: start,
 			Recurrence: &timeutil.Recurrence{Anchor: start, Interval: timeutil.RecurrencePeriodDaily},
 		}}
+
 		return engine.RunParams{
 			Meter:            meter.Meter{Aggregation: meter.MeterAggregationSum},
 			Grants:           grants,
