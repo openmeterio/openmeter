@@ -16,7 +16,7 @@
     "@typespec/prettier-plugin-typespec": "1.16.0",
     "@vitest/coverage-v8": "4.1.12",
     "prettier": "3.9.6",
-    "vite": "8.1.6",
+    "vite": "8.1.7",
     "vitest": "4.1.12"
   },
   "exports": {
