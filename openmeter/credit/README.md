@@ -117,6 +117,12 @@ A balance calculation starts from the newest usable snapshot at or before the
 query time and evaluates only the inputs after it. If no snapshot is usable,
 calculation starts from the owner's measurement start.
 
+A snapshot also records whether the engine applied grant activations and recurrences
+at its timestamp. At a reset, the rollover opening still needs those changes
+(`false`), while the following usage segment already includes them (`true`).
+Replay skips opening grant changes only for `true`. Older rows have `NULL` and
+retain the previous replay behavior. Overage is carried separately in either case.
+
 Snapshot presence affects cost, never meaning. Removing intermediate snapshots,
 removing every snapshot before the latest one, or inserting an earlier snapshot
 must not change the result obtained from a later checkpoint.

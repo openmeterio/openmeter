@@ -3,9 +3,11 @@ package engine_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
@@ -242,6 +244,71 @@ func TestRunResumeFromResetWhenGrantBecomesActive(t *testing.T) {
 	resumed, err := eng.Run(t.Context(), resume)
 	require.NoError(t, err)
 	require.Equal(t, full.Snapshot, resumed.Snapshot)
+}
+
+func TestRunResumeFromRolloverBeforeGrantRecurrence(t *testing.T) {
+	start := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	resetAt := start.AddDate(0, 0, 1)
+	end := resetAt.Add(time.Hour)
+	eng := engine.NewEngine(engine.EngineConfig{QueryUsage: sumUsage(
+		usageEvent{at: start, amount: 5},
+		usageEvent{at: resetAt, amount: 2},
+	)})
+	newParams := func() engine.RunParams {
+		grants := []grant.Grant{{
+			ID: "daily", Amount: 30, EffectiveAt: start,
+			Recurrence: &timeutil.Recurrence{Anchor: start, Interval: timeutil.RecurrencePeriodDaily},
+		}}
+		return engine.RunParams{
+			Meter:            meter.Meter{Aggregation: meter.MeterAggregationSum},
+			Grants:           grants,
+			StartingSnapshot: balance.NewStartingSnapshot(grants, start),
+			Until:            end,
+		}
+	}
+
+	full := newParams()
+	full.Resets = timeutil.NewSimpleTimeline([]time.Time{resetAt})
+	result, err := eng.Run(t.Context(), full)
+	require.NoError(t, err)
+	require.Equal(t, 28.0, result.Snapshot.Balance())
+
+	// At the same timestamp, the rollover opens with zero and the next
+	// usage segment opens with the replenished 30. Both must resume correctly.
+	rollover := slices.IndexFunc(result.History.Segments(), func(seg engine.GrantBurnDownHistorySegment) bool {
+		return seg.TerminationReasons.Rollover
+	})
+	require.NotEqual(t, -1, rollover)
+	resume := func(t *testing.T, opening balance.Snapshot) {
+		t.Helper()
+		params := newParams()
+		params.StartingSnapshot = opening
+		resumed, err := eng.Run(t.Context(), params)
+		require.NoError(t, err)
+		require.Equal(t, result.Snapshot, resumed.Snapshot)
+	}
+
+	t.Run("rollover opening still needs the recurrence", func(t *testing.T) {
+		opening, err := result.History.GetSnapshotAtStartOfSegment(rollover)
+		require.NoError(t, err)
+		require.Equal(t, resetAt, opening.At)
+		require.Zero(t, opening.Balance())
+		require.Equal(t, lo.ToPtr(false), opening.GrantChangesAppliedAtSnapshotTime)
+		resume(t, opening)
+
+		// Old snapshots omit the marker and still apply opening changes.
+		opening.GrantChangesAppliedAtSnapshotTime = nil
+		resume(t, opening)
+	})
+
+	t.Run("usage opening includes the recurrence", func(t *testing.T) {
+		opening, err := result.History.GetSnapshotAtStartOfSegment(rollover + 1)
+		require.NoError(t, err)
+		require.Equal(t, resetAt, opening.At)
+		require.Equal(t, 30.0, opening.Balance())
+		require.Equal(t, lo.ToPtr(true), opening.GrantChangesAppliedAtSnapshotTime)
+		resume(t, opening)
+	})
 }
 
 func TestRunBalanceAtGrantEffectiveAt(t *testing.T) {

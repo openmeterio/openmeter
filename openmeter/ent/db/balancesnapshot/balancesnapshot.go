@@ -38,6 +38,8 @@ const (
 	FieldOverage = "overage"
 	// FieldAt holds the string denoting the at field in the database.
 	FieldAt = "at"
+	// FieldGrantChangesAppliedAtSnapshotTime holds the string denoting the grant_changes_applied_at_snapshot_time field in the database.
+	FieldGrantChangesAppliedAtSnapshotTime = "grant_changes_applied_at_snapshot_time"
 	// FieldUnitConfig holds the string denoting the unit_config field in the database.
 	FieldUnitConfig = "unit_config"
 	// EdgeEntitlement holds the string denoting the entitlement edge name in mutations.
@@ -67,6 +69,7 @@ var Columns = []string{
 	FieldBalance,
 	FieldOverage,
 	FieldAt,
+	FieldGrantChangesAppliedAtSnapshotTime,
 	FieldUnitConfig,
 }
 
@@ -141,6 +144,11 @@ func ByOverage(opts ...sql.OrderTermOption) OrderOption {
 // ByAt orders the results by the at field.
 func ByAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAt, opts...).ToFunc()
+}
+
+// ByGrantChangesAppliedAtSnapshotTime orders the results by the grant_changes_applied_at_snapshot_time field.
+func ByGrantChangesAppliedAtSnapshotTime(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldGrantChangesAppliedAtSnapshotTime, opts...).ToFunc()
 }
 
 // ByUnitConfig orders the results by the unit_config field.

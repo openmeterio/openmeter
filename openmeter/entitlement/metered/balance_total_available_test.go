@@ -180,6 +180,31 @@ func TestBalanceSnapshotSelectionDuringUsageSnapshotMigration(t *testing.T) {
 	require.ErrorAs(t, err, &noSavedSnapshot)
 }
 
+func TestBalanceSnapshotGrantChangesMarkerRoundTrip(t *testing.T) {
+	_, deps := setupConnector(t)
+	defer deps.Teardown()
+
+	ctx := t.Context()
+	at := getAnchor(t)
+	owner := createBalanceSnapshotOwner(t, deps, at)
+
+	// A legacy opening, a rollover opening, and a processed opening must
+	// remain distinguishable after the repository loads them again.
+	for _, marker := range []*bool{nil, lo.ToPtr(false), lo.ToPtr(true)} {
+		at = at.Add(time.Minute)
+		snapshot := balance.Snapshot{
+			At:                                at,
+			Balances:                          balance.Map{},
+			UsageSnapshot:                     &balance.UsageSnapshot{},
+			GrantChangesAppliedAtSnapshotTime: marker,
+		}
+		require.NoError(t, deps.balanceSnapshotService.Save(ctx, owner, []balance.Snapshot{snapshot}))
+		stored, err := deps.balanceSnapshotService.GetLatestValidAt(ctx, owner, at)
+		require.NoError(t, err)
+		require.Equal(t, marker, stored.GrantChangesAppliedAtSnapshotTime)
+	}
+}
+
 func TestBalanceSnapshotVersionsAreIndependent(t *testing.T) {
 	_, deps := setupConnector(t)
 	defer deps.Teardown()

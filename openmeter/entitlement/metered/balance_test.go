@@ -400,6 +400,7 @@ func TestGetEntitlementBalance(t *testing.T) {
 				// check snapshots
 				assert.NotEqual(t, snap1.At, snap2.At)
 				assert.Equal(t, balance.Snapshot{
+					GrantChangesAppliedAtSnapshotTime: lo.ToPtr(true),
 					Usage: balance.SnapshottedUsage{
 						Since: queryTime, // querytime is the start of a UsagePeriod, so this snapshot will be at the start of the usage period
 						Usage: 0,         // And at a reset time the usage is 0
@@ -512,6 +513,7 @@ func TestGetEntitlementBalance(t *testing.T) {
 				// check snapshots
 				assert.NotEqual(t, snap1.At, snap2.At)
 				assert.Equal(t, balance.Snapshot{
+					GrantChangesAppliedAtSnapshotTime: lo.ToPtr(true),
 					Usage: balance.SnapshottedUsage{
 						Since: startTime.AddDate(0, 0, 9), // will create a snapshot at the start of the usage period
 						Usage: 0,                          // And at a reset time the usage is 0
@@ -597,6 +599,7 @@ func TestGetEntitlementBalance(t *testing.T) {
 
 				// check snapshot
 				assert.Equal(t, balance.Snapshot{
+					GrantChangesAppliedAtSnapshotTime: lo.ToPtr(true),
 					Usage: balance.SnapshottedUsage{
 						Since: datetime.NewDateTime(anchor).AddDateNoOverflow(0, 2, 0).Time, // Will create a snapshot at the last history breakpoint outside 7 day grace period (which is the last reset time)
 						Usage: 0,                                                            // And at a reset time the usage is 0
@@ -802,6 +805,7 @@ func TestGetEntitlementBalance(t *testing.T) {
 				// check snapshots
 				assert.NotEqual(t, snap1.At, snap2.At)
 				assert.Equal(t, balance.Snapshot{
+					GrantChangesAppliedAtSnapshotTime: lo.ToPtr(true),
 					Usage: balance.SnapshottedUsage{
 						Since: startTime.AddDate(0, 1, 0), // The programmatic reset time
 						Usage: 200,                        // Total usage in second period so far

@@ -3,6 +3,8 @@ package balance
 import (
 	"time"
 
+	"github.com/samber/lo"
+
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/unitconfig"
 )
@@ -20,6 +22,7 @@ func NewStartingSnapshot(grants []grant.Grant, at time.Time) Snapshot {
 	}
 
 	return Snapshot{
+		GrantChangesAppliedAtSnapshotTime: lo.ToPtr(false),
 		Usage: SnapshottedUsage{
 			Since: at,
 			Usage: 0,
@@ -123,6 +126,10 @@ type Snapshot struct {
 	Overage  float64
 	At       time.Time
 
+	// True if grant activations and recurrences at At have already run. False
+	// leaves them for replay. Older rows have nil and use the original replay behavior.
+	GrantChangesAppliedAtSnapshotTime *bool
+
 	// UnitConfig records the conversion regime this snapshot's Usage/Balances were
 	// computed under (OM-400). The resume path only reuses a snapshot whose UnitConfig
 	// matches the owner's current one; a mismatch (e.g. a future backfill that sets an
@@ -136,6 +143,10 @@ type Snapshot struct {
 func (s Snapshot) Clone() Snapshot {
 	cloned := s
 	cloned.Balances = s.Balances.Clone()
+	if s.GrantChangesAppliedAtSnapshotTime != nil {
+		cloned.GrantChangesAppliedAtSnapshotTime = lo.ToPtr(*s.GrantChangesAppliedAtSnapshotTime)
+	}
+
 	if s.UsageSnapshot != nil {
 		usageSnapshot := *s.UsageSnapshot
 		cloned.UsageSnapshot = &usageSnapshot

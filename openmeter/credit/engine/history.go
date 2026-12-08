@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
+	"github.com/samber/lo"
 
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/pkg/timeutil"
@@ -85,12 +86,15 @@ func validateStartingSnapshot(snapshot balance.Snapshot) error {
 // It is not necessarily the largest such segment.
 type GrantBurnDownHistorySegment struct {
 	timeutil.ClosedPeriod
-	BalanceAtStart     balance.Map
-	TerminationReasons SegmentTerminationReason // Reason why the segment was terminated (could be multiple taking effect at same time)
-	TotalUsage         float64                  // Total usage of the feature in the Period
-	OverageAtStart     float64                  // Usage beyond what could be burnt down from the grants in the previous segment (if any)
-	Overage            float64                  // Usage beyond what cloud be burnt down from the grants
-	GrantUsages        GrantUsages              // Grant usages in the segment order by grant priority
+	// Usage segments open after the grant changes at From. A rollover segment
+	// opens before the new period's activations and recurrences.
+	GrantChangesAppliedAtFrom bool
+	BalanceAtStart            balance.Map
+	TerminationReasons        SegmentTerminationReason // Reason why the segment was terminated (could be multiple taking effect at same time)
+	TotalUsage                float64                  // Total usage of the feature in the Period
+	OverageAtStart            float64                  // Usage beyond what could be burnt down from the grants in the previous segment (if any)
+	Overage                   float64                  // Usage beyond what cloud be burnt down from the grants
+	GrantUsages               GrantUsages              // Grant usages in the segment order by grant priority
 }
 
 // Returns GrantBalanceMap at the end of the segment
@@ -192,6 +196,7 @@ func (g *GrantBurnDownHistory) getSnapshotAtStartOfSegment(segmentIndex int) bal
 	snapshot.Overage = segment.OverageAtStart
 	snapshot.Balances = segment.BalanceAtStart.Clone()
 	snapshot.At = segment.From
+	snapshot.GrantChangesAppliedAtSnapshotTime = lo.ToPtr(segment.GrantChangesAppliedAtFrom)
 
 	return snapshot
 }

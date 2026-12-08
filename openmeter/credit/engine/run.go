@@ -167,13 +167,14 @@ func (e *engine) runBetweenResets(ctx context.Context, params inbetweenRunParams
 
 	overage := params.StartingSnapshot.Overage
 
-	if len(phasePlan.grantsRecurredAtStart) > 0 {
+	openingChangesApplied := lo.FromPtr(params.StartingSnapshot.GrantChangesAppliedAtSnapshotTime)
+	if !openingChangesApplied && len(phasePlan.grantsRecurredAtStart) > 0 {
 		if err := applyRecurrences(phasePlan.grantsRecurredAtStart); err != nil {
 			return RunResult{}, err
 		}
 	}
 
-	for _, phase := range phases {
+	for i, phase := range phases {
 		// reprioritize grants if needed
 		if rePrioritize {
 			PrioritizeGrants(grants)
@@ -200,10 +201,12 @@ func (e *engine) runBetweenResets(ctx context.Context, params inbetweenRunParams
 			}
 		}
 
-		// if a grant becomes active at the start of this period then their balance becomes the full amount
-		for _, grant := range activeGrants {
-			if grant.EffectiveAt.Equal(phase.from) {
-				balancesAtPhaseStart[grant.ID] = grant.Amount
+		// A resumed opening may already have spent part of a newly active grant.
+		if i > 0 || !openingChangesApplied {
+			for _, grant := range activeGrants {
+				if grant.EffectiveAt.Equal(phase.from) {
+					balancesAtPhaseStart[grant.ID] = grant.Amount
+				}
 			}
 		}
 
@@ -216,9 +219,10 @@ func (e *engine) runBetweenResets(ctx context.Context, params inbetweenRunParams
 		}
 
 		segment := GrantBurnDownHistorySegment{
-			ClosedPeriod:   timeutil.ClosedPeriod{From: phase.from, To: phase.to},
-			BalanceAtStart: balancesAtPhaseStart.Clone(),
-			OverageAtStart: overage,
+			GrantChangesAppliedAtFrom: true,
+			ClosedPeriod:              timeutil.ClosedPeriod{From: phase.from, To: phase.to},
+			BalanceAtStart:            balancesAtPhaseStart.Clone(),
+			OverageAtStart:            overage,
 			TerminationReasons: SegmentTerminationReason{
 				PriorityChange: phase.priorityChange,
 				Recurrence:     phase.grantsRecurredAtEnd,
@@ -271,12 +275,15 @@ func (e *engine) runBetweenResets(ctx context.Context, params inbetweenRunParams
 
 	return RunResult{
 		Snapshot: balance.Snapshot{
-			Usage:         usage,
-			UsageSnapshot: &usageSnapshot,
-			Balances:      balancesAtPhaseStart,
-			Overage:       overage,
-			At:            period.To,
-			UnitConfig:    unitConfig,
+			// A phase ending at Until only processes grant changes at its start.
+			// A terminal phase starting at Until also processes that boundary.
+			GrantChangesAppliedAtSnapshotTime: lo.ToPtr(phases[len(phases)-1].from.Equal(period.To)),
+			Usage:                             usage,
+			UsageSnapshot:                     &usageSnapshot,
+			Balances:                          balancesAtPhaseStart,
+			Overage:                           overage,
+			At:                                period.To,
+			UnitConfig:                        unitConfig,
 		},
 		History: history,
 	}, nil

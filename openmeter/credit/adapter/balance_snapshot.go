@@ -84,6 +84,7 @@ func (b *balanceSnapshotRepo) Save(ctx context.Context, owner models.NamespacedI
 				SetOwnerID(owner.ID).
 				SetBalance(snapshot.Balance()).
 				SetAt(snapshot.At).
+				SetNillableGrantChangesAppliedAtSnapshotTime(snapshot.GrantChangesAppliedAtSnapshotTime).
 				SetGrantBalances(snapshot.Balances).
 				SetOverage(snapshot.Overage).
 				SetUsage(&snapshot.Usage).
@@ -110,9 +111,10 @@ func (b *balanceSnapshotRepo) Save(ctx context.Context, owner models.NamespacedI
 
 func mapBalanceSnapshotEntity(entity *db.BalanceSnapshot) balance.Snapshot {
 	s := balance.Snapshot{
-		Balances: entity.GrantBalances,
-		Overage:  entity.Overage,
-		At:       entity.At.In(time.UTC),
+		GrantChangesAppliedAtSnapshotTime: entity.GrantChangesAppliedAtSnapshotTime,
+		Balances:                          entity.GrantBalances,
+		Overage:                           entity.Overage,
+		At:                                entity.At.In(time.UTC),
 	}
 	if entity.UsageSnapshot != nil {
 		s.UsageSnapshot = entity.UsageSnapshot

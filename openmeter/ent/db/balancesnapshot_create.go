@@ -115,6 +115,20 @@ func (_c *BalanceSnapshotCreate) SetAt(v time.Time) *BalanceSnapshotCreate {
 	return _c
 }
 
+// SetGrantChangesAppliedAtSnapshotTime sets the "grant_changes_applied_at_snapshot_time" field.
+func (_c *BalanceSnapshotCreate) SetGrantChangesAppliedAtSnapshotTime(v bool) *BalanceSnapshotCreate {
+	_c.mutation.SetGrantChangesAppliedAtSnapshotTime(v)
+	return _c
+}
+
+// SetNillableGrantChangesAppliedAtSnapshotTime sets the "grant_changes_applied_at_snapshot_time" field if the given value is not nil.
+func (_c *BalanceSnapshotCreate) SetNillableGrantChangesAppliedAtSnapshotTime(v *bool) *BalanceSnapshotCreate {
+	if v != nil {
+		_c.SetGrantChangesAppliedAtSnapshotTime(*v)
+	}
+	return _c
+}
+
 // SetUnitConfig sets the "unit_config" field.
 func (_c *BalanceSnapshotCreate) SetUnitConfig(v *unitconfig.UnitConfig) *BalanceSnapshotCreate {
 	_c.mutation.SetUnitConfig(v)
@@ -286,6 +300,10 @@ func (_c *BalanceSnapshotCreate) createSpec() (*BalanceSnapshot, *sqlgraph.Creat
 		_spec.SetField(balancesnapshot.FieldAt, field.TypeTime, value)
 		_node.At = value
 	}
+	if value, ok := _c.mutation.GrantChangesAppliedAtSnapshotTime(); ok {
+		_spec.SetField(balancesnapshot.FieldGrantChangesAppliedAtSnapshotTime, field.TypeBool, value)
+		_node.GrantChangesAppliedAtSnapshotTime = &value
+	}
 	if value, ok := _c.mutation.UnitConfig(); ok {
 		vv, err := balancesnapshot.ValueScanner.UnitConfig.Value(value)
 		if err != nil {
@@ -430,6 +448,9 @@ func (u *BalanceSnapshotUpsertOne) UpdateNewValues() *BalanceSnapshotUpsertOne {
 		}
 		if _, exists := u.create.mutation.At(); exists {
 			s.SetIgnore(balancesnapshot.FieldAt)
+		}
+		if _, exists := u.create.mutation.GrantChangesAppliedAtSnapshotTime(); exists {
+			s.SetIgnore(balancesnapshot.FieldGrantChangesAppliedAtSnapshotTime)
 		}
 		if _, exists := u.create.mutation.UnitConfig(); exists {
 			s.SetIgnore(balancesnapshot.FieldUnitConfig)
@@ -705,6 +726,9 @@ func (u *BalanceSnapshotUpsertBulk) UpdateNewValues() *BalanceSnapshotUpsertBulk
 			}
 			if _, exists := b.mutation.At(); exists {
 				s.SetIgnore(balancesnapshot.FieldAt)
+			}
+			if _, exists := b.mutation.GrantChangesAppliedAtSnapshotTime(); exists {
+				s.SetIgnore(balancesnapshot.FieldGrantChangesAppliedAtSnapshotTime)
 			}
 			if _, exists := b.mutation.UnitConfig(); exists {
 				s.SetIgnore(balancesnapshot.FieldUnitConfig)
