@@ -73,6 +73,69 @@ func TestResetEntitlementUsage(t *testing.T) {
 		run  func(t *testing.T, connector meteredentitlement.Connector, deps *dependencies)
 	}{
 		{
+			name: "a grant activating at reset pays the carried overage in the new period",
+			run: func(t *testing.T, connector meteredentitlement.Connector, deps *dependencies) {
+				ctx := t.Context()
+				start := getAnchor(t)
+				resetAt := start.Add(24 * time.Hour)
+				name := testutils.NameGenerator.Generate()
+				cust := createCustomerAndSubject(t, deps.subjectService, deps.customerService, namespace, name.Key, name.Name)
+				input := getEntitlement(t, feat, cust.GetUsageAttribution())
+				input.MeasureUsageFrom = &start
+				input.PreserveOverageAtReset = lo.ToPtr(true)
+				ent, err := deps.entitlementRepo.CreateEntitlement(ctx, input)
+				require.NoError(t, err)
+				owner := models.NamespacedID{Namespace: namespace, ID: ent.ID}
+
+				// Given 30 units used before the first grant becomes active.
+				g, err := deps.creditConnector.CreateGrant(ctx, owner, credit.CreateGrantInput{
+					Amount: 100, EffectiveAt: resetAt,
+				})
+				require.NoError(t, err)
+				deps.streamingConnector.AddSimpleEvent(meterSlug, 30, resetAt.Add(-time.Hour))
+
+				// When the reset coincides with activation, it returns the opening it saved.
+				opening, err := connector.ResetEntitlementUsage(ctx, owner, meteredentitlement.ResetEntitlementUsageParams{
+					At: resetAt, RetainAnchor: true,
+				})
+				require.NoError(t, err)
+				require.Equal(t, 100.0, opening.Balance)
+				require.Equal(t, 30.0, opening.Overage)
+
+				saved, err := deps.creditConnector.GetLastValidSnapshotAt(ctx, owner, resetAt)
+				require.NoError(t, err)
+				require.True(t, saved.At.Equal(resetAt))
+				require.Equal(t, opening.Balance, saved.Balances[g.ID])
+				require.Equal(t, opening.Overage, saved.Overage)
+
+				// Then a point read pays the overage once, even exactly at the reset.
+				point, err := connector.GetEntitlementBalance(ctx, owner, resetAt)
+				require.NoError(t, err)
+				require.Equal(t, 70.0, point.Balance)
+				require.Zero(t, point.Overage)
+				require.Zero(t, point.UsageInPeriod)
+
+				// Later reads include only the new period's usage. Its history still opens at 100/30.
+				deps.streamingConnector.AddSimpleEvent(meterSlug, 5, resetAt.Add(10*time.Minute))
+				until := resetAt.Add(time.Hour)
+				later, err := connector.GetEntitlementBalance(ctx, owner, until)
+				require.NoError(t, err)
+				require.Equal(t, 65.0, later.Balance)
+				require.Zero(t, later.Overage)
+				require.Equal(t, 5.0, later.UsageInPeriod)
+				require.Equal(t, 100.0, later.TotalAvailableGrantAmount)
+
+				windows, _, err := connector.GetEntitlementBalanceHistory(ctx, owner, meteredentitlement.BalanceHistoryParams{
+					From: &resetAt, To: &until, WindowSize: meteredentitlement.WindowSizeHour, WindowTimeZone: *time.UTC,
+				})
+				require.NoError(t, err)
+				require.NotEmpty(t, windows)
+				require.True(t, windows[0].From.Equal(resetAt))
+				require.Equal(t, 100.0, windows[0].BalanceAtStart)
+				require.Equal(t, 30.0, windows[0].OverageAtStart)
+			},
+		},
+		{
 			name: "bypasses missing usage cache during reset with one database connection",
 			run: func(t *testing.T, connector meteredentitlement.Connector, deps *dependencies) {
 				// Given two days of usage, no cache entry, and only one database connection.

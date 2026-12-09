@@ -36,7 +36,8 @@ type BalanceConnector interface {
 	// GetBalanceForPeriod returns the result of the engine.Run for the provided period.
 	// The returned history will exactly match the provided period.
 	GetBalanceForPeriod(ctx context.Context, ownerID models.NamespacedID, period timeutil.ClosedPeriod) (engine.RunResult, error)
-	// ResetUsageForOwner resets the usage for an owner at a given time.
+	// ResetUsageForOwner returns the snapshot persisted for the new period.
+	// A point read can spend preserved overage against grants activating at the reset.
 	ResetUsageForOwner(ctx context.Context, ownerID models.NamespacedID, params ResetUsageForOwnerParams) (balanceAfterReset *balance.Snapshot, err error)
 	// GetLastValidSnapshotAt fetches the last valid snapshot for an owner.
 	GetLastValidSnapshotAt(ctx context.Context, owner models.NamespacedID, at time.Time) (balance.Snapshot, error)
@@ -446,6 +447,14 @@ func (m *connector) ResetUsageForOwner(ctx context.Context, ownerID models.Names
 	}
 
 	snap := res.Snapshot
+	if owner.Meter.Aggregation != meter.MeterAggregationLatest {
+		// The final segment opens at the reset, after rollover and grant changes.
+		// Keep any overage it is about to pay so history can show that payment.
+		snap, err = res.History.GetSnapshotAtStartOfSegment(len(res.History.Segments()) - 1)
+		if err != nil {
+			return nil, fmt.Errorf("get opening balance at reset: %w", err)
+		}
+	}
 
 	_, err = transaction.Run(ctx, m.TransactionManager, func(ctx context.Context) (*balance.Snapshot, error) {
 		err = m.OwnerConnector.LockOwnerForTx(ctx, ownerID, true)

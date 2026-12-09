@@ -86,8 +86,10 @@ is a cache of derived state, not an event and not part of the source history.
 
 Balance calculations may save a snapshot at an eligible history breakpoint.
 Snapshots are kept behind a configurable grace window so recent usage remains
-recalculable when events arrive late. A reset saves the balance at the reset
-boundary as part of the reset transaction.
+recalculable when events arrive late. For cumulative meters, a reset saves and returns the opening
+of the new period. It includes grant changes at the reset time and any overage
+those grants are about to pay. History shows that opening, while a point read
+at the same time shows the balance after payment.
 
 Balance reads check for an eligible breakpoint before opening the snapshot
 transaction or attempting the owner lock. `LATEST` results and histories with
