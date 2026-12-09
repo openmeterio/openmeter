@@ -126,7 +126,7 @@ func (a *adapter) FetchDetailedLines(ctx context.Context, charge usagebased.Char
 // lines, and with the credit allocations applied to them when the stored lines
 // do not include them yet.
 func populateRunDetailedLines(
-	charge usagebased.GenericCharge,
+	charge usagebased.MutableCharge,
 	run usagebased.MutableRealizationRun,
 	lines usagebased.DetailedLines,
 	metadata detailedLinesMetadata,
@@ -146,7 +146,7 @@ func populateRunDetailedLines(
 	// In case of CTI we had an issue that we did not backfill yet. The credit allocations were
 	// missing from the detailed lines, so we need to emulate the behavior.
 
-	ctiRunAccessor, ok := run.(usagebased.CreditThenInvoiceRealizationRunAccessor)
+	ctiRunAccessor, ok := run.(usagebased.CreditThenInvoiceRealizationRunMutator)
 	if !ok {
 		return nil, fmt.Errorf(
 			"run is not a CreditThenInvoiceRealizationRunAccessor [run_id=%s]",

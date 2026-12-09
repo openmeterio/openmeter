@@ -135,14 +135,14 @@ func (c ChargeBase) ErrorAttributes() models.Attributes {
 }
 
 var (
-	_ GenericCharge = CreditThenInvoiceCharge{}
-	_ GenericCharge = CreditsOnlyCharge{}
+	_ MutableCharge = (*CreditThenInvoiceCharge)(nil)
+	_ MutableCharge = (*CreditsOnlyCharge)(nil)
 )
 
-// GenericCharge is what every usage-based charge offers regardless of its
-// settlement mode, so rating history, balance and API code can read a charge
-// without unwrapping it into a typed charge.
-type GenericCharge interface {
+// MutableCharge is what every usage-based charge offers regardless of its
+// settlement mode, so rating history, balance and API code can read and update
+// a charge without unwrapping it into a typed charge.
+type MutableCharge interface {
 	meta.ChargeAccessor
 
 	GetSettlementMode() productcatalog.SettlementMode
@@ -157,15 +157,6 @@ type GenericCharge interface {
 
 	AsCharge() Charge
 	Validate() error
-}
-
-var (
-	_ MutableCharge = (*CreditThenInvoiceCharge)(nil)
-	_ MutableCharge = (*CreditsOnlyCharge)(nil)
-)
-
-type MutableCharge interface {
-	GenericCharge
 
 	MapRealizationRuns(func(MutableRealizationRun, int) (MutableRealizationRun, error)) (MutableCharge, error)
 }
@@ -195,16 +186,16 @@ type MutableRealizationRun interface {
 	WithDetailedLines(mo.Option[DetailedLines]) MutableRealizationRun
 }
 
-var _ CreditThenInvoiceRealizationRunAccessor = (*CreditThenInvoiceRealizationRun)(nil)
+var _ CreditThenInvoiceRealizationRunMutator = (*CreditThenInvoiceRealizationRun)(nil)
 
-type CreditThenInvoiceRealizationRunAccessor interface {
+type CreditThenInvoiceRealizationRunMutator interface {
 	RealizationRunAccessor
 	GetDetailedLinesIncludeCreditAllocations() bool
 	SetDetailedLinesIncludeCreditAllocations(bool)
 }
 
 // Charge is a usage-based charge of either settlement mode. Code that only
-// needs the shared fields reads it through AsGenericCharge; code that depends
+// needs the shared fields reads it through AsMutableCharge; code that depends
 // on the settlement mode takes the typed charge.
 type Charge struct {
 	t productcatalog.SettlementMode
@@ -275,25 +266,6 @@ func (c Charge) AsCreditsOnly() (CreditsOnlyCharge, error) {
 	}
 
 	return *c.creditsOnly, nil
-}
-
-func (c Charge) AsGenericCharge() (GenericCharge, error) {
-	switch c.t {
-	case productcatalog.CreditThenInvoiceSettlementMode:
-		if c.creditThenInvoice == nil {
-			return nil, fmt.Errorf("credit then invoice charge is nil")
-		}
-
-		return *c.creditThenInvoice, nil
-	case productcatalog.CreditOnlySettlementMode:
-		if c.creditsOnly == nil {
-			return nil, fmt.Errorf("credits only charge is nil")
-		}
-
-		return *c.creditsOnly, nil
-	}
-
-	return nil, fmt.Errorf("invalid charge settlement mode: %s", c.t)
 }
 
 func (c Charge) AsMutableCharge() (MutableCharge, error) {
