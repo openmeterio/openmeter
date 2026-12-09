@@ -349,18 +349,26 @@ func (r CreditThenInvoiceRealizationRun) GetID() string {
 	return r.ID.ID
 }
 
-func (r CreditThenInvoiceRealizationRun) GetIncludesRecognizedRevenueFrom() []RecognizedRevenueID {
-	return r.IncludesRecognizedRevenueFrom
-}
-
 func (r CreditThenInvoiceRealizationRun) GetRunID() RealizationRunID {
 	return r.ID
 }
 
-func (r *CreditThenInvoiceRealizationRun) WithDetailedLines(detailedLines mo.Option[DetailedLines]) *CreditThenInvoiceRealizationRun {
+func (r CreditThenInvoiceRealizationRun) GetIncludesRecognizedRevenueFrom() []RecognizedRevenueID {
+	return r.IncludesRecognizedRevenueFrom
+}
+
+func (r *CreditThenInvoiceRealizationRun) SetDetailedLinesIncludeCreditAllocations(include bool) {
+	r.DetailedLinesIncludeCreditAllocations = include
+}
+
+func (r *CreditThenInvoiceRealizationRun) WithDetailedLines(detailedLines mo.Option[DetailedLines]) MutableRealizationRun {
 	r.DetailedLines = detailedLines
 
 	return r
+}
+
+func (r CreditThenInvoiceRealizationRun) GetDetailedLinesIncludeCreditAllocations() bool {
+	return r.DetailedLinesIncludeCreditAllocations
 }
 
 // CreditsOnlyRealizationRun is the realization run of a credit-only
@@ -382,6 +390,24 @@ func (r CreditsOnlyRealizationRun) Validate() error {
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+func (r CreditsOnlyRealizationRun) GetID() string {
+	return r.ID.ID
+}
+
+func (r CreditsOnlyRealizationRun) GetRunID() RealizationRunID {
+	return r.ID
+}
+
+func (r CreditsOnlyRealizationRun) GetIncludesRecognizedRevenueFrom() []RecognizedRevenueID {
+	return r.IncludesRecognizedRevenueFrom
+}
+
+func (r *CreditsOnlyRealizationRun) WithDetailedLines(detailedLines mo.Option[DetailedLines]) MutableRealizationRun {
+	r.DetailedLines = detailedLines
+
+	return r
 }
 
 // validateRecognizedRevenueLinks checks the pairing between realization runs

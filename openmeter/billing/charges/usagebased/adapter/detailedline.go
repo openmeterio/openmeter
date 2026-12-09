@@ -38,7 +38,7 @@ func (a *adapter) FetchDetailedLines(ctx context.Context, charge usagebased.Char
 		return charge, err
 	}
 
-	realizationRunBases := mutableCharge.GetRealizationsBases()
+	realizationRunBases := mutableCharge.GetRealizationBases()
 	if len(realizationRunBases) == 0 {
 		return charge, nil
 	}
@@ -97,7 +97,7 @@ func (a *adapter) FetchDetailedLines(ctx context.Context, charge usagebased.Char
 			linesByRunID[dbLine.RunID] = append(linesByRunID[dbLine.RunID], line)
 		}
 
-		mutableCharge, err = mutableCharge.MapRealizationRunBases(func(run usagebased.MutableRealizationRun, _ int) (usagebased.MutableRealizationRun, error) {
+		mutableCharge, err = mutableCharge.MapRealizationRuns(func(run usagebased.MutableRealizationRun, _ int) (usagebased.MutableRealizationRun, error) {
 			runId := run.GetID()
 			lines := linesByRunID[runId]
 			slices.SortStableFunc(lines, stddetailedline.Compare[usagebased.DetailedLine])
@@ -112,13 +112,13 @@ func (a *adapter) FetchDetailedLines(ctx context.Context, charge usagebased.Char
 				return nil, err
 			}
 
-			return run.WithDetailedLines(detailedLines), nil
+			return detailedLines, nil
 		})
 		if err != nil {
 			return usagebased.Charge{}, err
 		}
 
-		return usagebased.Charge{}, fmt.Errorf("invalid charge settlement mode: %s", charge.SettlementMode())
+		return mutableCharge.AsCharge(), nil
 	})
 }
 
@@ -178,7 +178,7 @@ func populateRunDetailedLines(
 		)
 	}
 
-	revenueRecognitions := charge.GetRevenueRecognitionsBase()
+	revenueRecognitions := charge.GetRevenueRecognitionBases()
 
 	creditsAllocated, err := lo.FlatMapErr(includesRevenueFrom, func(revenueID usagebased.RecognizedRevenueID, _ int) ([]creditrealization.Realization, error) {
 		revenue, found := lo.Find(revenueRecognitions, func(revenue usagebased.RecognizedRevenueBase) bool {
@@ -215,9 +215,9 @@ func populateRunDetailedLines(
 		)
 	}
 
-	return run.
-		SetDetailedLinesIncludeCreditAllocations(true).
-		WithDetailedLines(mo.Some(lines)), nil
+	ctiRunAccessor.SetDetailedLinesIncludeCreditAllocations(true)
+
+	return run.WithDetailedLines(mo.Some(lines)), nil
 }
 
 func (a *adapter) UpsertRunDetailedLines(

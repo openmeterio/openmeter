@@ -42,8 +42,8 @@ always a `final_realization`.
 Code that does not depend on the mode calls `AsGenericCharge()` on the union
 and reads the `GenericCharge` interface, the same way invoices offer
 `AsGenericInvoice()`. Both typed charges implement it, and `AsCharge()` turns
-either back into a `Charge`. Its `GetRealizationsBase` and
-`GetRevenueRecognitionsBase` return only the shared fields of the records.
+either back into a `Charge`. Its `GetRealizationBases` and
+`GetRevenueRecognitionBases` return only the shared fields of the records.
 There is no union on the record level: code that needs the invoice line,
 payment, or invoiced usage takes the typed charge.
 
