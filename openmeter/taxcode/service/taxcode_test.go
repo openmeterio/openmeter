@@ -168,6 +168,9 @@ func TestTaxCodeService(t *testing.T) {
 		})
 
 		t.Run("UpdateWithoutAnnotationsKeepsAnnotations", func(t *testing.T) {
+			// given: a user-managed tax code with annotations
+			// when: it is renamed without sending annotations
+			// then: the stored annotations survive
 			withAnnotations, err := env.Service.CreateTaxCode(t.Context(), taxcode.CreateTaxCodeInput{
 				Namespace:   ns,
 				Key:         testutils.NameGenerator.Generate().Key,

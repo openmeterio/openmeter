@@ -238,6 +238,9 @@ func (s *CustomerHandlerTestSuite) TestCreateSameKeyAndSubjectAcrossNamespaces(c
 
 // TestUpdate tests the updating of a customer
 func (s *CustomerHandlerTestSuite) TestUpdatePreservesAnnotations(ctx context.Context, t *testing.T) {
+	// given: a customer created with annotations
+	// when: it is updated without annotations
+	// then: the annotations survive, including on re-read
 	s.setupNamespace(t)
 
 	service := s.Env.Customer()

@@ -215,6 +215,9 @@ func (s *RuleTestSuite) TestList(ctx context.Context, t *testing.T) {
 }
 
 func (s *RuleTestSuite) TestUpdateKeepsAnnotations(ctx context.Context, t *testing.T) {
+	// given: a rule updated with annotations
+	// when: it is updated again without annotations
+	// then: the annotations survive, including on re-read
 	service := s.Env.Notification()
 
 	rule, err := service.CreateRule(ctx, NewCreateRuleInput(s.Env.Namespace(), "NotificationKeepAnnotationsRule", s.channel.ID))
