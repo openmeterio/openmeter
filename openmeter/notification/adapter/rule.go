@@ -261,10 +261,14 @@ func (a *adapter) UpdateRule(ctx context.Context, params notification.UpdateRule
 			AddRevision(1).
 			SetConfig(config).
 			SetName(params.Name).
-			SetAnnotations(params.Annotations).
 			SetMetadata(params.Metadata).
 			ClearChannels().
 			AddChannelIDs(params.Channels...)
+
+		// Annotations are system-managed and not part of the API representation, so nil leaves them untouched.
+		if params.Annotations != nil {
+			query = query.SetAnnotations(params.Annotations)
+		}
 
 		queryRow, err := query.Save(ctx)
 		if err != nil {

@@ -214,6 +214,39 @@ func (s *RuleTestSuite) TestList(ctx context.Context, t *testing.T) {
 	}
 }
 
+func (s *RuleTestSuite) TestUpdateKeepsAnnotations(ctx context.Context, t *testing.T) {
+	service := s.Env.Notification()
+
+	rule, err := service.CreateRule(ctx, NewCreateRuleInput(s.Env.Namespace(), "NotificationKeepAnnotationsRule", s.channel.ID))
+	require.NoError(t, err, "Creating rule must not return error")
+
+	updateIn := notification.UpdateRuleInput{
+		NamespacedID: models.NamespacedID{
+			Namespace: rule.Namespace,
+			ID:        rule.ID,
+		},
+		Type:        rule.Type,
+		Name:        rule.Name,
+		Disabled:    rule.Disabled,
+		Config:      rule.Config,
+		Channels:    []string{s.channel.ID},
+		Annotations: models.Annotations{"system": "keep-me"},
+	}
+
+	withAnnotations, err := service.UpdateRule(ctx, updateIn)
+	require.NoError(t, err, "Updating rule with annotations must not return error")
+	require.Equal(t, models.Annotations{"system": "keep-me"}, withAnnotations.Annotations)
+
+	updateIn.Annotations = nil
+	updated, err := service.UpdateRule(ctx, updateIn)
+	require.NoError(t, err, "Updating rule without annotations must not return error")
+	require.Equal(t, models.Annotations{"system": "keep-me"}, updated.Annotations, "Annotations must survive an update that omits them")
+
+	reread, err := service.GetRule(ctx, notification.GetRuleInput{Namespace: rule.Namespace, ID: rule.ID})
+	require.NoError(t, err, "Getting rule must not return error")
+	require.Equal(t, models.Annotations{"system": "keep-me"}, reread.Annotations, "Annotations must survive on re-read")
+}
+
 func (s *RuleTestSuite) TestUpdate(ctx context.Context, t *testing.T) {
 	service := s.Env.Notification()
 

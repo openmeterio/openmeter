@@ -91,6 +91,10 @@ func TestNotification(t *testing.T) {
 
 		testSuite.Setup(ctx, t)
 
+		t.Run("UpdateKeepsAnnotations", func(t *testing.T) {
+			testSuite.TestUpdateKeepsAnnotations(ctx, t)
+		})
+
 		t.Run("Create", func(t *testing.T) {
 			testSuite.TestCreate(ctx, t)
 		})
