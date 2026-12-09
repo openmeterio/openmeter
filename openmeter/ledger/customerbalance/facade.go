@@ -145,7 +145,10 @@ func (f *Facade) GetBalances(ctx context.Context, input GetBalancesInput) ([]Bal
 		}
 	}
 
+	// Discovery and the per-currency reads share charge inputs for this request.
+	read := newBalanceChargeRead(input.AsOf, nil)
 	references, err := f.service.GetBalanceCurrencies(ctx, GetBalanceCurrenciesInput{
+		charges:       read,
 		CustomerID:    input.CustomerID,
 		Currencies:    CurrencyFilter{Codes: codes},
 		FeatureFilter: input.FeatureFilter,
@@ -155,9 +158,11 @@ func (f *Facade) GetBalances(ctx context.Context, input GetBalancesInput) ([]Bal
 		return nil, fmt.Errorf("get balance currencies: %w", err)
 	}
 
+	read.currencies = references
 	balances := make([]BalanceByCurrency, 0, len(references))
 	for _, reference := range references {
 		balance, err := f.service.GetBalance(ctx, GetBalanceServiceInput{
+			charges:       read,
 			CustomerID:    input.CustomerID,
 			Currency:      reference,
 			FeatureFilter: normalizeFeatureFilter(input.FeatureFilter),

@@ -8,7 +8,9 @@ import (
 	"github.com/alpacahq/alpacadecimal"
 	"github.com/stretchr/testify/require"
 
+	"github.com/openmeterio/openmeter/openmeter/billing/charges"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagerating "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/service/rating"
 	currenciestestutils "github.com/openmeterio/openmeter/openmeter/currencies/testutils"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
@@ -17,6 +19,7 @@ import (
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/currencyx"
 	"github.com/openmeterio/openmeter/pkg/models"
+	"github.com/openmeterio/openmeter/pkg/pagination"
 )
 
 func TestFacadeGetBalancesWithExplicitCurrencies(t *testing.T) {
@@ -242,10 +245,10 @@ func TestFacadeGetBalancesExplicitCurrencyRatesOnlyMatchingUsageOnce(t *testing.
 	env.createUsageBasedChargeInCurrency(t, alpacadecimal.NewFromInt(1), productcatalog.CreditOnlySettlementMode, env.sp(), "EUR")
 	env.createUsageBasedChargeInCurrency(t, alpacadecimal.NewFromInt(2), productcatalog.CreditOnlySettlementMode, env.sp(), "GBP")
 
-	spy := &countingUsageBasedTotalsService{delegate: env.Service.UsageBasedService}
-	env.Service.UsageBasedService = spy
+	spy := &countingUsageBasedTotalsService{delegate: env.Service.UsageRater}
+	env.Service.UsageRater = spy
 	t.Cleanup(func() {
-		env.Service.UsageBasedService = spy.delegate
+		env.Service.UsageRater = spy.delegate
 	})
 
 	facade, err := NewFacade(env.Service)
@@ -270,6 +273,54 @@ func TestFacadeGetBalancesExplicitCurrencyRatesOnlyMatchingUsageOnce(t *testing.
 	require.Equal(t, float64(-30), balances[0].Balance.Live().InexactFloat64())
 }
 
+func TestFacadeGetBalancesSharesChargeReadsAcrossCurrencies(t *testing.T) {
+	env := newTestEnv(t)
+	period := env.sp()
+	eur := env.createUsageBasedChargeInCurrency(t, alpacadecimal.NewFromInt(1), productcatalog.CreditOnlySettlementMode, period, "EUR")
+	env.createUsageBasedChargeInCurrency(t, alpacadecimal.NewFromInt(2), productcatalog.CreditOnlySettlementMode, period, "GBP")
+	rater := &countingUsageBasedTotalsService{delegate: env.Service.UsageRater}
+	store := &countingChargeLists{chargesService: env.Service.ChargesService}
+	env.Service.UsageRater = rater
+	env.Service.ChargesService = store
+	facade, err := NewFacade(env.Service)
+	require.NoError(t, err)
+
+	// Each read discovers both currencies from charges. New usage between reads
+	// must be included even though the same facade serves both requests.
+	request := GetBalancesInput{CustomerID: env.CustomerID}
+	for n := 1; n <= 2; n++ {
+		env.addUsage(30, period.From.Add(15*time.Minute))
+		balances, err := facade.GetBalances(t.Context(), request)
+		require.NoError(t, err)
+
+		live := make(map[currencyx.Code]float64)
+		for _, balance := range balances {
+			live[balance.Currency] = balance.Balance.Live().InexactFloat64()
+		}
+
+		require.Equal(t, map[currencyx.Code]float64{"EUR": -30 * float64(n), "GBP": -60 * float64(n)}, live)
+		// Compare the projected exposure to billing's charge-by-ID calculation.
+		billed, err := env.usageBasedService.GetCurrentTotals(t.Context(), usagebased.GetCurrentTotalsInput{ChargeID: eur.GetChargeID()})
+		require.NoError(t, err)
+		require.Equal(t, -billed.DueTotals.Total.InexactFloat64(), live["EUR"])
+
+		require.Equal(t, 2*n, rater.calls)
+		require.Equal(t, 2*n, store.calls, "one live charge list and one pending grant list per read")
+		require.Equal(t, rater.cutoffs[2*n-2], rater.cutoffs[2*n-1])
+	}
+}
+
+type countingChargeLists struct {
+	chargesService
+	calls int
+}
+
+func (s *countingChargeLists) ListCharges(ctx context.Context, input charges.ListChargesInput) (pagination.Result[charges.Charge], error) {
+	s.calls++
+
+	return s.chargesService.ListCharges(ctx, input)
+}
+
 func TestFacadeGetBalancesNoopPreservesExplicitFiatZeroRows(t *testing.T) {
 	facade, err := NewFacade(NewNoopService())
 	require.NoError(t, err)
@@ -286,14 +337,16 @@ func TestFacadeGetBalancesNoopPreservesExplicitFiatZeroRows(t *testing.T) {
 }
 
 type countingUsageBasedTotalsService struct {
-	delegate usageBasedTotalsService
+	delegate usageRater
+	cutoffs  []time.Time
 	calls    int
 }
 
-func (s *countingUsageBasedTotalsService) GetCurrentTotals(ctx context.Context, input usagebased.GetCurrentTotalsInput) (usagebased.GetCurrentTotalsResult, error) {
+func (s *countingUsageBasedTotalsService) GetTotalsForUsage(ctx context.Context, input usagerating.GetTotalsForUsageInput) (usagerating.GetTotalsForUsageResult, error) {
 	s.calls++
+	s.cutoffs = append(s.cutoffs, input.StoredAtLT)
 
-	return s.delegate.GetCurrentTotals(ctx, input)
+	return s.delegate.GetTotalsForUsage(ctx, input)
 }
 
 func TestFacadeGetBalancesKeepsCustomCurrencyIdentitiesSeparate(t *testing.T) {
