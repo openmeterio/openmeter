@@ -207,6 +207,5 @@ func TestCreateKafkaConfigProducerRetriesOutlastLeaderElection(t *testing.T) {
 		total += cfg.Producer.Retry.BackoffFunc(retry, cfg.Producer.Retry.Max)
 	}
 
-	// Stale leader metadata after a broker restart lasted ~20s in production.
 	require.Greater(t, total, 20*time.Second)
 }

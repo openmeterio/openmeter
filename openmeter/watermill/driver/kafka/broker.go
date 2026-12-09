@@ -150,9 +150,6 @@ func (o *BrokerOptions) createKafkaConfig(role string) (*sarama.Config, error) {
 		}
 	}
 
-	// After an MSK broker restart, partition metadata kept pointing at the old
-	// leader for about 20s. The default flat 100ms backoff used up all retries in
-	// about a second, so retry with backoff up to ~26s in total.
 	config.Producer.Retry.Max = 10
 	config.Producer.Retry.BackoffFunc = sarama.NewExponentialBackoff(100*time.Millisecond, 5*time.Second)
 	config.Producer.MaxMessageBytes = 2000000 // 2MB
