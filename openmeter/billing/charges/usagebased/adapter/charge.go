@@ -129,21 +129,17 @@ func (a *adapter) UpdateChargeValidationIssues(ctx context.Context, input usageb
 }
 
 func (a *adapter) DeleteCharge(ctx context.Context, charge usagebased.Charge) error {
-	genericCharge, err := charge.AsGenericCharge()
+	chargeAccessor, err := charge.AsChargeAccessor()
 	if err != nil {
 		return err
 	}
 
-	if err := genericCharge.Validate(); err != nil {
-		return err
-	}
-
-	if err := charge.Validate(); err != nil {
+	if err := chargeAccessor.Validate(); err != nil {
 		return err
 	}
 
 	return entutils.TransactingRepoWithNoValue(ctx, a, func(ctx context.Context, tx *adapter) error {
-		baseCharge := genericCharge.GetBase()
+		baseCharge := chargeAccessor.GetBase()
 		if baseCharge.Intent.GetDeletedAt() == nil {
 			if err := baseCharge.Intent.MutateEffective(func(intentMutableFields *usagebased.IntentMutableFields) error {
 				intentMutableFields.IntentDeletedAt = lo.ToPtr(clock.Now())
