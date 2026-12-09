@@ -17,6 +17,10 @@ import (
 func (s *ProfileTaxConfigTestSuite) TestUpdateStandardInvoicePersistsSupplierTaxCode() {
 	ctx := s.T().Context()
 
+	// given: a draft standard invoice
+	// when: its supplier tax code is set, then cleared, by an update
+	// then: each change is persisted and read back
+
 	taxCode := s.TaxCodeEnv.GetOrCreateByAppMapping(s.T(), s.namespace, app.AppTypeStripe, "txcd_30000000")
 	s.seedLegacyProfile(taxCode.ID)
 	cust := s.CreateTestCustomer(s.namespace, "supplier-tax-code")
