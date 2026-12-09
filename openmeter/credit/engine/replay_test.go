@@ -298,8 +298,8 @@ func TestRunResumeFromRolloverBeforeGrantRecurrence(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 28.0, result.Snapshot.Balance())
 
-	// At the same timestamp, the rollover opens with zero and the next
-	// usage segment opens with the replenished 30. Both must resume correctly.
+	// With no overage to pay at rollover, the only difference between the
+	// two openings is whether the grant has already been replenished.
 	rollover := slices.IndexFunc(result.History.Segments(), func(seg engine.GrantBurnDownHistorySegment) bool {
 		return seg.TerminationReasons.Rollover
 	})

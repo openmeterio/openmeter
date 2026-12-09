@@ -298,10 +298,8 @@ func (m *connector) GetBalanceForPeriod(ctx context.Context, ownerID models.Name
 	snap := res.Snapshot
 	segments := res.History.Segments()
 	last := len(segments) - 1
-	if owner.Meter.Aggregation != meter.MeterAggregationLatest && last >= 0 &&
-		segments[last].From.Equal(snap.At) && segments[last].OverageAtStart != snap.Overage {
-		// The point balance has already paid the overage. History shows that payment
-		// in its first segment, starting with the grant's opening balance.
+	if owner.Meter.Aggregation != meter.MeterAggregationLatest && last >= 0 && segments[last].From.Equal(snap.At) {
+		// History starts before the terminal segment pays any carried overage.
 		snap, err = res.History.GetSnapshotAtStartOfSegment(last)
 		if err != nil {
 			return def, err

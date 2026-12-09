@@ -125,10 +125,12 @@ It can pay carried overage from a newly active grant. Usage stamped at that
 instant belongs to the next interval.
 
 A snapshot also records whether the engine applied grant activations and recurrences
-at its timestamp. At a reset, the rollover opening still needs those changes
-(`false`), while the following usage segment already includes them (`true`).
-Replay skips opening grant changes only for `true`. Older rows have `NULL` and
-retain the previous replay behavior. Overage is carried separately in either case.
+at its timestamp. At a reset, the rollover segment opens before rolled-over
+grants pay preserved overage. Replaying from that opening can refill a
+recurring grant before it pays its share. For cumulative meters, the checkpoint
+comes from the following usage segment, after rollover and grant changes.
+Replay skips opening grant changes when the marker is `true`. Older rows have
+`NULL` and retain their previous replay behavior.
 
 Snapshot presence affects cost, never meaning. Removing intermediate snapshots,
 removing every snapshot before the latest one, or inserting an earlier snapshot
