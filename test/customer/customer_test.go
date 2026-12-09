@@ -59,6 +59,10 @@ func TestCustomer(t *testing.T) {
 			testSuite.TestUpdate(ctx, t)
 		})
 
+		t.Run("TestUpdatePreservesAnnotations", func(t *testing.T) {
+			testSuite.TestUpdatePreservesAnnotations(ctx, t)
+		})
+
 		t.Run("TestUpdateWithSubscriptionPresent", func(t *testing.T) {
 			testSuite.TestUpdateWithSubscriptionPresent(ctx, t)
 		})
