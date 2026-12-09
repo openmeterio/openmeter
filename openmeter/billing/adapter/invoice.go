@@ -487,6 +487,7 @@ func (a *adapter) UpdateStandardInvoice(ctx context.Context, in billing.UpdateSt
 		// Supplier
 		updateQuery = updateQuery.
 			SetSupplierName(in.Supplier.Name).
+			SetOrClearSupplierTaxCode(in.Supplier.TaxCode).
 			SetOrClearSupplierAddressCountry(in.Supplier.Address.Country).
 			SetOrClearSupplierAddressPostalCode(in.Supplier.Address.PostalCode).
 			SetOrClearSupplierAddressCity(in.Supplier.Address.City).
