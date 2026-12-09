@@ -670,6 +670,8 @@ func (h *handler) updateGatheringInvoice(ctx context.Context, invoice billing.In
 					return fmt.Errorf("merging lines: %w", err)
 				}
 
+				invoice.Metadata = lo.FromPtrOr(request.Input.Metadata, map[string]string{})
+
 				return nil
 			},
 		})
