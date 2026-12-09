@@ -15,7 +15,8 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/creditpurchase"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
-	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagerating "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/service/rating"
+	featuremeterservice "github.com/openmeterio/openmeter/openmeter/billing/featuremeter/service"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
@@ -57,8 +58,12 @@ type spendableBalanceQuerier interface {
 	GetSpendableBalanceBuckets(ctx context.Context, query fbo.SpendableBalanceBucketQuery) ([]ledger.BalanceBucket, error)
 }
 
-type usageBasedTotalsService interface {
-	GetCurrentTotals(ctx context.Context, input usagebased.GetCurrentTotalsInput) (usagebased.GetCurrentTotalsResult, error)
+type usageRater interface {
+	GetTotalsForUsage(context.Context, usagerating.GetTotalsForUsageInput) (usagerating.GetTotalsForUsageResult, error)
+}
+
+type customerGetter interface {
+	GetCustomer(context.Context, customer.GetCustomerInput) (*customer.Customer, error)
 }
 
 type currencyLister interface {
@@ -75,15 +80,17 @@ const chargeListPageSize = 100
 // - it is a simple service to bridge the gap until we get to implementing the RTE
 // - this should be used for balance queries until the RTE is implemented
 type service struct {
-	AccountResolver   ledger.AccountResolver
-	FBO               spendableBalanceQuerier
-	ChargesService    chargesService
-	UsageBasedService usageBasedTotalsService
-	Currencies        currencyLister
-	Ledger            ledger.Ledger
-	BalanceQuerier    ledger.BalanceQuerier
-	Breakage          ledgerbreakage.Service
-	CreditVoid        creditvoid.Service
+	AccountResolver ledger.AccountResolver
+	FBO             spendableBalanceQuerier
+	ChargesService  chargesService
+	UsageRater      usageRater
+	FeatureMeters   *featuremeterservice.Resolver
+	Customers       customerGetter
+	Currencies      currencyLister
+	Ledger          ledger.Ledger
+	BalanceQuerier  ledger.BalanceQuerier
+	Breakage        ledgerbreakage.Service
+	CreditVoid      creditvoid.Service
 
 	balanceCalculator chargeLiveBalanceCalculator
 }
@@ -91,18 +98,21 @@ type service struct {
 var _ Service = (*service)(nil)
 
 type Config struct {
-	AccountResolver   ledger.AccountResolver
-	FBO               spendableBalanceQuerier
-	ChargesService    chargesService
-	UsageBasedService usageBasedTotalsService
-	Currencies        currencyLister
-	Ledger            ledger.Ledger
-	BalanceQuerier    ledger.BalanceQuerier
-	Breakage          ledgerbreakage.Service
-	CreditVoid        creditvoid.Service
+	AccountResolver ledger.AccountResolver
+	FBO             spendableBalanceQuerier
+	ChargesService  chargesService
+	UsageRater      usageRater
+	FeatureMeters   *featuremeterservice.Resolver
+	Customers       customerGetter
+	Currencies      currencyLister
+	Ledger          ledger.Ledger
+	BalanceQuerier  ledger.BalanceQuerier
+	Breakage        ledgerbreakage.Service
+	CreditVoid      creditvoid.Service
 }
 
 type GetBalanceServiceInput struct {
+	charges       *balanceChargeRead
 	CustomerID    customer.CustomerID
 	Currency      currencies.CurrencyReference
 	FeatureFilter mo.Option[creditpurchase.FeatureFilters]
@@ -110,6 +120,7 @@ type GetBalanceServiceInput struct {
 }
 
 type GetBalanceCurrenciesInput struct {
+	charges       *balanceChargeRead
 	CustomerID    customer.CustomerID
 	Currencies    CurrencyFilter
 	FeatureFilter mo.Option[creditpurchase.FeatureFilters]
@@ -164,14 +175,6 @@ func (i GetBalanceServiceInput) balanceQuery() ledger.BalanceQuery {
 	return query
 }
 
-func (i GetBalanceServiceInput) pendingGrantAsOf() time.Time {
-	if i.BalanceQuery.AsOf != nil {
-		return *i.BalanceQuery.AsOf
-	}
-
-	return clock.Now()
-}
-
 func (i GetBalanceCurrenciesInput) Validate() error {
 	var errs []error
 
@@ -198,14 +201,6 @@ func (i GetBalanceCurrenciesInput) Validate() error {
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
-}
-
-func (i GetBalanceCurrenciesInput) pendingGrantAsOf() time.Time {
-	if i.AsOf != nil {
-		return *i.AsOf
-	}
-
-	return clock.Now()
 }
 
 // BookedRoute selects FBO credit for the requested currency and feature scope.
@@ -244,8 +239,16 @@ func (c Config) Validate() error {
 		errs = append(errs, errors.New("charges service is required"))
 	}
 
-	if c.UsageBasedService == nil {
-		errs = append(errs, errors.New("usage based service is required"))
+	if c.UsageRater == nil {
+		errs = append(errs, errors.New("usage rater is required"))
+	}
+
+	if c.FeatureMeters == nil {
+		errs = append(errs, errors.New("feature meter resolver is required"))
+	}
+
+	if c.Customers == nil {
+		errs = append(errs, errors.New("customer service is required"))
 	}
 
 	if c.Currencies == nil {
@@ -282,7 +285,9 @@ func New(config Config) (*service, error) {
 		AccountResolver:   config.AccountResolver,
 		FBO:               config.FBO,
 		ChargesService:    config.ChargesService,
-		UsageBasedService: config.UsageBasedService,
+		UsageRater:        config.UsageRater,
+		FeatureMeters:     config.FeatureMeters,
+		Customers:         config.Customers,
 		Currencies:        config.Currencies,
 		Ledger:            config.Ledger,
 		BalanceQuerier:    config.BalanceQuerier,
@@ -382,34 +387,43 @@ func (s *service) GetBalanceCurrencies(ctx context.Context, input GetBalanceCurr
 		return nil, err
 	}
 
-	asOf := input.pendingGrantAsOf()
+	read := input.charges
+	if read == nil {
+		read = newBalanceChargeRead(input.AsOf, nil)
+	}
+
+	asOf := read.at
 	if len(input.Currencies.Codes) > 0 {
 		return s.getRequestedBalanceCurrencies(ctx, input.CustomerID, dedupeCurrencies(input.Currencies.Codes), asOf)
 	}
 
-	// FIXME[RTE]: when GetBalances discovers currencies without an explicit
-	// filter, pending grants and live charge impacts are scanned here and then
-	// again once per currency in GetBalance. This is accepted as temporary bridge
-	// behavior until they have an RTE-owned fact/index or a shared candidate cache
-	// in this service.
 	ledgerCurrencies, err := s.getLedgerBalanceCurrencies(ctx, input.CustomerID, nil, asOf)
 	if err != nil {
 		return nil, err
 	}
 
-	pendingCurrencies, err := s.getPendingGrantCurrencies(ctx, input.CustomerID, normalizeFeatureFilter(input.FeatureFilter), asOf)
+	grants, err := read.pendingGrants(ctx, s, input.CustomerID, normalizeFeatureFilter(input.FeatureFilter))
 	if err != nil {
 		return nil, err
 	}
 
-	references := append(ledgerCurrencies, pendingCurrencies...)
+	references := ledgerCurrencies
+	for _, grant := range grants {
+		references = append(references, grant.Intent.Currency.Reference())
+	}
+
 	if input.AsOf == nil {
-		liveCurrencies, err := s.getChargeLiveBalanceCurrencies(ctx, input.CustomerID, normalizeFeatureFilter(input.FeatureFilter))
+		impacts, err := read.liveImpacts(ctx, s, input.CustomerID, normalizeFeatureFilter(input.FeatureFilter))
 		if err != nil {
 			return nil, err
 		}
 
-		references = append(references, liveCurrencies...)
+		// Only credit-only exposure can introduce a currency without ledger funds.
+		for _, item := range impacts {
+			if item.impact.UnboundedAmount().IsPositive() {
+				references = append(references, item.currency)
+			}
+		}
 	}
 
 	return lo.UniqBy(references, func(reference currencies.CurrencyReference) string {
@@ -547,40 +561,6 @@ func (s *service) getLedgerBalanceCurrencies(ctx context.Context, customerID cus
 	}), nil
 }
 
-func (s *service) getPendingGrantCurrencies(
-	ctx context.Context,
-	customerID customer.CustomerID,
-	featureFilter mo.Option[creditpurchase.FeatureFilters],
-	asOf time.Time,
-) ([]currencies.CurrencyReference, error) {
-	charges, err := s.listPendingGrantCandidateCharges(ctx, customerID)
-	if err != nil {
-		return nil, err
-	}
-
-	references := make([]currencies.CurrencyReference, 0, len(charges))
-	for _, charge := range charges {
-		creditPurchaseCharge, err := charge.AsCreditPurchaseCharge()
-		if err != nil {
-			return nil, fmt.Errorf("map credit purchase charge: %w", err)
-		}
-
-		if !isPendingCreditGrantAt(creditPurchaseCharge, asOf) {
-			continue
-		}
-
-		if !featureFilterMatchesCreditPurchase(featureFilter, creditPurchaseCharge.Intent.Filters.Features) {
-			continue
-		}
-
-		references = append(references, creditPurchaseCharge.Intent.Currency.Reference())
-	}
-
-	return lo.UniqBy(references, func(reference currencies.CurrencyReference) string {
-		return reference.IdentityKey()
-	}), nil
-}
-
 // currencyReferenceMatches treats a reference without a managed custom-currency
 // ID as a code filter. References carrying an ID match one immutable currency.
 func currencyReferenceMatches(currency, filter currencies.CurrencyReference) bool {
@@ -589,43 +569,6 @@ func currencyReferenceMatches(currency, filter currencies.CurrencyReference) boo
 	}
 
 	return filter.CustomCurrencyID == nil || currency.Equal(filter)
-}
-
-func (s *service) getPendingGrantAmount(
-	ctx context.Context,
-	customerID customer.CustomerID,
-	currency currencies.CurrencyReference,
-	featureFilter mo.Option[creditpurchase.FeatureFilters],
-	asOf time.Time,
-) (alpacadecimal.Decimal, error) {
-	charges, err := s.listPendingGrantCandidateCharges(ctx, customerID)
-	if err != nil {
-		return alpacadecimal.Zero, err
-	}
-
-	total := alpacadecimal.Zero
-	for _, charge := range charges {
-		creditPurchaseCharge, err := charge.AsCreditPurchaseCharge()
-		if err != nil {
-			return alpacadecimal.Zero, fmt.Errorf("map credit purchase charge: %w", err)
-		}
-
-		if !currencyReferenceMatches(creditPurchaseCharge.Intent.Currency.Reference(), currency) {
-			continue
-		}
-
-		if !isPendingCreditGrantAt(creditPurchaseCharge, asOf) {
-			continue
-		}
-
-		if !featureFilterMatchesCreditPurchase(featureFilter, creditPurchaseCharge.Intent.Filters.Features) {
-			continue
-		}
-
-		total = total.Add(creditPurchaseCharge.Intent.CreditAmount)
-	}
-
-	return total, nil
 }
 
 func (s *service) listPendingGrantCandidateCharges(ctx context.Context, customerID customer.CustomerID) ([]charges.Charge, error) {
@@ -722,61 +665,6 @@ func featureFilterMatchesCreditPurchase(featureFilter mo.Option[creditpurchase.F
 	return len(filterFeatures) == 1 && slices.Contains(grantFeatures, filterFeatures[0])
 }
 
-func (s *service) getChargeLiveBalanceImpacts(ctx context.Context, customerID customer.CustomerID, currency currencies.CurrencyReference, featureFilter mo.Option[creditpurchase.FeatureFilters]) ([]Impact, error) {
-	items, err := s.listChargeLiveBalanceCandidates(ctx, customerID)
-	if err != nil {
-		return nil, err
-	}
-
-	impacts := make([]Impact, 0, len(items))
-	for _, charge := range items {
-		impact, err := s.getChargeLiveBalanceImpact(ctx, charge, currency, featureFilter)
-		if err != nil {
-			return nil, err
-		}
-
-		if impact == nil {
-			continue
-		}
-
-		impacts = append(impacts, *impact)
-	}
-
-	return impacts, nil
-}
-
-func (s *service) getChargeLiveBalanceCurrencies(ctx context.Context, customerID customer.CustomerID, featureFilter mo.Option[creditpurchase.FeatureFilters]) ([]currencies.CurrencyReference, error) {
-	items, err := s.listChargeLiveBalanceCandidates(ctx, customerID)
-	if err != nil {
-		return nil, err
-	}
-
-	references := make([]currencies.CurrencyReference, 0, len(items))
-	for _, charge := range items {
-		reference, err := s.chargeCurrencyReference(charge)
-		if err != nil {
-			return nil, err
-		}
-
-		impact, err := s.getChargeLiveBalanceImpact(ctx, charge, reference, featureFilter)
-		if err != nil {
-			return nil, err
-		}
-
-		// credit_then_invoice overage does not change credit balance after its
-		// eligible FBO sources are exhausted. Any such source already provides a
-		// ledger-backed currency identity, so only credit_only can introduce a
-		// previously undiscovered live balance.
-		if impact != nil && impact.UnboundedAmount().IsPositive() {
-			references = append(references, reference)
-		}
-	}
-
-	return lo.UniqBy(references, func(reference currencies.CurrencyReference) string {
-		return reference.IdentityKey()
-	}), nil
-}
-
 func (s *service) listChargeLiveBalanceCandidates(ctx context.Context, customerID customer.CustomerID) ([]charges.Charge, error) {
 	items, err := pagination.CollectAll(
 		ctx,
@@ -802,83 +690,6 @@ func (s *service) listChargeLiveBalanceCandidates(ctx context.Context, customerI
 	return items, nil
 }
 
-func (s *service) chargeCurrencyReference(charge charges.Charge) (currencies.CurrencyReference, error) {
-	switch charge.Type() {
-	case meta.ChargeTypeFlatFee:
-		flatFeeCharge, err := charge.AsFlatFeeCharge()
-		if err != nil {
-			return currencies.CurrencyReference{}, fmt.Errorf("map flat fee charge: %w", err)
-		}
-
-		return flatFeeCharge.Intent.GetCurrency().Reference(), nil
-	case meta.ChargeTypeUsageBased:
-		usageBasedCharge, err := charge.AsUsageBasedCharge()
-		if err != nil {
-			return currencies.CurrencyReference{}, fmt.Errorf("map usage based charge: %w", err)
-		}
-
-		return usageBasedCharge.Intent.GetCurrency().Reference(), nil
-	default:
-		return currencies.CurrencyReference{}, fmt.Errorf("charge type %s does not affect live credit balance", charge.Type())
-	}
-}
-
-func (s *service) getChargeLiveBalanceImpact(ctx context.Context, charge charges.Charge, currency currencies.CurrencyReference, featureFilter mo.Option[creditpurchase.FeatureFilters]) (*Impact, error) {
-	if !chargeHasStarted(charge) {
-		return nil, nil
-	}
-
-	switch charge.Type() {
-	case meta.ChargeTypeFlatFee:
-		return getFlatFeeChargePendingBalanceImpact(charge, currency, featureFilter)
-	case meta.ChargeTypeUsageBased:
-		return s.getUsageBasedChargePendingBalanceImpact(ctx, charge, currency, featureFilter)
-	default:
-		return nil, nil
-	}
-}
-
-func getFlatFeeChargePendingBalanceImpact(charge charges.Charge, currency currencies.CurrencyReference, featureFilter mo.Option[creditpurchase.FeatureFilters]) (*Impact, error) {
-	flatFeeCharge, err := charge.AsFlatFeeCharge()
-	if err != nil {
-		return nil, fmt.Errorf("map flat fee charge: %w", err)
-	}
-
-	if !currencyReferenceMatches(flatFeeCharge.Intent.GetCurrency().Reference(), currency) {
-		return nil, nil
-	}
-
-	if !featureFilterMatchesChargeFeatureKey(featureFilter, flatFeeCharge.Intent.GetFeatureKey()) {
-		return nil, nil
-	}
-
-	return newImpactOrNil(charge, flatFeeCharge.State.AmountAfterProration)
-}
-
-func (s *service) getUsageBasedChargePendingBalanceImpact(ctx context.Context, charge charges.Charge, currency currencies.CurrencyReference, featureFilter mo.Option[creditpurchase.FeatureFilters]) (*Impact, error) {
-	usageBasedCharge, err := charge.AsUsageBasedCharge()
-	if err != nil {
-		return nil, fmt.Errorf("map usage based charge: %w", err)
-	}
-
-	if !currencyReferenceMatches(usageBasedCharge.Intent.GetCurrency().Reference(), currency) {
-		return nil, nil
-	}
-
-	if !featureFilterMatchesChargeFeatureKey(featureFilter, usageBasedCharge.Intent.GetFeatureKey()) {
-		return nil, nil
-	}
-
-	currentTotals, err := s.UsageBasedService.GetCurrentTotals(ctx, usagebased.GetCurrentTotalsInput{
-		ChargeID: usageBasedCharge.GetChargeID(),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("get current totals for charge %s: %w", usageBasedCharge.ID, err)
-	}
-
-	return newImpactOrNil(charges.NewCharge(currentTotals.Charge), currentTotals.DueTotals.Total)
-}
-
 // featureFilterMatchesChargeFeatureKey is query-scope matching: a feature
 // balance view includes unrestricted charge impacts so it can show the customer's
 // shared-credit exposure for that feature. Actual credit allocability is checked
@@ -898,29 +709,6 @@ func featureFilterMatchesChargeFeatureKey(featureFilter mo.Option[creditpurchase
 	}
 
 	return len(features) == 1 && features[0] == featureKey
-}
-
-func chargeHasStarted(charge charges.Charge) bool {
-	now := clock.Now()
-
-	switch charge.Type() {
-	case meta.ChargeTypeFlatFee:
-		flatFeeCharge, err := charge.AsFlatFeeCharge()
-		if err != nil {
-			return false
-		}
-
-		return !now.Before(flatFeeCharge.Intent.GetEffectiveInvoiceAt())
-	case meta.ChargeTypeUsageBased:
-		usageBasedCharge, err := charge.AsUsageBasedCharge()
-		if err != nil {
-			return false
-		}
-
-		return !now.Before(usageBasedCharge.Intent.GetEffectiveServicePeriod().From)
-	default:
-		return false
-	}
 }
 
 func newImpactOrNil(charge charges.Charge, amount alpacadecimal.Decimal) (*Impact, error) {

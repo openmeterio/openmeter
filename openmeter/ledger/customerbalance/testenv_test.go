@@ -29,6 +29,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
 	usagebasedadapter "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/adapter"
 	usagebasedservice "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/service"
+	usagerating "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/service/rating"
 	billingfeaturemeter "github.com/openmeterio/openmeter/openmeter/billing/featuremeter"
 	featuremeterservice "github.com/openmeterio/openmeter/openmeter/billing/featuremeter/service"
 	billingratingservice "github.com/openmeterio/openmeter/openmeter/billing/rating/service"
@@ -294,6 +295,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	currencyService, err := currencyservice.New(currencyAdapter)
 	require.NoError(t, err)
 
+	ratingService := billingratingservice.New(billingratingservice.Config{UnitConfigEnabled: true})
 	flatFeeService, err := flatfeeservice.New(flatfeeservice.Config{
 		Adapter: flatFeeAdapter,
 		Handler: ledgerchargeadapter.NewFlatFeeHandler(
@@ -309,7 +311,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		MetaAdapter:            metaAdapter,
 		Locker:                 locker,
 		FeatureMeterResolver:   featureMeterResolver,
-		RatingService:          billingratingservice.New(billingratingservice.Config{UnitConfigEnabled: true}),
+		RatingService:          ratingService,
 		Currencies:             currencyService,
 		ItemReferenceValidator: subscriptionItemReferenceValidator,
 		BillingService:         billingService,
@@ -333,7 +335,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		InvoiceUpdater:         invoiceupdater.NewUnimplementedUpdater(t),
 		BillingService:         billingService,
 		FeatureMeterResolver:   featureMeterResolver,
-		RatingService:          billingratingservice.New(billingratingservice.Config{UnitConfigEnabled: true}),
+		RatingService:          ratingService,
 		Currencies:             currencyService,
 		StreamingConnector:     streaming,
 		ItemReferenceValidator: subscriptionItemReferenceValidator,
@@ -382,12 +384,14 @@ func newTestEnv(t *testing.T) *testEnv {
 			flatFeeService:        flatFeeService,
 			usageBasedService:     usageService,
 		},
-		UsageBasedService: usageService,
-		Currencies:        currencyService,
-		Ledger:            base.Deps.HistoricalLedger,
-		BalanceQuerier:    base.Deps.HistoricalLedger,
-		Breakage:          breakageService,
-		CreditVoid:        creditVoidService,
+		UsageRater:     usagerating.NewTotalsRater(streaming, ratingService),
+		FeatureMeters:  featureMeterResolver,
+		Customers:      billingService,
+		Currencies:     currencyService,
+		Ledger:         base.Deps.HistoricalLedger,
+		BalanceQuerier: base.Deps.HistoricalLedger,
+		Breakage:       breakageService,
+		CreditVoid:     creditVoidService,
 	})
 	require.NoError(t, err)
 
@@ -886,6 +890,10 @@ type mockCustomerOverrideService struct {
 	billing.Service
 
 	customer customer.Customer
+}
+
+func (s mockCustomerOverrideService) GetCustomer(context.Context, customer.GetCustomerInput) (*customer.Customer, error) {
+	return &s.customer, nil
 }
 
 func (s mockCustomerOverrideService) SetCustomerBillingProfile(context.Context, billing.SetCustomerBillingProfileInput) (billing.CustomerBillingProfile, error) {

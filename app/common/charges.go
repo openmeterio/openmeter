@@ -27,6 +27,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
 	usagebasedadapter "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/adapter"
 	usagebasedservice "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/service"
+	usagerating "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/service/rating"
 	billingfeaturemeterservice "github.com/openmeterio/openmeter/openmeter/billing/featuremeter/service"
 	"github.com/openmeterio/openmeter/openmeter/billing/rating"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
@@ -629,6 +630,9 @@ func newChargesRegistry(
 	}
 
 	return &ChargesRegistry{
+		UsageRater:            usagerating.NewTotalsRater(streamingConnector, ratingService),
+		FeatureMeters:         featureMeterResolver,
+		Customers:             customerService,
 		Service:               chargesSvc,
 		FlatFeeService:        flatFeeSvc,
 		UsageBasedService:     usageBasedSvc,

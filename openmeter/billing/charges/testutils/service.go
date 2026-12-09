@@ -24,6 +24,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
 	usagebasedadapter "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/adapter"
 	usagebasedservice "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/service"
+	usagerating "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/service/rating"
 	billingfeaturemeterservice "github.com/openmeterio/openmeter/openmeter/billing/featuremeter/service"
 	billingratingservice "github.com/openmeterio/openmeter/openmeter/billing/rating/service"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
@@ -104,6 +105,7 @@ func (c Config) Validate() error {
 }
 
 type Services struct {
+	UsageRater            *usagerating.TotalsRater
 	ChargesService        charges.Service
 	UsageBasedService     usagebased.Service
 	FlatFeeService        flatfee.Service
@@ -191,6 +193,7 @@ func NewServices(t testing.TB, config Config) (*Services, error) {
 		return nil, fmt.Errorf("creating flat fee adapter: %w", err)
 	}
 
+	ratingService := billingratingservice.New(billingratingservice.Config{UnitConfigEnabled: true})
 	flatFeeService, err := flatfeeservice.New(flatfeeservice.Config{
 		Adapter:                flatFeeAdapter,
 		Handler:                config.FlatFeeHandler,
@@ -198,7 +201,7 @@ func NewServices(t testing.TB, config Config) (*Services, error) {
 		MetaAdapter:            metaAdapter,
 		Locker:                 locker,
 		FeatureMeterResolver:   config.FeatureMeterResolver,
-		RatingService:          billingratingservice.New(billingratingservice.Config{UnitConfigEnabled: true}),
+		RatingService:          ratingService,
 		Currencies:             currencyService,
 		ItemReferenceValidator: subscriptionItemReferenceValidator,
 		BillingService:         config.BillingService,
@@ -237,7 +240,7 @@ func NewServices(t testing.TB, config Config) (*Services, error) {
 		InvoiceUpdater:         invoiceUpdater,
 		BillingService:         config.BillingService,
 		FeatureMeterResolver:   config.FeatureMeterResolver,
-		RatingService:          billingratingservice.New(billingratingservice.Config{UnitConfigEnabled: true}),
+		RatingService:          ratingService,
 		Currencies:             currencyService,
 		StreamingConnector:     config.StreamingConnector,
 		ItemReferenceValidator: subscriptionItemReferenceValidator,
@@ -317,6 +320,7 @@ func NewServices(t testing.TB, config Config) (*Services, error) {
 	}
 
 	return &Services{
+		UsageRater:            usagerating.NewTotalsRater(config.StreamingConnector, ratingService),
 		ChargesService:        chargesService,
 		UsageBasedService:     usageBasedService,
 		FlatFeeService:        flatFeeService,
