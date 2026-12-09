@@ -126,7 +126,7 @@ func (a *adapter) FetchDetailedLines(ctx context.Context, charge usagebased.Char
 // lines, and with the credit allocations applied to them when the stored lines
 // do not include them yet.
 func populateRunDetailedLines(
-	charge usagebased.MutableCharge,
+	charge usagebased.ChargeAccessor,
 	run usagebased.MutableRealizationRun,
 	lines usagebased.DetailedLines,
 	metadata detailedLinesMetadata,

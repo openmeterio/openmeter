@@ -135,14 +135,14 @@ func (c ChargeBase) ErrorAttributes() models.Attributes {
 }
 
 var (
-	_ MutableCharge = (*CreditThenInvoiceCharge)(nil)
-	_ MutableCharge = (*CreditsOnlyCharge)(nil)
+	_ ChargeAccessor = CreditThenInvoiceCharge{}
+	_ ChargeAccessor = CreditsOnlyCharge{}
 )
 
-// MutableCharge is what every usage-based charge offers regardless of its
-// settlement mode, so rating history, balance and API code can read and update
-// a charge without unwrapping it into a typed charge.
-type MutableCharge interface {
+// ChargeAccessor is what every usage-based charge offers for reading
+// regardless of its settlement mode, so rating history, balance and API code
+// can read a charge without unwrapping it into a typed charge.
+type ChargeAccessor interface {
 	meta.ChargeAccessor
 
 	GetSettlementMode() productcatalog.SettlementMode
@@ -157,6 +157,17 @@ type MutableCharge interface {
 
 	AsCharge() Charge
 	Validate() error
+}
+
+var (
+	_ MutableCharge = (*CreditThenInvoiceCharge)(nil)
+	_ MutableCharge = (*CreditsOnlyCharge)(nil)
+)
+
+// MutableCharge changes the charge it was taken from: updates made through it
+// are visible on that Charge.
+type MutableCharge interface {
+	ChargeAccessor
 
 	MapRealizationRuns(func(MutableRealizationRun, int) (MutableRealizationRun, error)) (MutableCharge, error)
 }
@@ -170,10 +181,6 @@ type RealizationRunAccessor interface {
 	GetID() string
 	GetRunID() RealizationRunID
 	GetIncludesRecognizedRevenueFrom() []RecognizedRevenueID
-}
-
-type MutableRealizationRuns interface {
-	Map(mapper func(MutableRealizationRun) (MutableRealizationRun, error)) error
 }
 
 var (
@@ -195,7 +202,7 @@ type CreditThenInvoiceRealizationRunMutator interface {
 }
 
 // Charge is a usage-based charge of either settlement mode. Code that only
-// needs the shared fields reads it through AsMutableCharge; code that depends
+// needs the shared fields reads it through AsChargeAccessor; code that depends
 // on the settlement mode takes the typed charge.
 type Charge struct {
 	t productcatalog.SettlementMode
@@ -266,6 +273,27 @@ func (c Charge) AsCreditsOnly() (CreditsOnlyCharge, error) {
 	}
 
 	return *c.creditsOnly, nil
+}
+
+// AsChargeAccessor returns a copy of the typed charge, so the result cannot be
+// turned into a MutableCharge of this charge.
+func (c Charge) AsChargeAccessor() (ChargeAccessor, error) {
+	switch c.t {
+	case productcatalog.CreditThenInvoiceSettlementMode:
+		if c.creditThenInvoice == nil {
+			return nil, fmt.Errorf("credit then invoice charge is nil")
+		}
+
+		return *c.creditThenInvoice, nil
+	case productcatalog.CreditOnlySettlementMode:
+		if c.creditsOnly == nil {
+			return nil, fmt.Errorf("credits only charge is nil")
+		}
+
+		return *c.creditsOnly, nil
+	}
+
+	return nil, fmt.Errorf("invalid charge settlement mode: %s", c.t)
 }
 
 func (c Charge) AsMutableCharge() (MutableCharge, error) {

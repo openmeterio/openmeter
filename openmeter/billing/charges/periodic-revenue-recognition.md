@@ -39,10 +39,12 @@ issuance state, fiat overage credits, and invoiced usage. The credits-only
 records hold only the shared fields, and a credits-only realization run is
 always a `final_realization`.
 
-Code that does not depend on the mode calls `AsMutableCharge()` on the union
-and works through the `MutableCharge` interface. It is the union's own typed
-charge, so changes made through it are visible on the union, and `AsCharge()`
-turns it back into a `Charge`. Its `GetRealizationBases` and
+Code that does not depend on the mode calls `AsChargeAccessor()` on the union
+and reads the `ChargeAccessor` interface. It is a copy of the typed charge, so
+it cannot change the union. Code that updates the charge calls
+`AsMutableCharge()` instead: `MutableCharge` is the union's own typed charge,
+so changes made through it are visible on the union. `AsCharge()` turns either
+back into a `Charge`. Its `GetRealizationBases` and
 `GetRevenueRecognitionBases` return only the shared fields of the records.
 There is no union on the record level: code that needs the invoice line,
 payment, or invoiced usage takes the typed charge.
