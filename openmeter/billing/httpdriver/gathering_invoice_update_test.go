@@ -20,6 +20,10 @@ import (
 func (s *ProfileTaxConfigTestSuite) TestUpdateGatheringInvoicePersistsMetadata() {
 	ctx := s.T().Context()
 
+	// given: a gathering invoice with one line
+	// when: it is replaced through the API with new metadata
+	// then: the metadata is persisted and read back
+
 	taxCode := s.TaxCodeEnv.GetOrCreateByAppMapping(s.T(), s.namespace, app.AppTypeStripe, "txcd_50000000")
 	s.seedLegacyProfile(taxCode.ID)
 	s.TaxCodeEnv.ProvisionProviderDefaultTaxCode(s.T(), s.namespace)
