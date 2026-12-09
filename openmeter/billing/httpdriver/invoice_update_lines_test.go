@@ -19,6 +19,10 @@ import (
 func (s *ProfileTaxConfigTestSuite) TestUpdateStandardInvoiceWithoutLinesIsRejected() {
 	ctx := s.T().Context()
 
+	// given: a draft standard invoice with one line
+	// when: it is replaced through the API with a body that omits lines
+	// then: the request is rejected and the line is kept
+
 	taxCode := s.TaxCodeEnv.GetOrCreateByAppMapping(s.T(), s.namespace, app.AppTypeStripe, "txcd_40000000")
 	s.seedLegacyProfile(taxCode.ID)
 	cust := s.CreateTestCustomer(s.namespace, "update-without-lines")
