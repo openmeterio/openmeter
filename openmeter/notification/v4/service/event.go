@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -318,6 +319,8 @@ func (s *Service) ResendEvent(ctx context.Context, input v4.ResendEventInput) er
 				return cmp.Compare(a.ID, b.ID)
 			})
 
+			var conflicts []error
+
 			statuses := make([]v4.EventDeliveryStatus, 0, len(channelIDs))
 			for _, destination := range selected {
 				channelID := destination.ChannelID
@@ -339,15 +342,19 @@ func (s *Service) ResendEvent(ctx context.Context, input v4.ResendEventInput) er
 				switch status.State {
 				case v4.EventDeliveryStatusStateSuccess, v4.EventDeliveryStatusStateFailed:
 				default:
-					return models.NewGenericConflictError(fmt.Errorf("failed to resend event: delivery is not terminal [namespace=%s delivery_status.id=%s state=%s]", input.Namespace, status.ID, status.State))
+					conflicts = append(conflicts, fmt.Errorf("failed to resend event: delivery is not terminal [namespace=%s channel.id=%s delivery_status.id=%s state=%s]", input.Namespace, channelID, status.ID, status.State))
 				}
 
 				// Resend must fit the shared PostgreSQL integer column without wrapping.
 				if status.DispatchGeneration < 1 || status.DispatchGeneration >= math.MaxInt32 {
-					return models.NewGenericConflictError(fmt.Errorf("failed to resend event: dispatch generation cannot advance [namespace=%s delivery_status.id=%s]", input.Namespace, status.ID))
+					conflicts = append(conflicts, fmt.Errorf("failed to resend event: dispatch generation cannot advance [namespace=%s channel.id=%s delivery_status.id=%s]", input.Namespace, channelID, status.ID))
 				}
 
 				statuses = append(statuses, *status)
+			}
+
+			if err := errors.Join(conflicts...); err != nil {
+				return models.NewGenericConflictError(err)
 			}
 
 			afterStatuses := make([]v4.EventDeliveryStatus, 0, len(statuses))

@@ -3899,6 +3899,48 @@ func TestResendEventService(t *testing.T) {
 		}
 	})
 
+	t.Run("ReportAllNonterminalDestinations", func(t *testing.T) {
+		// Given one eligible destination and three active deliveries.
+		f := createFixture(t,
+			v4.EventDeliveryStatusStateSuccess,
+			v4.EventDeliveryStatusStatePending,
+			v4.EventDeliveryStatusStateSending,
+			v4.EventDeliveryStatusStateResending,
+		)
+		before := len(publisher.eventSnapshot())
+
+		// When the entire selection is requested, report every blocker together.
+		err := service.ResendEvent(t.Context(), v4.ResendEventInput{
+			NamespacedID: f.event.NamespacedID,
+		})
+		require.Error(t, err)
+
+		for idx := 1; idx < len(f.channels); idx++ {
+			require.ErrorContains(t, err, "channel.id="+f.channels[idx].ID)
+			require.ErrorContains(t, err, "state="+string(f.statuses[idx].State))
+		}
+
+		// Then no destination or published event changes, including the eligible one.
+		require.Len(t, publisher.eventSnapshot(), before)
+
+		for idx, channel := range f.channels {
+			actual, err := service.GetEventDeliveryStatus(t.Context(), v4.GetEventDeliveryStatusInput{
+				Namespace: f.event.Namespace,
+				EventID:   f.event.ID,
+				ChannelID: channel.ID,
+			})
+			require.NoError(t, err)
+			require.Equal(t, f.statuses[idx], *actual)
+		}
+
+		// Selecting only the terminal destination ignores the unselected blockers.
+		require.NoError(t, service.ResendEvent(t.Context(), v4.ResendEventInput{
+			NamespacedID: f.event.NamespacedID,
+			ChannelIDs:   &[]string{f.channels[0].ID},
+		}))
+		require.Len(t, publisher.eventSnapshot(), before+1)
+	})
+
 	t.Run("RejectSelectionAtomically", func(t *testing.T) {
 		type test struct {
 			name                        string

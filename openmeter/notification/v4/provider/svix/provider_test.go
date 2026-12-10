@@ -611,9 +611,15 @@ func TestProvider(t *testing.T) {
 
 					require.Positive(t, successfulAttempts)
 
-					var observedIDs []string
-					require.NoError(t, json.Unmarshal([]byte(destination.EventDeliveryStatusProviderData["observed_attempts"]), &observedIDs))
-					require.ElementsMatch(t, slices.Collect(maps.Keys(attemptIDs)), observedIDs)
+					var latestTimestamp time.Time
+
+					for _, attempt := range destination.Attempts {
+						if attempt.Timestamp.After(latestTimestamp) {
+							latestTimestamp = attempt.Timestamp
+						}
+					}
+
+					require.Equal(t, latestTimestamp.UTC().Format(time.RFC3339Nano), destination.EventDeliveryStatusProviderData["last_observed_attempt_at"])
 					require.Equal(t, map[string]string{"dispatch_generation": "1"}, getInput.Destinations[0].EventDeliveryStatusProviderData)
 
 					// The independently captured webhook verifies the actual wire envelope.
@@ -712,9 +718,9 @@ func TestProvider(t *testing.T) {
 					resendData := resent.Destinations[0].EventDeliveryStatusProviderData
 					require.Equal(t, "2", resendData["dispatch_generation"])
 
-					var baseline []string
-					require.NoError(t, json.Unmarshal([]byte(resendData["resend_baseline"]), &baseline))
-					require.ElementsMatch(t, previousAttemptIDs, baseline)
+					baseline, err := time.Parse(time.RFC3339Nano, resendData["resend_baseline_at"])
+					require.NoError(t, err)
+					require.Equal(t, originalData["last_observed_attempt_at"], resendData["resend_baseline_at"])
 
 					destination.EventDeliveryStatusProviderData = resendData
 
@@ -725,7 +731,7 @@ func TestProvider(t *testing.T) {
 
 					require.Equal(t, sent.EventProviderData, after.EventProviderData)
 					require.Subset(t, after.Destinations[0].EventDeliveryStatusProviderData, resendData)
-					require.NotContains(t, resendData, "observed_attempts")
+					require.NotContains(t, resendData, "last_observed_attempt_at")
 					require.Nil(t, after.Destinations[0].NextObservationAt)
 
 					// Existing history remains, and an old success cannot satisfy the resend.
@@ -739,7 +745,7 @@ func TestProvider(t *testing.T) {
 
 						observedAttemptIDs[attemptID] = struct{}{}
 
-						if !slices.Contains(baseline, attemptID) &&
+						if attempt.Timestamp.After(baseline) &&
 							attempt.State == v4.EventDeliveryStatusStateSuccess {
 							newSuccessfulAttempts++
 						}
@@ -751,9 +757,15 @@ func TestProvider(t *testing.T) {
 
 					require.Positive(t, newSuccessfulAttempts)
 
-					var observedIDs []string
-					require.NoError(t, json.Unmarshal([]byte(after.Destinations[0].EventDeliveryStatusProviderData["observed_attempts"]), &observedIDs))
-					require.ElementsMatch(t, slices.Collect(maps.Keys(observedAttemptIDs)), observedIDs)
+					var latestTimestamp time.Time
+
+					for _, attempt := range after.Destinations[0].Attempts {
+						if attempt.Timestamp.After(latestTimestamp) {
+							latestTimestamp = attempt.Timestamp
+						}
+					}
+
+					require.Equal(t, latestTimestamp.UTC().Format(time.RFC3339Nano), after.Destinations[0].EventDeliveryStatusProviderData["last_observed_attempt_at"])
 
 					// Resend delivers the unchanged envelope with the same message identity.
 					requests := receiver.Requests()
@@ -786,13 +798,8 @@ func TestProvider(t *testing.T) {
 						repeatedData := repeated.Destinations[0].EventDeliveryStatusProviderData
 						require.Equal(t, "2", repeatedData["dispatch_generation"])
 
-						var originalBaseline, repeatedBaseline []string
-
-						require.NoError(t, json.Unmarshal([]byte(resendData["resend_baseline"]), &originalBaseline))
-						require.NoError(t, json.Unmarshal([]byte(repeatedData["resend_baseline"]), &repeatedBaseline))
-
 						// Retrying must not absorb the completed resend into its own baseline.
-						require.ElementsMatch(t, originalBaseline, repeatedBaseline)
+						require.Equal(t, resendData["resend_baseline_at"], repeatedData["resend_baseline_at"])
 
 						retryDestination := destination
 						retryDestination.EventDeliveryStatusProviderData = repeatedData
@@ -889,7 +896,7 @@ func TestProvider(t *testing.T) {
 						// Then an old success cannot complete the new generation.
 						require.Equal(t, v4.EventDeliveryStatusStateSending, pending.Destinations[0].State)
 						require.Equal(t, "3", pending.Destinations[0].EventDeliveryStatusProviderData["dispatch_generation"])
-						require.JSONEq(t, original["observed_attempts"], pending.Destinations[0].EventDeliveryStatusProviderData["resend_baseline"])
+						require.Equal(t, original["last_observed_attempt_at"], pending.Destinations[0].EventDeliveryStatusProviderData["resend_baseline_at"])
 						require.Equal(t, original, next.EventDeliveryStatusProviderData)
 
 						// When the third generation is explicitly dispatched with a new key.
@@ -903,7 +910,7 @@ func TestProvider(t *testing.T) {
 						require.Len(t, resent.Destinations, 1)
 						require.NoError(t, resent.Destinations[0].Error)
 						require.Equal(t, "3", resent.Destinations[0].EventDeliveryStatusProviderData["dispatch_generation"])
-						require.JSONEq(t, original["observed_attempts"], resent.Destinations[0].EventDeliveryStatusProviderData["resend_baseline"])
+						require.Equal(t, original["last_observed_attempt_at"], resent.Destinations[0].EventDeliveryStatusProviderData["resend_baseline_at"])
 
 						next.EventDeliveryStatusProviderData = resent.Destinations[0].EventDeliveryStatusProviderData
 						observed := waitForDelivery(t, notificationprovider.GetEventInput{
@@ -1329,9 +1336,9 @@ func TestProvider(t *testing.T) {
 
 						data := destination.EventDeliveryStatusProviderData
 						require.Equal(t, "2", data["dispatch_generation"])
-						require.JSONEq(t,
-							beforeByChannel[destination.ChannelID].EventDeliveryStatusProviderData["observed_attempts"],
-							data["resend_baseline"],
+						require.Equal(t,
+							beforeByChannel[destination.ChannelID].EventDeliveryStatusProviderData["last_observed_attempt_at"],
+							data["resend_baseline_at"],
 						)
 
 						resendData[destination.ChannelID] = data
@@ -1355,8 +1362,8 @@ func TestProvider(t *testing.T) {
 						require.Subset(t, destination.Attempts, beforeByChannel[id].Attempts)
 						require.Subset(t, destination.EventDeliveryStatusProviderData, resendData[id])
 
-						var baseline []string
-						require.NoError(t, json.Unmarshal([]byte(resendData[id]["resend_baseline"]), &baseline))
+						baseline, err := time.Parse(time.RFC3339Nano, resendData[id]["resend_baseline_at"])
+						require.NoError(t, err)
 
 						newSuccessfulAttempts := 0
 
@@ -1364,7 +1371,7 @@ func TestProvider(t *testing.T) {
 							attemptID := attempt.ProviderData["attempt_id"]
 							require.NotEmpty(t, attemptID)
 
-							if !slices.Contains(baseline, attemptID) &&
+							if attempt.Timestamp.After(baseline) &&
 								attempt.State == v4.EventDeliveryStatusStateSuccess {
 								newSuccessfulAttempts++
 							}

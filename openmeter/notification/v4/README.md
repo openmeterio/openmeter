@@ -340,7 +340,9 @@ must be terminal and their Channels enabled and not deleted. The service locks
 the Event before discovering destinations, then locks Channels
 in ID order and delivery statuses in ID order before validating their state.
 Concurrent lifecycle writers must acquire row locks in the same order. A failure
-rejects the whole selection.
+rejects the whole selection. Nonterminal deliveries produce one conflict listing
+every blocking Channel ID and state; unselected active destinations do not block
+a targeted resend. No generation advances or wakeups occur on rejection.
 Successful resend increments each selected generation, sets `resending`, and
 clears its reason while preserving attempts, provider data, and annotations.
 Dispatch generations use Go `int` and PostgreSQL `integer` within `1..MaxInt32`.
