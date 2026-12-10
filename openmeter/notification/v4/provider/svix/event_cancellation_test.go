@@ -136,8 +136,8 @@ func TestGetEventCancellationPartialResults(t *testing.T) {
 					require.Equal(t, v4.EventDeliveryStatusStateSuccess, completed.State)
 					require.Nil(t, completed.NextObservationAt)
 					require.Equal(t, map[string]string{
-						"dispatch_generation": "1",
-						"observed_attempts":   `["atm_a"]`,
+						"dispatch_generation":      "1",
+						"last_observed_attempt_at": "2026-10-22T00:00:00Z",
 					}, completed.EventDeliveryStatusProviderData)
 					require.Len(t, completed.Attempts, 1)
 					require.Equal(t, v4.EventDeliveryStatusStateSuccess, completed.Attempts[0].State)
@@ -255,8 +255,8 @@ func TestResendEventCancellationPartialResults(t *testing.T) {
 					for _, destination := range input.Destinations {
 						require.Contains(t, byChannel, destination.ChannelID)
 						require.Equal(t, map[string]string{
-							"dispatch_generation": "1",
-							"observed_attempts":   `["atm_prior"]`,
+							"dispatch_generation":      "1",
+							"last_observed_attempt_at": "2026-10-21T00:00:00Z",
 						}, destination.EventDeliveryStatusProviderData)
 					}
 
@@ -265,7 +265,7 @@ func TestResendEventCancellationPartialResults(t *testing.T) {
 					require.NoError(t, completed.Error)
 					require.Equal(t, map[string]string{
 						"dispatch_generation": "2",
-						"resend_baseline":     `["atm_prior"]`,
+						"resend_baseline_at":  "2026-10-21T00:00:00Z",
 					}, completed.EventDeliveryStatusProviderData)
 
 					for _, destination := range input.Destinations[1:] {
@@ -450,8 +450,8 @@ func newEventCancellationFixture(t *testing.T, namespace string) eventCancellati
 			ChannelID:           channelID,
 			ChannelProviderData: map[string]string{"endpoint_id": endpointID},
 			EventDeliveryStatusProviderData: map[string]string{
-				"dispatch_generation": "1",
-				"observed_attempts":   `["atm_prior"]`,
+				"dispatch_generation":      "1",
+				"last_observed_attempt_at": "2026-10-21T00:00:00Z",
 			},
 			DispatchGeneration: 1,
 		})

@@ -81,35 +81,43 @@ The webhook envelope contains `id`, `event_type`, `created_at`, raw JSON
 data and Rule IDs are not exposed. No Registry or domain lookup is performed.
 
 Resend targets each requested endpoint independently and returns partial
-outcomes. Successful `GetEvent` observations return sorted attempt IDs in
-`observed_attempts`, alongside `dispatch_generation`. Notification persists this
-provider-local map under the `"svix"` entry of `ProviderDataCollection` during
-normal operation. For a new resend generation, both
-`ResendEvent` and `GetEvent` use the previous generation's persisted observation
-as `resend_baseline`. For the same generation, they retain its established
-baseline rather than rebuilding it from current remote attempts.
+outcomes. Notification accepts a resend only when every selected destination is
+terminal (`success` or `failed`). Unselected destinations do not block it.
+
+Successful `GetEvent` observations return `last_observed_attempt_at`, the latest
+Svix attempt-start timestamp, alongside `dispatch_generation`. Notification
+persists this provider-local map under the `"svix"` entry of
+`ProviderDataCollection`. A new resend generation freezes the previous
+observation as `resend_baseline_at`. Both `ResendEvent` and `GetEvent` reuse that
+boundary for the same generation, including after a lost response or restart.
 
 ```text
-Persisted: generation=1, observed_attempts=[A]
+Persisted: generation=1, last_observed_attempt_at=2026-12-10T12:00:00Z
 Resend generation=2: Svix accepts attempt B, but the response is lost
 GetEvent(generation=2, persisted generation=1 data) returns:
-  generation=2, observed_attempts=[A,B], resend_baseline=[A]
+  generation=2
+  last_observed_attempt_at=2026-12-10T12:01:00Z
+  resend_baseline_at=2026-12-10T12:00:00Z
 ```
 
-Observation retains all attempts but excludes the baseline when deciding the
-current generation's state. No new attempt means `sending`, not success or a
-reason to resend automatically. Repeated and out-of-band observations refresh
-the snapshot without changing that generation's baseline; the next explicit
-resend uses the latest persisted snapshot. Retry an unresolved resend with the
-same generation, persisted input, and caller-supplied idempotency key.
+Observation retains all attempts, but only timestamps strictly newer than the
+boundary can determine the resend's state. Equal or earlier timestamps are
+excluded regardless of attempt ID or list order. With no newer attempt, the
+state remains `sending`; continue observation rather than automatically resending.
+An empty or older observation does not move the latest timestamp backwards.
+Metadata stays constant in size as the attempt history grows.
 
-Missing, malformed, or mismatched observation data blocks resend with a
-configuration error; observation reports a retryable error. An explicit empty
-JSON array is valid, but missing or `null` snapshots are not. Neither operation
-reconstructs a missing baseline from live attempts. Reconciliation owns
-persistence, synchronization, scheduling, and delivery timeouts; no provider
-cache, persistence callback, or extra checkpoint operation is introduced.
-This baseline does not correlate overlapping resends made outside Notification.
+This relies on new attempts starting later than the completed dispatch's latest
+attempt. It uses Svix's timestamps, not Notification's clock. Overlapping or
+external resends are unsupported, and equal timestamps cannot establish a new
+dispatch. Retry unresolved submissions with the same generation, persisted
+input, and caller-supplied idempotency key.
+
+Missing, malformed, zero, or mismatched observation data blocks resend with a
+configuration error; observation reports a retryable error. Neither operation
+reconstructs a missing boundary from live attempts. Reconciliation owns
+persistence, synchronization, scheduling, and timeouts; no persistence callback
+or extra checkpoint operation is introduced.
 
 Observation paginates destinations and attempts. Individual endpoint failures
 do not discard other observations. Failed attempts with a scheduled next attempt
