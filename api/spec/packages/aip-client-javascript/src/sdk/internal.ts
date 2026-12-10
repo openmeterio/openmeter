@@ -415,8 +415,7 @@ export class InternalNotifications {
   /**
    * Get notification event type
    *
-   * Get a notification event type with the JSON Schemas of its payload and rule
-   * configuration.
+   * Get a notification event type with the JSON Schema of its payload.
    *
    * GET /openmeter/notification/event-types/{notificationEventType}
    */

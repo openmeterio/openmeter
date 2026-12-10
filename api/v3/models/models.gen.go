@@ -7509,7 +7509,7 @@ type BillingNotificationEventResetPayloadType string
 // carries.
 type BillingNotificationEventType string
 
-// BillingNotificationEventTypeDefinition A notification event type with the JSON Schemas of its contract.
+// BillingNotificationEventTypeDefinition A notification event type with the JSON Schema of its payload.
 type BillingNotificationEventTypeDefinition struct {
 	// DeprecatedBy The event type that replaces this one. Deprecated event types stay usable.
 	// Absent when the event type is not deprecated.
@@ -7521,9 +7521,9 @@ type BillingNotificationEventTypeDefinition struct {
 	// PayloadJsonSchema The JSON Schema (draft 2020-12) of the event payload.
 	PayloadJsonSchema map[string]interface{} `json:"payload_json_schema"`
 
-	// RuleConfigJsonSchema The JSON Schema (draft 2020-12) of the rule configuration. Absent when no rule
-	// can produce the event type.
-	RuleConfigJsonSchema *map[string]interface{} `json:"rule_config_json_schema,omitempty"`
+	// RuleBased Whether a notification rule can produce this event type. False for event types
+	// that only the system emits.
+	RuleBased bool `json:"rule_based"`
 
 	// Type The canonical event type, `v<version>.<name>`, for example
 	// `v1.billing.invoice.created`.

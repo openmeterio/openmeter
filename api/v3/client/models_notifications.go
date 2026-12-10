@@ -652,7 +652,7 @@ func (value NotificationEventType) Valid() bool {
 	}
 }
 
-// A notification event type with the JSON Schemas of its contract.
+// A notification event type with the JSON Schema of its payload.
 type NotificationEventTypeDefinition struct {
 	// The canonical event type, `v<version>.<name>`, for example
 	// `v1.billing.invoice.created`.
@@ -664,9 +664,9 @@ type NotificationEventTypeDefinition struct {
 	DeprecatedBy *string `json:"deprecated_by,omitempty"`
 	// The JSON Schema (draft 2020-12) of the event payload.
 	PayloadJSONSchema map[string]any `json:"payload_json_schema"`
-	// The JSON Schema (draft 2020-12) of the rule configuration. Absent when no rule
-	// can produce the event type.
-	RuleConfigJSONSchema map[string]any `json:"rule_config_json_schema,omitempty"`
+	// Whether a notification rule can produce this event type. False for event types
+	// that only the system emits.
+	RuleBased bool `json:"rule_based"`
 }
 
 // A versioned kind of notification event. Its contract covers the payload and,

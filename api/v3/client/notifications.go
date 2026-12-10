@@ -525,8 +525,7 @@ func (s *NotificationsService) ListBillingEventTypesAll(ctx context.Context, par
 	})
 }
 
-// Get a notification event type with the JSON Schemas of its payload and rule
-// configuration.
+// Get a notification event type with the JSON Schema of its payload.
 func (s *NotificationsService) GetBillingEventType(ctx context.Context, notificationEventType string) (*NotificationEventTypeDefinition, error) {
 	if notificationEventType == "" {
 		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "notificationEventType", ErrEmptyID)

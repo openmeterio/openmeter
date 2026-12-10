@@ -447,8 +447,7 @@ interface NotificationEventTypeOperations {
     | Common.ErrorResponses;
 
   /**
-   * Get a notification event type with the JSON Schemas of its payload and rule
-   * configuration.
+   * Get a notification event type with the JSON Schema of its payload.
    */
   @get
   @route("/{notificationEventType}")

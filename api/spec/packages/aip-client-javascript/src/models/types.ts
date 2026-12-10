@@ -795,7 +795,7 @@ export interface NotificationEventTypeSummary {
   deprecatedBy?: string
 }
 
-/** A notification event type with the JSON Schemas of its contract. */
+/** A notification event type with the JSON Schema of its payload. */
 export interface NotificationEventTypeDefinition {
   /**
    * The canonical event type, `v<version>.<name>`, for example
@@ -812,10 +812,10 @@ export interface NotificationEventTypeDefinition {
   /** The JSON Schema (draft 2020-12) of the event payload. */
   payloadJsonSchema: Record<string, unknown>
   /**
-   * The JSON Schema (draft 2020-12) of the rule configuration. Absent when no rule
-   * can produce the event type.
+   * Whether a notification rule can produce this event type. False for event types
+   * that only the system emits.
    */
-  ruleConfigJsonSchema?: Record<string, unknown>
+  ruleBased: boolean
 }
 
 /**

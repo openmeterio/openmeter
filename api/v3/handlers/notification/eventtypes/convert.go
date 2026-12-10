@@ -31,23 +31,13 @@ func ToAPIBillingNotificationEventTypeDefinition(d v4.EventTypeDefinition) (apiv
 		return apiv3models.BillingNotificationEventTypeDefinition{}, fmt.Errorf("payload JSON schema of %s: %w", d.EventType, err)
 	}
 
-	out := apiv3models.BillingNotificationEventTypeDefinition{
+	return apiv3models.BillingNotificationEventTypeDefinition{
 		Type:              summary.Type,
 		Description:       summary.Description,
 		DeprecatedBy:      summary.DeprecatedBy,
 		PayloadJsonSchema: payload,
-	}
-
-	if d.Rule != nil {
-		ruleConfig, err := toJSONSchemaObject(d.Rule.JSONSchema)
-		if err != nil {
-			return apiv3models.BillingNotificationEventTypeDefinition{}, fmt.Errorf("rule config JSON schema of %s: %w", d.EventType, err)
-		}
-
-		out.RuleConfigJsonSchema = &ruleConfig
-	}
-
-	return out, nil
+		RuleBased:         d.Rule != nil,
+	}, nil
 }
 
 func toJSONSchemaObject(schema json.RawMessage) (map[string]interface{}, error) {
