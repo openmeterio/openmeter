@@ -82,10 +82,11 @@ data and Rule IDs are not exposed. No Registry or domain lookup is performed.
 
 Resend targets each requested endpoint independently and returns partial
 outcomes. Successful `GetEvent` observations return sorted attempt IDs in
-`svix.observed_attempts`, alongside `svix.dispatch_generation`, for the reconciler
-to persist during normal operation. For a new resend generation, both
+`observed_attempts`, alongside `dispatch_generation`. Notification persists this
+provider-local map under the `"svix"` entry of `ProviderDataCollection` during
+normal operation. For a new resend generation, both
 `ResendEvent` and `GetEvent` use the previous generation's persisted observation
-as `svix.resend_baseline`. For the same generation, they retain its established
+as `resend_baseline`. For the same generation, they retain its established
 baseline rather than rebuilding it from current remote attempts.
 
 ```text
