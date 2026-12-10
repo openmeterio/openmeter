@@ -1036,8 +1036,12 @@ func init() {
 	chargeDescCreatedAt := chargeFields[0].Descriptor()
 	// charge.DefaultCreatedAt holds the default value on creation for the created_at field.
 	charge.DefaultCreatedAt = chargeDescCreatedAt.Default.(func() time.Time)
+	// chargeDescCustomerID is the schema descriptor for customer_id field.
+	chargeDescCustomerID := chargeFields[2].Descriptor()
+	// charge.CustomerIDValidator is a validator for the "customer_id" field. It is called by the builders before save.
+	charge.CustomerIDValidator = chargeDescCustomerID.Validators[0].(func(string) error)
 	// chargeDescUniqueReferenceID is the schema descriptor for unique_reference_id field.
-	chargeDescUniqueReferenceID := chargeFields[2].Descriptor()
+	chargeDescUniqueReferenceID := chargeFields[3].Descriptor()
 	// charge.UniqueReferenceIDValidator is a validator for the "unique_reference_id" field. It is called by the builders before save.
 	charge.UniqueReferenceIDValidator = chargeDescUniqueReferenceID.Validators[0].(func(string) error)
 	// chargeDescID is the schema descriptor for id field.

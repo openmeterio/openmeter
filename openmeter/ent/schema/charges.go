@@ -162,6 +162,16 @@ func (Charge) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 
+		// customer_id is nullable: rows created before the column existed have no value, and pods of the
+		// previous release register charges without it while a deploy rolls out.
+		field.String("customer_id").
+			NotEmpty().
+			Optional().
+			Nillable().
+			Immutable().
+			SchemaType(map[string]string{
+				dialect.Postgres: "char(26)",
+			}),
 		field.String("unique_reference_id").
 			NotEmpty().
 			Optional().

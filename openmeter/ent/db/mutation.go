@@ -37577,6 +37577,7 @@ type ChargeMutation struct {
 	namespace                              *string
 	created_at                             *time.Time
 	deleted_at                             *time.Time
+	customer_id                            *string
 	unique_reference_id                    *string
 	_type                                  *meta.ChargeType
 	clearedFields                          map[string]struct{}
@@ -37826,6 +37827,55 @@ func (m *ChargeMutation) DeletedAtCleared() bool {
 func (m *ChargeMutation) ResetDeletedAt() {
 	m.deleted_at = nil
 	delete(m.clearedFields, charge.FieldDeletedAt)
+}
+
+// SetCustomerID sets the "customer_id" field.
+func (m *ChargeMutation) SetCustomerID(s string) {
+	m.customer_id = &s
+}
+
+// CustomerID returns the value of the "customer_id" field in the mutation.
+func (m *ChargeMutation) CustomerID() (r string, exists bool) {
+	v := m.customer_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCustomerID returns the old "customer_id" field's value of the Charge entity.
+// If the Charge object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ChargeMutation) OldCustomerID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCustomerID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCustomerID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCustomerID: %w", err)
+	}
+	return oldValue.CustomerID, nil
+}
+
+// ClearCustomerID clears the value of the "customer_id" field.
+func (m *ChargeMutation) ClearCustomerID() {
+	m.customer_id = nil
+	m.clearedFields[charge.FieldCustomerID] = struct{}{}
+}
+
+// CustomerIDCleared returns if the "customer_id" field was cleared in this mutation.
+func (m *ChargeMutation) CustomerIDCleared() bool {
+	_, ok := m.clearedFields[charge.FieldCustomerID]
+	return ok
+}
+
+// ResetCustomerID resets all changes to the "customer_id" field.
+func (m *ChargeMutation) ResetCustomerID() {
+	m.customer_id = nil
+	delete(m.clearedFields, charge.FieldCustomerID)
 }
 
 // SetUniqueReferenceID sets the "unique_reference_id" field.
@@ -38430,7 +38480,7 @@ func (m *ChargeMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ChargeMutation) Fields() []string {
-	fields := make([]string, 0, 8)
+	fields := make([]string, 0, 9)
 	if m.namespace != nil {
 		fields = append(fields, charge.FieldNamespace)
 	}
@@ -38439,6 +38489,9 @@ func (m *ChargeMutation) Fields() []string {
 	}
 	if m.deleted_at != nil {
 		fields = append(fields, charge.FieldDeletedAt)
+	}
+	if m.customer_id != nil {
+		fields = append(fields, charge.FieldCustomerID)
 	}
 	if m.unique_reference_id != nil {
 		fields = append(fields, charge.FieldUniqueReferenceID)
@@ -38469,6 +38522,8 @@ func (m *ChargeMutation) Field(name string) (ent.Value, bool) {
 		return m.CreatedAt()
 	case charge.FieldDeletedAt:
 		return m.DeletedAt()
+	case charge.FieldCustomerID:
+		return m.CustomerID()
 	case charge.FieldUniqueReferenceID:
 		return m.UniqueReferenceID()
 	case charge.FieldType:
@@ -38494,6 +38549,8 @@ func (m *ChargeMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldCreatedAt(ctx)
 	case charge.FieldDeletedAt:
 		return m.OldDeletedAt(ctx)
+	case charge.FieldCustomerID:
+		return m.OldCustomerID(ctx)
 	case charge.FieldUniqueReferenceID:
 		return m.OldUniqueReferenceID(ctx)
 	case charge.FieldType:
@@ -38533,6 +38590,13 @@ func (m *ChargeMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetDeletedAt(v)
+		return nil
+	case charge.FieldCustomerID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCustomerID(v)
 		return nil
 	case charge.FieldUniqueReferenceID:
 		v, ok := value.(string)
@@ -38602,6 +38666,9 @@ func (m *ChargeMutation) ClearedFields() []string {
 	if m.FieldCleared(charge.FieldDeletedAt) {
 		fields = append(fields, charge.FieldDeletedAt)
 	}
+	if m.FieldCleared(charge.FieldCustomerID) {
+		fields = append(fields, charge.FieldCustomerID)
+	}
 	if m.FieldCleared(charge.FieldUniqueReferenceID) {
 		fields = append(fields, charge.FieldUniqueReferenceID)
 	}
@@ -38631,6 +38698,9 @@ func (m *ChargeMutation) ClearField(name string) error {
 	case charge.FieldDeletedAt:
 		m.ClearDeletedAt()
 		return nil
+	case charge.FieldCustomerID:
+		m.ClearCustomerID()
+		return nil
 	case charge.FieldUniqueReferenceID:
 		m.ClearUniqueReferenceID()
 		return nil
@@ -38659,6 +38729,9 @@ func (m *ChargeMutation) ResetField(name string) error {
 		return nil
 	case charge.FieldDeletedAt:
 		m.ResetDeletedAt()
+		return nil
+	case charge.FieldCustomerID:
+		m.ResetCustomerID()
 		return nil
 	case charge.FieldUniqueReferenceID:
 		m.ResetUniqueReferenceID()
