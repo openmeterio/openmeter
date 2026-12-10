@@ -333,7 +333,7 @@ func (a *adapter) UpdateEventDeliveryStatus(ctx context.Context, input v4.Update
 				case len(*input.ProviderData) == 0:
 					update.ClearProviderData()
 				default:
-					update.SetProviderData(input.ProviderData.Clone())
+					update.SetProviderData(*input.ProviderData)
 				}
 			}
 
@@ -428,7 +428,7 @@ func FromDBNotificationEventDeliveryStatus(entity *entdb.NotificationEventDelive
 		UpdatedAt:          entity.UpdatedAt.UTC(),
 		NextAttempt:        nextAttempt,
 		Attempts:           attempts,
-		ProviderData:       v4.ProviderDataCollection(entity.ProviderData).Clone(),
+		ProviderData:       v4.ProviderDataCollection(entity.ProviderData),
 		Annotations:        maps.Clone(entity.Annotations),
 	}, nil
 }

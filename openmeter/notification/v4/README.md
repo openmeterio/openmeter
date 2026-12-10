@@ -220,7 +220,7 @@ persisted models and lifecycle snapshots carry the collection.
 
 The shared JSONB columns and attempt metadata store nested collections. Ent uses
 `map[string]map[string]string` and handles JSON serialization. Adapters convert
-to `ProviderDataCollection` and clone the nested maps at the boundary.
+to `ProviderDataCollection` directly without copying the nested maps.
 Only the nested collection format is supported. For example:
 
 ```json

@@ -4112,7 +4112,7 @@ func TestFromDBNotificationEvent(t *testing.T) {
 	}
 
 	t.Run("IndependentCopies", func(t *testing.T) {
-		// Given valid stored state, when callers mutate the mapped fields, then the entity is unchanged.
+		// Given valid stored state, payload and annotation copies remain independent after mapping.
 		entity := &entdb.NotificationEvent{
 			Namespace:    "namespace",
 			ID:           "event",
@@ -4129,10 +4129,9 @@ func TestFromDBNotificationEvent(t *testing.T) {
 
 		actual.Payload[0] = '['
 		actual.Annotations["key"] = "changed"
-		actual.ProviderData["svix"]["message_id"] = "changed"
 		require.JSONEq(t, `{"a":1}`, string(entity.Payload))
 		require.Equal(t, "value", entity.Annotations["key"])
-		require.Equal(t, v4.ProviderDataCollection{"svix": {"message_id": "original"}}, v4.ProviderDataCollection(entity.ProviderData))
+		require.Equal(t, v4.ProviderDataCollection{"svix": {"message_id": "original"}}, actual.ProviderData)
 	})
 }
 
@@ -4271,7 +4270,7 @@ func TestFromDBNotificationEventDeliveryStatus(t *testing.T) {
 	}
 
 	t.Run("IndependentCopiesAndOpaqueResponses", func(t *testing.T) {
-		// Given provider-specific JSON and local timestamps, when mapped, then callers own their copies and times use UTC.
+		// Given provider-specific JSON and local timestamps, mapping preserves opaque responses and normalizes times to UTC.
 		at := time.Date(2026, time.October, 28, 10, 0, 0, 0, time.FixedZone("test", 3600))
 		attempts := json.RawMessage(fmt.Sprintf(`[{"state":"failed","timestamp":%q,"response":{"unknown":[1,{"nested":true}]},"provider_data":{"svix":{"attempt_id":"original"}}}]`, at.Format(time.RFC3339Nano)))
 
@@ -4299,9 +4298,8 @@ func TestFromDBNotificationEventDeliveryStatus(t *testing.T) {
 
 		actual.Attempts[0].Response[0] = '['
 		actual.Attempts[0].ProviderData["svix"]["attempt_id"] = "changed"
-		actual.ProviderData["svix"]["key"] = "changed"
 		actual.Annotations["key"] = "changed"
-		require.Equal(t, v4.ProviderDataCollection{"svix": {"key": "original"}}, v4.ProviderDataCollection(entity.ProviderData))
+		require.Equal(t, v4.ProviderDataCollection{"svix": {"key": "original"}}, actual.ProviderData)
 		require.Equal(t, "original", entity.Annotations["key"])
 
 		again, err := notificationadapter.FromDBNotificationEventDeliveryStatus(entity)
@@ -4378,7 +4376,7 @@ func TestFromDBNotificationChannelProviderData(t *testing.T) {
 			data: v4.ProviderDataCollection{},
 		},
 		{
-			name: "IndependentProviderMaps",
+			name: "PopulatedProviders",
 			data: v4.ProviderDataCollection{
 				"svix":  {"endpoint_id": "endpoint"},
 				"other": {"id": "other"},
@@ -4392,23 +4390,16 @@ func TestFromDBNotificationChannelProviderData(t *testing.T) {
 			entity := &entdb.NotificationChannel{
 				Type:         notification.ChannelTypeWebhook,
 				Config:       json.RawMessage(`{"url":"https://example.com/webhook"}`),
-				ProviderData: tc.data.Clone(),
+				ProviderData: tc.data,
 			}
 
 			// When the adapter maps the stored Channel.
 			channel, err := notificationadapter.FromDBNotificationChannel(entity)
 			require.NoError(t, err)
 
+			// Then the provider values, including nil and empty collections, are preserved.
 			actual := channel.(*v4.WebhookChannel)
 			require.Equal(t, tc.data, actual.ProviderData)
-
-			// Then callers can change either map level without changing the Ent entity.
-			if len(actual.ProviderData) > 0 {
-				actual.ProviderData["svix"]["endpoint_id"] = "changed"
-				delete(actual.ProviderData, "other")
-			}
-
-			require.Equal(t, tc.data, v4.ProviderDataCollection(entity.ProviderData))
 		})
 	}
 }
