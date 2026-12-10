@@ -628,7 +628,7 @@ func testChannels(t *testing.T, env *testutils.TestEnv, provider notificationpro
 		require.NotNil(t, created)
 
 		// Then provider data identifies the endpoint independently of its UID.
-		endpointID := created.ProviderData["svix.endpoint_id"]
+		endpointID := created.ProviderData["endpoint_id"]
 		require.NotEmpty(t, endpointID)
 		require.NotEqual(t, input.ChannelID, endpointID)
 
@@ -639,7 +639,7 @@ func testChannels(t *testing.T, env *testutils.TestEnv, provider notificationpro
 			Config:     input.Config,
 			EventTypes: input.EventTypes,
 			ProviderData: map[string]string{
-				"svix.endpoint_id": endpointID,
+				"endpoint_id": endpointID,
 			},
 		}
 
@@ -1359,7 +1359,7 @@ func AssertChannel(t *testing.T, actual *notificationprovider.ChannelOperationRe
 func AssertChannelWithEndpoint(t *testing.T, actual *svix.EndpointOut, expected notificationprovider.CreateChannelInput[v4.WebhookConfig]) {
 	t.Helper()
 
-	endpointID := expected.ProviderData["svix.endpoint_id"]
+	endpointID := expected.ProviderData["endpoint_id"]
 	require.NotEmpty(t, endpointID)
 
 	require.NotNil(t, actual)

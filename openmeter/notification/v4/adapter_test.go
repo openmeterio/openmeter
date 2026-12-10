@@ -157,18 +157,13 @@ func TestUpdateEventDeliveryStatusInputValidation(t *testing.T) {
 				NamespacedID: id,
 				Attempts: &[]v4.EventDeliveryAttempt{
 					{
-						State:     v4.EventDeliveryStatusStateSuccess,
-						Timestamp: at,
-						Response:  json.RawMessage(`{"provider_field":"opaque","truncated":false}`),
-						ProviderData: map[string]string{
-							"svix.attempt_id": "attempt-test",
-						},
+						State:        v4.EventDeliveryStatusStateSuccess,
+						Timestamp:    at,
+						Response:     json.RawMessage(`{"provider_field":"opaque","truncated":false}`),
+						ProviderData: v4.ProviderDataCollection{"svix": {"attempt_id": "attempt-test"}},
 					},
 				},
-				ProviderData: &map[string]string{
-					"svix.dispatch_generation": "1",
-					"other.key":                "value",
-				},
+				ProviderData: &v4.ProviderDataCollection{"svix": {"dispatch_generation": "1"}, "other": {"key": "value"}},
 				Annotations: &models.Annotations{
 					"notification.test": true,
 				},
@@ -179,7 +174,7 @@ func TestUpdateEventDeliveryStatusInputValidation(t *testing.T) {
 			input: v4.UpdateEventDeliveryStatusInput{
 				NamespacedID: id,
 				Attempts:     &[]v4.EventDeliveryAttempt{},
-				ProviderData: &map[string]string{},
+				ProviderData: &v4.ProviderDataCollection{},
 				Annotations:  &models.Annotations{},
 			},
 		},
@@ -188,7 +183,7 @@ func TestUpdateEventDeliveryStatusInputValidation(t *testing.T) {
 			input: v4.UpdateEventDeliveryStatusInput{
 				NamespacedID: id,
 				Attempts:     new([]v4.EventDeliveryAttempt),
-				ProviderData: new(map[string]string),
+				ProviderData: new(v4.ProviderDataCollection),
 				Annotations:  new(models.Annotations),
 			},
 		},

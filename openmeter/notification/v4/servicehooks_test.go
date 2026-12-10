@@ -273,12 +273,12 @@ func TestLifecycleEventClone(t *testing.T) {
 	source := &v4.EventLifecycleState{
 		Event: &v4.Event{
 			Payload:      json.RawMessage(`{"value":1}`),
-			ProviderData: map[string]string{"provider.id": "original"},
+			ProviderData: v4.ProviderDataCollection{"provider": {"id": "original"}},
 			Annotations:  models.Annotations{"nested": map[string]any{"value": "original"}},
 		},
 		DeliveryStatuses: []v4.EventDeliveryStatus{
 			{
-				ProviderData: map[string]string{"provider.id": "original"},
+				ProviderData: v4.ProviderDataCollection{"provider": {"id": "original"}},
 				Attempts: []v4.EventDeliveryAttempt{
 					{Response: json.RawMessage(`{"value":1}`)},
 				},
@@ -297,16 +297,16 @@ func TestLifecycleEventClone(t *testing.T) {
 	require.NoError(t, err)
 
 	cloned.Event.After.Event.Payload[0] = '!'
-	cloned.Event.After.Event.ProviderData["provider.id"] = "changed"
+	cloned.Event.After.Event.ProviderData["provider"]["id"] = "changed"
 	cloned.Event.After.Event.Annotations["nested"].(map[string]any)["value"] = "changed"
 	cloned.Event.After.DeliveryStatuses[0].Attempts[0].Response[0] = '!'
-	cloned.Event.After.DeliveryStatuses[0].ProviderData["provider.id"] = "changed"
+	cloned.Event.After.DeliveryStatuses[0].ProviderData["provider"]["id"] = "changed"
 
 	require.Equal(t, byte('{'), source.Event.Payload[0])
-	require.Equal(t, "original", source.Event.ProviderData["provider.id"])
+	require.Equal(t, "original", source.Event.ProviderData["provider"]["id"])
 	require.Equal(t, "original", source.Event.Annotations["nested"].(map[string]any)["value"])
 	require.Equal(t, byte('{'), source.DeliveryStatuses[0].Attempts[0].Response[0])
-	require.Equal(t, "original", source.DeliveryStatuses[0].ProviderData["provider.id"])
+	require.Equal(t, "original", source.DeliveryStatuses[0].ProviderData["provider"]["id"])
 	require.Equal(t, byte('{'), cloned.Event.Before.Event.Payload[0])
 }
 

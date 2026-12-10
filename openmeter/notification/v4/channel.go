@@ -63,7 +63,7 @@ type channel[C ChannelConfig] struct {
 	models.ManagedModel
 	ChannelMeta
 
-	ProviderData map[string]string `json:"-"`
+	ProviderData ProviderDataCollection `json:"-"`
 
 	// Config stores the actual Channel configuration specific to the Type.
 	Config C `json:"config"`

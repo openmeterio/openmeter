@@ -15,7 +15,7 @@ import (
 	tracexv2 "github.com/openmeterio/openmeter/pkg/framework/tracex/v2"
 )
 
-const providerDataApplicationID = "svix.application_id"
+const providerDataApplicationID = "application_id"
 
 func (p *Provider) GetNamespace(ctx context.Context, input notificationprovider.GetNamespaceInput) (*notificationprovider.GetNamespaceResult, error) {
 	fn := func(ctx context.Context) (*notificationprovider.GetNamespaceResult, error) {

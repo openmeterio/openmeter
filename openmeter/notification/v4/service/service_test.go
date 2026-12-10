@@ -330,7 +330,7 @@ func TestChannelService(t *testing.T) {
 
 		t.Run("PartialUpdate", func(t *testing.T) {
 			// Given opaque provider state, when only the URL changes, then all omitted attributes survive.
-			data := map[string]string{"svix.endpoint_id": "endpoint"}
+			data := v4.ProviderDataCollection{"svix": {"endpoint_id": "endpoint"}}
 			require.NoError(t, client.NotificationChannel.UpdateOneID(channel.ID).SetProviderData(data).Exec(t.Context()))
 
 			patch := v4.WebhookConfigUpdate{URL: new("https://example.com/updated")}
@@ -2400,7 +2400,7 @@ func TestResourceEvents(t *testing.T) {
 					Metadata:        models.Metadata{"owner": "original"},
 					Annotations:     models.Annotations{"nested": map[string]any{"value": "original"}},
 				},
-				ProviderData: map[string]string{"svix.id": "private-provider-data"},
+				ProviderData: v4.ProviderDataCollection{"svix": {"id": "private-provider-data"}},
 			}
 			var eventChannel v4.ManagedChannel = channel
 			if strings.HasPrefix(tc.name, "other-channel/") {
@@ -2489,7 +2489,7 @@ func TestResourceEvents(t *testing.T) {
 			channel.Annotations["nested"].(map[string]any)["value"] = "mutated"
 			channel.EventTypeFilter[0] = "v2.invoice.created"
 			channel.Metadata["owner"] = "mutated"
-			channel.ProviderData["svix.id"] = "mutated"
+			channel.ProviderData["svix"]["id"] = "mutated"
 			channel.Config.URL = "https://changed.example.com"
 			*managed.DeletedAt = now.Add(2 * time.Hour)
 			session.GetActiveSession(ctx).UserID = "changed-user"
@@ -3769,7 +3769,7 @@ func TestResendEventService(t *testing.T) {
 							Response:  json.RawMessage(`{"status":500}`),
 						},
 					},
-					ProviderData: &map[string]string{"svix.baseline": "attempt-1"},
+					ProviderData: &v4.ProviderDataCollection{"svix": {"baseline": "attempt-1"}},
 					Annotations:  &models.Annotations{"observed": true},
 				})
 			})

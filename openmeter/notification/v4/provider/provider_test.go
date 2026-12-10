@@ -733,7 +733,7 @@ func TestSendEventInputValidate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			input := SendEventInput{
-				Event: v4.Event{
+				Event: Event{
 					NamespacedID: models.NamespacedID{
 						Namespace: "ns-test",
 						ID:        "event-test",
@@ -890,7 +890,7 @@ func TestGetEventInputValidate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			input := GetEventInput{
-				Event: v4.Event{
+				Event: Event{
 					NamespacedID: models.NamespacedID{
 						Namespace: "ns-test",
 						ID:        "event-test",
@@ -1055,7 +1055,7 @@ func TestResendEventInputValidate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			input := ResendEventInput{
-				Event: v4.Event{
+				Event: Event{
 					NamespacedID: models.NamespacedID{
 						Namespace: "ns-test",
 						ID:        "event-test",

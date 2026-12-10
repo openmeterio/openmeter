@@ -74,11 +74,11 @@ func TestProvider(t *testing.T) {
 			require.NotNil(t, created)
 
 			// Then provider data identifies the Svix application, not its Notification UID.
-			applicationID := created.ProviderData["svix.application_id"]
+			applicationID := created.ProviderData["application_id"]
 			require.NotEmpty(t, applicationID)
 			require.NotEqual(t, namespace.ID, applicationID)
 
-			providerData := map[string]string{"svix.application_id": applicationID}
+			providerData := map[string]string{"application_id": applicationID}
 
 			namespace.ProviderData = providerData
 
@@ -89,7 +89,7 @@ func TestProvider(t *testing.T) {
 			AssertNamespace(t, createdStored, namespace)
 			require.Equal(t, created, createdStored)
 
-			createdApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["svix.application_id"])
+			createdApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["application_id"])
 			require.NoError(t, err)
 			AssertNamespaceWithApplication(t, createdApplication, namespace)
 
@@ -107,7 +107,7 @@ func TestProvider(t *testing.T) {
 				AssertNamespace(t, repeatedStored, namespace)
 				require.Equal(t, repeated, repeatedStored)
 
-				repeatedApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["svix.application_id"])
+				repeatedApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["application_id"])
 				require.NoError(t, err)
 				AssertNamespaceWithApplication(t, repeatedApplication, namespace)
 			})
@@ -136,7 +136,7 @@ func TestProvider(t *testing.T) {
 				AssertNamespace(t, existingStored, namespace)
 				require.Equal(t, existing, existingStored)
 
-				existingApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["svix.application_id"])
+				existingApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["application_id"])
 				require.NoError(t, err)
 				AssertNamespaceWithApplication(t, existingApplication, namespace)
 			})
@@ -211,7 +211,7 @@ func TestProvider(t *testing.T) {
 					AssertNamespace(t, seededStored, namespace)
 					require.Equal(t, seeded, seededStored)
 
-					seededApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["svix.application_id"])
+					seededApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["application_id"])
 					require.NoError(t, err)
 					AssertNamespaceWithApplication(t, seededApplication, namespace)
 
@@ -237,7 +237,7 @@ func TestProvider(t *testing.T) {
 					AssertNamespace(t, updatedStored, input)
 					require.Equal(t, updated, updatedStored)
 
-					updatedApplication, err := env.Client.Application().Get(t.Context(), input.ProviderData["svix.application_id"])
+					updatedApplication, err := env.Client.Application().Get(t.Context(), input.ProviderData["application_id"])
 					require.NoError(t, err)
 					AssertNamespaceWithApplication(t, updatedApplication, input)
 				})
@@ -253,7 +253,7 @@ func TestProvider(t *testing.T) {
 					AssertNamespace(t, seededStored, namespace)
 					require.Equal(t, seeded, seededStored)
 
-					seededApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["svix.application_id"])
+					seededApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["application_id"])
 					require.NoError(t, err)
 					AssertNamespaceWithApplication(t, seededApplication, namespace)
 
@@ -276,7 +276,7 @@ func TestProvider(t *testing.T) {
 					AssertNamespace(t, updatedStored, input)
 					require.Equal(t, updated, updatedStored)
 
-					updatedApplication, err := env.Client.Application().Get(t.Context(), input.ProviderData["svix.application_id"])
+					updatedApplication, err := env.Client.Application().Get(t.Context(), input.ProviderData["application_id"])
 					require.NoError(t, err)
 					AssertNamespaceWithApplication(t, updatedApplication, input)
 				})
@@ -292,7 +292,7 @@ func TestProvider(t *testing.T) {
 					AssertNamespace(t, seededStored, namespace)
 					require.Equal(t, seeded, seededStored)
 
-					seededApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["svix.application_id"])
+					seededApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["application_id"])
 					require.NoError(t, err)
 					AssertNamespaceWithApplication(t, seededApplication, namespace)
 
@@ -315,7 +315,7 @@ func TestProvider(t *testing.T) {
 					AssertNamespace(t, updatedStored, input)
 					require.Equal(t, updated, updatedStored)
 
-					updatedApplication, err := env.Client.Application().Get(t.Context(), input.ProviderData["svix.application_id"])
+					updatedApplication, err := env.Client.Application().Get(t.Context(), input.ProviderData["application_id"])
 					require.NoError(t, err)
 					AssertNamespaceWithApplication(t, updatedApplication, input)
 				})
@@ -451,7 +451,7 @@ func TestProvider(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, channel)
 			require.Equal(t, notificationprovider.ChannelOperationStateInSync, channel.State)
-			require.NotEmpty(t, channel.ProviderData["svix.endpoint_id"])
+			require.NotEmpty(t, channel.ProviderData["endpoint_id"])
 
 			// Observation never sends or resends; it waits for provider-reported
 			// success and at least one visible attempt.
@@ -498,7 +498,7 @@ func TestProvider(t *testing.T) {
 
 			t.Run("Send", func(t *testing.T) {
 				// Given a system event without a rule snapshot.
-				event := v4.Event{
+				event := notificationprovider.Event{
 					NamespacedID: models.NamespacedID{
 						Namespace: namespaceID,
 						ID:        ulid.Make().String(),
@@ -537,7 +537,7 @@ func TestProvider(t *testing.T) {
 				require.NotNil(t, sent)
 
 				// Then acceptance returns message and delivery-status provider data.
-				messageID := sent.EventProviderData["svix.message_id"]
+				messageID := sent.EventProviderData["message_id"]
 				require.NotEmpty(t, messageID)
 				require.NotEqual(t, event.ID, messageID)
 
@@ -545,7 +545,7 @@ func TestProvider(t *testing.T) {
 				require.Equal(t, channelID, sent.Destinations[0].ChannelID)
 				require.NoError(t, sent.Destinations[0].Error)
 				require.Equal(t, map[string]string{
-					"svix.dispatch_generation": "1",
+					"dispatch_generation": "1",
 				}, sent.Destinations[0].EventDeliveryStatusProviderData)
 
 				event.ProviderData = sent.EventProviderData
@@ -581,7 +581,7 @@ func TestProvider(t *testing.T) {
 					successfulAttempts := 0
 
 					for _, attempt := range destination.Attempts {
-						attemptID := attempt.ProviderData["svix.attempt_id"]
+						attemptID := attempt.ProviderData["attempt_id"]
 						require.NotEmpty(t, attemptID)
 						require.NotContains(t, attemptIDs, attemptID)
 						require.False(t, attempt.Timestamp.IsZero())
@@ -612,9 +612,9 @@ func TestProvider(t *testing.T) {
 					require.Positive(t, successfulAttempts)
 
 					var observedIDs []string
-					require.NoError(t, json.Unmarshal([]byte(destination.EventDeliveryStatusProviderData["svix.observed_attempts"]), &observedIDs))
+					require.NoError(t, json.Unmarshal([]byte(destination.EventDeliveryStatusProviderData["observed_attempts"]), &observedIDs))
 					require.ElementsMatch(t, slices.Collect(maps.Keys(attemptIDs)), observedIDs)
-					require.Equal(t, map[string]string{"svix.dispatch_generation": "1"}, getInput.Destinations[0].EventDeliveryStatusProviderData)
+					require.Equal(t, map[string]string{"dispatch_generation": "1"}, getInput.Destinations[0].EventDeliveryStatusProviderData)
 
 					// The independently captured webhook verifies the actual wire envelope.
 					requests := receiver.Requests()
@@ -677,7 +677,7 @@ func TestProvider(t *testing.T) {
 					previousAttemptIDs := make([]string, 0, len(before.Destinations[0].Attempts))
 
 					for _, attempt := range before.Destinations[0].Attempts {
-						attemptID := attempt.ProviderData["svix.attempt_id"]
+						attemptID := attempt.ProviderData["attempt_id"]
 						require.NotEmpty(t, attemptID)
 
 						previousAttemptIDs = append(previousAttemptIDs, attemptID)
@@ -710,10 +710,10 @@ func TestProvider(t *testing.T) {
 					require.NoError(t, resent.Destinations[0].Error)
 
 					resendData := resent.Destinations[0].EventDeliveryStatusProviderData
-					require.Equal(t, "2", resendData["svix.dispatch_generation"])
+					require.Equal(t, "2", resendData["dispatch_generation"])
 
 					var baseline []string
-					require.NoError(t, json.Unmarshal([]byte(resendData["svix.resend_baseline"]), &baseline))
+					require.NoError(t, json.Unmarshal([]byte(resendData["resend_baseline"]), &baseline))
 					require.ElementsMatch(t, previousAttemptIDs, baseline)
 
 					destination.EventDeliveryStatusProviderData = resendData
@@ -725,7 +725,7 @@ func TestProvider(t *testing.T) {
 
 					require.Equal(t, sent.EventProviderData, after.EventProviderData)
 					require.Subset(t, after.Destinations[0].EventDeliveryStatusProviderData, resendData)
-					require.NotContains(t, resendData, "svix.observed_attempts")
+					require.NotContains(t, resendData, "observed_attempts")
 					require.Nil(t, after.Destinations[0].NextObservationAt)
 
 					// Existing history remains, and an old success cannot satisfy the resend.
@@ -733,7 +733,7 @@ func TestProvider(t *testing.T) {
 					newSuccessfulAttempts := 0
 
 					for _, attempt := range after.Destinations[0].Attempts {
-						attemptID := attempt.ProviderData["svix.attempt_id"]
+						attemptID := attempt.ProviderData["attempt_id"]
 						require.NotEmpty(t, attemptID)
 						require.NotContains(t, observedAttemptIDs, attemptID)
 
@@ -752,7 +752,7 @@ func TestProvider(t *testing.T) {
 					require.Positive(t, newSuccessfulAttempts)
 
 					var observedIDs []string
-					require.NoError(t, json.Unmarshal([]byte(after.Destinations[0].EventDeliveryStatusProviderData["svix.observed_attempts"]), &observedIDs))
+					require.NoError(t, json.Unmarshal([]byte(after.Destinations[0].EventDeliveryStatusProviderData["observed_attempts"]), &observedIDs))
 					require.ElementsMatch(t, slices.Collect(maps.Keys(observedAttemptIDs)), observedIDs)
 
 					// Resend delivers the unchanged envelope with the same message identity.
@@ -784,12 +784,12 @@ func TestProvider(t *testing.T) {
 						}, time.Second, 100*time.Millisecond)
 
 						repeatedData := repeated.Destinations[0].EventDeliveryStatusProviderData
-						require.Equal(t, "2", repeatedData["svix.dispatch_generation"])
+						require.Equal(t, "2", repeatedData["dispatch_generation"])
 
 						var originalBaseline, repeatedBaseline []string
 
-						require.NoError(t, json.Unmarshal([]byte(resendData["svix.resend_baseline"]), &originalBaseline))
-						require.NoError(t, json.Unmarshal([]byte(repeatedData["svix.resend_baseline"]), &repeatedBaseline))
+						require.NoError(t, json.Unmarshal([]byte(resendData["resend_baseline"]), &originalBaseline))
+						require.NoError(t, json.Unmarshal([]byte(repeatedData["resend_baseline"]), &repeatedBaseline))
 
 						// Retrying must not absorb the completed resend into its own baseline.
 						require.ElementsMatch(t, originalBaseline, repeatedBaseline)
@@ -888,8 +888,8 @@ func TestProvider(t *testing.T) {
 
 						// Then an old success cannot complete the new generation.
 						require.Equal(t, v4.EventDeliveryStatusStateSending, pending.Destinations[0].State)
-						require.Equal(t, "3", pending.Destinations[0].EventDeliveryStatusProviderData["svix.dispatch_generation"])
-						require.JSONEq(t, original["svix.observed_attempts"], pending.Destinations[0].EventDeliveryStatusProviderData["svix.resend_baseline"])
+						require.Equal(t, "3", pending.Destinations[0].EventDeliveryStatusProviderData["dispatch_generation"])
+						require.JSONEq(t, original["observed_attempts"], pending.Destinations[0].EventDeliveryStatusProviderData["resend_baseline"])
 						require.Equal(t, original, next.EventDeliveryStatusProviderData)
 
 						// When the third generation is explicitly dispatched with a new key.
@@ -902,8 +902,8 @@ func TestProvider(t *testing.T) {
 						require.NotNil(t, resent)
 						require.Len(t, resent.Destinations, 1)
 						require.NoError(t, resent.Destinations[0].Error)
-						require.Equal(t, "3", resent.Destinations[0].EventDeliveryStatusProviderData["svix.dispatch_generation"])
-						require.JSONEq(t, original["svix.observed_attempts"], resent.Destinations[0].EventDeliveryStatusProviderData["svix.resend_baseline"])
+						require.Equal(t, "3", resent.Destinations[0].EventDeliveryStatusProviderData["dispatch_generation"])
+						require.JSONEq(t, original["observed_attempts"], resent.Destinations[0].EventDeliveryStatusProviderData["resend_baseline"])
 
 						next.EventDeliveryStatusProviderData = resent.Destinations[0].EventDeliveryStatusProviderData
 						observed := waitForDelivery(t, notificationprovider.GetEventInput{
@@ -950,9 +950,9 @@ func TestProvider(t *testing.T) {
 				require.NoError(t, err)
 				require.NotNil(t, secondChannel)
 				require.Equal(t, notificationprovider.ChannelOperationStateInSync, secondChannel.State)
-				require.NotEmpty(t, secondChannel.ProviderData["svix.endpoint_id"])
+				require.NotEmpty(t, secondChannel.ProviderData["endpoint_id"])
 
-				event := v4.Event{
+				event := notificationprovider.Event{
 					NamespacedID: models.NamespacedID{
 						Namespace: namespaceID,
 						ID:        ulid.Make().String(),
@@ -981,7 +981,7 @@ func TestProvider(t *testing.T) {
 				require.NotNil(t, sent)
 				require.Len(t, sent.Destinations, 2)
 
-				messageID := sent.EventProviderData["svix.message_id"]
+				messageID := sent.EventProviderData["message_id"]
 				require.NotEmpty(t, messageID)
 
 				channelData := map[string]map[string]string{
@@ -999,7 +999,7 @@ func TestProvider(t *testing.T) {
 					require.NotContains(t, accepted, destination.ChannelID)
 					require.NoError(t, destination.Error)
 					require.Equal(t, map[string]string{
-						"svix.dispatch_generation": "1",
+						"dispatch_generation": "1",
 					}, destination.EventDeliveryStatusProviderData)
 
 					accepted[destination.ChannelID] = struct{}{}
@@ -1023,7 +1023,7 @@ func TestProvider(t *testing.T) {
 					deliveries[destination.ChannelID] = destination
 
 					for _, attempt := range destination.Attempts {
-						attemptID := attempt.ProviderData["svix.attempt_id"]
+						attemptID := attempt.ProviderData["attempt_id"]
 						require.NotEmpty(t, attemptID)
 						require.NotContains(t, attemptIDs, attemptID)
 
@@ -1173,7 +1173,7 @@ func TestProvider(t *testing.T) {
 
 					target.EventDeliveryStatusProviderData = outcomes[channelID].EventDeliveryStatusProviderData
 
-					require.Equal(t, "2", target.EventDeliveryStatusProviderData["svix.dispatch_generation"])
+					require.Equal(t, "2", target.EventDeliveryStatusProviderData["dispatch_generation"])
 
 					after := waitForDelivery(t, notificationprovider.GetEventInput{
 						Event:        event,
@@ -1183,13 +1183,13 @@ func TestProvider(t *testing.T) {
 					oldAttemptIDs := make(map[string]struct{})
 
 					for _, attempt := range beforeByChannel[channelID].Attempts {
-						oldAttemptIDs[attempt.ProviderData["svix.attempt_id"]] = struct{}{}
+						oldAttemptIDs[attempt.ProviderData["attempt_id"]] = struct{}{}
 					}
 
 					newSuccessfulAttempts := 0
 
 					for _, attempt := range after.Destinations[0].Attempts {
-						id := attempt.ProviderData["svix.attempt_id"]
+						id := attempt.ProviderData["attempt_id"]
 						require.NotEmpty(t, id)
 
 						if _, existed := oldAttemptIDs[id]; !existed &&
@@ -1247,7 +1247,7 @@ func TestProvider(t *testing.T) {
 
 					resendEvent.ProviderData = sent.EventProviderData
 
-					messageID := sent.EventProviderData["svix.message_id"]
+					messageID := sent.EventProviderData["message_id"]
 					require.NotEmpty(t, messageID)
 
 					getInput := notificationprovider.GetEventInput{Event: resendEvent}
@@ -1328,10 +1328,10 @@ func TestProvider(t *testing.T) {
 						require.NoError(t, destination.Error)
 
 						data := destination.EventDeliveryStatusProviderData
-						require.Equal(t, "2", data["svix.dispatch_generation"])
+						require.Equal(t, "2", data["dispatch_generation"])
 						require.JSONEq(t,
-							beforeByChannel[destination.ChannelID].EventDeliveryStatusProviderData["svix.observed_attempts"],
-							data["svix.resend_baseline"],
+							beforeByChannel[destination.ChannelID].EventDeliveryStatusProviderData["observed_attempts"],
+							data["resend_baseline"],
 						)
 
 						resendData[destination.ChannelID] = data
@@ -1356,12 +1356,12 @@ func TestProvider(t *testing.T) {
 						require.Subset(t, destination.EventDeliveryStatusProviderData, resendData[id])
 
 						var baseline []string
-						require.NoError(t, json.Unmarshal([]byte(resendData[id]["svix.resend_baseline"]), &baseline))
+						require.NoError(t, json.Unmarshal([]byte(resendData[id]["resend_baseline"]), &baseline))
 
 						newSuccessfulAttempts := 0
 
 						for _, attempt := range destination.Attempts {
-							attemptID := attempt.ProviderData["svix.attempt_id"]
+							attemptID := attempt.ProviderData["attempt_id"]
 							require.NotEmpty(t, attemptID)
 
 							if !slices.Contains(baseline, attemptID) &&
@@ -1470,7 +1470,7 @@ func TestProvider(t *testing.T) {
 					require.NoError(t, err)
 					require.NotNil(t, candidate)
 					require.Equal(t, notificationprovider.ChannelOperationStateInSync, candidate.State)
-					require.NotEmpty(t, candidate.ProviderData["svix.endpoint_id"])
+					require.NotEmpty(t, candidate.ProviderData["endpoint_id"])
 
 					excludedInput := notificationprovider.CreateChannelInput[v4.WebhookConfig]{
 						Namespace:    namespaceID,
@@ -1492,7 +1492,7 @@ func TestProvider(t *testing.T) {
 					assertRouting := func(t *testing.T, accepts bool) {
 						t.Helper()
 
-						event := v4.Event{
+						event := notificationprovider.Event{
 							NamespacedID: models.NamespacedID{
 								Namespace: namespaceID,
 								ID:        ulid.Make().String(),
@@ -1525,7 +1525,7 @@ func TestProvider(t *testing.T) {
 						require.NotNil(t, sent)
 						require.Len(t, sent.Destinations, len(destinations))
 
-						messageID := sent.EventProviderData["svix.message_id"]
+						messageID := sent.EventProviderData["message_id"]
 						require.NotEmpty(t, messageID)
 
 						event.ProviderData = sent.EventProviderData
@@ -1739,7 +1739,7 @@ func TestProvider(t *testing.T) {
 						require.NoError(t, err)
 						require.NotNil(t, candidate)
 						require.Equal(t, notificationprovider.ChannelOperationStateInSync, candidate.State)
-						require.NotEmpty(t, candidate.ProviderData["svix.endpoint_id"])
+						require.NotEmpty(t, candidate.ProviderData["endpoint_id"])
 
 						input := notificationprovider.CreateChannelInput[v4.WebhookConfig]{
 							Namespace:    namespaceID,
@@ -1757,7 +1757,7 @@ func TestProvider(t *testing.T) {
 						assertRouting := func(t *testing.T, sentType v4.EventType, accepts bool) {
 							t.Helper()
 
-							event := v4.Event{
+							event := notificationprovider.Event{
 								NamespacedID: models.NamespacedID{
 									Namespace: namespaceID,
 									ID:        ulid.Make().String(),
@@ -1790,7 +1790,7 @@ func TestProvider(t *testing.T) {
 							require.NotNil(t, sent)
 							require.Len(t, sent.Destinations, len(destinations))
 
-							messageID := sent.EventProviderData["svix.message_id"]
+							messageID := sent.EventProviderData["message_id"]
 							require.NotEmpty(t, messageID)
 
 							event.ProviderData = sent.EventProviderData
@@ -2038,7 +2038,7 @@ func TestProvider(t *testing.T) {
 				require.NotNil(t, channel)
 				require.Equal(t, notificationprovider.ChannelOperationStateInSync, channel.State)
 
-				event := v4.Event{
+				event := notificationprovider.Event{
 					NamespacedID: models.NamespacedID{
 						Namespace: namespaceID,
 						ID:        ulid.Make().String(),
@@ -2062,7 +2062,7 @@ func TestProvider(t *testing.T) {
 				require.NotNil(t, sent)
 				require.Len(t, sent.Destinations, 1)
 				require.NoError(t, sent.Destinations[0].Error)
-				require.NotEmpty(t, sent.EventProviderData["svix.message_id"])
+				require.NotEmpty(t, sent.EventProviderData["message_id"])
 
 				event.ProviderData = sent.EventProviderData
 
@@ -2102,7 +2102,7 @@ func TestProvider(t *testing.T) {
 
 					for _, attempt := range destination.Attempts {
 						require.Equal(c, v4.EventDeliveryStatusStateFailed, attempt.State)
-						require.NotEmpty(c, attempt.ProviderData["svix.attempt_id"])
+						require.NotEmpty(c, attempt.ProviderData["attempt_id"])
 
 						var response struct {
 							StatusCode int    `json:"status_code"`
@@ -2145,7 +2145,7 @@ func TestProvider(t *testing.T) {
 						require.Equal(c, channelID, destination.ChannelID)
 						require.Equal(c, v4.EventDeliveryStatusStateSuccess, destination.State)
 						require.Nil(c, destination.NextObservationAt)
-						require.Equal(c, "1", destination.EventDeliveryStatusProviderData["svix.dispatch_generation"])
+						require.Equal(c, "1", destination.EventDeliveryStatusProviderData["dispatch_generation"])
 						require.Subset(c, destination.Attempts, unsuccessful.Destinations[0].Attempts)
 
 						successfulAttempts := 0
@@ -2173,7 +2173,7 @@ func TestProvider(t *testing.T) {
 
 					for _, request := range requests {
 						require.NoError(t, verifier.Verify(request.Body, request.Header))
-						require.Equal(t, sent.EventProviderData["svix.message_id"], request.Header.Get("svix-id"))
+						require.Equal(t, sent.EventProviderData["message_id"], request.Header.Get("svix-id"))
 						require.JSONEq(t, string(requests[0].Body), string(request.Body))
 					}
 				})
@@ -2198,7 +2198,7 @@ func AssertNamespace(t *testing.T, actual *notificationprovider.Namespace, expec
 func AssertNamespaceWithApplication(t *testing.T, actual *svix.ApplicationOut, expected notificationprovider.Namespace) {
 	t.Helper()
 
-	applicationID := expected.ProviderData["svix.application_id"]
+	applicationID := expected.ProviderData["application_id"]
 	require.NotEmpty(t, applicationID)
 
 	require.NotNil(t, actual)

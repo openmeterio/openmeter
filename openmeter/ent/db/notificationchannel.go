@@ -44,7 +44,7 @@ type NotificationChannel struct {
 	// Unique resolved event types for V4 routing; inactive during migration Phase 1.
 	EventTypeFilter []string `json:"event_type_filter,omitempty"`
 	// Provider-owned operational data for V4.
-	ProviderData map[string]string `json:"provider_data,omitempty"`
+	ProviderData map[string]map[string]string `json:"provider_data,omitempty"`
 	// Desired-state generation for V4; inactive during migration Phase 1.
 	Generation int `json:"generation,omitempty"`
 	// Channel reconciliation status for V4; unknown until provider adoption.

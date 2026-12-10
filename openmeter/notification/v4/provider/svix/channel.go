@@ -21,7 +21,7 @@ import (
 	tracexv2 "github.com/openmeterio/openmeter/pkg/framework/tracex/v2"
 )
 
-const providerDataEndpointID = "svix.endpoint_id"
+const providerDataEndpointID = "endpoint_id"
 
 // No Notification message uses this channel, so it blocks initial delivery.
 const nullChannel = "__null_channel"

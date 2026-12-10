@@ -124,7 +124,7 @@ var (
 		Type            field.TypeValueScanner[notification.ChannelType]
 		Config          field.TypeValueScanner[jsontext.Value]
 		EventTypeFilter field.TypeValueScanner[[]string]
-		ProviderData    field.TypeValueScanner[map[string]string]
+		ProviderData    field.TypeValueScanner[map[string]map[string]string]
 	}
 )
 

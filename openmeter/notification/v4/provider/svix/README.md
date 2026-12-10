@@ -2,7 +2,7 @@
 
 A Notification namespace is a Svix application. Its Notification ID is the
 application UID; the generated application ID is returned separately as
-`ProviderData["svix.application_id"]`. User metadata never carries provider data.
+`ProviderData["application_id"]`. User metadata never carries provider data.
 Notification owns persistence of these results.
 
 Creation uses UID-based get-or-create, so a retry returns the existing
@@ -15,7 +15,7 @@ untouched. Deleting an absent application succeeds.
 ## Channels
 
 A Channel maps to an endpoint in its namespace's application. Its Channel ID is
-the endpoint UID; `ProviderData["svix.endpoint_id"]` carries the generated Svix
+the endpoint UID; `ProviderData["endpoint_id"]` carries the generated Svix
 ID. Namespace provisioning is separate; Channel operations do not create an
 application implicitly. Notification owns local soft deletion.
 
@@ -144,3 +144,8 @@ provider calls; callers must supply a stable key when that is required, subject
 to Svix's idempotency window. Updates do not accept an explicit key,
 including secret rotation. Keys are operation inputs, not resource fields or
 ProviderData.
+
+Svix exposes `Name() == "svix"` and uses unprefixed operational keys such as
+`application_id`, `endpoint_id`, and `message_id`. Notification supplies only
+Svix's data and persists returned maps under the `svix` collection entry. Svix
+neither parses ownership prefixes nor merges data belonging to other providers.

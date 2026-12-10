@@ -392,7 +392,7 @@ type UpdateEventDeliveryStatusInput struct {
 	// behind a non-nil pointer clear them. The caller merges provider data first
 	// to preserve keys owned by other providers.
 	Attempts     *[]EventDeliveryAttempt
-	ProviderData *map[string]string
+	ProviderData *ProviderDataCollection
 	Annotations  *models.Annotations
 }
 

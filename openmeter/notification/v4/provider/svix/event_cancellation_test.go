@@ -114,7 +114,7 @@ func TestGetEventCancellationPartialResults(t *testing.T) {
 					result, err := provider.GetEvent(ctx, input)
 					require.NoError(t, err)
 					require.NotNil(t, result)
-					require.Equal(t, map[string]string{"svix.message_id": "msg_test"}, result.EventProviderData)
+					require.Equal(t, map[string]string{"message_id": "msg_test"}, result.EventProviderData)
 					require.Len(t, result.Destinations, 3)
 					require.Equal(t, wantRequests, transport.requests)
 
@@ -136,13 +136,13 @@ func TestGetEventCancellationPartialResults(t *testing.T) {
 					require.Equal(t, v4.EventDeliveryStatusStateSuccess, completed.State)
 					require.Nil(t, completed.NextObservationAt)
 					require.Equal(t, map[string]string{
-						"svix.dispatch_generation": "1",
-						"svix.observed_attempts":   `["atm_a"]`,
+						"dispatch_generation": "1",
+						"observed_attempts":   `["atm_a"]`,
 					}, completed.EventDeliveryStatusProviderData)
 					require.Len(t, completed.Attempts, 1)
 					require.Equal(t, v4.EventDeliveryStatusStateSuccess, completed.Attempts[0].State)
 					require.Equal(t, fixture.event.CreatedAt, completed.Attempts[0].Timestamp)
-					require.Equal(t, map[string]string{"svix.attempt_id": "atm_a"}, completed.Attempts[0].ProviderData)
+					require.Equal(t, map[string]string{"attempt_id": "atm_a"}, completed.Attempts[0].ProviderData)
 					require.JSONEq(t,
 						`{"status_code":204,"body":"","duration":1000000,"url":"https://example.com/a","response_truncated":false}`,
 						string(completed.Attempts[0].Response),
@@ -236,7 +236,7 @@ func TestResendEventCancellationPartialResults(t *testing.T) {
 					result, err := provider.ResendEvent(ctx, input)
 					require.NoError(t, err)
 					require.NotNil(t, result)
-					require.Equal(t, map[string]string{"svix.message_id": "msg_test"}, result.EventProviderData)
+					require.Equal(t, map[string]string{"message_id": "msg_test"}, result.EventProviderData)
 					require.Len(t, result.Destinations, 3)
 					require.Equal(t, []string{
 						"GET " + basePath + "/msg/" + fixture.event.ID + "?with_content=false",
@@ -255,8 +255,8 @@ func TestResendEventCancellationPartialResults(t *testing.T) {
 					for _, destination := range input.Destinations {
 						require.Contains(t, byChannel, destination.ChannelID)
 						require.Equal(t, map[string]string{
-							"svix.dispatch_generation": "1",
-							"svix.observed_attempts":   `["atm_prior"]`,
+							"dispatch_generation": "1",
+							"observed_attempts":   `["atm_prior"]`,
 						}, destination.EventDeliveryStatusProviderData)
 					}
 
@@ -264,8 +264,8 @@ func TestResendEventCancellationPartialResults(t *testing.T) {
 					completed := byChannel[input.Destinations[0].ChannelID]
 					require.NoError(t, completed.Error)
 					require.Equal(t, map[string]string{
-						"svix.dispatch_generation": "2",
-						"svix.resend_baseline":     `["atm_prior"]`,
+						"dispatch_generation": "2",
+						"resend_baseline":     `["atm_prior"]`,
 					}, completed.EventDeliveryStatusProviderData)
 
 					for _, destination := range input.Destinations[1:] {
@@ -410,7 +410,7 @@ func TestEventOperationCanceledContext(t *testing.T) {
 }
 
 type eventCancellationFixture struct {
-	event        v4.Event
+	event        notificationprovider.Event
 	destinations []notificationprovider.GetEventDestination
 	message      cancellationResponse
 	endpoints    cancellationResponse
@@ -423,7 +423,7 @@ func newEventCancellationFixture(t *testing.T, namespace string) eventCancellati
 	t.Helper()
 
 	fixture := eventCancellationFixture{
-		event: v4.Event{
+		event: notificationprovider.Event{
 			NamespacedID: models.NamespacedID{Namespace: namespace, ID: ulid.Make().String()},
 			EventType:    v4.EventType{Name: "invoice.created", Version: 1},
 			CreatedAt:    time.Date(2026, time.October, 22, 0, 0, 0, 0, time.UTC),
@@ -448,10 +448,10 @@ func newEventCancellationFixture(t *testing.T, namespace string) eventCancellati
 
 		fixture.destinations = append(fixture.destinations, notificationprovider.GetEventDestination{
 			ChannelID:           channelID,
-			ChannelProviderData: map[string]string{"svix.endpoint_id": endpointID},
+			ChannelProviderData: map[string]string{"endpoint_id": endpointID},
 			EventDeliveryStatusProviderData: map[string]string{
-				"svix.dispatch_generation": "1",
-				"svix.observed_attempts":   `["atm_prior"]`,
+				"dispatch_generation": "1",
+				"observed_attempts":   `["atm_prior"]`,
 			},
 			DispatchGeneration: 1,
 		})
