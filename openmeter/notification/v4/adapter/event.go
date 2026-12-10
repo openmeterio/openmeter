@@ -317,6 +317,6 @@ func FromDBNotificationEvent(entity *entdb.NotificationEvent) (*v4.Event, error)
 		Payload:      payload,
 		Annotations:  annotations,
 		RuleSnapshot: snapshot,
-		ProviderData: maps.Clone(entity.ProviderData),
+		ProviderData: v4.ProviderDataCollection(entity.ProviderData),
 	}, nil
 }

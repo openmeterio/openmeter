@@ -208,10 +208,30 @@ replace validation of the supplied values or the merged configuration.
 Notification owns Channels, Rules, Events, and persisted delivery state.
 Provider contracts and their implementations live in `provider`; that package
 depends on the Notification model, while the root package does not import
-providers. `ProviderData` fields use `map[string]string` directly and stay with
-the persisted resources. Keys use the owning provider's prefix, such as
-`svix.message_id`, and values must never contain secrets. Results replace that
-provider's complete subset; Notification preserves other providers' keys.
+providers. `ProviderData` fields use
+`ProviderDataCollection`, a map from the implementation name string to that
+provider's `map[string]string`. Values must never contain secrets. Providers
+expose a stable `Name()` such as `svix` or `noop`, independent of Channel type.
+Notification extracts a cloned map before calling a provider and replaces only
+that provider's entry after accepting a result. Empty returned data removes the
+entry. Providers use unprefixed keys and cannot select another collection owner.
+Event and attempt provider models carry only the selected provider's data;
+persisted models and lifecycle snapshots carry the collection.
+
+The shared JSONB columns and attempt metadata store nested collections. Ent uses
+`map[string]map[string]string` and handles JSON serialization. Adapters convert
+to `ProviderDataCollection` directly without copying the nested maps.
+Only the nested collection format is supported. For example:
+
+```json
+{
+  "svix": {"message_id": "msg_123"},
+  "other": {"resource_id": "resource_456"}
+}
+```
+
+`ProviderName` remains the typed provider identity; its `String()` method lowercases
+the name to produce the stored outer key.
 
 Service inputs describe user or producer intent. Provider inputs describe an
 operation against an external system. These are separate types even when they

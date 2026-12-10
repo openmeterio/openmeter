@@ -107676,7 +107676,7 @@ type NotificationChannelMutation struct {
 	disabled          *bool
 	_config           *jsontext.Value
 	event_type_filter *[]string
-	provider_data     *map[string]string
+	provider_data     *map[string]map[string]string
 	generation        *int
 	addgeneration     *int
 	reconcile_status  *notification.ChannelReconcileStatus
@@ -108256,12 +108256,12 @@ func (m *NotificationChannelMutation) ResetEventTypeFilter() {
 }
 
 // SetProviderData sets the "provider_data" field.
-func (m *NotificationChannelMutation) SetProviderData(value map[string]string) {
+func (m *NotificationChannelMutation) SetProviderData(value map[string]map[string]string) {
 	m.provider_data = &value
 }
 
 // ProviderData returns the value of the "provider_data" field in the mutation.
-func (m *NotificationChannelMutation) ProviderData() (r map[string]string, exists bool) {
+func (m *NotificationChannelMutation) ProviderData() (r map[string]map[string]string, exists bool) {
 	v := m.provider_data
 	if v == nil {
 		return
@@ -108272,7 +108272,7 @@ func (m *NotificationChannelMutation) ProviderData() (r map[string]string, exist
 // OldProviderData returns the old "provider_data" field's value of the NotificationChannel entity.
 // If the NotificationChannel object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *NotificationChannelMutation) OldProviderData(ctx context.Context) (v map[string]string, err error) {
+func (m *NotificationChannelMutation) OldProviderData(ctx context.Context) (v map[string]map[string]string, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldProviderData is only allowed on UpdateOne operations")
 	}
@@ -108743,7 +108743,7 @@ func (m *NotificationChannelMutation) SetField(name string, value ent.Value) err
 		m.SetEventTypeFilter(v)
 		return nil
 	case notificationchannel.FieldProviderData:
-		v, ok := value.(map[string]string)
+		v, ok := value.(map[string]map[string]string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
@@ -109024,7 +109024,7 @@ type NotificationEventMutation struct {
 	_type                    *string
 	payload                  *jsontext.Value
 	rule_snapshot            *jsontext.Value
-	provider_data            *map[string]string
+	provider_data            *map[string]map[string]string
 	clearedFields            map[string]struct{}
 	delivery_statuses        map[string]struct{}
 	removeddelivery_statuses map[string]struct{}
@@ -109432,12 +109432,12 @@ func (m *NotificationEventMutation) ResetRuleSnapshot() {
 }
 
 // SetProviderData sets the "provider_data" field.
-func (m *NotificationEventMutation) SetProviderData(value map[string]string) {
+func (m *NotificationEventMutation) SetProviderData(value map[string]map[string]string) {
 	m.provider_data = &value
 }
 
 // ProviderData returns the value of the "provider_data" field in the mutation.
-func (m *NotificationEventMutation) ProviderData() (r map[string]string, exists bool) {
+func (m *NotificationEventMutation) ProviderData() (r map[string]map[string]string, exists bool) {
 	v := m.provider_data
 	if v == nil {
 		return
@@ -109448,7 +109448,7 @@ func (m *NotificationEventMutation) ProviderData() (r map[string]string, exists 
 // OldProviderData returns the old "provider_data" field's value of the NotificationEvent entity.
 // If the NotificationEvent object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *NotificationEventMutation) OldProviderData(ctx context.Context) (v map[string]string, err error) {
+func (m *NotificationEventMutation) OldProviderData(ctx context.Context) (v map[string]map[string]string, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldProviderData is only allowed on UpdateOne operations")
 	}
@@ -109741,7 +109741,7 @@ func (m *NotificationEventMutation) SetField(name string, value ent.Value) error
 		m.SetRuleSnapshot(v)
 		return nil
 	case notificationevent.FieldProviderData:
-		v, ok := value.(map[string]string)
+		v, ok := value.(map[string]map[string]string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
@@ -109972,7 +109972,7 @@ type NotificationEventDeliveryStatusMutation struct {
 	reason                 *string
 	next_attempt_at        *time.Time
 	attempts               *jsontext.Value
-	provider_data          *map[string]string
+	provider_data          *map[string]map[string]string
 	clearedFields          map[string]struct{}
 	events                 map[string]struct{}
 	removedevents          map[string]struct{}
@@ -110604,12 +110604,12 @@ func (m *NotificationEventDeliveryStatusMutation) ResetAttempts() {
 }
 
 // SetProviderData sets the "provider_data" field.
-func (m *NotificationEventDeliveryStatusMutation) SetProviderData(value map[string]string) {
+func (m *NotificationEventDeliveryStatusMutation) SetProviderData(value map[string]map[string]string) {
 	m.provider_data = &value
 }
 
 // ProviderData returns the value of the "provider_data" field in the mutation.
-func (m *NotificationEventDeliveryStatusMutation) ProviderData() (r map[string]string, exists bool) {
+func (m *NotificationEventDeliveryStatusMutation) ProviderData() (r map[string]map[string]string, exists bool) {
 	v := m.provider_data
 	if v == nil {
 		return
@@ -110620,7 +110620,7 @@ func (m *NotificationEventDeliveryStatusMutation) ProviderData() (r map[string]s
 // OldProviderData returns the old "provider_data" field's value of the NotificationEventDeliveryStatus entity.
 // If the NotificationEventDeliveryStatus object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *NotificationEventDeliveryStatusMutation) OldProviderData(ctx context.Context) (v map[string]string, err error) {
+func (m *NotificationEventDeliveryStatusMutation) OldProviderData(ctx context.Context) (v map[string]map[string]string, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldProviderData is only allowed on UpdateOne operations")
 	}
@@ -110943,7 +110943,7 @@ func (m *NotificationEventDeliveryStatusMutation) SetField(name string, value en
 		m.SetAttempts(v)
 		return nil
 	case notificationeventdeliverystatus.FieldProviderData:
-		v, ok := value.(map[string]string)
+		v, ok := value.(map[string]map[string]string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}

@@ -109,3 +109,8 @@ func (p *WebhookProvider) operationError(ctx context.Context, input models.Valid
 		Err:  models.NewGenericNotImplementedError(errors.New("webhook provider is disabled")),
 	})
 }
+
+// Name identifies this provider implementation in persisted collections.
+func (*WebhookProvider) Name() v4.ProviderName {
+	return "noop"
+}

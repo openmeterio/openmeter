@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	notificationprovider "github.com/openmeterio/openmeter/openmeter/notification/v4/provider"
 	"github.com/openmeterio/openmeter/openmeter/notification/v4/provider/noop"
 	"github.com/openmeterio/openmeter/pkg/models"
@@ -17,11 +18,13 @@ func TestNewRegistry(t *testing.T) {
 	provider, err := noop.NewWebhookProvider(logger)
 	require.NoError(t, err)
 
-	tests := []struct {
+	type test struct {
 		name       string
 		config     notificationprovider.RegistryConfig
 		wantErrors []string
-	}{
+	}
+
+	tests := []test{
 		{
 			name: "configured webhook provider",
 			config: notificationprovider.RegistryConfig{
@@ -54,6 +57,15 @@ func TestNewRegistry(t *testing.T) {
 				"webhook provider is required",
 			},
 		},
+		{
+			name: "blank provider name",
+			config: notificationprovider.RegistryConfig{
+				Logger:  logger,
+				Webhook: unnamedProvider{WebhookProvider: provider},
+			},
+			wantErrors: []string{"invalid webhook provider name", "provider name is required"},
+		},
+
 		{
 			name: "missing logger",
 			config: notificationprovider.RegistryConfig{
@@ -93,6 +105,7 @@ func TestNewRegistry(t *testing.T) {
 				require.NoError(t, err)
 				require.NotNil(t, registry)
 				require.Same(t, provider, registry.Webhook())
+				require.Equal(t, v4.ProviderName("noop"), registry.Webhook().Name())
 				require.Equal(t, notificationprovider.ProviderRoutingModeExplicit, registry.Webhook().RoutingMode())
 
 				// Changing construction inputs must not replace stored dependencies.
@@ -103,4 +116,12 @@ func TestNewRegistry(t *testing.T) {
 			}
 		})
 	}
+}
+
+type unnamedProvider struct {
+	notificationprovider.WebhookProvider
+}
+
+func (unnamedProvider) Name() v4.ProviderName {
+	return " "
 }

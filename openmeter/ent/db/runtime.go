@@ -2768,7 +2768,7 @@ func init() {
 	notificationchannel.ValueScanner.EventTypeFilter = notificationchannelDescEventTypeFilter.ValueScanner.(field.TypeValueScanner[[]string])
 	// notificationchannelDescProviderData is the schema descriptor for provider_data field.
 	notificationchannelDescProviderData := notificationchannelFields[5].Descriptor()
-	notificationchannel.ValueScanner.ProviderData = notificationchannelDescProviderData.ValueScanner.(field.TypeValueScanner[map[string]string])
+	notificationchannel.ValueScanner.ProviderData = notificationchannelDescProviderData.ValueScanner.(field.TypeValueScanner[map[string]map[string]string])
 	// notificationchannelDescGeneration is the schema descriptor for generation field.
 	notificationchannelDescGeneration := notificationchannelFields[6].Descriptor()
 	// notificationchannel.DefaultGeneration holds the default value on creation for the generation field.
@@ -2822,7 +2822,7 @@ func init() {
 	notificationevent.ValueScanner.RuleSnapshot = notificationeventDescRuleSnapshot.ValueScanner.(field.TypeValueScanner[jsontext.Value])
 	// notificationeventDescProviderData is the schema descriptor for provider_data field.
 	notificationeventDescProviderData := notificationeventFields[5].Descriptor()
-	notificationevent.ValueScanner.ProviderData = notificationeventDescProviderData.ValueScanner.(field.TypeValueScanner[map[string]string])
+	notificationevent.ValueScanner.ProviderData = notificationeventDescProviderData.ValueScanner.(field.TypeValueScanner[map[string]map[string]string])
 	// notificationeventDescID is the schema descriptor for id field.
 	notificationeventDescID := notificationeventMixinFields0[0].Descriptor()
 	// notificationevent.DefaultID holds the default value on creation for the id field.
@@ -2885,7 +2885,7 @@ func init() {
 	notificationeventdeliverystatus.ValueScanner.Attempts = notificationeventdeliverystatusDescAttempts.ValueScanner.(field.TypeValueScanner[jsontext.Value])
 	// notificationeventdeliverystatusDescProviderData is the schema descriptor for provider_data field.
 	notificationeventdeliverystatusDescProviderData := notificationeventdeliverystatusFields[10].Descriptor()
-	notificationeventdeliverystatus.ValueScanner.ProviderData = notificationeventdeliverystatusDescProviderData.ValueScanner.(field.TypeValueScanner[map[string]string])
+	notificationeventdeliverystatus.ValueScanner.ProviderData = notificationeventdeliverystatusDescProviderData.ValueScanner.(field.TypeValueScanner[map[string]map[string]string])
 	// notificationeventdeliverystatusDescID is the schema descriptor for id field.
 	notificationeventdeliverystatusDescID := notificationeventdeliverystatusMixinFields0[0].Descriptor()
 	// notificationeventdeliverystatus.DefaultID holds the default value on creation for the id field.

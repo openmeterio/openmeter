@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"slices"
@@ -23,11 +24,11 @@ import (
 )
 
 const (
-	providerDataMessageID                 = "svix.message_id"
-	providerDataAttemptID                 = "svix.attempt_id"
-	providerDataDispatchGeneration        = "svix.dispatch_generation"
-	providerDataObservedAttempts          = "svix.observed_attempts"
-	providerDataResendBaseline            = "svix.resend_baseline"
+	providerDataMessageID                 = "message_id"
+	providerDataAttemptID                 = "attempt_id"
+	providerDataDispatchGeneration        = "dispatch_generation"
+	providerDataObservedAttempts          = "observed_attempts"
+	providerDataResendBaseline            = "resend_baseline"
 	eventPageSize                  uint64 = 100
 )
 
@@ -405,8 +406,8 @@ func (p *Provider) GetEvent(ctx context.Context, input notificationprovider.GetE
 				outcome := notificationprovider.GetEventDestinationResult{
 					ChannelID:                       destination.ChannelID,
 					State:                           v4.EventDeliveryStatusStateSending,
-					EventDeliveryStatusProviderData: svixProviderData(destination.EventDeliveryStatusProviderData),
-					Attempts:                        []v4.EventDeliveryAttempt{},
+					EventDeliveryStatusProviderData: maps.Clone(destination.EventDeliveryStatusProviderData),
+					Attempts:                        []notificationprovider.EventDeliveryAttempt{},
 				}
 
 				endpoint, found := endpoints[destination.ChannelProviderData[providerDataEndpointID]]
@@ -575,7 +576,11 @@ func (p *Provider) GetEvent(ctx context.Context, input notificationprovider.GetE
 						return outcome, outcome.Error
 					}
 
-					data := svixProviderData(destination.EventDeliveryStatusProviderData)
+					data := maps.Clone(destination.EventDeliveryStatusProviderData)
+					if data == nil {
+						data = make(map[string]string)
+					}
+
 					data[providerDataDispatchGeneration] = strconv.Itoa(destination.DispatchGeneration)
 					data[providerDataObservedAttempts] = string(observedJSON)
 
@@ -701,7 +706,7 @@ func resolveResendBaseline(destination notificationprovider.GetEventDestination)
 	return baseline, nil
 }
 
-func (p *Provider) getMessage(ctx context.Context, event v4.Event) (*svixv2.MessageOut, error) {
+func (p *Provider) getMessage(ctx context.Context, event notificationprovider.Event) (*svixv2.MessageOut, error) {
 	message, err := p.client.Message().Get(ctx, event.Namespace, event.ID, &svixv2.MessageGetOptions{
 		WithContent: new(false),
 	})

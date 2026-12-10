@@ -17,11 +17,12 @@ import (
 // must be safe for concurrent use, honor context deadlines, and make mutations
 // idempotent. Notification owns persistence and reconciliation scheduling.
 //
-// ProviderData maps contain internal operational metadata. Each key must use the
-// owning Provider's prefix, such as "svix.message_id". Results replace that
-// Provider's complete subset; Notification preserves other Providers' keys.
-// Values must not contain secrets.
+// Provider receives and returns only its own unprefixed operational metadata.
+// Notification owns the collection and isolates data using Name().
 type Provider[C v4.ChannelConfig] interface {
+	// Name is the stable implementation identity used for persisted provider data.
+	Name() v4.ProviderName
+
 	// RoutingMode describes how destinations are selected for initial sends,
 	// not targeted resends. It is fixed for the lifetime of the provider instance.
 	RoutingMode() ProviderRoutingMode
@@ -315,7 +316,7 @@ type (
 )
 
 type SendEventInput struct {
-	Event        v4.Event
+	Event        Event
 	Destinations []EventDestination
 
 	// IdempotencyKey identifies the same logical send across retries, not its external identity.
@@ -392,7 +393,7 @@ type GetEventDestination struct {
 }
 
 type ResendEventInput struct {
-	Event        v4.Event
+	Event        Event
 	Destinations []GetEventDestination
 
 	// IdempotencyKey identifies the same logical resend across retries.
@@ -430,7 +431,7 @@ type ResendEventResult struct {
 type ResendEventDestinationResult = SendEventDestinationResult
 
 type GetEventInput struct {
-	Event        v4.Event
+	Event        Event
 	Destinations []GetEventDestination
 }
 
@@ -484,6 +485,37 @@ type GetEventDestinationResult struct {
 	Error                           error
 	State                           v4.EventDeliveryStatusState
 	EventDeliveryStatusProviderData map[string]string
-	Attempts                        []v4.EventDeliveryAttempt
+	Attempts                        []EventDeliveryAttempt
 	NextObservationAt               *time.Time
+}
+
+// Event is the persisted snapshot with only the selected provider's operational data.
+// Providers must not resolve its payload through live domain resources.
+type Event struct {
+	models.NamespacedID
+
+	EventType    v4.EventType
+	CreatedAt    time.Time
+	Payload      json.RawMessage
+	Annotations  models.Annotations
+	RuleSnapshot *v4.RuleSnapshot
+	ProviderData map[string]string
+}
+
+// EventDeliveryAttempt carries one provider's observation and unprefixed metadata.
+type EventDeliveryAttempt struct {
+	State        v4.EventDeliveryStatusState
+	Timestamp    time.Time
+	Response     json.RawMessage
+	ProviderData map[string]string
+}
+
+var _ models.Validator = EventDeliveryAttempt{}
+
+func (a EventDeliveryAttempt) Validate() error {
+	return (&v4.EventDeliveryAttempt{
+		State:     a.State,
+		Timestamp: a.Timestamp,
+		Response:  a.Response,
+	}).Validate()
 }

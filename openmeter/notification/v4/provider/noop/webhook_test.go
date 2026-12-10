@@ -97,7 +97,7 @@ func TestWebhookProviderOperations(t *testing.T) {
 			// Given a shared stateless provider and valid or deliberately empty inputs.
 			var namespace notificationprovider.Namespace
 			var channel notificationprovider.CreateChannelInput[v4.WebhookConfig]
-			var event v4.Event
+			var event notificationprovider.Event
 			var destinations []notificationprovider.EventDestination
 			var observations []notificationprovider.GetEventDestination
 
@@ -109,7 +109,7 @@ func TestWebhookProviderOperations(t *testing.T) {
 					Name:      "Webhook",
 					Config:    v4.WebhookConfig{URL: "https://example.com/webhook"},
 				}
-				event = v4.Event{
+				event = notificationprovider.Event{
 					NamespacedID: models.NamespacedID{Namespace: namespace.ID, ID: "event"},
 					EventType:    v4.EventType{Name: "invoice.created", Version: 1},
 					CreatedAt:    time.Now().UTC(),
@@ -271,7 +271,7 @@ func TestWebhookProviderDoesNotLogInputs(t *testing.T) {
 			name: "event payload",
 			run: func(ctx context.Context, provider *noop.WebhookProvider) error {
 				_, err := provider.SendEvent(ctx, notificationprovider.SendEventInput{
-					Event: v4.Event{
+					Event: notificationprovider.Event{
 						NamespacedID: models.NamespacedID{Namespace: "namespace", ID: "event"},
 						EventType:    v4.EventType{Name: "invoice.created", Version: 1},
 						CreatedAt:    time.Now().UTC(),

@@ -36,7 +36,7 @@ type NotificationEvent struct {
 	// RuleSnapshot holds the value of the "rule_snapshot" field.
 	RuleSnapshot jsontext.Value `json:"rule_snapshot,omitempty"`
 	// Provider-owned operational data for V4.
-	ProviderData map[string]string `json:"provider_data,omitempty"`
+	ProviderData map[string]map[string]string `json:"provider_data,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the NotificationEventQuery when eager-loading is set.
 	Edges        NotificationEventEdges `json:"edges"`

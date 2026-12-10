@@ -155,7 +155,7 @@ func (_c *NotificationEventDeliveryStatusCreate) SetAttempts(v jsontext.Value) *
 }
 
 // SetProviderData sets the "provider_data" field.
-func (_c *NotificationEventDeliveryStatusCreate) SetProviderData(v map[string]string) *NotificationEventDeliveryStatusCreate {
+func (_c *NotificationEventDeliveryStatusCreate) SetProviderData(v map[string]map[string]string) *NotificationEventDeliveryStatusCreate {
 	_c.mutation.SetProviderData(v)
 	return _c
 }
@@ -589,7 +589,7 @@ func (u *NotificationEventDeliveryStatusUpsert) ClearAttempts() *NotificationEve
 }
 
 // SetProviderData sets the "provider_data" field.
-func (u *NotificationEventDeliveryStatusUpsert) SetProviderData(v map[string]string) *NotificationEventDeliveryStatusUpsert {
+func (u *NotificationEventDeliveryStatusUpsert) SetProviderData(v map[string]map[string]string) *NotificationEventDeliveryStatusUpsert {
 	u.Set(notificationeventdeliverystatus.FieldProviderData, v)
 	return u
 }
@@ -821,7 +821,7 @@ func (u *NotificationEventDeliveryStatusUpsertOne) ClearAttempts() *Notification
 }
 
 // SetProviderData sets the "provider_data" field.
-func (u *NotificationEventDeliveryStatusUpsertOne) SetProviderData(v map[string]string) *NotificationEventDeliveryStatusUpsertOne {
+func (u *NotificationEventDeliveryStatusUpsertOne) SetProviderData(v map[string]map[string]string) *NotificationEventDeliveryStatusUpsertOne {
 	return u.Update(func(s *NotificationEventDeliveryStatusUpsert) {
 		s.SetProviderData(v)
 	})
@@ -1226,7 +1226,7 @@ func (u *NotificationEventDeliveryStatusUpsertBulk) ClearAttempts() *Notificatio
 }
 
 // SetProviderData sets the "provider_data" field.
-func (u *NotificationEventDeliveryStatusUpsertBulk) SetProviderData(v map[string]string) *NotificationEventDeliveryStatusUpsertBulk {
+func (u *NotificationEventDeliveryStatusUpsertBulk) SetProviderData(v map[string]map[string]string) *NotificationEventDeliveryStatusUpsertBulk {
 	return u.Update(func(s *NotificationEventDeliveryStatusUpsert) {
 		s.SetProviderData(v)
 	})

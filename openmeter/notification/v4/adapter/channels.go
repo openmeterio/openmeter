@@ -439,7 +439,7 @@ func FromDBNotificationChannel(entity *entdb.NotificationChannel) (v4.ManagedCha
 			Annotations:     maps.Clone(entity.Annotations),
 			EventTypeFilter: slices.Clone(entity.EventTypeFilter),
 		},
-		ProviderData: maps.Clone(entity.ProviderData),
+		ProviderData: v4.ProviderDataCollection(entity.ProviderData),
 		Config:       config,
 	}, nil
 }

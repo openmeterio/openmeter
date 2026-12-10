@@ -280,9 +280,7 @@ func TestAdapter(t *testing.T) {
 					return err
 				},
 				mutate: func(ctx context.Context) error {
-					return client.NotificationEvent.UpdateOneID(event.ID).SetProviderData(map[string]string{
-						"test.id": "updated",
-					}).Exec(ctx)
+					return client.NotificationEvent.UpdateOneID(event.ID).SetProviderData(v4.ProviderDataCollection{"test": {"id": "updated"}}).Exec(ctx)
 				},
 			},
 			{
@@ -961,7 +959,7 @@ func TestAdapter(t *testing.T) {
 				})
 				require.NoError(t, err)
 
-				data := map[string]string{"svix.message_id": "existing-message"}
+				data := v4.ProviderDataCollection{"svix": {"message_id": "existing-message"}}
 				before, err := client.NotificationEventDeliveryStatus.UpdateOneID(status.ID).
 					SetDispatchGeneration(7).SetDispatchQueuedAt(at).SetProviderData(data).Save(t.Context())
 				require.NoError(t, err)
@@ -1010,7 +1008,7 @@ func TestAdapter(t *testing.T) {
 				require.Equal(t, before.Annotations, after.Annotations)
 
 				// When V4 replaces attempts, V1 can still read the shared envelope and known response fields.
-				actual.Attempts[0].ProviderData = map[string]string{"svix.attempt_id": "attempt-1"}
+				actual.Attempts[0].ProviderData = v4.ProviderDataCollection{"svix": {"attempt_id": "attempt-1"}}
 				updated, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.EventDeliveryStatus, error) {
 					return adapter.UpdateEventDeliveryStatus(ctx, v4.UpdateEventDeliveryStatusInput{
 						NamespacedID: status.NamespacedID,
@@ -1031,7 +1029,7 @@ func TestAdapter(t *testing.T) {
 
 				stored, err := client.NotificationEventDeliveryStatus.Get(t.Context(), status.ID)
 				require.NoError(t, err)
-				require.JSONEq(t, fmt.Sprintf(`[{"state":"FAILED","timestamp":%q,"response":%s,"provider_data":{"svix.attempt_id":"attempt-1"}}]`, at.Format(time.RFC3339Nano), actual.Attempts[0].Response), string(stored.Attempts))
+				require.JSONEq(t, fmt.Sprintf(`[{"state":"FAILED","timestamp":%q,"response":%s,"provider_data":{"svix":{"attempt_id":"attempt-1"}}}]`, at.Format(time.RFC3339Nano), actual.Attempts[0].Response), string(stored.Attempts))
 			})
 
 			t.Run("V4DestinationsVisibleToV1", func(t *testing.T) {
@@ -1216,13 +1214,10 @@ func TestAdapter(t *testing.T) {
 						State:        v4.EventDeliveryStatusStateSuccess,
 						Timestamp:    time.Now().UTC().Truncate(time.Microsecond),
 						Response:     json.RawMessage(`{"custom":{"code":204,"sequence":9007199254740993},"truncated":false}`),
-						ProviderData: map[string]string{"svix.attempt_id": "attempt"},
+						ProviderData: v4.ProviderDataCollection{"svix": {"attempt_id": "attempt"}},
 					},
 				}
-				data := map[string]string{
-					"svix.message_id": "message",
-					"other.key":       "value",
-				}
+				data := v4.ProviderDataCollection{"svix": {"message_id": "message"}, "other": {"key": "value"}}
 				annotations := models.Annotations{"test": true}
 				update := v4.UpdateEventDeliveryStatusInput{
 					NamespacedID: status.NamespacedID,
@@ -1327,14 +1322,14 @@ func TestAdapter(t *testing.T) {
 									Timestamp: attempts[0].Timestamp,
 								},
 							},
-							ProviderData: &map[string]string{"svix.message_id": "replacement"},
+							ProviderData: &v4.ProviderDataCollection{"svix": {"message_id": "replacement"}},
 							Annotations:  &models.Annotations{"replacement": true},
 						})
 					})
 					require.NoError(t, err)
 					require.Len(t, actual.Attempts, 1)
 					require.Equal(t, v4.EventDeliveryStatusStateFailed, actual.Attempts[0].State)
-					require.Equal(t, map[string]string{"svix.message_id": "replacement"}, actual.ProviderData)
+					require.Equal(t, v4.ProviderDataCollection{"svix": {"message_id": "replacement"}}, actual.ProviderData)
 					require.Equal(t, models.Annotations{"replacement": true}, actual.Annotations)
 				})
 
@@ -1366,13 +1361,13 @@ func TestAdapter(t *testing.T) {
 							NamespacedID: status.NamespacedID,
 							Reason:       new(""),
 							Attempts:     new([]v4.EventDeliveryAttempt),
-							ProviderData: new(map[string]string),
+							ProviderData: new(v4.ProviderDataCollection),
 							Annotations:  new(models.Annotations),
 						}
 
 						if tc.empty {
 							clearInput.Attempts = &[]v4.EventDeliveryAttempt{}
-							clearInput.ProviderData = &map[string]string{}
+							clearInput.ProviderData = &v4.ProviderDataCollection{}
 							clearInput.Annotations = &models.Annotations{}
 						}
 
@@ -1901,7 +1896,7 @@ func TestAdapter(t *testing.T) {
 
 			t.Run("GetWithProviderData", func(t *testing.T) {
 				// Given provider state, when read, then payload and annotations remain intact.
-				data := map[string]string{"svix.message_id": "msg_test"}
+				data := v4.ProviderDataCollection{"svix": {"message_id": "msg_test"}}
 				_, err := client.NotificationEvent.UpdateOneID(created.ID).SetProviderData(data).Save(t.Context())
 				require.NoError(t, err)
 
@@ -2074,7 +2069,7 @@ func TestAdapter(t *testing.T) {
 										SetNamespace(namespace).SetType(tc.eventType.String()).SetPayload(format.payload).
 										SetCreatedAt(time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC)).
 										SetAnnotations(models.Annotations{"source": "historical"}).
-										SetProviderData(map[string]string{"svix.message_id": "historical-message"}).Save(t.Context())
+										SetProviderData(v4.ProviderDataCollection{"svix": {"message_id": "historical-message"}}).Save(t.Context())
 									require.NoError(t, err)
 
 									before, err := client.NotificationEvent.Get(t.Context(), stored.ID)
@@ -2105,7 +2100,7 @@ func TestAdapter(t *testing.T) {
 									require.Equal(t, tc.eventType, actual.EventType)
 									require.Equal(t, before.CreatedAt.UTC(), actual.CreatedAt)
 									require.Equal(t, before.Annotations, actual.Annotations)
-									require.Equal(t, before.ProviderData, actual.ProviderData)
+									require.Equal(t, v4.ProviderDataCollection(before.ProviderData), actual.ProviderData)
 									require.Nil(t, actual.RuleSnapshot)
 
 									after, err := client.NotificationEvent.Get(t.Context(), stored.ID)
@@ -2231,7 +2226,7 @@ func TestAdapter(t *testing.T) {
 			require.NoError(t, err)
 
 			payload := json.RawMessage(`{"id":"invoice-1","type":"standard","currency":"USD","metadata":{"producer_key":"kept"}}`)
-			providerData := map[string]string{"svix.message_id": "historical-message"}
+			providerData := v4.ProviderDataCollection{"svix": {"message_id": "historical-message"}}
 			stored, err := client.NotificationEvent.Create().
 				SetNamespace(rule.Namespace).SetType(eventType.String()).SetRuleID(rule.ID).
 				SetCreatedAt(time.Date(2026, time.December, 4, 15, 58, 53, 856755761, time.UTC)).
@@ -2511,7 +2506,7 @@ func TestAdapter(t *testing.T) {
 
 			t.Run("Update", func(t *testing.T) {
 				// Given provider-owned state, independent of user configuration.
-				providerData := map[string]string{"svix.endpoint_id": "ep_test"}
+				providerData := v4.ProviderDataCollection{"svix": {"endpoint_id": "ep_test"}}
 				annotations := models.Annotations{"test": true}
 				_, err := client.NotificationChannel.UpdateOneID(created.ID).
 					SetProviderData(providerData).SetAnnotations(annotations).Save(t.Context())
@@ -4117,14 +4112,14 @@ func TestFromDBNotificationEvent(t *testing.T) {
 	}
 
 	t.Run("IndependentCopies", func(t *testing.T) {
-		// Given valid stored state, when callers mutate the mapped fields, then the entity is unchanged.
+		// Given valid stored state, payload and annotation copies remain independent after mapping.
 		entity := &entdb.NotificationEvent{
 			Namespace:    "namespace",
 			ID:           "event",
 			Type:         "v1.invoice.created",
 			Payload:      json.RawMessage(`{"a":1}`),
 			Annotations:  models.Annotations{"key": "value"},
-			ProviderData: map[string]string{"svix.message_id": "original"},
+			ProviderData: v4.ProviderDataCollection{"svix": {"message_id": "original"}},
 			CreatedAt:    time.Now().In(time.FixedZone("test", 3600)),
 		}
 
@@ -4134,10 +4129,9 @@ func TestFromDBNotificationEvent(t *testing.T) {
 
 		actual.Payload[0] = '['
 		actual.Annotations["key"] = "changed"
-		actual.ProviderData["svix.message_id"] = "changed"
 		require.JSONEq(t, `{"a":1}`, string(entity.Payload))
 		require.Equal(t, "value", entity.Annotations["key"])
-		require.Equal(t, "original", entity.ProviderData["svix.message_id"])
+		require.Equal(t, v4.ProviderDataCollection{"svix": {"message_id": "original"}}, actual.ProviderData)
 	})
 }
 
@@ -4276,9 +4270,9 @@ func TestFromDBNotificationEventDeliveryStatus(t *testing.T) {
 	}
 
 	t.Run("IndependentCopiesAndOpaqueResponses", func(t *testing.T) {
-		// Given provider-specific JSON and local timestamps, when mapped, then callers own their copies and times use UTC.
+		// Given provider-specific JSON and local timestamps, mapping preserves opaque responses and normalizes times to UTC.
 		at := time.Date(2026, time.October, 28, 10, 0, 0, 0, time.FixedZone("test", 3600))
-		attempts := json.RawMessage(fmt.Sprintf(`[{"state":"failed","timestamp":%q,"response":{"unknown":[1,{"nested":true}]},"provider_data":{"svix.attempt_id":"original"}}]`, at.Format(time.RFC3339Nano)))
+		attempts := json.RawMessage(fmt.Sprintf(`[{"state":"failed","timestamp":%q,"response":{"unknown":[1,{"nested":true}]},"provider_data":{"svix":{"attempt_id":"original"}}}]`, at.Format(time.RFC3339Nano)))
 
 		entity := &entdb.NotificationEventDeliveryStatus{
 			Namespace:          "namespace",
@@ -4290,7 +4284,7 @@ func TestFromDBNotificationEventDeliveryStatus(t *testing.T) {
 			CreatedAt:          at,
 			UpdatedAt:          at,
 			Attempts:           attempts,
-			ProviderData:       map[string]string{"svix.key": "original"},
+			ProviderData:       v4.ProviderDataCollection{"svix": {"key": "original"}},
 			Annotations:        models.Annotations{"key": "original"},
 		}
 
@@ -4303,16 +4297,15 @@ func TestFromDBNotificationEventDeliveryStatus(t *testing.T) {
 		require.JSONEq(t, `{"unknown":[1,{"nested":true}]}`, string(actual.Attempts[0].Response))
 
 		actual.Attempts[0].Response[0] = '['
-		actual.Attempts[0].ProviderData["svix.attempt_id"] = "changed"
-		actual.ProviderData["svix.key"] = "changed"
+		actual.Attempts[0].ProviderData["svix"]["attempt_id"] = "changed"
 		actual.Annotations["key"] = "changed"
-		require.Equal(t, "original", entity.ProviderData["svix.key"])
+		require.Equal(t, v4.ProviderDataCollection{"svix": {"key": "original"}}, actual.ProviderData)
 		require.Equal(t, "original", entity.Annotations["key"])
 
 		again, err := notificationadapter.FromDBNotificationEventDeliveryStatus(entity)
 		require.NoError(t, err)
 		require.JSONEq(t, `{"unknown":[1,{"nested":true}]}`, string(again.Attempts[0].Response))
-		require.Equal(t, "original", again.Attempts[0].ProviderData["svix.attempt_id"])
+		require.Equal(t, "original", again.Attempts[0].ProviderData["svix"]["attempt_id"])
 	})
 }
 
@@ -4365,4 +4358,48 @@ func decodeJSONWithNumbers(t *testing.T, data json.RawMessage) any {
 	require.NoError(t, decoder.Decode(&result))
 
 	return result
+}
+
+func TestFromDBNotificationChannelProviderData(t *testing.T) {
+	type test struct {
+		name string
+		data v4.ProviderDataCollection
+	}
+
+	cases := []test{
+		{
+			name: "Unset",
+			data: nil,
+		},
+		{
+			name: "Empty",
+			data: v4.ProviderDataCollection{},
+		},
+		{
+			name: "PopulatedProviders",
+			data: v4.ProviderDataCollection{
+				"svix":  {"endpoint_id": "endpoint"},
+				"other": {"id": "other"},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given typed provider data stored on a valid webhook Channel.
+			entity := &entdb.NotificationChannel{
+				Type:         notification.ChannelTypeWebhook,
+				Config:       json.RawMessage(`{"url":"https://example.com/webhook"}`),
+				ProviderData: tc.data,
+			}
+
+			// When the adapter maps the stored Channel.
+			channel, err := notificationadapter.FromDBNotificationChannel(entity)
+			require.NoError(t, err)
+
+			// Then the provider values, including nil and empty collections, are preserved.
+			actual := channel.(*v4.WebhookChannel)
+			require.Equal(t, tc.data, actual.ProviderData)
+		})
+	}
 }
