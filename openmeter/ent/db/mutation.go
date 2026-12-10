@@ -10208,28 +10208,29 @@ func (m *AppStripeInvoiceGenerationMutation) ResetEdge(name string) error {
 // BalanceSnapshotMutation represents an operation that mutates the BalanceSnapshot nodes in the graph.
 type BalanceSnapshotMutation struct {
 	config
-	op                 Op
-	typ                string
-	id                 *int
-	namespace          *string
-	created_at         *time.Time
-	updated_at         *time.Time
-	deleted_at         *time.Time
-	grant_balances     *balance.Map
-	usage              **balance.SnapshottedUsage
-	usage_snapshot     **balance.UsageSnapshot
-	balance            *float64
-	addbalance         *float64
-	overage            *float64
-	addoverage         *float64
-	at                 *time.Time
-	unit_config        **unitconfig.UnitConfig
-	clearedFields      map[string]struct{}
-	entitlement        *string
-	clearedentitlement bool
-	done               bool
-	oldValue           func(context.Context) (*BalanceSnapshot, error)
-	predicates         []predicate.BalanceSnapshot
+	op                                     Op
+	typ                                    string
+	id                                     *int
+	namespace                              *string
+	created_at                             *time.Time
+	updated_at                             *time.Time
+	deleted_at                             *time.Time
+	grant_balances                         *balance.Map
+	usage                                  **balance.SnapshottedUsage
+	usage_snapshot                         **balance.UsageSnapshot
+	balance                                *float64
+	addbalance                             *float64
+	overage                                *float64
+	addoverage                             *float64
+	at                                     *time.Time
+	grant_changes_applied_at_snapshot_time *bool
+	unit_config                            **unitconfig.UnitConfig
+	clearedFields                          map[string]struct{}
+	entitlement                            *string
+	clearedentitlement                     bool
+	done                                   bool
+	oldValue                               func(context.Context) (*BalanceSnapshot, error)
+	predicates                             []predicate.BalanceSnapshot
 }
 
 var _ ent.Mutation = (*BalanceSnapshotMutation)(nil)
@@ -10805,6 +10806,55 @@ func (m *BalanceSnapshotMutation) ResetAt() {
 	m.at = nil
 }
 
+// SetGrantChangesAppliedAtSnapshotTime sets the "grant_changes_applied_at_snapshot_time" field.
+func (m *BalanceSnapshotMutation) SetGrantChangesAppliedAtSnapshotTime(b bool) {
+	m.grant_changes_applied_at_snapshot_time = &b
+}
+
+// GrantChangesAppliedAtSnapshotTime returns the value of the "grant_changes_applied_at_snapshot_time" field in the mutation.
+func (m *BalanceSnapshotMutation) GrantChangesAppliedAtSnapshotTime() (r bool, exists bool) {
+	v := m.grant_changes_applied_at_snapshot_time
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGrantChangesAppliedAtSnapshotTime returns the old "grant_changes_applied_at_snapshot_time" field's value of the BalanceSnapshot entity.
+// If the BalanceSnapshot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BalanceSnapshotMutation) OldGrantChangesAppliedAtSnapshotTime(ctx context.Context) (v *bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGrantChangesAppliedAtSnapshotTime is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGrantChangesAppliedAtSnapshotTime requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGrantChangesAppliedAtSnapshotTime: %w", err)
+	}
+	return oldValue.GrantChangesAppliedAtSnapshotTime, nil
+}
+
+// ClearGrantChangesAppliedAtSnapshotTime clears the value of the "grant_changes_applied_at_snapshot_time" field.
+func (m *BalanceSnapshotMutation) ClearGrantChangesAppliedAtSnapshotTime() {
+	m.grant_changes_applied_at_snapshot_time = nil
+	m.clearedFields[balancesnapshot.FieldGrantChangesAppliedAtSnapshotTime] = struct{}{}
+}
+
+// GrantChangesAppliedAtSnapshotTimeCleared returns if the "grant_changes_applied_at_snapshot_time" field was cleared in this mutation.
+func (m *BalanceSnapshotMutation) GrantChangesAppliedAtSnapshotTimeCleared() bool {
+	_, ok := m.clearedFields[balancesnapshot.FieldGrantChangesAppliedAtSnapshotTime]
+	return ok
+}
+
+// ResetGrantChangesAppliedAtSnapshotTime resets all changes to the "grant_changes_applied_at_snapshot_time" field.
+func (m *BalanceSnapshotMutation) ResetGrantChangesAppliedAtSnapshotTime() {
+	m.grant_changes_applied_at_snapshot_time = nil
+	delete(m.clearedFields, balancesnapshot.FieldGrantChangesAppliedAtSnapshotTime)
+}
+
 // SetUnitConfig sets the "unit_config" field.
 func (m *BalanceSnapshotMutation) SetUnitConfig(uc *unitconfig.UnitConfig) {
 	m.unit_config = &uc
@@ -10928,7 +10978,7 @@ func (m *BalanceSnapshotMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *BalanceSnapshotMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 13)
 	if m.namespace != nil {
 		fields = append(fields, balancesnapshot.FieldNamespace)
 	}
@@ -10961,6 +11011,9 @@ func (m *BalanceSnapshotMutation) Fields() []string {
 	}
 	if m.at != nil {
 		fields = append(fields, balancesnapshot.FieldAt)
+	}
+	if m.grant_changes_applied_at_snapshot_time != nil {
+		fields = append(fields, balancesnapshot.FieldGrantChangesAppliedAtSnapshotTime)
 	}
 	if m.unit_config != nil {
 		fields = append(fields, balancesnapshot.FieldUnitConfig)
@@ -10995,6 +11048,8 @@ func (m *BalanceSnapshotMutation) Field(name string) (ent.Value, bool) {
 		return m.Overage()
 	case balancesnapshot.FieldAt:
 		return m.At()
+	case balancesnapshot.FieldGrantChangesAppliedAtSnapshotTime:
+		return m.GrantChangesAppliedAtSnapshotTime()
 	case balancesnapshot.FieldUnitConfig:
 		return m.UnitConfig()
 	}
@@ -11028,6 +11083,8 @@ func (m *BalanceSnapshotMutation) OldField(ctx context.Context, name string) (en
 		return m.OldOverage(ctx)
 	case balancesnapshot.FieldAt:
 		return m.OldAt(ctx)
+	case balancesnapshot.FieldGrantChangesAppliedAtSnapshotTime:
+		return m.OldGrantChangesAppliedAtSnapshotTime(ctx)
 	case balancesnapshot.FieldUnitConfig:
 		return m.OldUnitConfig(ctx)
 	}
@@ -11116,6 +11173,13 @@ func (m *BalanceSnapshotMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetAt(v)
 		return nil
+	case balancesnapshot.FieldGrantChangesAppliedAtSnapshotTime:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGrantChangesAppliedAtSnapshotTime(v)
+		return nil
 	case balancesnapshot.FieldUnitConfig:
 		v, ok := value.(*unitconfig.UnitConfig)
 		if !ok {
@@ -11189,6 +11253,9 @@ func (m *BalanceSnapshotMutation) ClearedFields() []string {
 	if m.FieldCleared(balancesnapshot.FieldUsageSnapshot) {
 		fields = append(fields, balancesnapshot.FieldUsageSnapshot)
 	}
+	if m.FieldCleared(balancesnapshot.FieldGrantChangesAppliedAtSnapshotTime) {
+		fields = append(fields, balancesnapshot.FieldGrantChangesAppliedAtSnapshotTime)
+	}
 	if m.FieldCleared(balancesnapshot.FieldUnitConfig) {
 		fields = append(fields, balancesnapshot.FieldUnitConfig)
 	}
@@ -11214,6 +11281,9 @@ func (m *BalanceSnapshotMutation) ClearField(name string) error {
 		return nil
 	case balancesnapshot.FieldUsageSnapshot:
 		m.ClearUsageSnapshot()
+		return nil
+	case balancesnapshot.FieldGrantChangesAppliedAtSnapshotTime:
+		m.ClearGrantChangesAppliedAtSnapshotTime()
 		return nil
 	case balancesnapshot.FieldUnitConfig:
 		m.ClearUnitConfig()
@@ -11258,6 +11328,9 @@ func (m *BalanceSnapshotMutation) ResetField(name string) error {
 		return nil
 	case balancesnapshot.FieldAt:
 		m.ResetAt()
+		return nil
+	case balancesnapshot.FieldGrantChangesAppliedAtSnapshotTime:
+		m.ResetGrantChangesAppliedAtSnapshotTime()
 		return nil
 	case balancesnapshot.FieldUnitConfig:
 		m.ResetUnitConfig()

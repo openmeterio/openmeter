@@ -86,8 +86,10 @@ is a cache of derived state, not an event and not part of the source history.
 
 Balance calculations may save a snapshot at an eligible history breakpoint.
 Snapshots are kept behind a configurable grace window so recent usage remains
-recalculable when events arrive late. A reset saves the balance at the reset
-boundary as part of the reset transaction.
+recalculable when events arrive late. For cumulative meters, a reset saves and returns the opening
+of the new period. It includes grant changes at the reset time and any overage
+those grants are about to pay. History shows that opening, while a point read
+at the same time shows the balance after payment.
 
 Balance reads check for an eligible breakpoint before opening the snapshot
 transaction or attempting the owner lock. `LATEST` results and histories with
@@ -116,6 +118,19 @@ writes.
 A balance calculation starts from the newest usable snapshot at or before the
 query time and evaluates only the inputs after it. If no snapshot is usable,
 calculation starts from the owner's measurement start.
+
+For sum, count and unique-count meters, a read ending exactly when a grant
+activates or expires includes that change. The final segment has zero duration.
+It can pay carried overage from a newly active grant. Usage stamped at that
+instant belongs to the next interval.
+
+A snapshot also records whether the engine applied grant activations and recurrences
+at its timestamp. At a reset, the rollover segment opens before rolled-over
+grants pay preserved overage. Replaying from that opening can refill a
+recurring grant before it pays its share. For cumulative meters, the checkpoint
+comes from the following usage segment, after rollover and grant changes.
+Replay skips opening grant changes when the marker is `true`. Older rows have
+`NULL` and retain their previous replay behavior.
 
 Snapshot presence affects cost, never meaning. Removing intermediate snapshots,
 removing every snapshot before the latest one, or inserting an earlier snapshot

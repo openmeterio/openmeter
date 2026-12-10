@@ -63,10 +63,11 @@ func (e *engine) reset(grants []grant.Grant, snap balance.Snapshot, behavior gra
 	// The reset snapshot is the point-in-time balance after grant balance
 	// rollover and preserved overage burn.
 	resetSnapshot := balance.Snapshot{
-		At:         at,
-		Balances:   balances,
-		Overage:    overage,
-		UnitConfig: unitConfig,
+		GrantChangesAppliedAtSnapshotTime: lo.ToPtr(false),
+		At:                                at,
+		Balances:                          balances,
+		Overage:                           overage,
+		UnitConfig:                        unitConfig,
 		Usage: balance.SnapshottedUsage{
 			Since: at,
 			Usage: 0,

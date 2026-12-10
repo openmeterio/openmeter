@@ -130,6 +130,9 @@ func (_u *BalanceSnapshotUpdate) sqlSave(ctx context.Context) (_node int, err er
 	if _u.mutation.UsageSnapshotCleared() {
 		_spec.ClearField(balancesnapshot.FieldUsageSnapshot, field.TypeJSON)
 	}
+	if _u.mutation.GrantChangesAppliedAtSnapshotTimeCleared() {
+		_spec.ClearField(balancesnapshot.FieldGrantChangesAppliedAtSnapshotTime, field.TypeBool)
+	}
 	if _u.mutation.UnitConfigCleared() {
 		_spec.ClearField(balancesnapshot.FieldUnitConfig, field.TypeString)
 	}
@@ -284,6 +287,9 @@ func (_u *BalanceSnapshotUpdateOne) sqlSave(ctx context.Context) (_node *Balance
 	}
 	if _u.mutation.UsageSnapshotCleared() {
 		_spec.ClearField(balancesnapshot.FieldUsageSnapshot, field.TypeJSON)
+	}
+	if _u.mutation.GrantChangesAppliedAtSnapshotTimeCleared() {
+		_spec.ClearField(balancesnapshot.FieldGrantChangesAppliedAtSnapshotTime, field.TypeBool)
 	}
 	if _u.mutation.UnitConfigCleared() {
 		_spec.ClearField(balancesnapshot.FieldUnitConfig, field.TypeString)

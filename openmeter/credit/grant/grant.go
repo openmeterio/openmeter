@@ -40,7 +40,7 @@ type Grant struct {
 	// Expiration The expiration configuration.
 	Expiration *ExpirationPeriod `json:"expiration,omitempty"`
 	// ExpiresAt contains the exact expiration date calculated from effectiveAt and Expiration for rendering.
-	// ExpiresAt is exclusive, meaning that the grant is no longer active after this time, but it is still active at the time.
+	// ExpiresAt is exclusive. The grant is already inactive at this instant.
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 
 	Annotations models.Annotations `json:"annotations,omitempty"`
@@ -106,6 +106,16 @@ func (g Grant) GetEffectivePeriod() timeutil.StartBoundedPeriod {
 	}
 
 	return p
+}
+
+// ChangesActivityAt reports whether the grant starts or stops being usable at t.
+func (g Grant) ChangesActivityAt(t time.Time) bool {
+	period := g.GetEffectivePeriod()
+	if period.To != nil && period.To.Equal(period.From) {
+		return false
+	}
+
+	return t.Equal(period.From) || (period.To != nil && t.Equal(*period.To))
 }
 
 func (g Grant) ActiveAt(t time.Time) bool {

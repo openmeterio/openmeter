@@ -47,6 +47,8 @@ func (BalanceSnapshot) Fields() []ent.Field {
 			dialect.Postgres: "numeric",
 		}),
 		field.Time("at").Immutable(),
+		// Rows written before the engine tracked grant changes have no marker.
+		field.Bool("grant_changes_applied_at_snapshot_time").Optional().Nillable().Immutable(),
 		// unit_config records the conversion regime this snapshot was computed under
 		// (OM-400). The resume path only reuses a snapshot whose config matches the
 		// owner's current one, so a later regime change (e.g. a backfill) forces a

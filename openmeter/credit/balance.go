@@ -36,7 +36,8 @@ type BalanceConnector interface {
 	// GetBalanceForPeriod returns the result of the engine.Run for the provided period.
 	// The returned history will exactly match the provided period.
 	GetBalanceForPeriod(ctx context.Context, ownerID models.NamespacedID, period timeutil.ClosedPeriod) (engine.RunResult, error)
-	// ResetUsageForOwner resets the usage for an owner at a given time.
+	// ResetUsageForOwner returns the snapshot persisted for the new period.
+	// A point read can spend preserved overage against grants activating at the reset.
 	ResetUsageForOwner(ctx context.Context, ownerID models.NamespacedID, params ResetUsageForOwnerParams) (balanceAfterReset *balance.Snapshot, err error)
 	// GetLastValidSnapshotAt fetches the last valid snapshot for an owner.
 	GetLastValidSnapshotAt(ctx context.Context, owner models.NamespacedID, at time.Time) (balance.Snapshot, error)
@@ -108,13 +109,13 @@ func (m *connector) getBalanceSinceSnapshot(ctx context.Context, owner grant.Own
 		// The cutoff is the later of the grace cutoff and the usage period start.
 		graceCutoff := m.getSnapshotNotAfter(time.Time{}, now)
 
-		// A read ending on a reset or a grant recurrence gets a zero-length final
+		// A read ending on a reset, grant activity change or recurrence gets a zero-length final
 		// segment, so a snapshot can be saved at the query time itself. Otherwise
 		// nothing follows the phase ending there and it cannot feed a snapshot.
 		terminalSegmentAtQueryEnd := slices.ContainsFunc(resetTimesInclusive.GetTimes(), func(reset time.Time) bool {
 			return reset.Equal(at)
 		}) || slices.ContainsFunc(grants, func(g grant.Grant) bool {
-			return grantRecursAt(g, at)
+			return g.ChangesActivityAt(at) || grantRecursAt(g, at)
 		})
 
 		sourceUsageOnly = func(ctx context.Context, phaseEnd time.Time) (bool, error) {
@@ -295,6 +296,20 @@ func (m *connector) GetBalanceForPeriod(ctx context.Context, ownerID models.Name
 	}
 
 	snap := res.Snapshot
+	segments := res.History.Segments()
+	last := len(segments) - 1
+	if owner.Meter.Aggregation != meter.MeterAggregationLatest && last >= 0 && segments[last].From.Equal(snap.At) {
+		// History starts before the terminal segment pays any carried overage.
+		snap, err = res.History.GetSnapshotAtStartOfSegment(last)
+		if err != nil {
+			return def, err
+		}
+
+		// Old segments can contain grants that expired before the requested history.
+		if err := m.removeInactiveGrantsFromSnapshotAt(&snap, res.RunParams.Grants, snap.At); err != nil {
+			return def, fmt.Errorf("filter grants at history opening: %w", err)
+		}
+	}
 
 	// These grants might not be present in the starting balance so lets fill them
 	// This is only possible in case the grant becomes active exactly at the start of the first period
@@ -430,6 +445,14 @@ func (m *connector) ResetUsageForOwner(ctx context.Context, ownerID models.Names
 	}
 
 	snap := res.Snapshot
+	if owner.Meter.Aggregation != meter.MeterAggregationLatest {
+		// The final segment opens at the reset, after rollover and grant changes.
+		// Keep any overage it is about to pay so history can show that payment.
+		snap, err = res.History.GetSnapshotAtStartOfSegment(len(res.History.Segments()) - 1)
+		if err != nil {
+			return nil, fmt.Errorf("get opening balance at reset: %w", err)
+		}
+	}
 
 	_, err = transaction.Run(ctx, m.TransactionManager, func(ctx context.Context) (*balance.Snapshot, error) {
 		err = m.OwnerConnector.LockOwnerForTx(ctx, ownerID, true)

@@ -126,8 +126,9 @@ func TestEngine(t *testing.T) {
 				assert.Equal(t, balance.Map{}, res.Snapshot.Balances)
 				assert.Equal(t, []engine.GrantBurnDownHistorySegment{
 					{
-						BalanceAtStart: balance.Map{},
-						GrantUsages:    []engine.GrantUsage{},
+						GrantChangesAppliedAtFrom: true,
+						BalanceAtStart:            balance.Map{},
+						GrantUsages:               []engine.GrantUsage{},
 						ClosedPeriod: timeutil.ClosedPeriod{
 							From: t1,
 							To:   t1.AddDate(0, 0, 30),
@@ -224,8 +225,9 @@ func TestEngine(t *testing.T) {
 				)
 				assert.NoError(t, err)
 				assert.Equal(t, balance.Snapshot{
-					Usage:         u, // Should pass through the original usage info
-					UsageSnapshot: usageSnapshot,
+					GrantChangesAppliedAtSnapshotTime: lo.ToPtr(true),
+					Usage:                             u, // Should pass through the original usage info
+					UsageSnapshot:                     usageSnapshot,
 					Balances: balance.Map{
 						grant1.ID: 100.0,
 					},
@@ -251,7 +253,7 @@ func TestEngine(t *testing.T) {
 							Overage: 0,
 							At:      t1,
 						},
-						Until: t1.AddDate(0, 0, 30),
+						Until: grant1.ExpiresAt.Add(-time.Minute),
 					})
 
 				assert.NoError(t, err)

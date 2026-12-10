@@ -51,6 +51,11 @@ func (u *usageQuerier) QueryUsage(ctx context.Context, ownerID models.Namespaced
 	// Let's query the meter based on the aggregation
 	switch owner.Meter.Aggregation {
 	case meter.MeterAggregationUniqueCount:
+		// Both cumulative counts have the same cutoff for an empty interval.
+		if period.From.Equal(period.To) {
+			return 0, nil
+		}
+
 		periodStart, err := u.GetUsagePeriodStartAt(ctx, ownerID, period.From)
 		if err != nil {
 			return 0.0, err

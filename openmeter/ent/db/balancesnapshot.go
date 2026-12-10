@@ -43,6 +43,8 @@ type BalanceSnapshot struct {
 	Overage float64 `json:"overage,omitempty"`
 	// At holds the value of the "at" field.
 	At time.Time `json:"at,omitempty"`
+	// GrantChangesAppliedAtSnapshotTime holds the value of the "grant_changes_applied_at_snapshot_time" field.
+	GrantChangesAppliedAtSnapshotTime *bool `json:"grant_changes_applied_at_snapshot_time,omitempty"`
 	// UnitConfig holds the value of the "unit_config" field.
 	UnitConfig *unitconfig.UnitConfig `json:"unit_config,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
@@ -78,6 +80,8 @@ func (*BalanceSnapshot) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case balancesnapshot.FieldGrantBalances, balancesnapshot.FieldUsage, balancesnapshot.FieldUsageSnapshot:
 			values[i] = new([]byte)
+		case balancesnapshot.FieldGrantChangesAppliedAtSnapshotTime:
+			values[i] = new(sql.NullBool)
 		case balancesnapshot.FieldBalance, balancesnapshot.FieldOverage:
 			values[i] = new(sql.NullFloat64)
 		case balancesnapshot.FieldID:
@@ -182,6 +186,13 @@ func (_m *BalanceSnapshot) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.At = value.Time
 			}
+		case balancesnapshot.FieldGrantChangesAppliedAtSnapshotTime:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field grant_changes_applied_at_snapshot_time", values[i])
+			} else if value.Valid {
+				_m.GrantChangesAppliedAtSnapshotTime = new(bool)
+				*_m.GrantChangesAppliedAtSnapshotTime = value.Bool
+			}
 		case balancesnapshot.FieldUnitConfig:
 			if value, err := balancesnapshot.ValueScanner.UnitConfig.FromValue(values[i]); err != nil {
 				return err
@@ -263,6 +274,11 @@ func (_m *BalanceSnapshot) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("at=")
 	builder.WriteString(_m.At.Format(time.ANSIC))
+	builder.WriteString(", ")
+	if v := _m.GrantChangesAppliedAtSnapshotTime; v != nil {
+		builder.WriteString("grant_changes_applied_at_snapshot_time=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
 	builder.WriteString(", ")
 	if v := _m.UnitConfig; v != nil {
 		builder.WriteString("unit_config=")

@@ -95,6 +95,11 @@ func At(v time.Time) predicate.BalanceSnapshot {
 	return predicate.BalanceSnapshot(sql.FieldEQ(FieldAt, v))
 }
 
+// GrantChangesAppliedAtSnapshotTime applies equality check predicate on the "grant_changes_applied_at_snapshot_time" field. It's identical to GrantChangesAppliedAtSnapshotTimeEQ.
+func GrantChangesAppliedAtSnapshotTime(v bool) predicate.BalanceSnapshot {
+	return predicate.BalanceSnapshot(sql.FieldEQ(FieldGrantChangesAppliedAtSnapshotTime, v))
+}
+
 // NamespaceEQ applies the EQ predicate on the "namespace" field.
 func NamespaceEQ(v string) predicate.BalanceSnapshot {
 	return predicate.BalanceSnapshot(sql.FieldEQ(FieldNamespace, v))
@@ -493,6 +498,26 @@ func AtLT(v time.Time) predicate.BalanceSnapshot {
 // AtLTE applies the LTE predicate on the "at" field.
 func AtLTE(v time.Time) predicate.BalanceSnapshot {
 	return predicate.BalanceSnapshot(sql.FieldLTE(FieldAt, v))
+}
+
+// GrantChangesAppliedAtSnapshotTimeEQ applies the EQ predicate on the "grant_changes_applied_at_snapshot_time" field.
+func GrantChangesAppliedAtSnapshotTimeEQ(v bool) predicate.BalanceSnapshot {
+	return predicate.BalanceSnapshot(sql.FieldEQ(FieldGrantChangesAppliedAtSnapshotTime, v))
+}
+
+// GrantChangesAppliedAtSnapshotTimeNEQ applies the NEQ predicate on the "grant_changes_applied_at_snapshot_time" field.
+func GrantChangesAppliedAtSnapshotTimeNEQ(v bool) predicate.BalanceSnapshot {
+	return predicate.BalanceSnapshot(sql.FieldNEQ(FieldGrantChangesAppliedAtSnapshotTime, v))
+}
+
+// GrantChangesAppliedAtSnapshotTimeIsNil applies the IsNil predicate on the "grant_changes_applied_at_snapshot_time" field.
+func GrantChangesAppliedAtSnapshotTimeIsNil() predicate.BalanceSnapshot {
+	return predicate.BalanceSnapshot(sql.FieldIsNull(FieldGrantChangesAppliedAtSnapshotTime))
+}
+
+// GrantChangesAppliedAtSnapshotTimeNotNil applies the NotNil predicate on the "grant_changes_applied_at_snapshot_time" field.
+func GrantChangesAppliedAtSnapshotTimeNotNil() predicate.BalanceSnapshot {
+	return predicate.BalanceSnapshot(sql.FieldNotNull(FieldGrantChangesAppliedAtSnapshotTime))
 }
 
 // UnitConfigIsNil applies the IsNil predicate on the "unit_config" field.

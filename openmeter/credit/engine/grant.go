@@ -15,10 +15,15 @@ import (
 )
 
 // An activity change is a grant becoming active or a grant expiring.
-func (e *engine) getGrantActivityChanges(grants []grant.Grant, period timeutil.ClosedPeriod) []time.Time {
+func (e *engine) getGrantActivityChanges(grants []grant.Grant, period timeutil.ClosedPeriod, includeEnd bool) []time.Time {
 	activityChanges := []time.Time{}
 
+	terminalChange := false
 	for _, grant := range grants {
+		if includeEnd && !terminalChange && grant.ChangesActivityAt(period.To) {
+			terminalChange = true
+		}
+
 		// grants that take effect in the period
 		if period.Contains(grant.EffectiveAt) {
 			activityChanges = append(activityChanges, grant.EffectiveAt)
@@ -61,6 +66,11 @@ func (e *engine) getGrantActivityChanges(grants []grant.Grant, period timeutil.C
 		if len(deduped) == 0 || !deduped[len(deduped)-1].Equal(t) {
 			deduped = append(deduped, t)
 		}
+	}
+
+	// Keep the exact endpoint. Only interior activity changes are minute-aligned.
+	if terminalChange && !period.IsEmpty() {
+		deduped = append(deduped, period.To)
 	}
 
 	return deduped
