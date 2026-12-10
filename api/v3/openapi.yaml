@@ -3807,8 +3807,8 @@ paths:
       operationId: list-billing-notification-event-types
       summary: List notification event types
       description: |-
-        List the notification event types, without their JSON Schemas. Event types are
-        the same in every namespace. Deprecated event types stay listed.
+        List the notification event types, without their payload JSON Schema. Event
+        types are the same in every namespace. Deprecated event types stay listed.
       parameters:
         - $ref: '#/components/parameters/CursorPaginationQuery'
         - name: filter
@@ -3847,9 +3847,7 @@ paths:
     get:
       operationId: get-billing-notification-event-type
       summary: Get notification event type
-      description: |-
-        Get a notification event type with the JSON Schemas of its payload and rule
-        configuration.
+      description: Get a notification event type with the JSON Schema of its payload.
       parameters:
         - name: notificationEventType
           in: path
@@ -12274,6 +12272,7 @@ components:
       required:
         - type
         - description
+        - rule_based
         - payload_json_schema
       properties:
         type:
@@ -12292,25 +12291,25 @@ components:
             The event type that replaces this one. Deprecated event types stay usable.
             Absent when the event type is not deprecated.
           readOnly: true
+        rule_based:
+          type: boolean
+          description: |-
+            Whether a notification rule can produce this event type. False for event types
+            that only the system emits.
+          readOnly: true
         payload_json_schema:
           type: object
           additionalProperties: {}
           description: The JSON Schema (draft 2020-12) of the event payload.
           readOnly: true
-        rule_config_json_schema:
-          type: object
-          additionalProperties: {}
-          description: |-
-            The JSON Schema (draft 2020-12) of the rule configuration. Absent when no rule
-            can produce the event type.
-          readOnly: true
       additionalProperties: false
-      description: A notification event type with the JSON Schemas of its contract.
+      description: A notification event type with the JSON Schema of its payload.
     BillingNotificationEventTypeSummary:
       type: object
       required:
         - type
         - description
+        - rule_based
       properties:
         type:
           type: string
@@ -12327,6 +12326,12 @@ components:
           description: |-
             The event type that replaces this one. Deprecated event types stay usable.
             Absent when the event type is not deprecated.
+          readOnly: true
+        rule_based:
+          type: boolean
+          description: |-
+            Whether a notification rule can produce this event type. False for event types
+            that only the system emits.
           readOnly: true
       additionalProperties: false
       description: |-
