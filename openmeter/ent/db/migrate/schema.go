@@ -1762,9 +1762,9 @@ var (
 				Columns: []*schema.Column{ChargesColumns[0]},
 			},
 			{
-				Name:    "charge_namespace_unique_reference_id",
+				Name:    "charge_namespace_customer_id_unique_reference_id",
 				Unique:  true,
-				Columns: []*schema.Column{ChargesColumns[1], ChargesColumns[5]},
+				Columns: []*schema.Column{ChargesColumns[1], ChargesColumns[4], ChargesColumns[5]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "unique_reference_id IS NOT NULL AND deleted_at IS NULL",
 				},
