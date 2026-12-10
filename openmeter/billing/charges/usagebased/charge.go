@@ -126,6 +126,15 @@ func (c ChargeBase) GetIntentDeletedAt() *time.Time {
 	return c.Intent.GetDeletedAt()
 }
 
+func (c ChargeBase) ConvertCustomCurrencyOverageToFiat(creditCurrencyTotals totals.Totals) (meta.FiatOverage, error) {
+	return meta.ConvertCustomCurrencyOverageToFiat(meta.ConvertCustomCurrencyOverageToFiatInput{
+		Currency:          c.Intent.GetCurrency(),
+		CostBasisIntent:   c.Intent.GetCostBasisIntent(),
+		ResolvedCostBasis: c.State.ResolvedCostBasis,
+		Totals:            creditCurrencyTotals,
+	})
+}
+
 func (c ChargeBase) ErrorAttributes() models.Attributes {
 	return models.Attributes{
 		"charge_id":   c.ID,
@@ -152,8 +161,9 @@ type ChargeAccessor interface {
 	// GetRealizationBases and GetRevenueRecognitionBases return the shared
 	// fields of the charge's records. Code that needs the invoice line, payment
 	// or invoiced usage takes the typed charge.
-	GetRealizationBases() []RealizationRunBase
-	GetRevenueRecognitionBases() []RecognizedRevenueBase
+	GetRealizationBases() RealizationRunBases
+	GetRevenueRecognitionBases() RecognizedRevenueBases
+	GetCurrentRealizationRun() (RealizationRunBase, error)
 
 	AsCharge() Charge
 	Validate() error
@@ -169,10 +179,16 @@ var (
 type MutableCharge interface {
 	ChargeAccessor
 
+	MapBase(func(ChargeBase) (ChargeBase, error)) (MutableCharge, error)
 	MapRealizationRuns(func(MutableRealizationRun, int) (MutableRealizationRun, error)) (MutableCharge, error)
+	MapRevenueRecognitions(func(MutableRecognizedRevenue, int) (MutableRecognizedRevenue, error)) (MutableCharge, error)
+	// AppendRealizationRevenueRecord adds a realization run and its recognized
+	// revenue record. The record must be of the charge's settlement mode.
+	AppendRealizationRevenueRecord(RealizationRevenueRecord) (MutableCharge, error)
 }
 
 var (
+	_ RealizationRunAccessor = RealizationRunBase{}
 	_ RealizationRunAccessor = CreditThenInvoiceRealizationRun{}
 	_ RealizationRunAccessor = CreditsOnlyRealizationRun{}
 )
@@ -190,6 +206,7 @@ var (
 
 type MutableRealizationRun interface {
 	RealizationRunAccessor
+	WithBase(RealizationRunBase) MutableRealizationRun
 	WithDetailedLines(mo.Option[DetailedLines]) MutableRealizationRun
 }
 
@@ -199,6 +216,29 @@ type CreditThenInvoiceRealizationRunMutator interface {
 	RealizationRunAccessor
 	GetDetailedLinesIncludeCreditAllocations() bool
 	SetDetailedLinesIncludeCreditAllocations(bool)
+	SetNoFiatTransactionRequired(bool)
+}
+
+var (
+	_ RecognizedRevenueAccessor = RecognizedRevenueBase{}
+	_ RecognizedRevenueAccessor = CreditThenInvoiceRecognizedRevenue{}
+	_ RecognizedRevenueAccessor = CreditsOnlyRecognizedRevenue{}
+)
+
+type RecognizedRevenueAccessor interface {
+	GetID() string
+	GetRecognizedRevenueID() RecognizedRevenueID
+	GetRealizationRunID() *RealizationRunID
+}
+
+var (
+	_ MutableRecognizedRevenue = (*CreditThenInvoiceRecognizedRevenue)(nil)
+	_ MutableRecognizedRevenue = (*CreditsOnlyRecognizedRevenue)(nil)
+)
+
+type MutableRecognizedRevenue interface {
+	RecognizedRevenueAccessor
+	WithBase(RecognizedRevenueBase) MutableRecognizedRevenue
 }
 
 // Charge is a usage-based charge of either settlement mode. Code that only
@@ -342,16 +382,47 @@ func (c CreditThenInvoiceCharge) GetExpands() Expands {
 	return c.Expands
 }
 
-func (c CreditThenInvoiceCharge) GetRevenueRecognitionBases() []RecognizedRevenueBase {
+func (c CreditThenInvoiceCharge) GetRevenueRecognitionBases() RecognizedRevenueBases {
 	return lo.Map(c.RevenueRecognitions, func(revenue CreditThenInvoiceRecognizedRevenue, _ int) RecognizedRevenueBase {
 		return revenue.RecognizedRevenueBase
 	})
 }
 
-func (c CreditThenInvoiceCharge) GetRealizationBases() []RealizationRunBase {
+func (c CreditThenInvoiceCharge) GetRealizationBases() RealizationRunBases {
 	return lo.Map(c.Realizations, func(run CreditThenInvoiceRealizationRun, _ int) RealizationRunBase {
 		return run.RealizationRunBase
 	})
+}
+
+func (c CreditThenInvoiceCharge) GetCurrentRealizationRun() (RealizationRunBase, error) {
+	if c.State.CurrentRealizationRunID == nil {
+		return RealizationRunBase{}, fmt.Errorf("no current realization run")
+	}
+
+	return c.GetRealizationBases().GetByID(*c.State.CurrentRealizationRunID)
+}
+
+func (c *CreditThenInvoiceCharge) MapBase(f func(ChargeBase) (ChargeBase, error)) (MutableCharge, error) {
+	base, err := f(c.ChargeBase)
+	if err != nil {
+		return nil, err
+	}
+
+	c.ChargeBase = base
+
+	return c, nil
+}
+
+func (c *CreditThenInvoiceCharge) AppendRealizationRevenueRecord(record RealizationRevenueRecord) (MutableCharge, error) {
+	typedRecord, ok := record.(CreditThenInvoiceRealizationRevenueRecord)
+	if !ok {
+		return nil, fmt.Errorf("record is not of type CreditThenInvoiceRealizationRevenueRecord")
+	}
+
+	c.Realizations = append(c.Realizations, typedRecord.RealizationRun)
+	c.RevenueRecognitions = append(c.RevenueRecognitions, typedRecord.RecognizedRevenue)
+
+	return c, nil
 }
 
 func (c *CreditThenInvoiceCharge) MapRealizationRuns(f func(MutableRealizationRun, int) (MutableRealizationRun, error)) (MutableCharge, error) {
@@ -377,6 +448,33 @@ func (c *CreditThenInvoiceCharge) MapRealizationRuns(f func(MutableRealizationRu
 	}
 
 	c.Realizations = realizations
+
+	return c, nil
+}
+
+func (c *CreditThenInvoiceCharge) MapRevenueRecognitions(f func(MutableRecognizedRevenue, int) (MutableRecognizedRevenue, error)) (MutableCharge, error) {
+	revenueRecognitions, err := lo.MapErr(c.RevenueRecognitions, func(_ CreditThenInvoiceRecognizedRevenue, idx int) (CreditThenInvoiceRecognizedRevenue, error) {
+		updatedRevenue, err := f(&c.RevenueRecognitions[idx], idx)
+		if err != nil {
+			return CreditThenInvoiceRecognizedRevenue{}, fmt.Errorf("failed to update recognized revenue at index %d: %w", idx, err)
+		}
+
+		updatedRevenueTyped, ok := updatedRevenue.(*CreditThenInvoiceRecognizedRevenue)
+		if !ok {
+			return CreditThenInvoiceRecognizedRevenue{}, fmt.Errorf("updated recognized revenue at index %d is not of type CreditThenInvoiceRecognizedRevenue", idx)
+		}
+
+		if updatedRevenueTyped == nil {
+			return CreditThenInvoiceRecognizedRevenue{}, fmt.Errorf("updated recognized revenue at index %d is nil", idx)
+		}
+
+		return *updatedRevenueTyped, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	c.RevenueRecognitions = revenueRecognitions
 
 	return c, nil
 }
@@ -431,16 +529,47 @@ func (c CreditsOnlyCharge) GetExpands() Expands {
 	return c.Expands
 }
 
-func (c CreditsOnlyCharge) GetRealizationBases() []RealizationRunBase {
+func (c CreditsOnlyCharge) GetRealizationBases() RealizationRunBases {
 	return lo.Map(c.Realizations, func(run CreditsOnlyRealizationRun, _ int) RealizationRunBase {
 		return run.RealizationRunBase
 	})
 }
 
-func (c CreditsOnlyCharge) GetRevenueRecognitionBases() []RecognizedRevenueBase {
+func (c CreditsOnlyCharge) GetCurrentRealizationRun() (RealizationRunBase, error) {
+	if c.State.CurrentRealizationRunID == nil {
+		return RealizationRunBase{}, fmt.Errorf("no current realization run")
+	}
+
+	return c.GetRealizationBases().GetByID(*c.State.CurrentRealizationRunID)
+}
+
+func (c CreditsOnlyCharge) GetRevenueRecognitionBases() RecognizedRevenueBases {
 	return lo.Map(c.RevenueRecognitions, func(revenue CreditsOnlyRecognizedRevenue, _ int) RecognizedRevenueBase {
 		return revenue.RecognizedRevenueBase
 	})
+}
+
+func (c *CreditsOnlyCharge) MapBase(f func(ChargeBase) (ChargeBase, error)) (MutableCharge, error) {
+	base, err := f(c.ChargeBase)
+	if err != nil {
+		return nil, err
+	}
+
+	c.ChargeBase = base
+
+	return c, nil
+}
+
+func (c *CreditsOnlyCharge) AppendRealizationRevenueRecord(record RealizationRevenueRecord) (MutableCharge, error) {
+	typedRecord, ok := record.(CreditsOnlyRealizationRevenueRecord)
+	if !ok {
+		return nil, fmt.Errorf("record is not of type CreditsOnlyRealizationRevenueRecord")
+	}
+
+	c.Realizations = append(c.Realizations, typedRecord.RealizationRun)
+	c.RevenueRecognitions = append(c.RevenueRecognitions, typedRecord.RecognizedRevenue)
+
+	return c, nil
 }
 
 func (c *CreditsOnlyCharge) MapRealizationRuns(f func(MutableRealizationRun, int) (MutableRealizationRun, error)) (MutableCharge, error) {
@@ -466,6 +595,33 @@ func (c *CreditsOnlyCharge) MapRealizationRuns(f func(MutableRealizationRun, int
 	}
 
 	c.Realizations = realizations
+
+	return c, nil
+}
+
+func (c *CreditsOnlyCharge) MapRevenueRecognitions(f func(MutableRecognizedRevenue, int) (MutableRecognizedRevenue, error)) (MutableCharge, error) {
+	revenueRecognitions, err := lo.MapErr(c.RevenueRecognitions, func(_ CreditsOnlyRecognizedRevenue, idx int) (CreditsOnlyRecognizedRevenue, error) {
+		updatedRevenue, err := f(&c.RevenueRecognitions[idx], idx)
+		if err != nil {
+			return CreditsOnlyRecognizedRevenue{}, fmt.Errorf("failed to update recognized revenue at index %d: %w", idx, err)
+		}
+
+		updatedRevenueTyped, ok := updatedRevenue.(*CreditsOnlyRecognizedRevenue)
+		if !ok {
+			return CreditsOnlyRecognizedRevenue{}, fmt.Errorf("updated recognized revenue at index %d is not of type CreditsOnlyRecognizedRevenue", idx)
+		}
+
+		if updatedRevenueTyped == nil {
+			return CreditsOnlyRecognizedRevenue{}, fmt.Errorf("updated recognized revenue at index %d is nil", idx)
+		}
+
+		return *updatedRevenueTyped, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	c.RevenueRecognitions = revenueRecognitions
 
 	return c, nil
 }

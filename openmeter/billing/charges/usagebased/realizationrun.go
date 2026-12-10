@@ -294,6 +294,58 @@ func (r RealizationRunBase) IsVoidedBillingHistory() bool {
 	return r.Type.IsVoidedBillingHistory() || r.DeletedAt != nil
 }
 
+func (r RealizationRunBase) GetID() string {
+	return r.ID.ID
+}
+
+func (r RealizationRunBase) GetRunID() RealizationRunID {
+	return r.ID
+}
+
+func (r RealizationRunBase) GetIncludesRecognizedRevenueFrom() []RecognizedRevenueID {
+	return r.IncludesRecognizedRevenueFrom
+}
+
+type RealizationRunBases []RealizationRunBase
+
+func (r RealizationRunBases) GetByID(id string) (RealizationRunBase, error) {
+	for _, run := range r {
+		if run.ID.ID == id {
+			return run, nil
+		}
+	}
+
+	return RealizationRunBase{}, fmt.Errorf("realization run not found [id=%s]", id)
+}
+
+// WithoutVoidedBillingHistory returns runs that still represent effective
+// invoice or ledger history.
+func (r RealizationRunBases) WithoutVoidedBillingHistory() RealizationRunBases {
+	return lo.Filter(r, func(run RealizationRunBase, _ int) bool {
+		return !run.IsVoidedBillingHistory()
+	})
+}
+
+// PriorRunIDForNextRun returns the most recently created run that still
+// represents effective billing history. A nil result identifies the first
+// effective run.
+func (r RealizationRunBases) PriorRunIDForNextRun() *RealizationRunID {
+	nonVoidedRuns := r.WithoutVoidedBillingHistory()
+	if len(nonVoidedRuns) == 0 {
+		return nil
+	}
+
+	priorRun := lo.MaxBy(nonVoidedRuns, func(run RealizationRunBase, latest RealizationRunBase) bool {
+		if c := run.CreatedAt.Compare(latest.CreatedAt); c != 0 {
+			return c > 0
+		}
+
+		return run.ID.ID > latest.ID.ID
+	})
+
+	return lo.ToPtr(priorRun.ID)
+}
+
 // CreditThenInvoiceRealizationRun is the realization run of a credit-then-invoice
 // charge. It always belongs to an invoice line.
 type CreditThenInvoiceRealizationRun struct {
@@ -345,20 +397,18 @@ func (r CreditThenInvoiceRealizationRun) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-func (r CreditThenInvoiceRealizationRun) GetID() string {
-	return r.ID.ID
-}
-
-func (r CreditThenInvoiceRealizationRun) GetRunID() RealizationRunID {
-	return r.ID
-}
-
-func (r CreditThenInvoiceRealizationRun) GetIncludesRecognizedRevenueFrom() []RecognizedRevenueID {
-	return r.IncludesRecognizedRevenueFrom
-}
-
 func (r *CreditThenInvoiceRealizationRun) SetDetailedLinesIncludeCreditAllocations(include bool) {
 	r.DetailedLinesIncludeCreditAllocations = include
+}
+
+func (r *CreditThenInvoiceRealizationRun) SetNoFiatTransactionRequired(noFiatTransactionRequired bool) {
+	r.NoFiatTransactionRequired = noFiatTransactionRequired
+}
+
+func (r *CreditThenInvoiceRealizationRun) WithBase(base RealizationRunBase) MutableRealizationRun {
+	r.RealizationRunBase = base
+
+	return r
 }
 
 func (r *CreditThenInvoiceRealizationRun) WithDetailedLines(detailedLines mo.Option[DetailedLines]) MutableRealizationRun {
@@ -392,16 +442,10 @@ func (r CreditsOnlyRealizationRun) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-func (r CreditsOnlyRealizationRun) GetID() string {
-	return r.ID.ID
-}
+func (r *CreditsOnlyRealizationRun) WithBase(base RealizationRunBase) MutableRealizationRun {
+	r.RealizationRunBase = base
 
-func (r CreditsOnlyRealizationRun) GetRunID() RealizationRunID {
-	return r.ID
-}
-
-func (r CreditsOnlyRealizationRun) GetIncludesRecognizedRevenueFrom() []RecognizedRevenueID {
-	return r.IncludesRecognizedRevenueFrom
+	return r
 }
 
 func (r *CreditsOnlyRealizationRun) WithDetailedLines(detailedLines mo.Option[DetailedLines]) MutableRealizationRun {
