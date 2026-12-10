@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/samber/mo"
 
@@ -12,14 +13,14 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/ledgertransaction"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
-	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
 type BookAccruedInvoiceUsageInput struct {
-	Charge usagebased.Charge
-	Run    usagebased.RealizationRun
-	Line   billing.StandardLine
+	Charge            usagebased.CreditThenInvoiceCharge
+	Run               usagebased.CreditThenInvoiceRealizationRun
+	RecognizedRevenue usagebased.CreditThenInvoiceRecognizedRevenue
+	Line              billing.StandardLine
 }
 
 func (i BookAccruedInvoiceUsageInput) Validate() error {
@@ -29,6 +30,14 @@ func (i BookAccruedInvoiceUsageInput) Validate() error {
 
 	if err := i.Run.Validate(); err != nil {
 		return fmt.Errorf("run: %w", err)
+	}
+
+	if err := i.RecognizedRevenue.Validate(); err != nil {
+		return fmt.Errorf("recognized revenue: %w", err)
+	}
+
+	if !slices.Contains(i.Run.IncludesRecognizedRevenueFrom, i.RecognizedRevenue.ID) {
+		return fmt.Errorf("run %s does not include the recognized revenue", i.Run.ID.ID)
 	}
 
 	if err := i.Line.Validate(); err != nil {
@@ -43,7 +52,7 @@ func (i BookAccruedInvoiceUsageInput) Validate() error {
 		return fmt.Errorf("run %s already linked to a different line", i.Run.ID.ID)
 	}
 
-	if i.Run.InvoiceUsage != nil {
+	if i.RecognizedRevenue.InvoiceUsage != nil {
 		return fmt.Errorf("run %s already has an invoice usage", i.Run.ID.ID)
 	}
 
@@ -59,8 +68,8 @@ func (i BookAccruedInvoiceUsageInput) Validate() error {
 }
 
 type BookAccruedInvoiceUsageResult struct {
-	Run          usagebased.RealizationRun
-	InvoiceUsage *invoicedusage.AccruedUsage
+	RecognizedRevenue usagebased.CreditThenInvoiceRecognizedRevenue
+	InvoiceUsage      *invoicedusage.AccruedUsage
 }
 
 func (s *Service) BookAccruedInvoiceUsage(ctx context.Context, in BookAccruedInvoiceUsageInput) (BookAccruedInvoiceUsageResult, error) {
@@ -77,18 +86,18 @@ func (s *Service) BookAccruedInvoiceUsage(ctx context.Context, in BookAccruedInv
 			return BookAccruedInvoiceUsageResult{}, fmt.Errorf("create invoiced usage for run %s: %w", in.Run.ID.ID, err)
 		}
 
-		in.Run.InvoiceUsage = &accruedUsage
+		in.RecognizedRevenue.InvoiceUsage = &accruedUsage
 
 		return BookAccruedInvoiceUsageResult{
-			Run:          in.Run,
-			InvoiceUsage: &accruedUsage,
+			RecognizedRevenue: in.RecognizedRevenue,
+			InvoiceUsage:      &accruedUsage,
 		}, nil
 	}
 
 	var ledgerTransactionRef ledgertransaction.GroupReference
 	if in.Charge.Intent.GetCurrency().IsCustom() {
 		input := usagebased.OnCustomCurrencyOverageAccruedInput{
-			Charge: in.Charge,
+			Charge: in.Charge.AsCharge(),
 			Run:    in.Run,
 		}
 		if err := input.Validate(); err != nil {
@@ -115,7 +124,7 @@ func (s *Service) BookAccruedInvoiceUsage(ctx context.Context, in BookAccruedInv
 		ledgerTransactionRef = result.TransactionGroup
 	} else {
 		input := usagebased.OnInvoiceUsageAccruedInput{
-			Charge:        in.Charge,
+			Charge:        in.Charge.AsCharge(),
 			Run:           in.Run,
 			ServicePeriod: in.Line.Period,
 			BookedAt:      in.Line.Period.To,
@@ -145,17 +154,18 @@ func (s *Service) BookAccruedInvoiceUsage(ctx context.Context, in BookAccruedInv
 		return BookAccruedInvoiceUsageResult{}, fmt.Errorf("create invoiced usage for run %s: %w", in.Run.ID.ID, err)
 	}
 
-	in.Run.InvoiceUsage = &accruedUsage
+	in.RecognizedRevenue.InvoiceUsage = &accruedUsage
 
 	return BookAccruedInvoiceUsageResult{
-		Run:          in.Run,
-		InvoiceUsage: &accruedUsage,
+		RecognizedRevenue: in.RecognizedRevenue,
+		InvoiceUsage:      &accruedUsage,
 	}, nil
 }
 
 type CorrectAccruedUsageInput struct {
-	Charge usagebased.Charge
-	Run    usagebased.RealizationRun
+	Charge            usagebased.CreditThenInvoiceCharge
+	Run               usagebased.CreditThenInvoiceRealizationRun
+	RecognizedRevenue usagebased.CreditThenInvoiceRecognizedRevenue
 }
 
 func (i CorrectAccruedUsageInput) Validate() error {
@@ -169,8 +179,12 @@ func (i CorrectAccruedUsageInput) Validate() error {
 		errs = append(errs, fmt.Errorf("run: %w", err))
 	}
 
-	if i.Charge.Intent.GetSettlementMode() != productcatalog.CreditThenInvoiceSettlementMode {
-		errs = append(errs, errors.New("settlement mode must be credit_then_invoice"))
+	if err := i.RecognizedRevenue.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("recognized revenue: %w", err))
+	}
+
+	if !slices.Contains(i.Run.IncludesRecognizedRevenueFrom, i.RecognizedRevenue.ID) {
+		errs = append(errs, errors.New("run does not include the recognized revenue"))
 	}
 
 	if !i.Charge.Intent.GetCurrency().IsCustom() {
@@ -181,7 +195,7 @@ func (i CorrectAccruedUsageInput) Validate() error {
 		errs = append(errs, errors.New("cannot correct accrued usage for immutable run"))
 	}
 
-	if i.Run.InvoiceUsage == nil {
+	if i.RecognizedRevenue.InvoiceUsage == nil {
 		errs = append(errs, errors.New("run must have accrued usage"))
 	}
 
@@ -200,42 +214,50 @@ func (i CorrectAccruedUsageInput) Validate() error {
 
 // CorrectAccruedUsage reverses a mutable custom-currency run's prepared gross
 // overage and removes the transient preparation so the run can be prepared again.
-func (s *Service) CorrectAccruedUsage(ctx context.Context, input CorrectAccruedUsageInput) (usagebased.RealizationRun, error) {
+func (s *Service) CorrectAccruedUsage(ctx context.Context, input CorrectAccruedUsageInput) (usagebased.CreditThenInvoiceRecognizedRevenue, error) {
+	empty := usagebased.CreditThenInvoiceRecognizedRevenue{}
+
 	if err := input.Validate(); err != nil {
-		return usagebased.RealizationRun{}, err
+		return empty, err
 	}
 
 	correctionInput := usagebased.OnCustomCurrencyOverageAccruedCorrectionInput{
-		Charge: input.Charge,
+		Charge: input.Charge.AsCharge(),
 		Run:    input.Run,
 	}
 	if err := correctionInput.Validate(); err != nil {
-		return usagebased.RealizationRun{}, fmt.Errorf("validate custom-currency overage accrual correction: %w", err)
+		return empty, fmt.Errorf("validate custom-currency overage accrual correction: %w", err)
 	}
 
 	if err := s.handler.OnCustomCurrencyOverageAccruedCorrection(ctx, correctionInput); err != nil {
-		return usagebased.RealizationRun{}, fmt.Errorf("correct custom-currency overage accrual: %w", err)
+		return empty, fmt.Errorf("correct custom-currency overage accrual: %w", err)
 	}
 
-	if err := s.adapter.DeleteRunInvoicedUsage(ctx, input.Run.InvoiceUsage.NamespacedID); err != nil {
-		return usagebased.RealizationRun{}, fmt.Errorf("delete custom-currency overage preparation: %w", err)
+	if err := s.adapter.DeleteRunInvoicedUsage(ctx, input.RecognizedRevenue.InvoiceUsage.NamespacedID); err != nil {
+		return empty, fmt.Errorf("delete custom-currency overage preparation: %w", err)
 	}
 
-	input.Run.InvoiceUsage = nil
+	input.RecognizedRevenue.InvoiceUsage = nil
 
-	return input.Run, nil
+	return input.RecognizedRevenue, nil
 }
 
-func (s *Service) MarkInvoiceIssued(ctx context.Context, run usagebased.RealizationRun) (usagebased.RealizationRun, error) {
+func (s *Service) MarkInvoiceIssued(ctx context.Context, run usagebased.CreditThenInvoiceRealizationRun) (usagebased.CreditThenInvoiceRealizationRun, error) {
 	runBase, err := s.adapter.UpdateRealizationRun(ctx, usagebased.UpdateRealizationRunInput{
 		ID:        run.ID,
 		Immutable: mo.Some(true),
 	})
 	if err != nil {
-		return usagebased.RealizationRun{}, fmt.Errorf("updating issued realization run: %w", err)
+		return usagebased.CreditThenInvoiceRealizationRun{}, fmt.Errorf("updating issued realization run: %w", err)
 	}
 
+	// The stored run row holds neither the detailed lines nor the link to the
+	// recognized revenue, so the base read back from it must not drop them.
+	runBase.IncludesRecognizedRevenueFrom = run.IncludesRecognizedRevenueFrom
+	runBase.DetailedLines = run.DetailedLines
+
 	run.RealizationRunBase = runBase
+	run.Immutable = true
 
 	return run, nil
 }

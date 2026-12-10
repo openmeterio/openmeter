@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
@@ -32,19 +33,27 @@ func (s *Service) createCreditRealizationLineages(
 		return nil
 	}
 
+	chargeAccessor, err := charge.AsChargeAccessor()
+	if err != nil {
+		return err
+	}
+
+	chargeID := chargeAccessor.GetChargeID()
+	intent := chargeAccessor.GetBase().Intent
+
 	if err := s.lineage.CreateInitialLineages(ctx, legacylineage.CreateInitialLineagesInput{
-		Namespace:    charge.Namespace,
-		ChargeID:     charge.ID,
-		CustomerID:   charge.Intent.GetCustomerID(),
+		Namespace:    chargeID.Namespace,
+		ChargeID:     chargeID.ID,
+		CustomerID:   intent.GetCustomerID(),
 		Currency:     currency,
-		Features:     featuresForLineage(charge.Intent.GetFeatureKey()),
+		Features:     featuresForLineage(intent.GetFeatureKey()),
 		Realizations: realizations,
 	}); err != nil {
 		return fmt.Errorf("create initial credit realization lineages: %w", err)
 	}
 
 	if err := s.lineage.PersistCorrectionLineageSegments(ctx, legacylineage.PersistCorrectionLineageSegmentsInput{
-		Namespace:    charge.Namespace,
+		Namespace:    chargeID.Namespace,
 		Realizations: realizations,
 	}); err != nil {
 		return fmt.Errorf("persist correction lineage segments: %w", err)
@@ -62,9 +71,10 @@ func featuresForLineage(featureKey string) []string {
 }
 
 type CreditReconciliationHandlerInput struct {
-	Charge     usagebased.Charge
-	Run        usagebased.RealizationRun
-	AllocateAt time.Time
+	Charge            usagebased.Charge
+	Run               usagebased.RealizationRunBase
+	RecognizedRevenue usagebased.RecognizedRevenueBase
+	AllocateAt        time.Time
 }
 
 func (i CreditReconciliationHandlerInput) Validate() error {
@@ -76,6 +86,10 @@ func (i CreditReconciliationHandlerInput) Validate() error {
 
 	if err := i.Run.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("run: %w", err))
+	}
+
+	if err := i.RecognizedRevenue.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("recognized revenue: %w", err))
 	}
 
 	if i.AllocateAt.IsZero() {
@@ -108,11 +122,16 @@ func (h *chargeCurrencyCreditReconciliationHandler) Validate() error {
 }
 
 func (h *chargeCurrencyCreditReconciliationHandler) CurrencyCalculator() currencyx.Currency {
-	return h.Charge.Intent.GetCurrency()
+	chargeAccessor, err := h.Charge.AsChargeAccessor()
+	if err != nil {
+		return nil
+	}
+
+	return chargeAccessor.GetCurrency()
 }
 
 func (h *chargeCurrencyCreditReconciliationHandler) Realizations() creditrealization.Realizations {
-	return h.Run.CreditsAllocated
+	return h.RecognizedRevenue.CreditsAllocated
 }
 
 func (h *chargeCurrencyCreditReconciliationHandler) Allocate(
@@ -158,6 +177,11 @@ func (h *chargeCurrencyCreditReconciliationHandler) Create(
 	ctx context.Context,
 	creditRealizations creditrealization.CreateInputs,
 ) (creditrealization.Realizations, error) {
+	chargeAccessor, err := h.Charge.AsChargeAccessor()
+	if err != nil {
+		return nil, err
+	}
+
 	realizations, err := h.service.adapter.CreateChargeCurrencyCreditRealizations(ctx, usagebased.CreateCreditRealizationsInput{
 		RunID:              h.Run.ID,
 		CreditRealizations: creditRealizations,
@@ -166,44 +190,64 @@ func (h *chargeCurrencyCreditReconciliationHandler) Create(
 		return nil, fmt.Errorf("create charge currency credit realizations: %w", err)
 	}
 
-	if err := h.service.createCreditRealizationLineages(ctx, h.Charge, h.Charge.Intent.GetCurrency(), realizations); err != nil {
+	if err := h.service.createCreditRealizationLineages(ctx, h.Charge, chargeAccessor.GetCurrency(), realizations); err != nil {
 		return nil, err
 	}
 
 	return realizations, nil
 }
 
+type FiatOverageCreditReconciliationHandlerInput struct {
+	Charge     usagebased.CreditThenInvoiceCharge
+	Run        usagebased.CreditThenInvoiceRealizationRun
+	AllocateAt time.Time
+}
+
+func (i FiatOverageCreditReconciliationHandlerInput) Validate() error {
+	var errs []error
+
+	if err := i.Charge.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("charge: %w", err))
+	}
+
+	if err := i.Run.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("run: %w", err))
+	}
+
+	if i.AllocateAt.IsZero() {
+		errs = append(errs, errors.New("allocate at is required"))
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
 // fiatOverageCreditReconciliationHandler reconciles a custom-currency run's
 // overage allocations in settlement fiat and preserves their separate legacylineage.
 type fiatOverageCreditReconciliationHandler struct {
 	service *Service
-	CreditReconciliationHandlerInput
+	FiatOverageCreditReconciliationHandlerInput
 }
 
 var _ creditreconciliation.Handler = (*fiatOverageCreditReconciliationHandler)(nil)
 
 func (s *Service) NewFiatOverageCreditReconciliationHandler(
-	input CreditReconciliationHandlerInput,
+	input FiatOverageCreditReconciliationHandlerInput,
 ) creditreconciliation.Handler {
 	return &fiatOverageCreditReconciliationHandler{
-		service:                          s,
-		CreditReconciliationHandlerInput: input,
+		service: s,
+		FiatOverageCreditReconciliationHandlerInput: input,
 	}
 }
 
 func (h *fiatOverageCreditReconciliationHandler) Validate() error {
 	var errs []error
 
-	if err := h.CreditReconciliationHandlerInput.Validate(); err != nil {
+	if err := h.FiatOverageCreditReconciliationHandlerInput.Validate(); err != nil {
 		errs = append(errs, err)
 	}
 
 	if !h.Charge.Intent.GetCurrency().IsCustom() {
 		errs = append(errs, errors.New("charge currency must be custom"))
-	}
-
-	if h.Charge.Intent.GetSettlementMode() != productcatalog.CreditThenInvoiceSettlementMode {
-		errs = append(errs, errors.New("settlement mode must be credit_then_invoice"))
 	}
 
 	costBasisIntent := h.Charge.Intent.GetCostBasisIntent()
@@ -239,7 +283,7 @@ func (h *fiatOverageCreditReconciliationHandler) Allocate(
 	amount alpacadecimal.Decimal,
 ) (creditrealization.CreateAllocationInputs, error) {
 	creditAllocations, err := h.service.handler.OnAllocateFiatOverageCredits(ctx, usagebased.AllocateFiatOverageCreditsInput{
-		Charge:           h.Charge,
+		Charge:           h.Charge.AsCharge(),
 		Run:              h.Run,
 		BookedAt:         h.AllocateAt,
 		AmountToAllocate: amount,
@@ -257,7 +301,7 @@ func (h *fiatOverageCreditReconciliationHandler) Correct(
 ) (creditrealization.CreateCorrectionInputs, error) {
 	lineageSegmentsByRealization, err := h.service.loadActiveCreditRealizationLineageSegments(
 		ctx,
-		h.Charge,
+		h.Charge.AsCharge(),
 		h.Realizations(),
 	)
 	if err != nil {
@@ -265,7 +309,7 @@ func (h *fiatOverageCreditReconciliationHandler) Correct(
 	}
 
 	return h.service.handler.OnCorrectFiatOverageCreditAllocations(ctx, usagebased.CorrectFiatOverageCreditAllocationsInput{
-		Charge:                       h.Charge,
+		Charge:                       h.Charge.AsCharge(),
 		Run:                          h.Run,
 		BookedAt:                     h.AllocateAt,
 		Corrections:                  request,
@@ -290,7 +334,7 @@ func (h *fiatOverageCreditReconciliationHandler) Create(
 		return nil, fmt.Errorf("create fiat overage credit realizations: %w", err)
 	}
 
-	if err := h.service.createCreditRealizationLineages(ctx, h.Charge, currencies.Currency{Currency: fiatCurrency}, realizations); err != nil {
+	if err := h.service.createCreditRealizationLineages(ctx, h.Charge.AsCharge(), currencies.Currency{Currency: fiatCurrency}, realizations); err != nil {
 		return nil, err
 	}
 
@@ -298,8 +342,9 @@ func (h *fiatOverageCreditReconciliationHandler) Create(
 }
 
 type AllocateFiatOverageCreditsInput struct {
-	Charge usagebased.Charge
-	Run    usagebased.RealizationRun
+	Charge            usagebased.CreditThenInvoiceCharge
+	Run               usagebased.CreditThenInvoiceRealizationRun
+	RecognizedRevenue usagebased.CreditThenInvoiceRecognizedRevenue
 	// AllowFiatCredits controls whether charge orchestration may invoke the
 	// settlement-fiat allocation handler for this run.
 	AllowFiatCredits bool
@@ -320,10 +365,6 @@ func (i AllocateFiatOverageCreditsInput) Validate() error {
 		errs = append(errs, errors.New("charge currency must be custom"))
 	}
 
-	if i.Charge.Intent.GetSettlementMode() != productcatalog.CreditThenInvoiceSettlementMode {
-		errs = append(errs, errors.New("settlement mode must be credit_then_invoice"))
-	}
-
 	if i.Charge.State.CurrentRealizationRunID == nil {
 		errs = append(errs, errors.New("charge has no current realization run"))
 	} else if *i.Charge.State.CurrentRealizationRunID != i.Run.ID.ID {
@@ -342,7 +383,15 @@ func (i AllocateFiatOverageCreditsInput) Validate() error {
 		))
 	}
 
-	if i.Run.InvoiceUsage == nil {
+	if err := i.RecognizedRevenue.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("recognized revenue: %w", err))
+	}
+
+	if !slices.Contains(i.Run.IncludesRecognizedRevenueFrom, i.RecognizedRevenue.ID) {
+		errs = append(errs, errors.New("run does not include the recognized revenue"))
+	}
+
+	if i.RecognizedRevenue.InvoiceUsage == nil {
 		errs = append(errs, errors.New("run must have prepared invoice usage before fiat allocation"))
 	}
 
@@ -354,8 +403,8 @@ func (i AllocateFiatOverageCreditsInput) Validate() error {
 }
 
 type AllocateFiatOverageCreditsResult struct {
-	Charge usagebased.Charge
-	Run    usagebased.RealizationRun
+	Charge usagebased.CreditThenInvoiceCharge
+	Run    usagebased.CreditThenInvoiceRealizationRun
 }
 
 // AllocateFiatOverageCredits performs the one settlement-fiat allocation for a
@@ -370,18 +419,25 @@ func (s *Service) AllocateFiatOverageCredits(
 		return AllocateFiatOverageCreditsResult{}, err
 	}
 
+	runIdx := slices.IndexFunc(in.Charge.Realizations, func(run usagebased.CreditThenInvoiceRealizationRun) bool {
+		return run.ID == in.Run.ID
+	})
+	if runIdx < 0 {
+		return AllocateFiatOverageCreditsResult{}, fmt.Errorf("realization run not found [id=%s]", in.Run.ID.ID)
+	}
+
 	fiatCurrency, err := in.Charge.GetInvoiceCurrency()
 	if err != nil {
 		return AllocateFiatOverageCreditsResult{}, fmt.Errorf("get invoice currency: %w", err)
 	}
 
-	grossFiatAmount := in.Run.InvoiceUsage.Totals.Total
+	grossFiatAmount := in.RecognizedRevenue.InvoiceUsage.Totals.Total
 
 	run := in.Run
 	if in.AllowFiatCredits && len(run.FiatOverageCreditRealizations) == 0 {
 		allocationResult, err := creditreconciliation.Allocate(ctx, creditreconciliation.AllocateInput{
 			Amount: grossFiatAmount,
-			Handler: s.NewFiatOverageCreditReconciliationHandler(CreditReconciliationHandlerInput{
+			Handler: s.NewFiatOverageCreditReconciliationHandler(FiatOverageCreditReconciliationHandlerInput{
 				Charge: in.Charge,
 				Run:    run,
 				// Fiat overage allocation is an invoice-finalization effect. Using the
@@ -417,14 +473,19 @@ func (s *Service) AllocateFiatOverageCredits(
 		return AllocateFiatOverageCreditsResult{}, fmt.Errorf("update realization run after fiat overage allocation: %w", err)
 	}
 
+	// The stored run row holds neither the detailed lines nor the link to the
+	// recognized revenue, so the base read back from it must not drop them.
+	runBase.IncludesRecognizedRevenueFrom = run.IncludesRecognizedRevenueFrom
+	runBase.DetailedLines = run.DetailedLines
+
 	run.RealizationRunBase = runBase
-	charge := in.Charge
-	if err := charge.Realizations.SetRealizationRun(run); err != nil {
-		return AllocateFiatOverageCreditsResult{}, fmt.Errorf("update realization run in charge: %w", err)
-	}
+	run.NoFiatTransactionRequired = remainingFiatOverage.IsZero()
+	run.FiatOverageCreditAllocationCompleted = true
+
+	in.Charge.Realizations[runIdx] = run
 
 	return AllocateFiatOverageCreditsResult{
-		Charge: charge,
+		Charge: in.Charge,
 		Run:    run,
 	}, nil
 }
@@ -452,55 +513,103 @@ func (s *Service) CorrectAllCreditRealizations(
 func (s *Service) CorrectPreparedCustomCurrencyInvoiceRealizations(
 	ctx context.Context,
 	input CreditReconciliationHandlerInput,
-) (usagebased.RealizationRun, error) {
+) (usagebased.CreditThenInvoiceRealizationRevenueRecord, error) {
+	empty := usagebased.CreditThenInvoiceRealizationRevenueRecord{}
+
 	if err := input.Validate(); err != nil {
-		return usagebased.RealizationRun{}, err
+		return empty, err
+	}
+
+	charge, err := input.Charge.AsCreditThenInvoice()
+	if err != nil {
+		return empty, err
+	}
+
+	run, found := lo.Find(charge.Realizations, func(run usagebased.CreditThenInvoiceRealizationRun) bool {
+		return run.ID == input.Run.ID
+	})
+	if !found {
+		return empty, fmt.Errorf("realization run not found [id=%s]", input.Run.ID.ID)
+	}
+
+	recognizedRevenue, found := lo.Find(charge.RevenueRecognitions, func(revenue usagebased.CreditThenInvoiceRecognizedRevenue) bool {
+		return revenue.ID == input.RecognizedRevenue.ID
+	})
+	if !found {
+		return empty, fmt.Errorf("recognized revenue not found [id=%s]", input.RecognizedRevenue.ID.ID)
 	}
 
 	accruedUsageInput := CorrectAccruedUsageInput{
-		Charge: input.Charge,
-		Run:    input.Run,
+		Charge:            charge,
+		Run:               run,
+		RecognizedRevenue: recognizedRevenue,
 	}
 	if err := accruedUsageInput.Validate(); err != nil {
-		return usagebased.RealizationRun{}, err
+		return empty, err
 	}
 
 	if err := s.correctFiatOverageCreditRealizations(ctx, input); err != nil {
-		return usagebased.RealizationRun{}, err
+		return empty, err
 	}
 
-	run, err := s.CorrectAccruedUsage(ctx, accruedUsageInput)
+	recognizedRevenue, err = s.CorrectAccruedUsage(ctx, accruedUsageInput)
 	if err != nil {
-		return usagebased.RealizationRun{}, err
+		return empty, err
 	}
-
-	input.Run = run
 
 	if err := s.correctChargeCurrencyCreditRealizations(ctx, input); err != nil {
-		return usagebased.RealizationRun{}, err
+		return empty, err
 	}
 
 	runBase, err := s.adapter.UpdateRealizationRun(ctx, usagebased.UpdateRealizationRunInput{
-		ID:                                   input.Run.ID,
+		ID:                                   run.ID,
 		FiatOverageCreditAllocationCompleted: mo.Some(false),
 	})
 	if err != nil {
-		return usagebased.RealizationRun{}, fmt.Errorf("reset invoice preparation state: %w", err)
+		return empty, fmt.Errorf("reset invoice preparation state: %w", err)
 	}
 
-	input.Run.RealizationRunBase = runBase
+	// The stored run row holds neither the detailed lines nor the link to the
+	// recognized revenue, so the base read back from it must not drop them.
+	runBase.IncludesRecognizedRevenueFrom = run.IncludesRecognizedRevenueFrom
+	runBase.DetailedLines = run.DetailedLines
 
-	return input.Run, nil
+	run.RealizationRunBase = runBase
+	run.FiatOverageCreditAllocationCompleted = false
+
+	return usagebased.CreditThenInvoiceRealizationRevenueRecord{
+		RealizationRun:    run,
+		RecognizedRevenue: recognizedRevenue,
+	}, nil
 }
 
 func (s *Service) correctFiatOverageCreditRealizations(ctx context.Context, input CreditReconciliationHandlerInput) error {
-	if input.Charge.Intent.GetSettlementMode() != productcatalog.CreditThenInvoiceSettlementMode ||
-		!input.Charge.Intent.GetCurrency().IsCustom() {
+	if input.Charge.SettlementMode() != productcatalog.CreditThenInvoiceSettlementMode {
 		return nil
 	}
 
+	charge, err := input.Charge.AsCreditThenInvoice()
+	if err != nil {
+		return err
+	}
+
+	if !charge.GetCurrency().IsCustom() {
+		return nil
+	}
+
+	run, found := lo.Find(charge.Realizations, func(run usagebased.CreditThenInvoiceRealizationRun) bool {
+		return run.ID == input.Run.ID
+	})
+	if !found {
+		return fmt.Errorf("realization run not found [id=%s]", input.Run.ID.ID)
+	}
+
 	if _, err := creditreconciliation.CorrectAll(ctx, creditreconciliation.CorrectAllInput{
-		Handler: s.NewFiatOverageCreditReconciliationHandler(input),
+		Handler: s.NewFiatOverageCreditReconciliationHandler(FiatOverageCreditReconciliationHandlerInput{
+			Charge:     charge,
+			Run:        run,
+			AllocateAt: input.AllocateAt,
+		}),
 	}); err != nil {
 		return fmt.Errorf("correct all fiat overage credit realizations: %w", err)
 	}
@@ -528,9 +637,14 @@ func (s *Service) loadActiveCreditRealizationLineageSegments(
 		return legacylineage.ActiveSegmentsByRealizationID{}, nil
 	}
 
+	chargeAccessor, err := charge.AsChargeAccessor()
+	if err != nil {
+		return legacylineage.ActiveSegmentsByRealizationID{}, err
+	}
+
 	realizationIDs := lo.Map(realizations, func(realization creditrealization.Realization, _ int) string {
 		return realization.ID
 	})
 
-	return s.lineage.LoadActiveSegmentsByRealizationID(ctx, charge.Namespace, realizationIDs)
+	return s.lineage.LoadActiveSegmentsByRealizationID(ctx, chargeAccessor.GetChargeID().Namespace, realizationIDs)
 }

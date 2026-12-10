@@ -118,6 +118,20 @@ func (r RecognizedRevenueBase) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
+func (r RecognizedRevenueBase) GetID() string {
+	return r.ID.ID
+}
+
+func (r RecognizedRevenueBase) GetRecognizedRevenueID() RecognizedRevenueID {
+	return r.ID
+}
+
+func (r RecognizedRevenueBase) GetRealizationRunID() *RealizationRunID {
+	return r.RealizationRunID
+}
+
+type RecognizedRevenueBases []RecognizedRevenueBase
+
 // CreditThenInvoiceRecognizedRevenue is the recognized revenue of a credit-then-invoice
 // charge.
 type CreditThenInvoiceRecognizedRevenue struct {
@@ -145,6 +159,12 @@ func (r CreditThenInvoiceRecognizedRevenue) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
+func (r *CreditThenInvoiceRecognizedRevenue) WithBase(base RecognizedRevenueBase) MutableRecognizedRevenue {
+	r.RecognizedRevenueBase = base
+
+	return r
+}
+
 // CreditsOnlyRecognizedRevenue is the recognized revenue of a credit-only
 // charge. Credits cover the whole rated amount, so nothing is accrued in fiat.
 type CreditsOnlyRecognizedRevenue struct {
@@ -153,4 +173,10 @@ type CreditsOnlyRecognizedRevenue struct {
 
 func (r CreditsOnlyRecognizedRevenue) Validate() error {
 	return r.RecognizedRevenueBase.Validate()
+}
+
+func (r *CreditsOnlyRecognizedRevenue) WithBase(base RecognizedRevenueBase) MutableRecognizedRevenue {
+	r.RecognizedRevenueBase = base
+
+	return r
 }

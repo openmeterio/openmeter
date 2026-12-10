@@ -300,14 +300,13 @@ func fromDBCreditThenInvoiceRun(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.C
 	return run, nil
 }
 
-func fromDBCreditsOnlyRun(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.CreditsOnlyRealizationRevenueRecord, error) {
-	empty := usagebased.CreditsOnlyRealizationRevenueRecord{}
+func fromDBCreditsOnlyRunBase(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.CreditsOnlyRealizationRevenueRecord, error) {
 	base, err := fromDBRunBase(dbRun)
 	if err != nil {
-		return empty, err
+		return usagebased.CreditsOnlyRealizationRevenueRecord{}, err
 	}
 
-	run := usagebased.CreditsOnlyRealizationRevenueRecord{
+	return usagebased.CreditsOnlyRealizationRevenueRecord{
 		RealizationRun: usagebased.CreditsOnlyRealizationRun{
 			RealizationRunBase: base,
 		},
@@ -318,6 +317,14 @@ func fromDBCreditsOnlyRun(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.Credits
 				MeteredQuantity: dbRun.MeteredQuantity,
 			},
 		},
+	}, nil
+}
+
+func fromDBCreditsOnlyRun(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.CreditsOnlyRealizationRevenueRecord, error) {
+	empty := usagebased.CreditsOnlyRealizationRevenueRecord{}
+	run, err := fromDBCreditsOnlyRunBase(dbRun)
+	if err != nil {
+		return empty, err
 	}
 
 	run.RecognizedRevenue.CreditsAllocated, err = creditrealization.FromDBRealizationsOrErr(dbRun.Edges.CreditAllocationsOrErr())

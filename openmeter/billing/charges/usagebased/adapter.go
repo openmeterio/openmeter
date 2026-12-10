@@ -12,6 +12,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/creditrealization"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/invoicedusage"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/payment"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
 	"github.com/openmeterio/openmeter/pkg/models"
 	"github.com/samber/lo"
@@ -110,7 +111,7 @@ func (i UpdateChargeValidationIssuesInput) Validate() error {
 }
 
 type RealizationRunAdapter interface {
-	CreateRealizationRun(ctx context.Context, chargeID meta.ChargeID, input CreateRealizationRunAdapterInput) (RealizationRunBase, error)
+	CreateRealizationRun(ctx context.Context, chargeID meta.ChargeID, input CreateRealizationRunAdapterInput) (RealizationRevenueRecord, error)
 	UpdateRealizationRun(ctx context.Context, input UpdateRealizationRunInput) (RealizationRunBase, error)
 	UpsertRunDetailedLines(ctx context.Context, input UpsertRunDetailedLinesInput) error
 	FetchDetailedLines(ctx context.Context, charge Charge) (Charge, error)
@@ -119,7 +120,8 @@ type RealizationRunAdapter interface {
 type CreateRealizationRunAdapterInput struct {
 	CreateRealizationRunInput
 
-	PriorRunID *RealizationRunID
+	SettlementMode productcatalog.SettlementMode
+	PriorRunID     *RealizationRunID
 }
 
 var _ models.Validator = (*CreateRealizationRunAdapterInput)(nil)
@@ -129,6 +131,10 @@ func (i CreateRealizationRunAdapterInput) Validate() error {
 
 	if err := i.CreateRealizationRunInput.Validate(); err != nil {
 		errs = append(errs, err)
+	}
+
+	if err := i.SettlementMode.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("settlement mode: %w", err))
 	}
 
 	if i.PriorRunID != nil {
@@ -174,6 +180,17 @@ type RealizationRunPaymentAdapter interface {
 	UpdateRunPayment(ctx context.Context, in payment.Invoiced) (payment.Invoiced, error)
 }
 
+var (
+	_ RealizationRevenueRecord = CreditThenInvoiceRealizationRevenueRecord{}
+	_ RealizationRevenueRecord = CreditsOnlyRealizationRevenueRecord{}
+)
+
+// RealizationRevenueRecord is a realization run together with the recognized
+// revenue record stored in the same row, of either settlement mode.
+type RealizationRevenueRecord interface {
+	GetRunID() RealizationRunID
+}
+
 type CreditThenInvoiceRealizationRevenueRecords []CreditThenInvoiceRealizationRevenueRecord
 
 func (r CreditThenInvoiceRealizationRevenueRecords) RealizationRuns() []CreditThenInvoiceRealizationRun {
@@ -193,6 +210,10 @@ type CreditThenInvoiceRealizationRevenueRecord struct {
 	RecognizedRevenue CreditThenInvoiceRecognizedRevenue
 }
 
+func (r CreditThenInvoiceRealizationRevenueRecord) GetRunID() RealizationRunID {
+	return r.RealizationRun.ID
+}
+
 type CreditsOnlyRealizationRevenueRecords []CreditsOnlyRealizationRevenueRecord
 
 func (r CreditsOnlyRealizationRevenueRecords) RealizationRuns() []CreditsOnlyRealizationRun {
@@ -210,4 +231,8 @@ func (r CreditsOnlyRealizationRevenueRecords) RecognizedRevenues() []CreditsOnly
 type CreditsOnlyRealizationRevenueRecord struct {
 	RealizationRun    CreditsOnlyRealizationRun
 	RecognizedRevenue CreditsOnlyRecognizedRevenue
+}
+
+func (r CreditsOnlyRealizationRevenueRecord) GetRunID() RealizationRunID {
+	return r.RealizationRun.ID
 }
