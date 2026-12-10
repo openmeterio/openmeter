@@ -492,7 +492,7 @@ func (s *NotificationsService) ResendBillingEvent(ctx context.Context, notificat
 	return err
 }
 
-// List the notification event types, without their JSON Schemas. Event types are
+// List the notification event types, without their payload JSON Schema. Event types are
 // the same in every namespace. Deprecated event types stay listed.
 func (s *NotificationsService) ListBillingEventTypes(ctx context.Context, params NotificationEventTypeSummaryListParams) (*NotificationEventTypeSummaryPaginatedResponse, error) {
 	path := "/openmeter/notification/event-types"

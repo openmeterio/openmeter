@@ -662,11 +662,11 @@ type NotificationEventTypeDefinition struct {
 	// The event type that replaces this one. Deprecated event types stay usable.
 	// Absent when the event type is not deprecated.
 	DeprecatedBy *string `json:"deprecated_by,omitempty"`
-	// The JSON Schema (draft 2020-12) of the event payload.
-	PayloadJSONSchema map[string]any `json:"payload_json_schema"`
 	// Whether a notification rule can produce this event type. False for event types
 	// that only the system emits.
 	RuleBased bool `json:"rule_based"`
+	// The JSON Schema (draft 2020-12) of the event payload.
+	PayloadJSONSchema map[string]any `json:"payload_json_schema"`
 }
 
 // A versioned kind of notification event. Its contract covers the payload and,
@@ -680,6 +680,9 @@ type NotificationEventTypeSummary struct {
 	// The event type that replaces this one. Deprecated event types stay usable.
 	// Absent when the event type is not deprecated.
 	DeprecatedBy *string `json:"deprecated_by,omitempty"`
+	// Whether a notification rule can produce this event type. False for event types
+	// that only the system emits.
+	RuleBased bool `json:"rule_based"`
 }
 
 // Cursor paginated response.

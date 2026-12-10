@@ -27,6 +27,13 @@ model NotificationEventTypeSummary {
    */
   @visibility(Lifecycle.Read)
   deprecated_by?: string;
+
+  /**
+   * Whether a notification rule can produce this event type. False for event types
+   * that only the system emits.
+   */
+  @visibility(Lifecycle.Read)
+  rule_based: boolean;
 }
 
 /**
@@ -41,11 +48,4 @@ model NotificationEventTypeDefinition {
    */
   @visibility(Lifecycle.Read)
   payload_json_schema: Record<unknown>;
-
-  /**
-   * Whether a notification rule can produce this event type. False for event types
-   * that only the system emits.
-   */
-  @visibility(Lifecycle.Read)
-  rule_based: boolean;
 }

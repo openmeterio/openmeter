@@ -7540,6 +7540,10 @@ type BillingNotificationEventTypeSummary struct {
 	// Description What the event type means, including the legacy name it replaces, if any.
 	Description string `json:"description"`
 
+	// RuleBased Whether a notification rule can produce this event type. False for event types
+	// that only the system emits.
+	RuleBased bool `json:"rule_based"`
+
 	// Type The canonical event type, `v<version>.<name>`, for example
 	// `v1.billing.invoice.created`.
 	Type string `json:"type"`

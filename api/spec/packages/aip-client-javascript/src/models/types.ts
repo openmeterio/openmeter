@@ -793,6 +793,11 @@ export interface NotificationEventTypeSummary {
    * Absent when the event type is not deprecated.
    */
   deprecatedBy?: string
+  /**
+   * Whether a notification rule can produce this event type. False for event types
+   * that only the system emits.
+   */
+  ruleBased: boolean
 }
 
 /** A notification event type with the JSON Schema of its payload. */
@@ -809,13 +814,13 @@ export interface NotificationEventTypeDefinition {
    * Absent when the event type is not deprecated.
    */
   deprecatedBy?: string
-  /** The JSON Schema (draft 2020-12) of the event payload. */
-  payloadJsonSchema: Record<string, unknown>
   /**
    * Whether a notification rule can produce this event type. False for event types
    * that only the system emits.
    */
   ruleBased: boolean
+  /** The JSON Schema (draft 2020-12) of the event payload. */
+  payloadJsonSchema: Record<string, unknown>
 }
 
 /**

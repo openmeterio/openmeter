@@ -2073,6 +2073,12 @@ export const notificationEventTypeSummary = z
       .describe(
         'The event type that replaces this one. Deprecated event types stay usable. Absent when the event type is not deprecated.',
       ),
+    ruleBased: z
+      .boolean()
+
+      .describe(
+        'Whether a notification rule can produce this event type. False for event types that only the system emits.',
+      ),
   })
 
   .describe(
@@ -2100,15 +2106,15 @@ export const notificationEventTypeDefinition = z
       .describe(
         'The event type that replaces this one. Deprecated event types stay usable. Absent when the event type is not deprecated.',
       ),
-    payloadJsonSchema: z
-      .record(z.string(), z.unknown())
-      .describe('The JSON Schema (draft 2020-12) of the event payload.'),
     ruleBased: z
       .boolean()
 
       .describe(
         'Whether a notification rule can produce this event type. False for event types that only the system emits.',
       ),
+    payloadJsonSchema: z
+      .record(z.string(), z.unknown())
+      .describe('The JSON Schema (draft 2020-12) of the event payload.'),
   })
   .describe('A notification event type with the JSON Schema of its payload.')
 
@@ -14759,6 +14765,12 @@ export const notificationEventTypeSummaryWire = z
       .describe(
         'The event type that replaces this one. Deprecated event types stay usable. Absent when the event type is not deprecated.',
       ),
+    rule_based: z
+      .boolean()
+
+      .describe(
+        'Whether a notification rule can produce this event type. False for event types that only the system emits.',
+      ),
   })
 
   .describe(
@@ -14786,15 +14798,15 @@ export const notificationEventTypeDefinitionWire = z
       .describe(
         'The event type that replaces this one. Deprecated event types stay usable. Absent when the event type is not deprecated.',
       ),
-    payload_json_schema: z
-      .record(z.string(), z.unknown())
-      .describe('The JSON Schema (draft 2020-12) of the event payload.'),
     rule_based: z
       .boolean()
 
       .describe(
         'Whether a notification rule can produce this event type. False for event types that only the system emits.',
       ),
+    payload_json_schema: z
+      .record(z.string(), z.unknown())
+      .describe('The JSON Schema (draft 2020-12) of the event payload.'),
   })
   .describe('A notification event type with the JSON Schema of its payload.')
 

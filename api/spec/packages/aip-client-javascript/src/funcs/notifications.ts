@@ -642,7 +642,7 @@ export function resendBillingNotificationEvent(
 /**
  * List notification event types
  *
- * List the notification event types, without their JSON Schemas. Event types are
+ * List the notification event types, without their payload JSON Schema. Event types are
  * the same in every namespace. Deprecated event types stay listed.
  *
  * GET /openmeter/notification/event-types

@@ -3807,7 +3807,7 @@ paths:
       operationId: list-billing-notification-event-types
       summary: List notification event types
       description: |-
-        List the notification event types, without their JSON Schemas. Event types are
+        List the notification event types, without their payload JSON Schema. Event types are
         the same in every namespace. Deprecated event types stay listed.
       parameters:
         - $ref: '#/components/parameters/CursorPaginationQuery'
@@ -12272,7 +12272,43 @@ components:
       required:
         - type
         - description
+        - rule_based
         - payload_json_schema
+      properties:
+        type:
+          type: string
+          description: |-
+            The canonical event type, `v<version>.<name>`, for example
+            `v1.billing.invoice.created`.
+          readOnly: true
+        description:
+          type: string
+          description: What the event type means, including the legacy name it replaces, if any.
+          readOnly: true
+        deprecated_by:
+          type: string
+          description: |-
+            The event type that replaces this one. Deprecated event types stay usable.
+            Absent when the event type is not deprecated.
+          readOnly: true
+        rule_based:
+          type: boolean
+          description: |-
+            Whether a notification rule can produce this event type. False for event types
+            that only the system emits.
+          readOnly: true
+        payload_json_schema:
+          type: object
+          additionalProperties: {}
+          description: The JSON Schema (draft 2020-12) of the event payload.
+          readOnly: true
+      additionalProperties: false
+      description: A notification event type with the JSON Schema of its payload.
+    BillingNotificationEventTypeSummary:
+      type: object
+      required:
+        - type
+        - description
         - rule_based
       properties:
         type:
@@ -12291,40 +12327,11 @@ components:
             The event type that replaces this one. Deprecated event types stay usable.
             Absent when the event type is not deprecated.
           readOnly: true
-        payload_json_schema:
-          type: object
-          additionalProperties: {}
-          description: The JSON Schema (draft 2020-12) of the event payload.
-          readOnly: true
         rule_based:
           type: boolean
           description: |-
             Whether a notification rule can produce this event type. False for event types
             that only the system emits.
-          readOnly: true
-      additionalProperties: false
-      description: A notification event type with the JSON Schema of its payload.
-    BillingNotificationEventTypeSummary:
-      type: object
-      required:
-        - type
-        - description
-      properties:
-        type:
-          type: string
-          description: |-
-            The canonical event type, `v<version>.<name>`, for example
-            `v1.billing.invoice.created`.
-          readOnly: true
-        description:
-          type: string
-          description: What the event type means, including the legacy name it replaces, if any.
-          readOnly: true
-        deprecated_by:
-          type: string
-          description: |-
-            The event type that replaces this one. Deprecated event types stay usable.
-            Absent when the event type is not deprecated.
           readOnly: true
       additionalProperties: false
       description: |-

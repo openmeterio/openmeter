@@ -13,6 +13,7 @@ func ToAPIBillingNotificationEventTypeSummary(d v4.EventTypeDefinition) apiv3mod
 	out := apiv3models.BillingNotificationEventTypeSummary{
 		Type:        d.EventType.String(),
 		Description: d.Description,
+		RuleBased:   d.Rule != nil,
 	}
 
 	if d.DeprecatedBy != nil {
@@ -36,7 +37,7 @@ func ToAPIBillingNotificationEventTypeDefinition(d v4.EventTypeDefinition) (apiv
 		Description:       summary.Description,
 		DeprecatedBy:      summary.DeprecatedBy,
 		PayloadJsonSchema: payload,
-		RuleBased:         d.Rule != nil,
+		RuleBased:         summary.RuleBased,
 	}, nil
 }
 
