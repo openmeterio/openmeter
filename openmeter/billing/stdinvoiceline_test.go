@@ -9,11 +9,13 @@ import (
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/openmeterio/openmeter/openmeter/app"
 	"github.com/openmeterio/openmeter/openmeter/billing/featuremeter"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/externalid"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/stddetailedline"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
+	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/currencyx"
 	"github.com/openmeterio/openmeter/pkg/models"
 	"github.com/openmeterio/openmeter/pkg/timeutil"
@@ -291,4 +293,126 @@ func TestStandardLineBaseCloneCopiesInvoicingAppTaxCode(t *testing.T) {
 	// then: the clone keeps its own value, and Equal sees the difference
 	require.Equal(t, "txcd_10000000", *cloned.InvoicingAppTaxCode)
 	require.False(t, line.Equal(cloned))
+}
+
+func TestStandardLineLegacyTaxConfig(t *testing.T) {
+	const (
+		taxCodeID   = "01JTAXCODE0000000000000000A"
+		liveCode    = "txcd_live"
+		stampedCode = "txcd_stamped"
+	)
+
+	// The live mapping differs from the stamp so each case shows which one it renders.
+	taxCodes := productcatalog.TaxCodesByID{taxCodeID: {
+		NamespacedID: models.NamespacedID{Namespace: "ns", ID: taxCodeID},
+		AppMappings:  taxcode.TaxCodeAppMappings{{AppType: app.AppTypeStripe, TaxCode: liveCode}},
+	}}
+
+	taxConfig := &productcatalog.TaxCodeConfig{
+		Behavior:  lo.ToPtr(productcatalog.ExclusiveTaxBehavior),
+		TaxCodeID: taxCodeID,
+	}
+
+	noStripe := &productcatalog.TaxConfig{
+		Behavior:  lo.ToPtr(productcatalog.ExclusiveTaxBehavior),
+		TaxCodeID: lo.ToPtr(taxCodeID),
+	}
+
+	tests := []struct {
+		name         string
+		taxConfig    *productcatalog.TaxCodeConfig
+		stamp        *string
+		invoicingApp app.AppType
+		taxCodes     productcatalog.TaxCodesByID
+		want         *productcatalog.TaxConfig
+		wantErr      string
+	}{
+		{
+			name:         "stripe invoice shows the stamp, not the live mapping",
+			taxConfig:    taxConfig,
+			stamp:        lo.ToPtr(stampedCode),
+			invoicingApp: app.AppTypeStripe,
+			taxCodes:     taxCodes,
+			want:         legacyTaxConfigWithStripeCode(taxCodeID, stampedCode),
+		},
+		{
+			name:         "stripe invoice with a line stamped without a code has no stripe object",
+			taxConfig:    taxConfig,
+			stamp:        lo.ToPtr(""),
+			invoicingApp: app.AppTypeStripe,
+			taxCodes:     taxCodes,
+			want:         noStripe,
+		},
+		{
+			name:         "stripe invoice with an unstamped line has no stripe object though the Tax Code maps to one",
+			taxConfig:    taxConfig,
+			invoicingApp: app.AppTypeStripe,
+			taxCodes:     taxCodes,
+			want:         noStripe,
+		},
+		{
+			name:         "non-stripe invoice shows the live mapping",
+			taxConfig:    taxConfig,
+			stamp:        lo.ToPtr(stampedCode),
+			invoicingApp: app.AppTypeCustomInvoicing,
+			taxCodes:     taxCodes,
+			want:         legacyTaxConfigWithStripeCode(taxCodeID, liveCode),
+		},
+		{
+			name:         "unknown invoicing app shows the live mapping",
+			taxConfig:    taxConfig,
+			stamp:        lo.ToPtr(stampedCode),
+			invoicingApp: "",
+			taxCodes:     taxCodes,
+			want:         legacyTaxConfigWithStripeCode(taxCodeID, liveCode),
+		},
+		{
+			name:         "no tax config renders nothing",
+			stamp:        lo.ToPtr(stampedCode),
+			invoicingApp: app.AppTypeStripe,
+			taxCodes:     taxCodes,
+		},
+		{
+			name:         "missing tax code is an error",
+			taxConfig:    taxConfig,
+			stamp:        lo.ToPtr(stampedCode),
+			invoicingApp: app.AppTypeStripe,
+			taxCodes:     productcatalog.TaxCodesByID{},
+			wantErr:      "tax code " + taxCodeID + " not found",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given: a line with the Tax Code Config and stamp of the case
+			line := StandardLine{
+				StandardLineBase: StandardLineBase{
+					TaxConfig:           tt.taxConfig,
+					InvoicingAppTaxCode: tt.stamp,
+				},
+			}
+
+			// when: the legacy tax config is rendered for the invoicing app
+			got, err := line.LegacyTaxConfig(tt.taxCodes, tt.invoicingApp)
+
+			// then: it follows the billed rule
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				require.Nil(t, got)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func legacyTaxConfigWithStripeCode(taxCodeID string, code string) *productcatalog.TaxConfig {
+	return &productcatalog.TaxConfig{
+		Behavior:  lo.ToPtr(productcatalog.ExclusiveTaxBehavior),
+		Stripe:    &productcatalog.StripeTaxConfig{Code: code},
+		TaxCodeID: lo.ToPtr(taxCodeID),
+	}
 }

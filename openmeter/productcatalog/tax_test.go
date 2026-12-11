@@ -122,9 +122,10 @@ func TestTaxCodeConfigToLegacyTaxConfig(t *testing.T) {
 	taxCodes := TaxCodesByID{mapped.ID: mapped, unmapped.ID: unmapped}
 
 	tests := []struct {
-		name string
-		cfg  TaxCodeConfig
-		want TaxConfig
+		name    string
+		cfg     TaxCodeConfig
+		want    TaxConfig
+		wantErr string
 	}{
 		{
 			name: "stripe code comes from the tax code's mapping",
@@ -141,20 +142,34 @@ func TestTaxCodeConfigToLegacyTaxConfig(t *testing.T) {
 			want: TaxConfig{TaxCodeID: lo.ToPtr(unmapped.ID)},
 		},
 		{
-			name: "tax code not among the resolved ones",
-			cfg:  TaxCodeConfig{TaxCodeID: "tc-missing"},
-			want: TaxConfig{TaxCodeID: lo.ToPtr("tc-missing")},
+			name:    "tax code not among the resolved ones",
+			cfg:     TaxCodeConfig{TaxCodeID: "tc-missing"},
+			wantErr: "tax code tc-missing not found in taxCodes",
 		},
 		{
 			name: "behavior only",
 			cfg:  TaxCodeConfig{Behavior: lo.ToPtr(ExclusiveTaxBehavior)},
 			want: TaxConfig{Behavior: lo.ToPtr(ExclusiveTaxBehavior)},
 		},
+		{
+			name: "no tax code ID needs no tax codes",
+			cfg:  TaxCodeConfig{},
+			want: TaxConfig{},
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, tt.cfg.ToLegacyTaxConfig(taxCodes))
+			got, err := tt.cfg.ToLegacyTaxConfig(taxCodes)
+
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }

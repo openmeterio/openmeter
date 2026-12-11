@@ -111,7 +111,7 @@ func mapGatheringInvoiceLineToAPI(line billing.GatheringLine, taxCodes productca
 		return apiv1models.InvoiceLine{}, fmt.Errorf("failed to map price: %w", err)
 	}
 
-	lineTaxConfig, err := billingconvert.ToAPITaxConfig(taxCodes, line.TaxConfig)
+	lineTaxConfig, err := productcataloghttp.ToAPITaxConfig(line.TaxConfig, taxCodes)
 	if err != nil {
 		return apiv1models.InvoiceLine{}, fmt.Errorf("failed to map tax config: %w", err)
 	}

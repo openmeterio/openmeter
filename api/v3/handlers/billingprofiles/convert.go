@@ -253,7 +253,12 @@ func ToAPIBillingWorkflow(config billing.WorkflowConfig, taxCodes productcatalog
 	// Tax settings
 	var legacyDefaultTaxConfig *productcatalog.TaxConfig
 	if cfg := config.Invoicing.DefaultTaxConfig; cfg != nil {
-		legacyDefaultTaxConfig = lo.ToPtr(cfg.ToLegacyTaxConfig(taxCodes))
+		legacy, err := cfg.ToLegacyTaxConfig(taxCodes)
+		if err != nil {
+			return apiv3models.BillingWorkflow{}, err
+		}
+
+		legacyDefaultTaxConfig = &legacy
 	}
 
 	defaultTaxConfig, err := toAPIBillingTaxConfigFull(legacyDefaultTaxConfig)
