@@ -1718,6 +1718,7 @@ var (
 		{Name: "namespace", Type: field.TypeString},
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "deleted_at", Type: field.TypeTime, Nullable: true},
+		{Name: "customer_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "char(26)"}},
 		{Name: "unique_reference_id", Type: field.TypeString, Nullable: true},
 		{Name: "type", Type: field.TypeString},
 		{Name: "charge_credit_purchase_id", Type: field.TypeString, Unique: true, Nullable: true, SchemaType: map[string]string{"postgres": "char(26)"}},
@@ -1732,19 +1733,19 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "charges_charge_credit_purchases_charge",
-				Columns:    []*schema.Column{ChargesColumns[6]},
+				Columns:    []*schema.Column{ChargesColumns[7]},
 				RefColumns: []*schema.Column{ChargeCreditPurchasesColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
 			{
 				Symbol:     "charges_charge_flat_fees_charge",
-				Columns:    []*schema.Column{ChargesColumns[7]},
+				Columns:    []*schema.Column{ChargesColumns[8]},
 				RefColumns: []*schema.Column{ChargeFlatFeesColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
 			{
 				Symbol:     "charges_charge_usage_based_charge",
-				Columns:    []*schema.Column{ChargesColumns[8]},
+				Columns:    []*schema.Column{ChargesColumns[9]},
 				RefColumns: []*schema.Column{ChargeUsageBasedColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
@@ -1763,7 +1764,7 @@ var (
 			{
 				Name:    "charge_namespace_unique_reference_id",
 				Unique:  true,
-				Columns: []*schema.Column{ChargesColumns[1], ChargesColumns[4]},
+				Columns: []*schema.Column{ChargesColumns[1], ChargesColumns[5]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "unique_reference_id IS NOT NULL AND deleted_at IS NULL",
 				},

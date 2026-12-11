@@ -27,6 +27,8 @@ type Charge struct {
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// DeletedAt holds the value of the "deleted_at" field.
 	DeletedAt *time.Time `json:"deleted_at,omitempty"`
+	// CustomerID holds the value of the "customer_id" field.
+	CustomerID *string `json:"customer_id,omitempty"`
 	// UniqueReferenceID holds the value of the "unique_reference_id" field.
 	UniqueReferenceID *string `json:"unique_reference_id,omitempty"`
 	// Type holds the value of the "type" field.
@@ -138,7 +140,7 @@ func (*Charge) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case charge.FieldID, charge.FieldNamespace, charge.FieldUniqueReferenceID, charge.FieldType, charge.FieldChargeFlatFeeID, charge.FieldChargeCreditPurchaseID, charge.FieldChargeUsageBasedID:
+		case charge.FieldID, charge.FieldNamespace, charge.FieldCustomerID, charge.FieldUniqueReferenceID, charge.FieldType, charge.FieldChargeFlatFeeID, charge.FieldChargeCreditPurchaseID, charge.FieldChargeUsageBasedID:
 			values[i] = new(sql.NullString)
 		case charge.FieldCreatedAt, charge.FieldDeletedAt:
 			values[i] = new(sql.NullTime)
@@ -181,6 +183,13 @@ func (_m *Charge) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.DeletedAt = new(time.Time)
 				*_m.DeletedAt = value.Time
+			}
+		case charge.FieldCustomerID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field customer_id", values[i])
+			} else if value.Valid {
+				_m.CustomerID = new(string)
+				*_m.CustomerID = value.String
 			}
 		case charge.FieldUniqueReferenceID:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -296,6 +305,11 @@ func (_m *Charge) String() string {
 	if v := _m.DeletedAt; v != nil {
 		builder.WriteString("deleted_at=")
 		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.CustomerID; v != nil {
+		builder.WriteString("customer_id=")
+		builder.WriteString(*v)
 	}
 	builder.WriteString(", ")
 	if v := _m.UniqueReferenceID; v != nil {
