@@ -219,6 +219,7 @@ jobs:
 | redis.sysctl.image.repository | string | `"bitnamilegacy/os-shell"` |  |
 | redis.kubectl.image.repository | string | `"bitnamilegacy/kubectl"` |  |
 | postgresql.enabled | bool | `true` | Specifies whether Postgres (using the [Bitnami Chart](https://github.com/bitnami/charts/tree/main/bitnami/postgresql) should be installed. **Not recommended for production environments.** All further values can be configured in the `postgresql` section. |
+| postgresql.sslMode | string | `"prefer"` | SSL mode used in the generated connection URL for the bundled PostgreSQL. |
 | postgresql.nameOverride | string | `"postgres"` |  |
 | postgresql.image.repository | string | `"bitnamilegacy/postgresql"` |  |
 | postgresql.volumePermissions.image.repository | string | `"bitnamilegacy/os-shell"` |  |
