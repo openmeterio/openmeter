@@ -283,7 +283,7 @@ func (h *fiatOverageCreditReconciliationHandler) Allocate(
 	amount alpacadecimal.Decimal,
 ) (creditrealization.CreateAllocationInputs, error) {
 	creditAllocations, err := h.service.handler.OnAllocateFiatOverageCredits(ctx, usagebased.AllocateFiatOverageCreditsInput{
-		Charge:           h.Charge.AsCharge(),
+		Charge:           h.Charge,
 		Run:              h.Run,
 		BookedAt:         h.AllocateAt,
 		AmountToAllocate: amount,
@@ -309,7 +309,7 @@ func (h *fiatOverageCreditReconciliationHandler) Correct(
 	}
 
 	return h.service.handler.OnCorrectFiatOverageCreditAllocations(ctx, usagebased.CorrectFiatOverageCreditAllocationsInput{
-		Charge:                       h.Charge.AsCharge(),
+		Charge:                       h.Charge,
 		Run:                          h.Run,
 		BookedAt:                     h.AllocateAt,
 		Corrections:                  request,
@@ -419,11 +419,8 @@ func (s *Service) AllocateFiatOverageCredits(
 		return AllocateFiatOverageCreditsResult{}, err
 	}
 
-	runIdx := slices.IndexFunc(in.Charge.Realizations, func(run usagebased.CreditThenInvoiceRealizationRun) bool {
-		return run.ID == in.Run.ID
-	})
-	if runIdx < 0 {
-		return AllocateFiatOverageCreditsResult{}, fmt.Errorf("realization run not found [id=%s]", in.Run.ID.ID)
+	if _, err := in.Charge.Realizations.GetByID(in.Run.ID.ID); err != nil {
+		return AllocateFiatOverageCreditsResult{}, err
 	}
 
 	fiatCurrency, err := in.Charge.GetInvoiceCurrency()
@@ -482,7 +479,9 @@ func (s *Service) AllocateFiatOverageCredits(
 	run.NoFiatTransactionRequired = remainingFiatOverage.IsZero()
 	run.FiatOverageCreditAllocationCompleted = true
 
-	in.Charge.Realizations[runIdx] = run
+	if err := in.Charge.Realizations.SetRealizationRun(run); err != nil {
+		return AllocateFiatOverageCreditsResult{}, err
+	}
 
 	return AllocateFiatOverageCreditsResult{
 		Charge: in.Charge,
@@ -523,18 +522,14 @@ func (s *Service) CorrectPreparedCustomCurrencyInvoiceRealizations(
 		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), err
 	}
 
-	run, found := lo.Find(charge.Realizations, func(run usagebased.CreditThenInvoiceRealizationRun) bool {
-		return run.ID == input.Run.ID
-	})
-	if !found {
-		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), fmt.Errorf("realization run not found [id=%s]", input.Run.ID.ID)
+	run, err := charge.Realizations.GetByID(input.Run.ID.ID)
+	if err != nil {
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), err
 	}
 
-	recognizedRevenue, found := lo.Find(charge.RevenueRecognitions, func(revenue usagebased.CreditThenInvoiceRecognizedRevenue) bool {
-		return revenue.ID == input.RecognizedRevenue.ID
-	})
-	if !found {
-		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), fmt.Errorf("recognized revenue not found [id=%s]", input.RecognizedRevenue.ID.ID)
+	recognizedRevenue, err := charge.RevenueRecognitions.GetByID(input.RecognizedRevenue.ID.ID)
+	if err != nil {
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), err
 	}
 
 	accruedUsageInput := CorrectAccruedUsageInput{
@@ -595,11 +590,9 @@ func (s *Service) correctFiatOverageCreditRealizations(ctx context.Context, inpu
 		return nil
 	}
 
-	run, found := lo.Find(charge.Realizations, func(run usagebased.CreditThenInvoiceRealizationRun) bool {
-		return run.ID == input.Run.ID
-	})
-	if !found {
-		return fmt.Errorf("realization run not found [id=%s]", input.Run.ID.ID)
+	run, err := charge.Realizations.GetByID(input.Run.ID.ID)
+	if err != nil {
+		return err
 	}
 
 	if _, err := creditreconciliation.CorrectAll(ctx, creditreconciliation.CorrectAllInput{

@@ -98,7 +98,7 @@ func (s *Service) BookAccruedInvoiceUsage(ctx context.Context, in BookAccruedInv
 	var ledgerTransactionRef ledgertransaction.GroupReference
 	if in.Charge.Intent.GetCurrency().IsCustom() {
 		input := usagebased.OnCustomCurrencyOverageAccruedInput{
-			Charge: in.Charge.AsCharge(),
+			Charge: in.Charge,
 			Run:    in.Run,
 		}
 		if err := input.Validate(); err != nil {
@@ -125,7 +125,7 @@ func (s *Service) BookAccruedInvoiceUsage(ctx context.Context, in BookAccruedInv
 		ledgerTransactionRef = result.TransactionGroup
 	} else {
 		input := usagebased.OnInvoiceUsageAccruedInput{
-			Charge:        in.Charge.AsCharge(),
+			Charge:        in.Charge,
 			Run:           in.Run,
 			ServicePeriod: in.Line.Period,
 			BookedAt:      in.Line.Period.To,
@@ -221,7 +221,7 @@ func (s *Service) CorrectAccruedUsage(ctx context.Context, input CorrectAccruedU
 	}
 
 	correctionInput := usagebased.OnCustomCurrencyOverageAccruedCorrectionInput{
-		Charge: input.Charge.AsCharge(),
+		Charge: input.Charge,
 		Run:    input.Run,
 	}
 	if err := correctionInput.Validate(); err != nil {

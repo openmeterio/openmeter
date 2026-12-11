@@ -171,6 +171,16 @@ func (r *CreditThenInvoiceRecognizedRevenue) WithBase(base RecognizedRevenueBase
 
 type CreditThenInvoiceRecognizedRevenues []CreditThenInvoiceRecognizedRevenue
 
+func (r CreditThenInvoiceRecognizedRevenues) GetByID(id string) (CreditThenInvoiceRecognizedRevenue, error) {
+	for _, revenue := range r {
+		if revenue.ID.ID == id {
+			return revenue, nil
+		}
+	}
+
+	return CreditThenInvoiceRecognizedRevenue{}, fmt.Errorf("recognized revenue not found [id=%s]", id)
+}
+
 // GetByRealizationRun returns the recognized revenue record the run includes.
 // The invoice line reads the snapshot cutoff, the credits and the invoiced
 // usage from it.
