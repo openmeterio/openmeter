@@ -1,3 +1,8 @@
+-- Deploy order: run this migration only after every running instance writes charges.customer_id,
+-- i.e. after the release that contains 20261210164123_charges_customer_id is fully rolled out.
+-- An instance of an older release registers charges with customer_id NULL. Rows it writes after
+-- the backfill below are not covered by the new index, so the same customer could get the same
+-- unique_reference_id on two charge types.
 -- drop index "charge_namespace_unique_reference_id" from table: "charges"
 DROP INDEX "charge_namespace_unique_reference_id";
 -- Copy customer_id from the per-type row each charges row points to. Rows registered since the
