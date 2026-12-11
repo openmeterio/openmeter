@@ -56,11 +56,11 @@ func (s *service) GetTotalsForUsage(ctx context.Context, in GetTotalsForUsageInp
 		return GetTotalsForUsageResult{}, err
 	}
 
-	genericCharge, err := in.Charge.AsChargeAccessor()
+	chargeAccessor, err := in.Charge.AsChargeAccessor()
 	if err != nil {
 		return GetTotalsForUsageResult{}, err
 	}
-	base := genericCharge.GetBase()
+	base := chargeAccessor.GetBase()
 
 	snapshotQuantity, err := s.snapshotQuantity(ctx, snapshotQuantityInput{
 		Customer:      in.Customer.Customer,

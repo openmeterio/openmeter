@@ -51,12 +51,12 @@ func (i GetDetailedRatingForUsageInput) Validate() error {
 		return fmt.Errorf("feature meter is required")
 	}
 
-	genericCharge, err := i.Charge.AsChargeAccessor()
+	chargeAccessor, err := i.Charge.AsChargeAccessor()
 	if err != nil {
 		return err
 	}
 
-	period := genericCharge.GetIntent().GetEffectiveServicePeriod()
+	period := chargeAccessor.GetIntent().GetEffectiveServicePeriod()
 	if i.ServicePeriodTo.IsZero() {
 		return fmt.Errorf("service period to is required")
 	}
@@ -94,13 +94,13 @@ func (s *service) GetDetailedRatingForUsage(ctx context.Context, in GetDetailedR
 		return GetDetailedRatingForUsageResult{}, err
 	}
 
-	genericCharge, err := charge.AsChargeAccessor()
+	chargeAccessor, err := charge.AsChargeAccessor()
 	if err != nil {
 		return GetDetailedRatingForUsageResult{}, err
 	}
 
 	currentRunServicePeriod := timeutil.ClosedPeriod{
-		From: genericCharge.GetIntent().GetEffectiveServicePeriod().From,
+		From: chargeAccessor.GetIntent().GetEffectiveServicePeriod().From,
 		To:   in.ServicePeriodTo,
 	}
 
@@ -115,7 +115,7 @@ func (s *service) GetDetailedRatingForUsage(ctx context.Context, in GetDetailedR
 	}
 
 	// Let's fetch invoice based realizations that are before the current run's service period to.
-	eligibleRealizations := lo.Filter(genericCharge.GetRealizationBases(), func(run usagebased.RealizationRunBase, _ int) bool {
+	eligibleRealizations := lo.Filter(chargeAccessor.GetRealizationBases(), func(run usagebased.RealizationRunBase, _ int) bool {
 		// Voided realizations have had their billing effect undone, so rating must
 		// not treat their periods as previously invoiced when calculating late usage.
 		if run.IsVoidedBillingHistory() {
@@ -125,7 +125,7 @@ func (s *service) GetDetailedRatingForUsage(ctx context.Context, in GetDetailedR
 		return run.ServicePeriodTo.Before(in.ServicePeriodTo)
 	})
 
-	switch genericCharge.GetState().RatingEngine {
+	switch chargeAccessor.GetState().RatingEngine {
 	case usagebased.RatingEngineDelta:
 		alreadyBilledDetailedLines := make(usagebased.DetailedLines, 0, len(eligibleRealizations))
 		for _, realization := range eligibleRealizations {
@@ -133,7 +133,7 @@ func (s *service) GetDetailedRatingForUsage(ctx context.Context, in GetDetailedR
 		}
 
 		out, err := s.deltaRater.Rate(ctx, delta.Input{
-			Intent: genericCharge.GetIntent().GetEffectiveIntent(),
+			Intent: chargeAccessor.GetIntent().GetEffectiveIntent(),
 			CurrentPeriod: delta.CurrentPeriod{
 				MeteredQuantity: currentQuantity,
 				ServicePeriod:   currentBillingPeriod(currentRunServicePeriod, eligibleRealizations),
@@ -161,17 +161,17 @@ func (s *service) GetDetailedRatingForUsage(ctx context.Context, in GetDetailedR
 			CurrentRunServicePeriod: currentRunServicePeriod,
 		})
 	default:
-		return GetDetailedRatingForUsageResult{}, fmt.Errorf("unsupported rating engine: %s", genericCharge.GetState().RatingEngine)
+		return GetDetailedRatingForUsageResult{}, fmt.Errorf("unsupported rating engine: %s", chargeAccessor.GetState().RatingEngine)
 	}
 }
 
 func (s *service) ensureDetailedLinesLoadedForRating(ctx context.Context, charge usagebased.Charge, servicePeriodTo time.Time) (usagebased.Charge, error) {
-	genericCharge, err := charge.AsChargeAccessor()
+	chargeAccessor, err := charge.AsChargeAccessor()
 	if err != nil {
 		return usagebased.Charge{}, err
 	}
 
-	realizations := genericCharge.GetRealizationBases()
+	realizations := chargeAccessor.GetRealizationBases()
 	if len(realizations) == 0 {
 		return charge, nil
 	}
@@ -191,11 +191,11 @@ func (s *service) ensureDetailedLinesLoadedForRating(ctx context.Context, charge
 		}
 
 		charge = expandedCharge
-		genericCharge, err = charge.AsChargeAccessor()
+		chargeAccessor, err = charge.AsChargeAccessor()
 		if err != nil {
 			return usagebased.Charge{}, err
 		}
-		realizations = genericCharge.GetRealizationBases()
+		realizations = chargeAccessor.GetRealizationBases()
 	}
 
 	for idx, run := range realizations {
@@ -241,12 +241,12 @@ func (s *service) ratePeriodPreservingDetails(ctx context.Context, in ratePeriod
 		return cmp.Compare(a.ServicePeriodTo.UnixNano(), b.ServicePeriodTo.UnixNano())
 	})
 
-	genericCharge, err := in.Charge.AsChargeAccessor()
+	chargeAccessor, err := in.Charge.AsChargeAccessor()
 	if err != nil {
 		return GetDetailedRatingForUsageResult{}, err
 	}
 
-	servicePeriodFrom := genericCharge.GetIntent().GetEffectiveServicePeriod().From
+	servicePeriodFrom := chargeAccessor.GetIntent().GetEffectiveServicePeriod().From
 	priorPeriods := make([]periodpreserving.PriorPeriod, 0, len(in.EligibleRealizations))
 
 	for _, realization := range in.EligibleRealizations {
@@ -284,7 +284,7 @@ func (s *service) ratePeriodPreservingDetails(ctx context.Context, in ratePeriod
 			// The service period captured inside the PriorPeriod only contains the prior period's service period from billing perspective, but rating engines need the
 			// cumulative quantity for proper operation.
 			ServicePeriod: timeutil.ClosedPeriod{
-				From: genericCharge.GetIntent().GetEffectiveServicePeriod().From,
+				From: chargeAccessor.GetIntent().GetEffectiveServicePeriod().From,
 				To:   realization.ServicePeriodTo,
 			},
 			StoredAtLT: in.Input.StoredAtLT,
@@ -305,7 +305,7 @@ func (s *service) ratePeriodPreservingDetails(ctx context.Context, in ratePeriod
 
 	billingPeriod := currentBillingPeriod(in.CurrentRunServicePeriod, in.EligibleRealizations)
 	out, err := s.periodPreservingRater.Rate(ctx, periodpreserving.Input{
-		Intent: genericCharge.GetIntent().GetEffectiveIntent(),
+		Intent: chargeAccessor.GetIntent().GetEffectiveIntent(),
 		CurrentPeriod: periodpreserving.CurrentPeriod{
 			MeteredQuantity: in.CurrentQuantity,
 			ServicePeriod:   billingPeriod,
