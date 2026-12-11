@@ -15,6 +15,7 @@ import (
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/datetime"
 	"github.com/openmeterio/openmeter/pkg/models"
+	"github.com/openmeterio/openmeter/pkg/timeutil"
 )
 
 func TestSubscriptionSpecValidateBillingCadence(t *testing.T) {
@@ -282,4 +283,123 @@ func TestSubscriptionSpecValidateRateCardBillingCadence(t *testing.T) {
 	require.NoError(t, daily.Validate())
 	fixed := makeSpec("PT24H")
 	require.NoError(t, fixed.Validate())
+}
+
+func TestSubscriptionSpecGetAlignedBillingPeriodAt(t *testing.T) {
+	jan := func(day int) time.Time { return time.Date(2026, time.January, day, 0, 0, 0, 0, time.UTC) }
+
+	newSpec := func(t *testing.T, anchor time.Time, activeTo *time.Time, phaseStarts ...string) subscription.SubscriptionSpec {
+		t.Helper()
+
+		phases := make(map[string]*subscription.SubscriptionPhaseSpec, len(phaseStarts))
+		for _, startAfter := range phaseStarts {
+			phases[startAfter] = &subscription.SubscriptionPhaseSpec{
+				CreateSubscriptionPhasePlanInput: subscription.CreateSubscriptionPhasePlanInput{
+					PhaseKey:   startAfter,
+					StartAfter: datetime.MustParseDuration(t, startAfter),
+				},
+			}
+		}
+
+		return subscription.SubscriptionSpec{
+			CreateSubscriptionPlanInput: subscription.CreateSubscriptionPlanInput{
+				BillingCadence: datetime.MustParseDuration(t, "P1M"),
+			},
+			CreateSubscriptionCustomerInput: subscription.CreateSubscriptionCustomerInput{
+				ActiveFrom:    jan(1),
+				ActiveTo:      activeTo,
+				BillingAnchor: anchor,
+			},
+			Phases: phases,
+		}
+	}
+
+	tests := []struct {
+		name string
+		spec func(t *testing.T) subscription.SubscriptionSpec
+		at   time.Time
+		want timeutil.ClosedPeriod
+	}{
+		{
+			name: "mid period",
+			spec: func(t *testing.T) subscription.SubscriptionSpec { return newSpec(t, jan(1), nil, "P0D") },
+			at:   jan(15),
+			want: timeutil.ClosedPeriod{From: jan(1), To: time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC)},
+		},
+		{
+			name: "on a boundary the next period starts",
+			spec: func(t *testing.T) subscription.SubscriptionSpec { return newSpec(t, jan(1), nil, "P0D") },
+			at:   time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC),
+			want: timeutil.ClosedPeriod{
+				From: time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC),
+				To:   time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC),
+			},
+		},
+		{
+			// An anchor on the 31st is clamped to the 28th in February and goes back to the 31st in March.
+			name: "month end anchor does not drift",
+			spec: func(t *testing.T) subscription.SubscriptionSpec { return newSpec(t, jan(31), nil, "P0D") },
+			at:   time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC),
+			want: timeutil.ClosedPeriod{
+				From: time.Date(2026, time.February, 28, 0, 0, 0, 0, time.UTC),
+				To:   time.Date(2026, time.March, 31, 0, 0, 0, 0, time.UTC),
+			},
+		},
+		{
+			name: "period is cut at the end of the phase",
+			spec: func(t *testing.T) subscription.SubscriptionSpec { return newSpec(t, jan(1), nil, "P0D", "P10D") },
+			at:   jan(5),
+			want: timeutil.ClosedPeriod{From: jan(1), To: jan(11)},
+		},
+		{
+			name: "period starts at the start of the phase",
+			spec: func(t *testing.T) subscription.SubscriptionSpec { return newSpec(t, jan(1), nil, "P0D", "P10D") },
+			at:   jan(20),
+			want: timeutil.ClosedPeriod{From: jan(11), To: time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC)},
+		},
+		{
+			name: "period is cut at the end of a canceled subscription",
+			spec: func(t *testing.T) subscription.SubscriptionSpec {
+				activeTo := jan(20)
+				return newSpec(t, jan(1), &activeTo, "P0D")
+			},
+			at:   jan(10),
+			want: timeutil.ClosedPeriod{From: jan(1), To: jan(20)},
+		},
+		{
+			// The subscription is no longer active at its end, but the last period can still be looked up there.
+			name: "at the end of a canceled subscription",
+			spec: func(t *testing.T) subscription.SubscriptionSpec {
+				activeTo := jan(20)
+				return newSpec(t, jan(1), &activeTo, "P0D")
+			},
+			at:   jan(20),
+			want: timeutil.ClosedPeriod{From: jan(1), To: jan(20)},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spec := tt.spec(t)
+
+			period, err := spec.GetAlignedBillingPeriodAt(tt.at)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, period)
+		})
+	}
+
+	t.Run("before the subscription starts", func(t *testing.T) {
+		spec := newSpec(t, jan(1), nil, "P0D")
+
+		_, err := spec.GetAlignedBillingPeriodAt(jan(1).Add(-time.Second))
+		require.True(t, subscription.IsErrSubscriptionBillingPeriodQueriedBeforeSubscriptionStart(err), "unexpected error: %v", err)
+	})
+
+	t.Run("without a billing cadence", func(t *testing.T) {
+		spec := newSpec(t, jan(1), nil, "P0D")
+		spec.BillingCadence = datetime.ISODuration{}
+
+		_, err := spec.GetAlignedBillingPeriodAt(jan(15))
+		require.ErrorContains(t, err, "subscription has no billing cadence")
+	})
 }
