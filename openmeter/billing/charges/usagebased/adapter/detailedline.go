@@ -12,6 +12,7 @@ import (
 	"github.com/samber/mo"
 
 	chargesmeta "github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
+	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/creditrealization"
 	chargedetailedline "github.com/openmeterio/openmeter/openmeter/billing/charges/models/detailedline"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/stddetailedline"
@@ -23,20 +24,35 @@ import (
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
 )
 
+// Safety measure: only mark detailed lines as expanded when the persisted
+// run records that detailed lines were written at least once (Present).
+// Treating unknown detailed lines as an empty set can make late-event rating
+// overcharge.
+type detailedLinesMetadata struct {
+	Present bool
+}
+
 func (a *adapter) FetchDetailedLines(ctx context.Context, charge usagebased.Charge) (usagebased.Charge, error) {
-	if len(charge.Realizations) == 0 {
+	mutableCharge, err := charge.AsMutableCharge()
+	if err != nil {
+		return charge, err
+	}
+
+	realizationRunBases := mutableCharge.GetRealizationBases()
+	if len(realizationRunBases) == 0 {
 		return charge, nil
 	}
 
-	runIDs := lo.Map(charge.Realizations, func(run usagebased.RealizationRun, _ int) string {
+	chargeID := mutableCharge.GetChargeID()
+	runIDs := lo.Map(realizationRunBases, func(run usagebased.RealizationRunBase, _ int) string {
 		return run.ID.ID
 	})
 
 	return entutils.TransactingRepo(ctx, a, func(ctx context.Context, tx *adapter) (usagebased.Charge, error) {
 		dbLines, err := tx.db.ChargeUsageBasedRunDetailedLine.Query().
 			Where(
-				dbchargeusagebasedrundetailedline.NamespaceEQ(charge.Namespace),
-				dbchargeusagebasedrundetailedline.ChargeIDEQ(charge.ID),
+				dbchargeusagebasedrundetailedline.NamespaceEQ(chargeID.Namespace),
+				dbchargeusagebasedrundetailedline.ChargeIDEQ(chargeID.ID),
 				dbchargeusagebasedrundetailedline.RunIDIn(runIDs...),
 				dbchargeusagebasedrundetailedline.DeletedAtIsNil(),
 			).
@@ -45,10 +61,18 @@ func (a *adapter) FetchDetailedLines(ctx context.Context, charge usagebased.Char
 			return usagebased.Charge{}, err
 		}
 
+		// Refetch ensures that we have the DetailedLinesPresent field, as if it is false we
+		// should set detailed lines to None as even if something is there, that's not intentionally
+		// included in the run.
 		dbRuns, err := tx.db.ChargeUsageBasedRuns.Query().
+			Select(
+				dbchargeusagebasedruns.FieldNamespace,
+				dbchargeusagebasedruns.FieldID,
+				dbchargeusagebasedruns.FieldDetailedLinesPresent,
+			).
 			Where(
-				dbchargeusagebasedruns.NamespaceEQ(charge.Namespace),
-				dbchargeusagebasedruns.ChargeIDEQ(charge.ID),
+				dbchargeusagebasedruns.NamespaceEQ(chargeID.Namespace),
+				dbchargeusagebasedruns.ChargeIDEQ(chargeID.ID),
 				dbchargeusagebasedruns.IDIn(runIDs...),
 			).
 			All(ctx)
@@ -56,20 +80,14 @@ func (a *adapter) FetchDetailedLines(ctx context.Context, charge usagebased.Char
 			return usagebased.Charge{}, err
 		}
 
-		type detailedLinesMetadata struct {
-			Present                  bool
-			IncludeCreditAllocations bool
-		}
-
 		detailedLinesMetadataByRunID := make(map[string]detailedLinesMetadata, len(dbRuns))
 		for _, dbRun := range dbRuns {
 			detailedLinesMetadataByRunID[dbRun.ID] = detailedLinesMetadata{
-				Present:                  dbRun.DetailedLinesPresent,
-				IncludeCreditAllocations: dbRun.DetailedLinesIncludeCreditAllocations,
+				Present: dbRun.DetailedLinesPresent,
 			}
 		}
 
-		linesByRunID := make(map[string]usagebased.DetailedLines, len(charge.Realizations))
+		linesByRunID := make(map[string]usagebased.DetailedLines, len(realizationRunBases))
 		for _, dbLine := range dbLines {
 			line, err := fromDBDetailedLine(dbLine)
 			if err != nil {
@@ -79,60 +97,127 @@ func (a *adapter) FetchDetailedLines(ctx context.Context, charge usagebased.Char
 			linesByRunID[dbLine.RunID] = append(linesByRunID[dbLine.RunID], line)
 		}
 
-		for idx, run := range charge.Realizations {
-			lines := linesByRunID[run.ID.ID]
+		mutableCharge, err = mutableCharge.MapRealizationRuns(func(run usagebased.MutableRealizationRun, _ int) (usagebased.MutableRealizationRun, error) {
+			runId := run.GetID()
+			lines := linesByRunID[runId]
 			slices.SortStableFunc(lines, stddetailedline.Compare[usagebased.DetailedLine])
 
-			metadata, found := detailedLinesMetadataByRunID[run.ID.ID]
+			metadata, found := detailedLinesMetadataByRunID[runId]
 			if !found {
-				charge.Realizations[idx].DetailedLines = mo.None[usagebased.DetailedLines]()
-				continue
+				return run.WithDetailedLines(mo.None[usagebased.DetailedLines]()), nil
 			}
 
-			charge.Realizations[idx].DetailedLinesIncludeCreditAllocations = metadata.IncludeCreditAllocations
-
-			// Safety measure: only mark detailed lines as expanded when the persisted
-			// run records that detailed lines were written at least once. Treating
-			// unknown detailed lines as an empty set can make
-			// late-event rating overcharge.
-			if !metadata.Present {
-				charge.Realizations[idx].DetailedLines = mo.None[usagebased.DetailedLines]()
-				continue
+			detailedLines, err := populateRunDetailedLines(mutableCharge, run, lines, metadata)
+			if err != nil {
+				return nil, err
 			}
 
-			// Previously credit then invoice would not store credit allocations, but due to custom currency support
-			// and consistency's sake, we should now start storing them.
-			//
-			// We are applying the credit allocations to the detailed lines dynamically here, once all data has been
-			// migrated we can get rid of this code.
-			if charge.Intent.GetSettlementMode() == productcatalog.CreditThenInvoiceSettlementMode &&
-				!metadata.IncludeCreditAllocations {
-				creditsApplied, err := run.CreditsAllocated.AsCreditsApplied()
-				if err != nil {
-					return usagebased.Charge{}, fmt.Errorf(
-						"mapping legacy run credit allocations to detailed lines [run_id=%s]: %w",
-						run.ID.ID,
-						err,
-					)
-				}
-
-				lines, err = lines.WithCreditsApplied(creditsApplied, charge.Intent.GetCurrency())
-				if err != nil {
-					return usagebased.Charge{}, fmt.Errorf(
-						"applying legacy run credit allocations to detailed lines [run_id=%s]: %w",
-						run.ID.ID,
-						err,
-					)
-				}
-
-				charge.Realizations[idx].DetailedLinesIncludeCreditAllocations = true
-			}
-
-			charge.Realizations[idx].DetailedLines = mo.Some(lines)
+			return detailedLines, nil
+		})
+		if err != nil {
+			return usagebased.Charge{}, err
 		}
 
-		return charge, nil
+		return mutableCharge.AsCharge(), nil
 	})
+}
+
+// populateRunDetailedLines returns the run with its stored detailed lines, and
+// with the credit allocations applied to them when the stored lines do not
+// include them yet.
+func populateRunDetailedLines(
+	charge usagebased.ChargeAccessor,
+	run usagebased.MutableRealizationRun,
+	lines usagebased.DetailedLines,
+	metadata detailedLinesMetadata,
+) (usagebased.MutableRealizationRun, error) {
+	// Safety measure: only mark detailed lines as expanded when the persisted
+	// run records that detailed lines were written at least once. Treating
+	// unknown detailed lines as an empty set can make
+	// late-event rating overcharge.
+	if !metadata.Present {
+		return run.WithDetailedLines(mo.None[usagebased.DetailedLines]()), nil
+	}
+
+	if charge.GetSettlementMode() != productcatalog.CreditThenInvoiceSettlementMode {
+		return run.WithDetailedLines(mo.Some(lines)), nil
+	}
+
+	// In case of CTI we had an issue that we did not backfill yet. The credit allocations were
+	// missing from the detailed lines, so we need to emulate the behavior.
+
+	ctiRunAccessor, ok := run.(usagebased.CreditThenInvoiceRealizationRunMutator)
+	if !ok {
+		return nil, fmt.Errorf(
+			"run is not a CreditThenInvoiceRealizationRunMutator [run_id=%s]",
+			run.GetID(),
+		)
+	}
+
+	if ctiRunAccessor.GetDetailedLinesIncludeCreditAllocations() {
+		run = run.WithDetailedLines(mo.Some(lines))
+
+		return run, nil
+	}
+
+	// Previously credit then invoice would not store credit allocations, but due to custom currency support
+	// and consistency's sake, we should now start storing them.
+	//
+	// We are applying the credit allocations to the detailed lines dynamically here, once all data has been
+	// migrated we can get rid of this code.
+	//
+	// The credit allocations live on the recognized revenue records the run
+	// includes. A run without a loaded record must fail: returning its gross
+	// lines marked as including credits would overcharge.
+
+	includesRevenueFrom := run.GetIncludesRecognizedRevenueFrom()
+	if len(includesRevenueFrom) == 0 {
+		return nil, fmt.Errorf(
+			"legacy run includes no recognized revenue to read credit allocations from [run_id=%s]",
+			run.GetID(),
+		)
+	}
+
+	revenueRecognitions := charge.GetRevenueRecognitionBases()
+
+	creditsAllocated, err := lo.FlatMapErr(includesRevenueFrom, func(revenueID usagebased.RecognizedRevenueID, _ int) ([]creditrealization.Realization, error) {
+		revenue, found := lo.Find(revenueRecognitions, func(revenue usagebased.RecognizedRevenueBase) bool {
+			return revenue.ID == revenueID
+		})
+		if !found {
+			return nil, fmt.Errorf(
+				"recognized revenue %s of legacy run is not loaded on the charge [run_id=%s]",
+				revenueID.ID,
+				run.GetID(),
+			)
+		}
+		return revenue.CreditsAllocated, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	creditsApplied, err := creditrealization.Realizations(creditsAllocated).AsCreditsApplied()
+	if err != nil {
+		return nil, fmt.Errorf(
+			"mapping legacy run credit allocations to detailed lines [run_id=%s]: %w",
+			run.GetID(),
+			err,
+		)
+	}
+
+	lines, err = lines.WithCreditsApplied(creditsApplied, charge.GetCurrency())
+	if err != nil {
+		return nil, fmt.Errorf(
+			"applying legacy run credit allocations to detailed lines [run_id=%s]: %w",
+			run.GetID(),
+			err,
+		)
+	}
+
+	ctiRunAccessor.SetDetailedLinesIncludeCreditAllocations(true)
+
+	return run.WithDetailedLines(mo.Some(lines)), nil
 }
 
 func (a *adapter) UpsertRunDetailedLines(

@@ -3,9 +3,11 @@ package usagebased
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
+	"github.com/samber/lo"
 	"github.com/samber/mo"
 
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/creditrealization"
@@ -111,6 +113,32 @@ func (r RecognizedRevenueBase) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
+func (r RecognizedRevenueBase) GetID() string {
+	return r.ID.ID
+}
+
+func (r RecognizedRevenueBase) GetRecognizedRevenueID() RecognizedRevenueID {
+	return r.ID
+}
+
+func (r RecognizedRevenueBase) GetRealizationRunID() *RealizationRunID {
+	return r.RealizationRunID
+}
+
+type RecognizedRevenueBases []RecognizedRevenueBase
+
+// GetByRealizationRun returns the recognized revenue record the run includes.
+func (r RecognizedRevenueBases) GetByRealizationRun(run RealizationRunAccessor) (RecognizedRevenueBase, error) {
+	revenue, found := lo.Find(r, func(revenue RecognizedRevenueBase) bool {
+		return slices.Contains(run.GetIncludesRecognizedRevenueFrom(), revenue.ID)
+	})
+	if found {
+		return revenue, nil
+	}
+
+	return RecognizedRevenueBase{}, fmt.Errorf("recognized revenue not found [realization_run_id=%s]", run.GetID())
+}
+
 // CreditThenInvoiceRecognizedRevenue is the recognized revenue of a credit-then-invoice
 // charge.
 type CreditThenInvoiceRecognizedRevenue struct {
@@ -135,6 +163,55 @@ func (r CreditThenInvoiceRecognizedRevenue) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
+func (r *CreditThenInvoiceRecognizedRevenue) WithBase(base RecognizedRevenueBase) MutableRecognizedRevenue {
+	r.RecognizedRevenueBase = base
+
+	return r
+}
+
+type CreditThenInvoiceRecognizedRevenues []CreditThenInvoiceRecognizedRevenue
+
+func (r CreditThenInvoiceRecognizedRevenues) GetByID(id string) (CreditThenInvoiceRecognizedRevenue, error) {
+	for _, revenue := range r {
+		if revenue.ID.ID == id {
+			return revenue, nil
+		}
+	}
+
+	return CreditThenInvoiceRecognizedRevenue{}, fmt.Errorf("recognized revenue not found [id=%s]", id)
+}
+
+// GetByRealizationRun returns the recognized revenue record the run includes.
+// The invoice line reads the snapshot cutoff, the credits and the invoiced
+// usage from it.
+func (r CreditThenInvoiceRecognizedRevenues) GetByRealizationRun(run RealizationRunAccessor) (CreditThenInvoiceRecognizedRevenue, error) {
+	revenue, found := lo.Find(r, func(revenue CreditThenInvoiceRecognizedRevenue) bool {
+		return slices.Contains(run.GetIncludesRecognizedRevenueFrom(), revenue.ID)
+	})
+	if found {
+		return revenue, nil
+	}
+
+	return CreditThenInvoiceRecognizedRevenue{}, fmt.Errorf("recognized revenue not found [realization_run_id=%s]", run.GetID())
+}
+
+func (r *CreditThenInvoiceRecognizedRevenues) SetRecognizedRevenue(updatedRevenue CreditThenInvoiceRecognizedRevenue) error {
+	for idx, revenue := range *r {
+		if revenue.ID == updatedRevenue.ID {
+			(*r)[idx] = updatedRevenue
+			return nil
+		}
+	}
+
+	return fmt.Errorf("recognized revenue not found [id=%s]", updatedRevenue.ID.ID)
+}
+
+func (r CreditThenInvoiceRecognizedRevenues) Without(id RecognizedRevenueID) CreditThenInvoiceRecognizedRevenues {
+	return lo.Filter(r, func(revenue CreditThenInvoiceRecognizedRevenue, _ int) bool {
+		return revenue.ID != id
+	})
+}
+
 // CreditsOnlyRecognizedRevenue is the recognized revenue of a credit-only
 // charge. Credits cover the whole rated amount, so nothing is accrued in fiat.
 type CreditsOnlyRecognizedRevenue struct {
@@ -143,4 +220,10 @@ type CreditsOnlyRecognizedRevenue struct {
 
 func (r CreditsOnlyRecognizedRevenue) Validate() error {
 	return r.RecognizedRevenueBase.Validate()
+}
+
+func (r *CreditsOnlyRecognizedRevenue) WithBase(base RecognizedRevenueBase) MutableRecognizedRevenue {
+	r.RecognizedRevenueBase = base
+
+	return r
 }

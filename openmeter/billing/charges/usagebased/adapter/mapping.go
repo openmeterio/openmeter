@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
 	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/pkg/convert"
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
 	"github.com/openmeterio/openmeter/pkg/slicesx"
@@ -47,19 +49,40 @@ func fromDBWithMeta(entity *entdb.ChargeUsageBased, chargeMeta meta.Charge, expa
 		return usagebased.Charge{}, fmt.Errorf("mapping usage based charge base [id=%s]: %w", entity.ID, err)
 	}
 
-	var realizations usagebased.RealizationRuns
-	if expands.Has(meta.ExpandRealizations) {
-		var err error
-		realizations, err = fromDBRuns(entity)
-		if err != nil {
-			return usagebased.Charge{}, fmt.Errorf("mapping usage based charge [id=%s]: %w", entity.ID, err)
+	switch entity.SettlementMode {
+	case productcatalog.CreditThenInvoiceSettlementMode:
+		var realizations usagebased.CreditThenInvoiceRealizationRevenueRecords
+		if expands.Has(meta.ExpandRealizations) {
+			var err error
+			realizations, err = fromDBCreditThenInvoiceRuns(entity)
+			if err != nil {
+				return usagebased.Charge{}, fmt.Errorf("mapping usage based credit then invoice charge [id=%s]: %w", entity.ID, err)
+			}
 		}
-	}
 
-	return usagebased.Charge{
-		ChargeBase:   base,
-		Realizations: realizations,
-	}, nil
+		return usagebased.NewCharge(usagebased.CreditThenInvoiceCharge{
+			ChargeBase:          base,
+			Realizations:        realizations.RealizationRuns(),
+			RevenueRecognitions: realizations.RecognizedRevenues(),
+		}), nil
+	case productcatalog.CreditOnlySettlementMode:
+		var realizations usagebased.CreditsOnlyRealizationRevenueRecords
+		if expands.Has(meta.ExpandRealizations) {
+			var err error
+			realizations, err = fromDBCreditsOnlyRuns(entity)
+			if err != nil {
+				return usagebased.Charge{}, fmt.Errorf("mapping usage based credits only charge [id=%s]: %w", entity.ID, err)
+			}
+		}
+
+		return usagebased.NewCharge(usagebased.CreditsOnlyCharge{
+			ChargeBase:          base,
+			Realizations:        realizations.RealizationRuns(),
+			RevenueRecognitions: realizations.RecognizedRevenues(),
+		}), nil
+	default:
+		return usagebased.Charge{}, errors.New("unable to create charge, invalid settlement mode")
+	}
 }
 
 func fromDBBaseWithCurrency(entity *entdb.ChargeUsageBased, currency currencies.Currency) (usagebased.ChargeBase, error) {
@@ -127,17 +150,17 @@ func fromDBBase(entity *entdb.ChargeUsageBased, chargeMeta meta.Charge) (usageba
 	}, nil
 }
 
-func fromDBRuns(entity *entdb.ChargeUsageBased) (usagebased.RealizationRuns, error) {
+func fromDBCreditThenInvoiceRuns(entity *entdb.ChargeUsageBased) (usagebased.CreditThenInvoiceRealizationRevenueRecords, error) {
 	dbRuns, err := entity.Edges.RunsOrErr()
 	if err != nil {
-		return nil, fmt.Errorf("mapping usage based charge [id=%s]: %w", entity.ID, err)
+		return nil, fmt.Errorf("mapping usage based credit then invoice charge [id=%s]: %w", entity.ID, err)
 	}
 
-	runs, err := slicesx.MapWithErr(dbRuns, func(run *entdb.ChargeUsageBasedRuns) (usagebased.RealizationRun, error) {
-		return fromDBRun(run)
+	runs, err := slicesx.MapWithErr(dbRuns, func(run *entdb.ChargeUsageBasedRuns) (usagebased.CreditThenInvoiceRealizationRevenueRecord, error) {
+		return fromDBCreditThenInvoiceRun(run)
 	})
 	if err != nil {
-		return nil, fmt.Errorf("mapping usage based charge [id=%s]: %w", entity.ID, err)
+		return nil, fmt.Errorf("mapping usage based credit then invoice charge [id=%s]: %w", entity.ID, err)
 	}
 
 	if len(runs) == 0 {
@@ -146,11 +169,64 @@ func fromDBRuns(entity *entdb.ChargeUsageBased) (usagebased.RealizationRuns, err
 	}
 
 	// Let's keep the runs sorted by period end.
-	slices.SortStableFunc(runs, func(a, b usagebased.RealizationRun) int {
-		return cmp.Compare(a.ServicePeriodTo.UnixNano(), b.ServicePeriodTo.UnixNano())
+	slices.SortStableFunc(runs, func(a, b usagebased.CreditThenInvoiceRealizationRevenueRecord) int {
+		return cmp.Compare(a.RealizationRun.ServicePeriodTo.UnixNano(), b.RealizationRun.ServicePeriodTo.UnixNano())
 	})
 
 	return runs, nil
+}
+
+func fromDBCreditsOnlyRuns(entity *entdb.ChargeUsageBased) (usagebased.CreditsOnlyRealizationRevenueRecords, error) {
+	dbRuns, err := entity.Edges.RunsOrErr()
+	if err != nil {
+		return nil, fmt.Errorf("mapping usage based credits only charge [id=%s]: %w", entity.ID, err)
+	}
+
+	runs, err := slicesx.MapWithErr(dbRuns, func(run *entdb.ChargeUsageBasedRuns) (usagebased.CreditsOnlyRealizationRevenueRecord, error) {
+		return fromDBCreditsOnlyRun(run)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("mapping usage based credits only charge [id=%s]: %w", entity.ID, err)
+	}
+
+	if len(runs) == 0 {
+		// Force nil value for easier testing
+		runs = nil
+	}
+
+	// Let's keep the runs sorted by period end.
+	slices.SortStableFunc(runs, func(a, b usagebased.CreditsOnlyRealizationRevenueRecord) int {
+		return cmp.Compare(a.RealizationRun.ServicePeriodTo.UnixNano(), b.RealizationRun.ServicePeriodTo.UnixNano())
+	})
+
+	return runs, nil
+}
+
+func fromDBCreditThenInvoiceRunBase(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.CreditThenInvoiceRealizationRevenueRecord, error) {
+	base, err := fromDBRunBase(dbRun)
+	if err != nil {
+		return usagebased.CreditThenInvoiceRealizationRevenueRecord{}, err
+	}
+
+	return usagebased.CreditThenInvoiceRealizationRevenueRecord{
+		RealizationRun: usagebased.CreditThenInvoiceRealizationRun{
+			RealizationRunBase: base,
+			LineID:             dbRun.LineID,
+			InvoiceID:          dbRun.InvoiceID,
+
+			NoFiatTransactionRequired:             dbRun.NoFiatTransactionRequired,
+			Immutable:                             dbRun.Immutable,
+			FiatOverageCreditAllocationCompleted:  dbRun.FiatOverageCreditAllocationCompleted,
+			DetailedLinesIncludeCreditAllocations: dbRun.DetailedLinesIncludeCreditAllocations,
+		},
+		RecognizedRevenue: usagebased.CreditThenInvoiceRecognizedRevenue{
+			// TODO add missing fields
+			RecognizedRevenueBase: usagebased.RecognizedRevenueBase{
+				StoredAtLT:      dbRun.StoredAtLt.UTC(),
+				MeteredQuantity: dbRun.MeteredQuantity,
+			},
+		},
+	}, nil
 }
 
 func fromDBRunBase(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.RealizationRunBase, error) {
@@ -177,59 +253,81 @@ func fromDBRunBase(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.RealizationRun
 		},
 		ManagedModel: entutils.MapTimeMixinFromDB(dbRun),
 
-		FeatureID:                             dbRun.FeatureID,
-		LineID:                                dbRun.LineID,
-		InvoiceID:                             dbRun.InvoiceID,
-		Type:                                  dbRun.Type,
-		InitialType:                           dbRun.InitialType,
-		StoredAtLT:                            dbRun.StoredAtLt.UTC(),
-		ServicePeriodTo:                       dbRun.ServicePeriodTo.UTC(),
-		PriorRunID:                            priorRunID,
-		MeteredQuantity:                       dbRun.MeteredQuantity,
-		Totals:                                totals.DeltaTotals{Totals: totals.FromDB(dbRun)},
-		NoFiatTransactionRequired:             dbRun.NoFiatTransactionRequired,
-		Immutable:                             dbRun.Immutable,
-		FiatOverageCreditAllocationCompleted:  dbRun.FiatOverageCreditAllocationCompleted,
-		DetailedLinesIncludeCreditAllocations: dbRun.DetailedLinesIncludeCreditAllocations,
+		FeatureID:       dbRun.FeatureID,
+		Type:            dbRun.Type,
+		InitialType:     dbRun.InitialType,
+		ServicePeriodTo: dbRun.ServicePeriodTo.UTC(),
+		PriorRunID:      priorRunID,
+		Totals:          totals.DeltaTotals{Totals: totals.FromDB(dbRun)},
 	}, nil
 }
 
-func fromDBRun(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.RealizationRun, error) {
-	base, err := fromDBRunBase(dbRun)
+func fromDBCreditThenInvoiceRun(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.CreditThenInvoiceRealizationRevenueRecord, error) {
+	run, err := fromDBCreditThenInvoiceRunBase(dbRun)
 	if err != nil {
-		return usagebased.RealizationRun{}, err
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), err
 	}
 
-	run := usagebased.RealizationRun{
-		RealizationRunBase: base,
+	run.RecognizedRevenue.CreditsAllocated, err = creditrealization.FromDBRealizationsOrErr(dbRun.Edges.CreditAllocationsOrErr())
+	if err != nil {
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), fmt.Errorf("mapping credit realizations for usage based charge run [id=%s]: %w", dbRun.ID, err)
 	}
 
-	run.CreditsAllocated, err = creditrealization.FromDBRealizationsOrErr(dbRun.Edges.CreditAllocationsOrErr())
+	run.RealizationRun.FiatOverageCreditRealizations, err = creditrealization.FromDBRealizationsOrErr(dbRun.Edges.FiatOverageCreditAllocationsOrErr())
 	if err != nil {
-		return usagebased.RealizationRun{}, fmt.Errorf("mapping credit realizations for usage based charge run [id=%s]: %w", dbRun.ID, err)
-	}
-
-	run.FiatOverageCreditRealizations, err = creditrealization.FromDBRealizationsOrErr(dbRun.Edges.FiatOverageCreditAllocationsOrErr())
-	if err != nil {
-		return usagebased.RealizationRun{}, fmt.Errorf("mapping fiat overage credit realizations for usage based charge run [id=%s]: %w", dbRun.ID, err)
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), fmt.Errorf("mapping fiat overage credit realizations for usage based charge run [id=%s]: %w", dbRun.ID, err)
 	}
 
 	dbInvoiceUsage, err := dbRun.Edges.InvoicedUsageOrErr()
 	if _, ok := lo.ErrorsAs[*entdb.NotLoadedError](err); ok {
-		return usagebased.RealizationRun{}, fmt.Errorf("invoice usage not loaded for usage based charge run [id=%s]", dbRun.ID)
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), fmt.Errorf("invoice usage not loaded for usage based charge run [id=%s]", dbRun.ID)
 	}
 
 	if dbInvoiceUsage != nil {
-		run.InvoiceUsage = lo.ToPtr(invoicedusage.MapAccruedUsageFromDB(dbInvoiceUsage))
+		run.RecognizedRevenue.InvoiceUsage = lo.ToPtr(invoicedusage.MapAccruedUsageFromDB(dbInvoiceUsage))
 	}
 
 	dbPayment, err := dbRun.Edges.PaymentOrErr()
 	if _, ok := lo.ErrorsAs[*entdb.NotLoadedError](err); ok {
-		return usagebased.RealizationRun{}, fmt.Errorf("payment not loaded for usage based charge run [id=%s]", dbRun.ID)
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), fmt.Errorf("payment not loaded for usage based charge run [id=%s]", dbRun.ID)
 	}
 
 	if dbPayment != nil {
-		run.Payment = lo.ToPtr(payment.MapInvoicedFromDB(dbPayment))
+		run.RealizationRun.Payment = lo.ToPtr(payment.MapInvoicedFromDB(dbPayment))
+	}
+
+	return run, nil
+}
+
+func fromDBCreditsOnlyRunBase(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.CreditsOnlyRealizationRevenueRecord, error) {
+	base, err := fromDBRunBase(dbRun)
+	if err != nil {
+		return usagebased.CreditsOnlyRealizationRevenueRecord{}, err
+	}
+
+	return usagebased.CreditsOnlyRealizationRevenueRecord{
+		RealizationRun: usagebased.CreditsOnlyRealizationRun{
+			RealizationRunBase: base,
+		},
+		RecognizedRevenue: usagebased.CreditsOnlyRecognizedRevenue{
+			// TODO add missing fields
+			RecognizedRevenueBase: usagebased.RecognizedRevenueBase{
+				StoredAtLT:      dbRun.StoredAtLt.UTC(),
+				MeteredQuantity: dbRun.MeteredQuantity,
+			},
+		},
+	}, nil
+}
+
+func fromDBCreditsOnlyRun(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.CreditsOnlyRealizationRevenueRecord, error) {
+	run, err := fromDBCreditsOnlyRunBase(dbRun)
+	if err != nil {
+		return lo.Empty[usagebased.CreditsOnlyRealizationRevenueRecord](), err
+	}
+
+	run.RecognizedRevenue.CreditsAllocated, err = creditrealization.FromDBRealizationsOrErr(dbRun.Edges.CreditAllocationsOrErr())
+	if err != nil {
+		return lo.Empty[usagebased.CreditsOnlyRealizationRevenueRecord](), fmt.Errorf("mapping credit realizations for usage based charge run [id=%s]: %w", dbRun.ID, err)
 	}
 
 	return run, nil

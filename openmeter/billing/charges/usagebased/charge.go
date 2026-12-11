@@ -8,12 +8,14 @@ import (
 
 	"github.com/alpacahq/alpacadecimal"
 	"github.com/samber/lo"
+	"github.com/samber/mo"
 
 	"github.com/openmeterio/openmeter/openmeter/billing"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/costbasis"
 	billingfeaturemeter "github.com/openmeterio/openmeter/openmeter/billing/featuremeter"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
+	billingrating "github.com/openmeterio/openmeter/openmeter/billing/rating"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
@@ -27,8 +29,8 @@ import (
 
 var (
 	_ meta.ChargeAccessor                        = (*ChargeBase)(nil)
-	_ billingfeaturemeter.FeatureReferenceGetter = Charge{}
-	_ billingfeaturemeter.FeatureReferenceOwner  = Charge{}
+	_ billingfeaturemeter.FeatureReferenceGetter = ChargeBase{}
+	_ billingfeaturemeter.FeatureReferenceOwner  = ChargeBase{}
 	_ billingfeaturemeter.FeatureReferenceGetter = Intent{}
 	_ models.Equaler[Intent]                     = Intent{}
 )
@@ -122,10 +124,50 @@ func (c ChargeBase) GetInvoiceCurrency() (currencyx.FiatCode, error) {
 	return fiatCurrency.GetFiatCode(), nil
 }
 
+func (c ChargeBase) GetIntent() OverridableIntent {
+	return c.Intent
+}
+
+func (c ChargeBase) GetState() State {
+	return c.State
+}
+
 // GetIntentDeletedAt returns the effective intent deletion timestamp.
 // If an override is present, the override intent owns deletion; otherwise the base intent does.
 func (c ChargeBase) GetIntentDeletedAt() *time.Time {
 	return c.Intent.GetDeletedAt()
+}
+
+func (c ChargeBase) ConvertCustomCurrencyOverageToFiat(creditCurrencyTotals totals.Totals) (meta.FiatOverage, error) {
+	return meta.ConvertCustomCurrencyOverageToFiat(meta.ConvertCustomCurrencyOverageToFiatInput{
+		Currency:          c.Intent.GetCurrency(),
+		CostBasisIntent:   c.Intent.GetCostBasisIntent(),
+		ResolvedCostBasis: c.State.ResolvedCostBasis,
+		Totals:            creditCurrencyTotals,
+	})
+}
+
+func (c ChargeBase) GetFeatureMeterRef() *billingfeaturemeter.FeatureMeterRef {
+	featureRef := ref.IDOrKey{ID: c.State.FeatureID}
+	if featureRef.ID == "" {
+		featureRef = ref.IDOrKey{Key: c.Intent.GetBaseIntent().FeatureKey}
+	}
+
+	if lo.IsEmpty(featureRef) {
+		return nil
+	}
+
+	return &billingfeaturemeter.FeatureMeterRef{
+		IDOrKey:      featureRef,
+		RequireMeter: true,
+	}
+}
+
+func (c ChargeBase) GetFeatureMeterOwner() billingfeaturemeter.FeatureReferenceIdentity {
+	return billingfeaturemeter.FeatureReferenceIdentity{
+		Kind: billingfeaturemeter.FeatureReferenceKindCharges,
+		ID:   c.ID,
+	}
 }
 
 func (c ChargeBase) ErrorAttributes() models.Attributes {
@@ -136,72 +178,140 @@ func (c ChargeBase) ErrorAttributes() models.Attributes {
 	}
 }
 
-var _ meta.ChargeAccessor = (*Charge)(nil)
-
-type Charge struct {
-	ChargeBase
-
-	Realizations RealizationRuns `json:"realizations"`
-	Expands      Expands         `json:"expands"`
-}
-
 var (
-	_ GenericCharge = CreditThenInvoiceCharge{}
-	_ GenericCharge = CreditsOnlyCharge{}
+	_ ChargeAccessor = CreditThenInvoiceCharge{}
+	_ ChargeAccessor = CreditsOnlyCharge{}
 )
 
-// GenericCharge is what every usage-based charge offers regardless of its
-// settlement mode, so rating history, balance and API code can read a charge
-// without unwrapping it into a typed charge.
-type GenericCharge interface {
+// ChargeAccessor is what every usage-based charge offers for reading
+// regardless of its settlement mode, so rating history, balance and API code
+// can read a charge without unwrapping it into a typed charge.
+type ChargeAccessor interface {
 	meta.ChargeAccessor
 
 	GetSettlementMode() productcatalog.SettlementMode
 	GetBase() ChargeBase
+	GetIntent() OverridableIntent
+	GetState() State
 	GetExpands() Expands
 
-	// GetRealizationsBase and GetRevenueRecognitionsBase return the shared
+	// GetRealizationBases and GetRevenueRecognitionBases return the shared
 	// fields of the charge's records. Code that needs the invoice line, payment
 	// or invoiced usage takes the typed charge.
-	GetRealizationsBase() []RealizationRunV2Base
-	GetRevenueRecognitionsBase() []RecognizedRevenueBase
+	GetRealizationBases() RealizationRunBases
+	GetRevenueRecognitionBases() RecognizedRevenueBases
+	GetCurrentRealizationRunBase() (RealizationRunBase, error)
 
-	AsCharge() ChargeV2
+	AsCharge() Charge
 	Validate() error
 }
 
-// ChargeV2 is a usage-based charge of either settlement mode. Code that only
-// needs the shared fields reads it through AsGenericCharge; code that depends
+var (
+	_ MutableCharge = (*CreditThenInvoiceCharge)(nil)
+	_ MutableCharge = (*CreditsOnlyCharge)(nil)
+)
+
+// MutableCharge changes the charge it was taken from: updates made through it
+// are visible on that Charge.
+type MutableCharge interface {
+	ChargeAccessor
+
+	UpdateBase(func(ChargeBase) (ChargeBase, error)) (MutableCharge, error)
+	UpdateExpands(func(Expands) (Expands, error)) (MutableCharge, error)
+	MapRealizationRuns(func(MutableRealizationRun, int) (MutableRealizationRun, error)) (MutableCharge, error)
+	UpdateRealizationRunByID(RealizationRunID, func(MutableRealizationRun) (MutableRealizationRun, error)) (MutableCharge, error)
+	UpdateRecognizedRevenueByID(RecognizedRevenueID, func(MutableRecognizedRevenue) (MutableRecognizedRevenue, error)) (MutableCharge, error)
+	// AppendRealizationRevenueRecord adds a realization run and its recognized
+	// revenue record. The record must be of the charge's settlement mode.
+	AppendRealizationRevenueRecord(RealizationRevenueRecord) (MutableCharge, error)
+}
+
+var (
+	_ RealizationRunAccessor = RealizationRunBase{}
+	_ RealizationRunAccessor = CreditThenInvoiceRealizationRun{}
+	_ RealizationRunAccessor = CreditsOnlyRealizationRun{}
+)
+
+type RealizationRunAccessor interface {
+	GetID() string
+	GetRunID() RealizationRunID
+	GetIncludesRecognizedRevenueFrom() []RecognizedRevenueID
+}
+
+var (
+	_ MutableRealizationRun = (*CreditThenInvoiceRealizationRun)(nil)
+	_ MutableRealizationRun = (*CreditsOnlyRealizationRun)(nil)
+)
+
+type MutableRealizationRun interface {
+	RealizationRunAccessor
+	WithBase(RealizationRunBase) MutableRealizationRun
+	WithDetailedLines(mo.Option[DetailedLines]) MutableRealizationRun
+}
+
+var _ CreditThenInvoiceRealizationRunMutator = (*CreditThenInvoiceRealizationRun)(nil)
+
+type CreditThenInvoiceRealizationRunMutator interface {
+	RealizationRunAccessor
+	GetDetailedLinesIncludeCreditAllocations() bool
+	SetDetailedLinesIncludeCreditAllocations(bool)
+	SetNoFiatTransactionRequired(bool)
+}
+
+var (
+	_ RecognizedRevenueAccessor = RecognizedRevenueBase{}
+	_ RecognizedRevenueAccessor = CreditThenInvoiceRecognizedRevenue{}
+	_ RecognizedRevenueAccessor = CreditsOnlyRecognizedRevenue{}
+)
+
+type RecognizedRevenueAccessor interface {
+	GetID() string
+	GetRecognizedRevenueID() RecognizedRevenueID
+	GetRealizationRunID() *RealizationRunID
+}
+
+var (
+	_ MutableRecognizedRevenue = (*CreditThenInvoiceRecognizedRevenue)(nil)
+	_ MutableRecognizedRevenue = (*CreditsOnlyRecognizedRevenue)(nil)
+)
+
+type MutableRecognizedRevenue interface {
+	RecognizedRevenueAccessor
+	WithBase(RecognizedRevenueBase) MutableRecognizedRevenue
+}
+
+// Charge is a usage-based charge of either settlement mode. Code that only
+// needs the shared fields reads it through AsChargeAccessor; code that depends
 // on the settlement mode takes the typed charge.
-type ChargeV2 struct {
+type Charge struct {
 	t productcatalog.SettlementMode
 
 	creditThenInvoice *CreditThenInvoiceCharge
 	creditsOnly       *CreditsOnlyCharge
 }
 
-func NewChargeV2[T CreditThenInvoiceCharge | CreditsOnlyCharge](charge T) ChargeV2 {
+func NewCharge[T CreditThenInvoiceCharge | CreditsOnlyCharge](charge T) Charge {
 	switch v := any(charge).(type) {
 	case CreditThenInvoiceCharge:
-		return ChargeV2{
+		return Charge{
 			t:                 productcatalog.CreditThenInvoiceSettlementMode,
 			creditThenInvoice: &v,
 		}
 	case CreditsOnlyCharge:
-		return ChargeV2{
+		return Charge{
 			t:           productcatalog.CreditOnlySettlementMode,
 			creditsOnly: &v,
 		}
 	}
 
-	return ChargeV2{}
+	return Charge{}
 }
 
-func (c ChargeV2) SettlementMode() productcatalog.SettlementMode {
+func (c Charge) SettlementMode() productcatalog.SettlementMode {
 	return c.t
 }
 
-func (c ChargeV2) Validate() error {
+func (c Charge) Validate() error {
 	switch c.t {
 	case productcatalog.CreditThenInvoiceSettlementMode:
 		if c.creditThenInvoice == nil {
@@ -220,7 +330,7 @@ func (c ChargeV2) Validate() error {
 	return models.NewGenericValidationError(fmt.Errorf("invalid charge settlement mode: %s", c.t))
 }
 
-func (c ChargeV2) AsCreditThenInvoice() (CreditThenInvoiceCharge, error) {
+func (c Charge) AsCreditThenInvoice() (CreditThenInvoiceCharge, error) {
 	if c.t != productcatalog.CreditThenInvoiceSettlementMode {
 		return CreditThenInvoiceCharge{}, fmt.Errorf("charge is not a credit then invoice charge")
 	}
@@ -232,7 +342,7 @@ func (c ChargeV2) AsCreditThenInvoice() (CreditThenInvoiceCharge, error) {
 	return *c.creditThenInvoice, nil
 }
 
-func (c ChargeV2) AsCreditsOnly() (CreditsOnlyCharge, error) {
+func (c Charge) AsCreditsOnly() (CreditsOnlyCharge, error) {
 	if c.t != productcatalog.CreditOnlySettlementMode {
 		return CreditsOnlyCharge{}, fmt.Errorf("charge is not a credits only charge")
 	}
@@ -244,7 +354,9 @@ func (c ChargeV2) AsCreditsOnly() (CreditsOnlyCharge, error) {
 	return *c.creditsOnly, nil
 }
 
-func (c ChargeV2) AsGenericCharge() (GenericCharge, error) {
+// AsChargeAccessor returns a copy of the typed charge, so the result cannot be
+// turned into a MutableCharge of this charge.
+func (c Charge) AsChargeAccessor() (ChargeAccessor, error) {
 	switch c.t {
 	case productcatalog.CreditThenInvoiceSettlementMode:
 		if c.creditThenInvoice == nil {
@@ -263,175 +375,99 @@ func (c ChargeV2) AsGenericCharge() (GenericCharge, error) {
 	return nil, fmt.Errorf("invalid charge settlement mode: %s", c.t)
 }
 
+func (c Charge) AsMutableCharge() (MutableCharge, error) {
+	switch c.t {
+	case productcatalog.CreditThenInvoiceSettlementMode:
+		if c.creditThenInvoice == nil {
+			return nil, fmt.Errorf("credit then invoice charge is nil")
+		}
+
+		return c.creditThenInvoice, nil
+	case productcatalog.CreditOnlySettlementMode:
+		if c.creditsOnly == nil {
+			return nil, fmt.Errorf("credits only charge is nil")
+		}
+
+		return c.creditsOnly, nil
+	}
+
+	return nil, fmt.Errorf("invalid charge settlement mode: %s", c.t)
+}
+
 // CreditThenInvoiceCharge is a usage-based charge that is invoiced. Its
 // realization runs belong to invoice lines.
 type CreditThenInvoiceCharge struct {
 	ChargeBase
 
-	Realizations        []CreditThenInvoiceRealizationRun    `json:"realizations"`
-	RevenueRecognitions []CreditThenInvoiceRecognizedRevenue `json:"revenueRecognitions"`
+	Realizations        CreditThenInvoiceRealizationRuns    `json:"realizations"`
+	RevenueRecognitions CreditThenInvoiceRecognizedRevenues `json:"revenueRecognitions"`
 
 	Expands Expands `json:"expands"`
 }
 
-func (c CreditThenInvoiceCharge) AsCharge() ChargeV2 {
-	return NewChargeV2(c)
+func (c CreditThenInvoiceCharge) AsCharge() Charge {
+	return NewCharge(c)
 }
 
 func (c CreditThenInvoiceCharge) GetSettlementMode() productcatalog.SettlementMode {
 	return productcatalog.CreditThenInvoiceSettlementMode
 }
 
+func (c CreditThenInvoiceCharge) GetStatus() Status {
+	return c.Status
+}
+
+func (c CreditThenInvoiceCharge) WithStatus(status Status) CreditThenInvoiceCharge {
+	c.Status = status
+	return c
+}
+
 func (c CreditThenInvoiceCharge) GetBase() ChargeBase {
 	return c.ChargeBase
+}
+
+func (c CreditThenInvoiceCharge) WithBase(base ChargeBase) CreditThenInvoiceCharge {
+	c.ChargeBase = base
+	return c
 }
 
 func (c CreditThenInvoiceCharge) GetExpands() Expands {
 	return c.Expands
 }
 
-func (c CreditThenInvoiceCharge) GetRealizationsBase() []RealizationRunV2Base {
-	return lo.Map(c.Realizations, func(run CreditThenInvoiceRealizationRun, _ int) RealizationRunV2Base {
-		return run.RealizationRunV2Base
-	})
-}
-
-func (c CreditThenInvoiceCharge) GetRevenueRecognitionsBase() []RecognizedRevenueBase {
+func (c CreditThenInvoiceCharge) GetRevenueRecognitionBases() RecognizedRevenueBases {
 	return lo.Map(c.RevenueRecognitions, func(revenue CreditThenInvoiceRecognizedRevenue, _ int) RecognizedRevenueBase {
 		return revenue.RecognizedRevenueBase
 	})
 }
 
-func (c CreditThenInvoiceCharge) Validate() error {
-	var errs []error
-
-	if err := c.ChargeBase.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("charge base: %w", err))
-	}
-
-	if settlementMode := c.Intent.GetSettlementMode(); settlementMode != productcatalog.CreditThenInvoiceSettlementMode {
-		errs = append(errs, fmt.Errorf("intent settlement mode %s does not match a credit then invoice charge", settlementMode))
-	}
-
-	if err := validateRecognizedRevenueLinks(c.Intent.GetEffectiveServicePeriod().From, c.GetRealizationsBase(), c.GetRevenueRecognitionsBase()); err != nil {
-		errs = append(errs, err)
-	}
-
-	if err := c.Expands.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("expands: %w", err))
-	}
-
-	return models.NewNillableGenericValidationError(errors.Join(errs...))
-}
-
-// CreditsOnlyCharge is a usage-based charge settled from credits alone. It
-// has no invoice, so its realization runs carry no line, payment, or issuance
-// state.
-type CreditsOnlyCharge struct {
-	ChargeBase
-
-	Realizations        []CreditsOnlyRealizationRun    `json:"realizations"`
-	RevenueRecognitions []CreditsOnlyRecognizedRevenue `json:"revenueRecognitions"`
-
-	Expands Expands `json:"expands"`
-}
-
-func (c CreditsOnlyCharge) AsCharge() ChargeV2 {
-	return NewChargeV2(c)
-}
-
-func (c CreditsOnlyCharge) GetSettlementMode() productcatalog.SettlementMode {
-	return productcatalog.CreditOnlySettlementMode
-}
-
-func (c CreditsOnlyCharge) GetBase() ChargeBase {
-	return c.ChargeBase
-}
-
-func (c CreditsOnlyCharge) GetExpands() Expands {
-	return c.Expands
-}
-
-func (c CreditsOnlyCharge) GetRealizationsBase() []RealizationRunV2Base {
-	return lo.Map(c.Realizations, func(run CreditsOnlyRealizationRun, _ int) RealizationRunV2Base {
-		return run.RealizationRunV2Base
+func (c CreditThenInvoiceCharge) GetRealizationBases() RealizationRunBases {
+	return lo.Map(c.Realizations, func(run CreditThenInvoiceRealizationRun, _ int) RealizationRunBase {
+		return run.RealizationRunBase
 	})
 }
 
-func (c CreditsOnlyCharge) GetRevenueRecognitionsBase() []RecognizedRevenueBase {
-	return lo.Map(c.RevenueRecognitions, func(revenue CreditsOnlyRecognizedRevenue, _ int) RecognizedRevenueBase {
-		return revenue.RecognizedRevenueBase
-	})
-}
-
-func (c CreditsOnlyCharge) Validate() error {
-	var errs []error
-
-	if err := c.ChargeBase.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("charge base: %w", err))
-	}
-
-	if settlementMode := c.Intent.GetSettlementMode(); settlementMode != productcatalog.CreditOnlySettlementMode {
-		errs = append(errs, fmt.Errorf("intent settlement mode %s does not match a credits only charge", settlementMode))
-	}
-
-	if err := validateRecognizedRevenueLinks(c.Intent.GetEffectiveServicePeriod().From, c.GetRealizationsBase(), c.GetRevenueRecognitionsBase()); err != nil {
-		errs = append(errs, err)
-	}
-
-	if err := c.Expands.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("expands: %w", err))
-	}
-
-	return models.NewNillableGenericValidationError(errors.Join(errs...))
-}
-
-type Charges []Charge
-
-func (c Charge) GetStatus() Status {
-	return c.Status
-}
-
-func (c Charge) WithStatus(status Status) Charge {
-	c.Status = status
-	return c
-}
-
-func (c Charge) GetBase() ChargeBase {
-	return c.ChargeBase
-}
-
-func (c Charge) WithBase(base ChargeBase) Charge {
-	c.ChargeBase = base
-	return c
-}
-
-func (c Charge) Validate() error {
-	var errs []error
-
-	if err := c.ChargeBase.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("charge base: %w", err))
-	}
-
-	if err := c.Expands.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("expands: %w", err))
-	}
-
-	return models.NewNillableGenericValidationError(errors.Join(errs...))
-}
-
-func (c Charge) GetCurrentRealizationRun() (RealizationRun, error) {
+func (c CreditThenInvoiceCharge) GetCurrentRealizationRun() (CreditThenInvoiceRealizationRun, error) {
 	if c.State.CurrentRealizationRunID == nil {
-		return RealizationRun{}, fmt.Errorf("no current realization run")
+		return CreditThenInvoiceRealizationRun{}, fmt.Errorf("no current realization run")
 	}
 
 	return c.Realizations.GetByID(*c.State.CurrentRealizationRunID)
 }
 
+func (c CreditThenInvoiceCharge) GetCurrentRealizationRunBase() (RealizationRunBase, error) {
+	run, err := c.GetCurrentRealizationRun()
+	if err != nil {
+		return RealizationRunBase{}, err
+	}
+
+	return run.RealizationRunBase, nil
+}
+
 // ServicePeriodFor returns the nominal service period of a realization run.
 // A run starts at its referenced predecessor's persisted end, or at the
 // effective intent's service-period start when it has no predecessor.
-func (c Charge) ServicePeriodFor(currentRun RealizationRun) (timeutil.ClosedPeriod, error) {
+func (c CreditThenInvoiceCharge) ServicePeriodFor(currentRun RealizationRunBase) (timeutil.ClosedPeriod, error) {
 	periodTo := meta.NormalizeTimestamp(currentRun.ServicePeriodTo)
 	if currentRun.PriorRunID == nil {
 		return timeutil.ClosedPeriod{
@@ -467,11 +503,11 @@ func (c Charge) ServicePeriodFor(currentRun RealizationRun) (timeutil.ClosedPeri
 // contains every non-voided run whose derived service period contains at, or
 // whose nominal service period starts after at. Both returned slices are sorted
 // by ServicePeriodTo and then CreatedAt.
-func (c Charge) BisectRealizationRunsByTimestamp(at time.Time) (before RealizationRuns, containingOrAfter RealizationRuns, err error) {
+func (c CreditThenInvoiceCharge) BisectRealizationRunsByTimestamp(at time.Time) (before CreditThenInvoiceRealizationRuns, containingOrAfter CreditThenInvoiceRealizationRuns, err error) {
 	at = meta.NormalizeTimestamp(at)
 
 	nonVoidedRuns := c.Realizations.WithoutVoidedBillingHistory()
-	slices.SortStableFunc(nonVoidedRuns, func(a RealizationRun, b RealizationRun) int {
+	slices.SortStableFunc(nonVoidedRuns, func(a CreditThenInvoiceRealizationRun, b CreditThenInvoiceRealizationRun) int {
 		if comparison := meta.NormalizeTimestamp(a.ServicePeriodTo).Compare(meta.NormalizeTimestamp(b.ServicePeriodTo)); comparison != 0 {
 			return comparison
 		}
@@ -480,7 +516,7 @@ func (c Charge) BisectRealizationRunsByTimestamp(at time.Time) (before Realizati
 	})
 
 	for _, run := range nonVoidedRuns {
-		runPeriod, err := c.ServicePeriodFor(run)
+		runPeriod, err := c.ServicePeriodFor(run.RealizationRunBase)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -497,44 +533,400 @@ func (c Charge) BisectRealizationRunsByTimestamp(at time.Time) (before Realizati
 	return before, containingOrAfter, nil
 }
 
-func (c Charge) ConvertCustomCurrencyOverageToFiat(creditCurrencyTotals totals.Totals) (meta.FiatOverage, error) {
-	return meta.ConvertCustomCurrencyOverageToFiat(meta.ConvertCustomCurrencyOverageToFiatInput{
-		Currency:          c.Intent.GetCurrency(),
-		CostBasisIntent:   c.Intent.GetCostBasisIntent(),
-		ResolvedCostBasis: c.State.ResolvedCostBasis,
-		Totals:            creditCurrencyTotals,
+// MapToBillingMeteredQuantity maps the run's cumulative metered quantity to
+// the invoice line's quantities. The current run and its record are passed in
+// because a gathering preview pair is not stored on the charge; only the prior
+// pair is looked up.
+func (c CreditThenInvoiceCharge) MapToBillingMeteredQuantity(current CreditThenInvoiceRealizationRevenueRecord) (BillingMeteredQuantity, error) {
+	if err := current.Validate(); err != nil {
+		return BillingMeteredQuantity{}, err
+	}
+
+	currentRun := current.RealizationRun
+	currentRevenue := current.RecognizedRevenue
+
+	preLinePeriod := alpacadecimal.Zero
+	if currentRun.PriorRunID != nil {
+		priorRun, err := c.GetRealizationBases().GetByID(currentRun.PriorRunID.ID)
+		if err != nil {
+			return BillingMeteredQuantity{}, fmt.Errorf("resolve prior realization run %s for run %s: %w", currentRun.PriorRunID.ID, currentRun.ID.ID, err)
+		}
+
+		if priorRun.ID.Namespace != currentRun.ID.Namespace {
+			return BillingMeteredQuantity{}, fmt.Errorf("prior realization run %s namespace does not match run %s namespace", priorRun.ID.ID, currentRun.ID.ID)
+		}
+
+		if priorRun.ID == currentRun.ID {
+			return BillingMeteredQuantity{}, fmt.Errorf("prior realization run cannot reference run %s itself", currentRun.ID.ID)
+		}
+
+		priorRevenue, err := c.RevenueRecognitions.GetByRealizationRun(priorRun)
+		if err != nil {
+			return BillingMeteredQuantity{}, fmt.Errorf("resolve prior realization run %s for run %s: %w", currentRun.PriorRunID.ID, currentRun.ID.ID, err)
+		}
+
+		// Standard invoice line quantities intentionally use the prior run's
+		// persisted cumulative quantity. That value may have been captured with
+		// an older StoredAtLT than the current run. Period-preserving rating may
+		// still freshly snapshot prior event-time periods with the current
+		// StoredAtLT for correction calculation, but the invoice line's raw
+		// metered fields retain the persisted prior snapshot.
+		preLinePeriod = priorRevenue.MeteredQuantity
+	}
+
+	clampedCurrent := alpacadecimal.Max(alpacadecimal.Zero, currentRevenue.MeteredQuantity)
+	clampedPreLinePeriod := alpacadecimal.Max(alpacadecimal.Zero, preLinePeriod)
+
+	return BillingMeteredQuantity{
+		PreLinePeriod: preLinePeriod,
+		LinePeriod:    currentRevenue.MeteredQuantity.Sub(preLinePeriod),
+		// The invoice retains the signed meter interval, while its billable quantity
+		// reflects the difference between clamped cumulative snapshots.
+		//
+		// Example:
+		// - PreLinePeriod: -5
+		// - MeteredQuantity: 8
+		// - LinePeriod: 8 - (-5) = 13
+		//
+		// BillableUsage will be:
+		// - Quantity: 8 - 0 = 8
+		// - PreLinePeriodQuantity: 0
+		BillableUsage: billingrating.Usage{
+			Quantity:              clampedCurrent.Sub(clampedPreLinePeriod),
+			PreLinePeriodQuantity: clampedPreLinePeriod,
+		},
+	}, nil
+}
+
+func (c *CreditThenInvoiceCharge) UpdateBase(f func(ChargeBase) (ChargeBase, error)) (MutableCharge, error) {
+	base, err := f(c.ChargeBase)
+	if err != nil {
+		return nil, err
+	}
+
+	c.ChargeBase = base
+
+	return c, nil
+}
+
+func (c *CreditThenInvoiceCharge) UpdateExpands(f func(Expands) (Expands, error)) (MutableCharge, error) {
+	expands, err := f(c.Expands)
+	if err != nil {
+		return nil, err
+	}
+
+	c.Expands = expands
+
+	return c, nil
+}
+
+func (c *CreditThenInvoiceCharge) AppendRealizationRevenueRecord(record RealizationRevenueRecord) (MutableCharge, error) {
+	typedRecord, ok := record.(CreditThenInvoiceRealizationRevenueRecord)
+	if !ok {
+		return nil, fmt.Errorf("record is not of type CreditThenInvoiceRealizationRevenueRecord")
+	}
+
+	c.Realizations = append(c.Realizations, typedRecord.RealizationRun)
+	c.RevenueRecognitions = append(c.RevenueRecognitions, typedRecord.RecognizedRevenue)
+
+	return c, nil
+}
+
+func (c *CreditThenInvoiceCharge) MapRealizationRuns(f func(MutableRealizationRun, int) (MutableRealizationRun, error)) (MutableCharge, error) {
+	realizations, err := lo.MapErr(c.Realizations, func(_ CreditThenInvoiceRealizationRun, idx int) (CreditThenInvoiceRealizationRun, error) {
+		updatedRun, err := f(&c.Realizations[idx], idx)
+		if err != nil {
+			return CreditThenInvoiceRealizationRun{}, fmt.Errorf("failed to update realization run at index %d: %w", idx, err)
+		}
+
+		updatedRunTyped, ok := updatedRun.(*CreditThenInvoiceRealizationRun)
+		if !ok {
+			return CreditThenInvoiceRealizationRun{}, fmt.Errorf("updated realization run at index %d is not of type CreditThenInvoiceRealizationRun", idx)
+		}
+
+		if updatedRunTyped == nil {
+			return CreditThenInvoiceRealizationRun{}, fmt.Errorf("updated realization run at index %d is nil", idx)
+		}
+
+		return *updatedRunTyped, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	c.Realizations = realizations
+
+	return c, nil
+}
+
+func (c *CreditThenInvoiceCharge) UpdateRealizationRunByID(id RealizationRunID, f func(MutableRealizationRun) (MutableRealizationRun, error)) (MutableCharge, error) {
+	idx := slices.IndexFunc(c.Realizations, func(run CreditThenInvoiceRealizationRun) bool {
+		return run.ID == id
+	})
+	if idx < 0 {
+		return nil, fmt.Errorf("realization run not found [id=%s]", id.ID)
+	}
+
+	run := c.Realizations[idx]
+
+	updatedRun, err := f(&run)
+	if err != nil {
+		return nil, err
+	}
+
+	updatedRunTyped, ok := updatedRun.(*CreditThenInvoiceRealizationRun)
+	if !ok || updatedRunTyped == nil {
+		return nil, fmt.Errorf("updated realization run is not of type CreditThenInvoiceRealizationRun [id=%s]", id.ID)
+	}
+
+	c.Realizations[idx] = *updatedRunTyped
+
+	return c, nil
+}
+
+func (c *CreditThenInvoiceCharge) UpdateRecognizedRevenueByID(id RecognizedRevenueID, f func(MutableRecognizedRevenue) (MutableRecognizedRevenue, error)) (MutableCharge, error) {
+	idx := slices.IndexFunc(c.RevenueRecognitions, func(revenue CreditThenInvoiceRecognizedRevenue) bool {
+		return revenue.ID == id
+	})
+	if idx < 0 {
+		return nil, fmt.Errorf("recognized revenue not found [id=%s]", id.ID)
+	}
+
+	revenue := c.RevenueRecognitions[idx]
+
+	updatedRevenue, err := f(&revenue)
+	if err != nil {
+		return nil, err
+	}
+
+	updatedRevenueTyped, ok := updatedRevenue.(*CreditThenInvoiceRecognizedRevenue)
+	if !ok || updatedRevenueTyped == nil {
+		return nil, fmt.Errorf("updated recognized revenue is not of type CreditThenInvoiceRecognizedRevenue [id=%s]", id.ID)
+	}
+
+	c.RevenueRecognitions[idx] = *updatedRevenueTyped
+
+	return c, nil
+}
+
+func (c CreditThenInvoiceCharge) Validate() error {
+	var errs []error
+
+	if err := c.ChargeBase.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("charge base: %w", err))
+	}
+
+	if settlementMode := c.Intent.GetSettlementMode(); settlementMode != productcatalog.CreditThenInvoiceSettlementMode {
+		errs = append(errs, fmt.Errorf("intent settlement mode %s does not match a credit then invoice charge", settlementMode))
+	}
+
+	if err := validateRecognizedRevenueLinks(c.Intent.GetEffectiveServicePeriod().From, c.GetRealizationBases(), c.GetRevenueRecognitionBases()); err != nil {
+		errs = append(errs, err)
+	}
+
+	if err := c.Expands.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("expands: %w", err))
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+// CreditsOnlyCharge is a usage-based charge settled from credits alone. It
+// has no invoice, so its realization runs carry no line, payment, or issuance
+// state.
+type CreditsOnlyCharge struct {
+	ChargeBase
+
+	Realizations        CreditsOnlyRealizationRuns     `json:"realizations"`
+	RevenueRecognitions []CreditsOnlyRecognizedRevenue `json:"revenueRecognitions"`
+
+	Expands Expands `json:"expands"`
+}
+
+func (c CreditsOnlyCharge) AsCharge() Charge {
+	return NewCharge(c)
+}
+
+func (c CreditsOnlyCharge) GetSettlementMode() productcatalog.SettlementMode {
+	return productcatalog.CreditOnlySettlementMode
+}
+
+func (c CreditsOnlyCharge) GetStatus() Status {
+	return c.Status
+}
+
+func (c CreditsOnlyCharge) WithStatus(status Status) CreditsOnlyCharge {
+	c.Status = status
+	return c
+}
+
+func (c CreditsOnlyCharge) GetBase() ChargeBase {
+	return c.ChargeBase
+}
+
+func (c CreditsOnlyCharge) WithBase(base ChargeBase) CreditsOnlyCharge {
+	c.ChargeBase = base
+	return c
+}
+
+func (c CreditsOnlyCharge) GetExpands() Expands {
+	return c.Expands
+}
+
+func (c CreditsOnlyCharge) GetRealizationBases() RealizationRunBases {
+	return lo.Map(c.Realizations, func(run CreditsOnlyRealizationRun, _ int) RealizationRunBase {
+		return run.RealizationRunBase
 	})
 }
 
-func (c Charge) GetCustomerID() customer.CustomerID {
-	return customer.CustomerID{
-		Namespace: c.Namespace,
-		ID:        c.Intent.GetCustomerID(),
+func (c CreditsOnlyCharge) GetCurrentRealizationRunBase() (RealizationRunBase, error) {
+	if c.State.CurrentRealizationRunID == nil {
+		return RealizationRunBase{}, fmt.Errorf("no current realization run")
 	}
+
+	return c.GetRealizationBases().GetByID(*c.State.CurrentRealizationRunID)
 }
 
-func (c Charge) GetFeatureMeterRef() *billingfeaturemeter.FeatureMeterRef {
-	featureRef := ref.IDOrKey{ID: c.State.FeatureID}
-	if featureRef.ID == "" {
-		featureRef = ref.IDOrKey{Key: c.Intent.GetBaseIntent().FeatureKey}
-	}
-
-	if lo.IsEmpty(featureRef) {
-		return nil
-	}
-
-	return &billingfeaturemeter.FeatureMeterRef{
-		IDOrKey:      featureRef,
-		RequireMeter: true,
-	}
+func (c CreditsOnlyCharge) GetRevenueRecognitionBases() RecognizedRevenueBases {
+	return lo.Map(c.RevenueRecognitions, func(revenue CreditsOnlyRecognizedRevenue, _ int) RecognizedRevenueBase {
+		return revenue.RecognizedRevenueBase
+	})
 }
 
-func (c Charge) GetFeatureMeterOwner() billingfeaturemeter.FeatureReferenceIdentity {
-	return billingfeaturemeter.FeatureReferenceIdentity{
-		Kind: billingfeaturemeter.FeatureReferenceKindCharges,
-		ID:   c.ID,
+func (c *CreditsOnlyCharge) UpdateBase(f func(ChargeBase) (ChargeBase, error)) (MutableCharge, error) {
+	base, err := f(c.ChargeBase)
+	if err != nil {
+		return nil, err
 	}
+
+	c.ChargeBase = base
+
+	return c, nil
 }
+
+func (c *CreditsOnlyCharge) UpdateExpands(f func(Expands) (Expands, error)) (MutableCharge, error) {
+	expands, err := f(c.Expands)
+	if err != nil {
+		return nil, err
+	}
+
+	c.Expands = expands
+
+	return c, nil
+}
+
+func (c *CreditsOnlyCharge) AppendRealizationRevenueRecord(record RealizationRevenueRecord) (MutableCharge, error) {
+	typedRecord, ok := record.(CreditsOnlyRealizationRevenueRecord)
+	if !ok {
+		return nil, fmt.Errorf("record is not of type CreditsOnlyRealizationRevenueRecord")
+	}
+
+	c.Realizations = append(c.Realizations, typedRecord.RealizationRun)
+	c.RevenueRecognitions = append(c.RevenueRecognitions, typedRecord.RecognizedRevenue)
+
+	return c, nil
+}
+
+func (c *CreditsOnlyCharge) MapRealizationRuns(f func(MutableRealizationRun, int) (MutableRealizationRun, error)) (MutableCharge, error) {
+	realizations, err := lo.MapErr(c.Realizations, func(_ CreditsOnlyRealizationRun, idx int) (CreditsOnlyRealizationRun, error) {
+		updatedRun, err := f(&c.Realizations[idx], idx)
+		if err != nil {
+			return CreditsOnlyRealizationRun{}, fmt.Errorf("failed to update realization run at index %d: %w", idx, err)
+		}
+
+		updatedRunTyped, ok := updatedRun.(*CreditsOnlyRealizationRun)
+		if !ok {
+			return CreditsOnlyRealizationRun{}, fmt.Errorf("updated realization run at index %d is not of type CreditsOnlyRealizationRun", idx)
+		}
+
+		if updatedRunTyped == nil {
+			return CreditsOnlyRealizationRun{}, fmt.Errorf("updated realization run at index %d is nil", idx)
+		}
+
+		return *updatedRunTyped, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	c.Realizations = realizations
+
+	return c, nil
+}
+
+func (c *CreditsOnlyCharge) UpdateRealizationRunByID(id RealizationRunID, f func(MutableRealizationRun) (MutableRealizationRun, error)) (MutableCharge, error) {
+	idx := slices.IndexFunc(c.Realizations, func(run CreditsOnlyRealizationRun) bool {
+		return run.ID == id
+	})
+	if idx < 0 {
+		return nil, fmt.Errorf("realization run not found [id=%s]", id.ID)
+	}
+
+	run := c.Realizations[idx]
+
+	updatedRun, err := f(&run)
+	if err != nil {
+		return nil, err
+	}
+
+	updatedRunTyped, ok := updatedRun.(*CreditsOnlyRealizationRun)
+	if !ok || updatedRunTyped == nil {
+		return nil, fmt.Errorf("updated realization run is not of type CreditsOnlyRealizationRun [id=%s]", id.ID)
+	}
+
+	c.Realizations[idx] = *updatedRunTyped
+
+	return c, nil
+}
+
+func (c *CreditsOnlyCharge) UpdateRecognizedRevenueByID(id RecognizedRevenueID, f func(MutableRecognizedRevenue) (MutableRecognizedRevenue, error)) (MutableCharge, error) {
+	idx := slices.IndexFunc(c.RevenueRecognitions, func(revenue CreditsOnlyRecognizedRevenue) bool {
+		return revenue.ID == id
+	})
+	if idx < 0 {
+		return nil, fmt.Errorf("recognized revenue not found [id=%s]", id.ID)
+	}
+
+	revenue := c.RevenueRecognitions[idx]
+
+	updatedRevenue, err := f(&revenue)
+	if err != nil {
+		return nil, err
+	}
+
+	updatedRevenueTyped, ok := updatedRevenue.(*CreditsOnlyRecognizedRevenue)
+	if !ok || updatedRevenueTyped == nil {
+		return nil, fmt.Errorf("updated recognized revenue is not of type CreditsOnlyRecognizedRevenue [id=%s]", id.ID)
+	}
+
+	c.RevenueRecognitions[idx] = *updatedRevenueTyped
+
+	return c, nil
+}
+
+func (c CreditsOnlyCharge) Validate() error {
+	var errs []error
+
+	if err := c.ChargeBase.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("charge base: %w", err))
+	}
+
+	if settlementMode := c.Intent.GetSettlementMode(); settlementMode != productcatalog.CreditOnlySettlementMode {
+		errs = append(errs, fmt.Errorf("intent settlement mode %s does not match a credits only charge", settlementMode))
+	}
+
+	if err := validateRecognizedRevenueLinks(c.Intent.GetEffectiveServicePeriod().From, c.GetRealizationBases(), c.GetRevenueRecognitionBases()); err != nil {
+		errs = append(errs, err)
+	}
+
+	if err := c.Expands.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("expands: %w", err))
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+type Charges []Charge
 
 type Intent struct {
 	meta.Intent

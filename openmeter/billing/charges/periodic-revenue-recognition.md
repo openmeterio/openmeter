@@ -7,7 +7,7 @@ source for current behavior.
 
 Split what a usage-based realization run does today into two records:
 
-- **Realization run** (`RealizationRunV2Base`): what was sent to the customer on
+- **Realization run** (`RealizationRunBase`): what was sent to the customer on
   an invoice, with its line, payment, and invoice lifecycle state.
 - **Recognized revenue** (`RecognizedRevenueBase`): what was rated and booked for a
   period, relative to the previous recognized revenue record.
@@ -23,7 +23,7 @@ Agreed rules for the full restructure:
 
 ## Step one
 
-Move `Charge` to the `ChargeV2` shape without losing data or behavior. Nothing
+Replace the legacy `Charge` with the split shape without losing data or behavior. Nothing
 else changes yet, so `RevenueRecognitions` can temporarily mean something
 narrower than the rules above.
 
@@ -31,7 +31,7 @@ Every legacy run splits into one realization run and one recognized revenue
 record with the same `ServicePeriodTo`. The run keeps the legacy run's ID. The
 points below must be settled for that split to be lossless.
 
-`ChargeV2` is a union tagged by the charge's settlement mode, which never
+`Charge` is a union tagged by the charge's settlement mode, which never
 changes during a charge's life. `CreditThenInvoiceCharge` and
 `CreditsOnlyCharge` hold records of their own mode only, so a charge cannot
 mix modes. The credit-then-invoice records hold the invoice line, payment,
@@ -39,11 +39,13 @@ issuance state, fiat overage credits, and invoiced usage. The credits-only
 records hold only the shared fields, and a credits-only realization run is
 always a `final_realization`.
 
-Code that does not depend on the mode calls `AsGenericCharge()` on the union
-and reads the `GenericCharge` interface, the same way invoices offer
-`AsGenericInvoice()`. Both typed charges implement it, and `AsCharge()` turns
-either back into a `ChargeV2`. Its `GetRealizationsBase` and
-`GetRevenueRecognitionsBase` return only the shared fields of the records.
+Code that does not depend on the mode calls `AsChargeAccessor()` on the union
+and reads the `ChargeAccessor` interface. It is a copy of the typed charge, so
+it cannot change the union. Code that updates the charge calls
+`AsMutableCharge()` instead: `MutableCharge` is the union's own typed charge,
+so changes made through it are visible on the union. `AsCharge()` turns either
+back into a `Charge`. Its `GetRealizationBases` and
+`GetRevenueRecognitionBases` return only the shared fields of the records.
 There is no union on the record level: code that needs the invoice line,
 payment, or invoiced usage takes the typed charge.
 

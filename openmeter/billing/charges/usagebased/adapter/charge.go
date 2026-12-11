@@ -129,17 +129,19 @@ func (a *adapter) UpdateChargeValidationIssues(ctx context.Context, input usageb
 }
 
 func (a *adapter) DeleteCharge(ctx context.Context, charge usagebased.Charge) error {
-	if err := charge.ManagedModel.Validate(); err != nil {
+	chargeAccessor, err := charge.AsChargeAccessor()
+	if err != nil {
 		return err
 	}
 
-	if err := charge.Validate(); err != nil {
+	if err := chargeAccessor.Validate(); err != nil {
 		return err
 	}
 
 	return entutils.TransactingRepoWithNoValue(ctx, a, func(ctx context.Context, tx *adapter) error {
-		if charge.Intent.GetDeletedAt() == nil {
-			if err := charge.Intent.MutateEffective(func(intentMutableFields *usagebased.IntentMutableFields) error {
+		baseCharge := chargeAccessor.GetBase()
+		if baseCharge.Intent.GetDeletedAt() == nil {
+			if err := baseCharge.Intent.MutateEffective(func(intentMutableFields *usagebased.IntentMutableFields) error {
 				intentMutableFields.IntentDeletedAt = lo.ToPtr(clock.Now())
 				return nil
 			}); err != nil {
@@ -147,28 +149,28 @@ func (a *adapter) DeleteCharge(ctx context.Context, charge usagebased.Charge) er
 			}
 		}
 
-		charge.DeletedAt = charge.GetIntentDeletedAt()
-		charge.Status = usagebased.StatusDeleted
+		baseCharge.DeletedAt = baseCharge.GetIntentDeletedAt()
+		baseCharge.Status = usagebased.StatusDeleted
 
-		metaStatus, err := charge.Status.ToMetaChargeStatus()
+		metaStatus, err := baseCharge.Status.ToMetaChargeStatus()
 		if err != nil {
 			return err
 		}
 
-		baseIntent := charge.Intent.GetBaseIntent()
+		baseIntent := baseCharge.Intent.GetBaseIntent()
 
-		update := tx.db.ChargeUsageBased.UpdateOneID(charge.ID).
-			Where(dbchargeusagebased.NamespaceEQ(charge.Namespace)).
+		update := tx.db.ChargeUsageBased.UpdateOneID(baseCharge.ID).
+			Where(dbchargeusagebased.NamespaceEQ(baseCharge.Namespace)).
 			SetStatus(metaStatus).
-			SetStatusDetailed(charge.Status)
+			SetStatusDetailed(baseCharge.Status)
 
 		update, err = chargemeta.Update(update, chargemeta.UpdateInput{
-			ManagedResource:     charge.ManagedResource,
+			ManagedResource:     baseCharge.ManagedResource,
 			Intent:              baseIntent.Intent,
 			IntentMutableFields: baseIntent.IntentMutableFields.IntentMutableFields,
 			Status:              metaStatus,
-			AdvanceAfter:        charge.State.AdvanceAfter,
-			ValidationIssues:    charge.ValidationIssues,
+			AdvanceAfter:        baseCharge.State.AdvanceAfter,
+			ValidationIssues:    baseCharge.ValidationIssues,
 		})
 		if err != nil {
 			return err
@@ -176,19 +178,19 @@ func (a *adapter) DeleteCharge(ctx context.Context, charge usagebased.Charge) er
 
 		update = update.
 			SetOrClearIntentDeletedAt(convert.TimePtrIn(baseIntent.IntentDeletedAt, time.UTC)).
-			SetOrClearDeletedAt(convert.TimePtrIn(charge.GetIntentDeletedAt(), time.UTC))
+			SetOrClearDeletedAt(convert.TimePtrIn(baseCharge.GetIntentDeletedAt(), time.UTC))
 
 		if _, err := update.Save(ctx); err != nil {
 			return err
 		}
 
-		if overrideLayer := charge.Intent.GetOverrideLayerMutableFields(); overrideLayer != nil {
-			if _, err := tx.updateIntentOverride(ctx, charge.GetChargeID(), overrideLayer); err != nil {
+		if overrideLayer := baseCharge.Intent.GetOverrideLayerMutableFields(); overrideLayer != nil {
+			if _, err := tx.updateIntentOverride(ctx, baseCharge.GetChargeID(), overrideLayer); err != nil {
 				return fmt.Errorf("updating usage based intent override: %w", err)
 			}
 		}
 
-		return tx.metaAdapter.DeleteRegisteredCharge(ctx, charge.GetChargeID())
+		return tx.metaAdapter.DeleteRegisteredCharge(ctx, baseCharge.GetChargeID())
 	})
 }
 

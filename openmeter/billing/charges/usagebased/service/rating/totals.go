@@ -56,10 +56,16 @@ func (s *service) GetTotalsForUsage(ctx context.Context, in GetTotalsForUsageInp
 		return GetTotalsForUsageResult{}, err
 	}
 
+	genericCharge, err := in.Charge.AsChargeAccessor()
+	if err != nil {
+		return GetTotalsForUsageResult{}, err
+	}
+	base := genericCharge.GetBase()
+
 	snapshotQuantity, err := s.snapshotQuantity(ctx, snapshotQuantityInput{
 		Customer:      in.Customer.Customer,
 		FeatureMeter:  in.FeatureMeter,
-		ServicePeriod: in.Charge.Intent.GetEffectiveServicePeriod(),
+		ServicePeriod: base.Intent.GetEffectiveServicePeriod(),
 		StoredAtLT:    in.StoredAtLT,
 	})
 	if err != nil {
@@ -72,9 +78,9 @@ func (s *service) GetTotalsForUsage(ctx context.Context, in GetTotalsForUsageInp
 	}
 
 	ratingResult, err := s.ratingService.GenerateDetailedLines(usagebased.RateableIntent{
-		Intent:        in.Charge.Intent.GetEffectiveIntent(),
+		Intent:        base.Intent.GetEffectiveIntent(),
 		MeterValue:    snapshotQuantity,
-		ServicePeriod: in.Charge.Intent.GetEffectiveServicePeriod(),
+		ServicePeriod: base.Intent.GetEffectiveServicePeriod(),
 	}, opts...)
 	recorder := billing.ValidationIssueRecorder{}
 	if err := recorder.Record(err); err != nil {

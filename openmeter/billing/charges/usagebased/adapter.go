@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/openmeterio/openmeter/openmeter/billing"
@@ -12,8 +13,10 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/creditrealization"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/invoicedusage"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/payment"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
 	"github.com/openmeterio/openmeter/pkg/models"
+	"github.com/samber/lo"
 )
 
 type Adapter interface {
@@ -109,7 +112,7 @@ func (i UpdateChargeValidationIssuesInput) Validate() error {
 }
 
 type RealizationRunAdapter interface {
-	CreateRealizationRun(ctx context.Context, chargeID meta.ChargeID, input CreateRealizationRunAdapterInput) (RealizationRunBase, error)
+	CreateRealizationRun(ctx context.Context, chargeID meta.ChargeID, input CreateRealizationRunAdapterInput) (RealizationRevenueRecord, error)
 	UpdateRealizationRun(ctx context.Context, input UpdateRealizationRunInput) (RealizationRunBase, error)
 	UpsertRunDetailedLines(ctx context.Context, input UpsertRunDetailedLinesInput) error
 	FetchDetailedLines(ctx context.Context, charge Charge) (Charge, error)
@@ -118,7 +121,8 @@ type RealizationRunAdapter interface {
 type CreateRealizationRunAdapterInput struct {
 	CreateRealizationRunInput
 
-	PriorRunID *RealizationRunID
+	SettlementMode productcatalog.SettlementMode
+	PriorRunID     *RealizationRunID
 }
 
 var _ models.Validator = (*CreateRealizationRunAdapterInput)(nil)
@@ -128,6 +132,10 @@ func (i CreateRealizationRunAdapterInput) Validate() error {
 
 	if err := i.CreateRealizationRunInput.Validate(); err != nil {
 		errs = append(errs, err)
+	}
+
+	if err := i.SettlementMode.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("settlement mode: %w", err))
 	}
 
 	if i.PriorRunID != nil {
@@ -171,4 +179,73 @@ type RealizationRunInvoiceUsageAdapter interface {
 type RealizationRunPaymentAdapter interface {
 	CreateRunPayment(ctx context.Context, runID RealizationRunID, in payment.InvoicedCreate) (payment.Invoiced, error)
 	UpdateRunPayment(ctx context.Context, in payment.Invoiced) (payment.Invoiced, error)
+}
+
+var (
+	_ RealizationRevenueRecord = CreditThenInvoiceRealizationRevenueRecord{}
+	_ RealizationRevenueRecord = CreditsOnlyRealizationRevenueRecord{}
+)
+
+// RealizationRevenueRecord is a realization run together with the recognized
+// revenue record stored in the same row, of either settlement mode.
+type RealizationRevenueRecord interface {
+	GetRunID() RealizationRunID
+}
+
+type CreditThenInvoiceRealizationRevenueRecords []CreditThenInvoiceRealizationRevenueRecord
+
+func (r CreditThenInvoiceRealizationRevenueRecords) RealizationRuns() []CreditThenInvoiceRealizationRun {
+	return lo.Map(r, func(run CreditThenInvoiceRealizationRevenueRecord, _ int) CreditThenInvoiceRealizationRun {
+		return run.RealizationRun
+	})
+}
+
+func (r CreditThenInvoiceRealizationRevenueRecords) RecognizedRevenues() []CreditThenInvoiceRecognizedRevenue {
+	return lo.Map(r, func(run CreditThenInvoiceRealizationRevenueRecord, _ int) CreditThenInvoiceRecognizedRevenue {
+		return run.RecognizedRevenue
+	})
+}
+
+type CreditThenInvoiceRealizationRevenueRecord struct {
+	RealizationRun    CreditThenInvoiceRealizationRun
+	RecognizedRevenue CreditThenInvoiceRecognizedRevenue
+}
+
+func (r CreditThenInvoiceRealizationRevenueRecord) GetRunID() RealizationRunID {
+	return r.RealizationRun.ID
+}
+
+// Validate checks that the realization run includes the recognized revenue
+// record, so the two cannot be paired by mistake.
+func (r CreditThenInvoiceRealizationRevenueRecord) Validate() error {
+	if !slices.Contains(r.RealizationRun.IncludesRecognizedRevenueFrom, r.RecognizedRevenue.ID) {
+		return models.NewGenericValidationError(
+			fmt.Errorf("realization run %s does not include recognized revenue %s", r.RealizationRun.ID.ID, r.RecognizedRevenue.ID.ID),
+		)
+	}
+
+	return nil
+}
+
+type CreditsOnlyRealizationRevenueRecords []CreditsOnlyRealizationRevenueRecord
+
+func (r CreditsOnlyRealizationRevenueRecords) RealizationRuns() []CreditsOnlyRealizationRun {
+	return lo.Map(r, func(run CreditsOnlyRealizationRevenueRecord, _ int) CreditsOnlyRealizationRun {
+		return run.RealizationRun
+	})
+}
+
+func (r CreditsOnlyRealizationRevenueRecords) RecognizedRevenues() []CreditsOnlyRecognizedRevenue {
+	return lo.Map(r, func(run CreditsOnlyRealizationRevenueRecord, _ int) CreditsOnlyRecognizedRevenue {
+		return run.RecognizedRevenue
+	})
+}
+
+type CreditsOnlyRealizationRevenueRecord struct {
+	RealizationRun    CreditsOnlyRealizationRun
+	RecognizedRevenue CreditsOnlyRecognizedRevenue
+}
+
+func (r CreditsOnlyRealizationRevenueRecord) GetRunID() RealizationRunID {
+	return r.RealizationRun.ID
 }

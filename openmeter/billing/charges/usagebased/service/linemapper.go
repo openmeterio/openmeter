@@ -149,9 +149,10 @@ func intentFromManualCreatedLine(
 }
 
 type populateStandardLineFromRunInput struct {
-	Charge usagebased.Charge
-	Run    usagebased.RealizationRun
-	Stage  standardLinePopulationStage
+	Charge            usagebased.CreditThenInvoiceCharge
+	Run               usagebased.CreditThenInvoiceRealizationRun
+	RecognizedRevenue usagebased.CreditThenInvoiceRecognizedRevenue
+	Stage             standardLinePopulationStage
 }
 
 type calculateFiatOverageForRunResult struct {
@@ -162,9 +163,8 @@ type calculateFiatOverageForRunResult struct {
 
 // calculateFiatOverageForRun resolves the post-allocation custom-currency
 // overage and the invoice-line omission decision from the same conversion.
-func calculateFiatOverageForRun(charge usagebased.Charge, run usagebased.RealizationRun) (calculateFiatOverageForRunResult, error) {
-	if !charge.Intent.GetCurrency().IsCustom() ||
-		charge.Intent.GetSettlementMode() != productcatalog.CreditThenInvoiceSettlementMode {
+func calculateFiatOverageForRun(charge usagebased.CreditThenInvoiceCharge, run usagebased.CreditThenInvoiceRealizationRun) (calculateFiatOverageForRunResult, error) {
+	if !charge.Intent.GetCurrency().IsCustom() {
 		return calculateFiatOverageForRunResult{}, nil
 	}
 
@@ -183,16 +183,12 @@ func calculateFiatOverageForRun(charge usagebased.Charge, run usagebased.Realiza
 // resolveFiatOverageForLinePopulation reuses the gross FIAT amount persisted
 // by invoice preparation. This keeps retries from repeating conversion after
 // the durable accounting boundary has been crossed.
-func resolveFiatOverageForLinePopulation(
-	charge usagebased.Charge,
-	run usagebased.RealizationRun,
-	stage standardLinePopulationStage,
-) (calculateFiatOverageForRunResult, error) {
-	if stage != standardLinePopulationStageInvoiceFinalizing || run.InvoiceUsage == nil {
-		return calculateFiatOverageForRun(charge, run)
+func resolveFiatOverageForLinePopulation(input populateStandardLineFromRunInput) (calculateFiatOverageForRunResult, error) {
+	if input.Stage != standardLinePopulationStageInvoiceFinalizing || input.RecognizedRevenue.InvoiceUsage == nil {
+		return calculateFiatOverageForRun(input.Charge, input.Run)
 	}
 
-	costBasisIntent := charge.Intent.GetCostBasisIntent()
+	costBasisIntent := input.Charge.Intent.GetCostBasisIntent()
 	if costBasisIntent == nil {
 		return calculateFiatOverageForRunResult{}, errors.New("cost basis intent is required for a custom-currency invoice")
 	}
@@ -202,7 +198,7 @@ func resolveFiatOverageForLinePopulation(
 		return calculateFiatOverageForRunResult{}, err
 	}
 
-	grossFiatAmount := run.InvoiceUsage.Totals.Total
+	grossFiatAmount := input.RecognizedRevenue.InvoiceUsage.Totals.Total
 
 	return calculateFiatOverageForRunResult{
 		FiatCurrency:          fiatCurrency,
@@ -237,13 +233,16 @@ func populateStandardLineFromRun(stdLine *billing.StandardLine, input populateSt
 
 	// Wait until StoredAtLT plus the internal collection period before collecting the line.
 	// This ensures the usage snapshot bounded by StoredAtLT is no longer changing when billing reads it.
-	stdLine.OverrideCollectionPeriodEnd = lo.ToPtr(input.Run.StoredAtLT.Add(usagebased.InternalCollectionPeriod))
+	stdLine.OverrideCollectionPeriodEnd = lo.ToPtr(input.RecognizedRevenue.StoredAtLT.Add(usagebased.InternalCollectionPeriod))
 
 	if input.Charge.Intent.GetCurrency().IsCustom() {
 		return populateCustomCurrencyOverageFromRun(stdLine, input)
 	}
 
-	billingMeteredQuantity, err := input.Charge.Realizations.MapToBillingMeteredQuantity(input.Run)
+	billingMeteredQuantity, err := input.Charge.MapToBillingMeteredQuantity(usagebased.CreditThenInvoiceRealizationRevenueRecord{
+		RealizationRun:    input.Run,
+		RecognizedRevenue: input.RecognizedRevenue,
+	})
 	if err != nil {
 		return fmt.Errorf("mapping run metered quantity to billing: %w", err)
 	}
@@ -273,7 +272,7 @@ func populateStandardLineFromRun(stdLine *billing.StandardLine, input populateSt
 	stdLine.UsageBased.PreLinePeriodQuantity = lo.ToPtr(discountedUsage.Usage.PreLinePeriodQuantity)
 	stdLine.Discounts = discountedUsage.StandardLineDiscounts
 
-	creditsApplied, err := input.Run.CreditsAllocated.AsCreditsApplied()
+	creditsApplied, err := input.RecognizedRevenue.CreditsAllocated.AsCreditsApplied()
 	if err != nil {
 		return err
 	}
@@ -304,7 +303,7 @@ func populateCustomCurrencyOverageFromRun(
 	charge := input.Charge
 	run := input.Run
 
-	fiatOverage, err := resolveFiatOverageForLinePopulation(charge, run, input.Stage)
+	fiatOverage, err := resolveFiatOverageForLinePopulation(input)
 	if err != nil {
 		return fmt.Errorf("custom currency charge[%s] converting overage to fiat: %w", charge.ID, err)
 	}
@@ -391,7 +390,7 @@ func populateCustomCurrencyOverageFromRun(
 
 func mapUsageBasedDetailedLines(
 	stdLine *billing.StandardLine,
-	run usagebased.RealizationRun,
+	run usagebased.CreditThenInvoiceRealizationRun,
 	currencyCalculator currencyx.Currency,
 ) (billing.DetailedLines, error) {
 	if currencyCalculator == nil {

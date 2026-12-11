@@ -15,13 +15,12 @@ import (
 	usagebasedrating "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/service/rating"
 	billingfeaturemeter "github.com/openmeterio/openmeter/openmeter/billing/featuremeter"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
-	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/pkg/currencyx"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
 type BuildCreditThenInvoiceGatheringPreviewRunInput struct {
-	Charge                 usagebased.Charge
+	Charge                 usagebased.CreditThenInvoiceCharge
 	CustomerBillingProfile billing.CustomerBillingProfile
 	FeatureMeter           billingfeaturemeter.FeatureMeter
 	Type                   usagebased.RealizationRunType
@@ -37,10 +36,6 @@ func (i BuildCreditThenInvoiceGatheringPreviewRunInput) Validate() error {
 
 	if err := i.Charge.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("charge: %w", err))
-	}
-
-	if i.Charge.Intent.GetSettlementMode() != productcatalog.CreditThenInvoiceSettlementMode {
-		errs = append(errs, fmt.Errorf("unsupported settlement mode for gathering preview: %s", i.Charge.Intent.GetSettlementMode()))
 	}
 
 	if i.CustomerBillingProfile.Customer == nil {
@@ -89,8 +84,10 @@ func (i BuildCreditThenInvoiceGatheringPreviewRunInput) Validate() error {
 }
 
 type BuildCreditThenInvoiceGatheringPreviewRunResult struct {
-	Run  usagebased.RealizationRun
-	Runs usagebased.RealizationRuns
+	Run                usagebased.CreditThenInvoiceRealizationRun
+	RecognizedRevenue  usagebased.CreditThenInvoiceRecognizedRevenue
+	Runs               []usagebased.CreditThenInvoiceRealizationRun
+	RecognizedRevenues []usagebased.CreditThenInvoiceRecognizedRevenue
 }
 
 // BuildCreditThenInvoiceGatheringPreviewRun creates the charge run shape needed
@@ -105,7 +102,7 @@ func (s *Service) BuildCreditThenInvoiceGatheringPreviewRun(ctx context.Context,
 
 	recorder := billing.ValidationIssueRecorder{}
 	ratingResult, err := s.rater.GetDetailedRatingForUsage(ctx, usagebasedrating.GetDetailedRatingForUsageInput{
-		Charge:          in.Charge,
+		Charge:          in.Charge.AsCharge(),
 		StoredAtLT:      in.StoredAtLT,
 		ServicePeriodTo: in.ServicePeriodTo,
 		Customer:        in.CustomerBillingProfile,
@@ -124,29 +121,43 @@ func (s *Service) BuildCreditThenInvoiceGatheringPreviewRun(ctx context.Context,
 			})
 	}
 
-	previewRun := usagebased.RealizationRun{
-		RealizationRunBase: usagebased.RealizationRunBase{
-			ID: usagebased.RealizationRunID{
-				Namespace: in.Charge.Namespace,
-				ID:        fmt.Sprintf("preview-%s", in.LineID),
-			},
-			FeatureID:                 in.FeatureMeter.Feature.ID,
-			Type:                      in.Type,
-			InitialType:               in.Type,
-			StoredAtLT:                in.StoredAtLT,
-			ServicePeriodTo:           in.ServicePeriodTo,
-			PriorRunID:                in.Charge.Realizations.PriorRunIDForNextRun(),
-			LineID:                    lo.ToPtr(in.LineID),
-			InvoiceID:                 lo.ToPtr(in.InvoiceID),
-			MeteredQuantity:           ratingResult.Quantity,
-			Totals:                    totals.DeltaTotals{Totals: runTotals},
-			NoFiatTransactionRequired: runTotals.Total.IsZero(),
+	previewRunID := usagebased.RealizationRunID{
+		Namespace: in.Charge.Namespace,
+		ID:        fmt.Sprintf("preview-%s", in.LineID),
+	}
+
+	previewRevenue := usagebased.CreditThenInvoiceRecognizedRevenue{
+		RecognizedRevenueBase: usagebased.RecognizedRevenueBase{
+			ID:               usagebased.RecognizedRevenueID(previewRunID),
+			FeatureID:        in.FeatureMeter.Feature.ID,
+			ServicePeriodTo:  in.ServicePeriodTo,
+			RealizationRunID: lo.ToPtr(previewRunID),
+			StoredAtLT:       in.StoredAtLT,
+			MeteredQuantity:  ratingResult.Quantity,
 		},
-		DetailedLines: mo.Some(ratingResult.DetailedLines),
+	}
+
+	previewRun := usagebased.CreditThenInvoiceRealizationRun{
+		RealizationRunBase: usagebased.RealizationRunBase{
+			ID:                            previewRunID,
+			FeatureID:                     in.FeatureMeter.Feature.ID,
+			Type:                          in.Type,
+			InitialType:                   in.Type,
+			ServicePeriodTo:               in.ServicePeriodTo,
+			PriorRunID:                    in.Charge.GetRealizationBases().PriorRunIDForNextRun(),
+			IncludesRecognizedRevenueFrom: []usagebased.RecognizedRevenueID{previewRevenue.ID},
+			Totals:                        totals.DeltaTotals{Totals: runTotals},
+			DetailedLines:                 mo.Some(ratingResult.DetailedLines),
+		},
+		LineID:                    lo.ToPtr(in.LineID),
+		InvoiceID:                 lo.ToPtr(in.InvoiceID),
+		NoFiatTransactionRequired: runTotals.Total.IsZero(),
 	}
 
 	return BuildCreditThenInvoiceGatheringPreviewRunResult{
-		Run:  previewRun,
-		Runs: slices.Concat(in.Charge.Realizations, usagebased.RealizationRuns{previewRun}),
+		Run:                previewRun,
+		RecognizedRevenue:  previewRevenue,
+		Runs:               slices.Concat(in.Charge.Realizations, []usagebased.CreditThenInvoiceRealizationRun{previewRun}),
+		RecognizedRevenues: slices.Concat(in.Charge.RevenueRecognitions, []usagebased.CreditThenInvoiceRecognizedRevenue{previewRevenue}),
 	}, recorder.ErrorsOrNil()
 }

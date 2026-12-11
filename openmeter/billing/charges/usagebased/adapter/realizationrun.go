@@ -8,25 +8,26 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
 	dbchargeusagebasedruns "github.com/openmeterio/openmeter/openmeter/ent/db/chargeusagebasedruns"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
 )
 
 var _ usagebased.RealizationRunAdapter = (*adapter)(nil)
 
-func (a *adapter) CreateRealizationRun(ctx context.Context, chargeID meta.ChargeID, input usagebased.CreateRealizationRunAdapterInput) (usagebased.RealizationRunBase, error) {
+func (a *adapter) CreateRealizationRun(ctx context.Context, chargeID meta.ChargeID, input usagebased.CreateRealizationRunAdapterInput) (usagebased.RealizationRevenueRecord, error) {
 	if err := chargeID.Validate(); err != nil {
-		return usagebased.RealizationRunBase{}, err
+		return nil, err
 	}
 
 	if err := input.Validate(); err != nil {
-		return usagebased.RealizationRunBase{}, err
+		return nil, err
 	}
 
 	if input.PriorRunID != nil && input.PriorRunID.Namespace != chargeID.Namespace {
-		return usagebased.RealizationRunBase{}, fmt.Errorf("prior run namespace must match charge namespace")
+		return nil, fmt.Errorf("prior run namespace must match charge namespace")
 	}
 
-	return entutils.TransactingRepo(ctx, a, func(ctx context.Context, tx *adapter) (usagebased.RealizationRunBase, error) {
+	return entutils.TransactingRepo(ctx, a, func(ctx context.Context, tx *adapter) (usagebased.RealizationRevenueRecord, error) {
 		create := tx.db.ChargeUsageBasedRuns.Create().
 			SetNamespace(chargeID.Namespace).
 			SetChargeID(chargeID.ID).
@@ -50,10 +51,27 @@ func (a *adapter) CreateRealizationRun(ctx context.Context, chargeID meta.Charge
 
 		dbRun, err := create.Save(ctx)
 		if err != nil {
-			return usagebased.RealizationRunBase{}, err
+			return nil, err
 		}
 
-		return fromDBRunBase(dbRun)
+		switch input.SettlementMode {
+		case productcatalog.CreditThenInvoiceSettlementMode:
+			record, err := fromDBCreditThenInvoiceRunBase(dbRun)
+			if err != nil {
+				return nil, err
+			}
+
+			return record, nil
+		case productcatalog.CreditOnlySettlementMode:
+			record, err := fromDBCreditsOnlyRunBase(dbRun)
+			if err != nil {
+				return nil, err
+			}
+
+			return record, nil
+		}
+
+		return nil, fmt.Errorf("invalid charge settlement mode: %s", input.SettlementMode)
 	})
 }
 

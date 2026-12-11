@@ -8,7 +8,6 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
-	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/openmeter/subscription/validators/itemreference"
 	"github.com/openmeterio/openmeter/pkg/clock"
@@ -74,39 +73,47 @@ func (s *service) TriggerPatch(ctx context.Context, chargeID meta.ChargeID, patc
 	var result meta.TriggerPatchResult[usagebased.Charge]
 
 	charge, err := s.withLockedCharge(ctx, chargeID, func(ctx context.Context, charge usagebased.Charge) (*usagebased.Charge, error) {
+		mutableCharge, err := charge.AsMutableCharge()
+		if err != nil {
+			return nil, err
+		}
+
 		if patch.Op() == meta.PatchTypeUpdateSubscriptionReference {
-			if err := s.updateSubscriptionReference(ctx, &charge, patch); err != nil {
+			if _, err := mutableCharge.UpdateBase(func(chargeBase usagebased.ChargeBase) (usagebased.ChargeBase, error) {
+				return s.updateSubscriptionReference(ctx, chargeBase, patch)
+			}); err != nil {
 				return nil, err
 			}
 
 			return &charge, nil
 		}
 
-		if patch.Op() == meta.PatchTypeClearOverride && !charge.Intent.HasOverrideLayer() {
+		chargeBase := mutableCharge.GetBase()
+
+		if patch.Op() == meta.PatchTypeClearOverride && !chargeBase.Intent.HasOverrideLayer() {
 			// Clearing an absent override is intentionally idempotent. Return while
 			// holding the charge lock without activating a lifecycle state machine:
 			// a terminal charge may not otherwise accept the clear trigger.
 			return &charge, nil
 		}
 
-		chargeWithUpdatedBase, err := applyBaseIntentPatchForOverriddenCharge(charge, patch)
+		chargeBaseWithUpdatedIntent, err := applyBaseIntentPatchForOverriddenCharge(chargeBase, patch)
 		if err != nil {
 			return nil, err
 		}
 
-		if chargeWithUpdatedBase != nil {
+		if chargeBaseWithUpdatedIntent != nil {
 			// Hidden base/source intent changes are subscription reconciliation,
 			// not customer-facing lifecycle events. Persist the source intent and
 			// skip the state machine because the active override owns lifecycle
 			// state and hidden targets are rejected there.
-			updatedChargeBase, err := s.adapter.UpdateCharge(ctx, chargeWithUpdatedBase.ChargeBase)
-			if err != nil {
-				return nil, fmt.Errorf("updating usage based charge[%s] base intent: %w", chargeWithUpdatedBase.ID, err)
+			if _, err := mutableCharge.UpdateBase(func(usagebased.ChargeBase) (usagebased.ChargeBase, error) {
+				return s.adapter.UpdateCharge(ctx, *chargeBaseWithUpdatedIntent)
+			}); err != nil {
+				return nil, fmt.Errorf("updating usage based charge[%s] base intent: %w", chargeBase.ID, err)
 			}
 
-			chargeWithUpdatedBase.ChargeBase = updatedChargeBase
-
-			return chargeWithUpdatedBase, nil
+			return &charge, nil
 		}
 
 		stateMachine, err := s.newStateMachineForCharge(ctx, charge)
@@ -139,7 +146,7 @@ func (s *service) TriggerPatch(ctx context.Context, chargeID meta.ChargeID, patc
 	return result, nil
 }
 
-func applyBaseIntentPatchForOverriddenCharge(charge usagebased.Charge, patch meta.Patch) (*usagebased.Charge, error) {
+func applyBaseIntentPatchForOverriddenCharge(charge usagebased.ChargeBase, patch meta.Patch) (*usagebased.ChargeBase, error) {
 	target, err := patch.GetTargetLayer(charge.Intent)
 	if err != nil {
 		return nil, fmt.Errorf("getting patch target layer: %w", err)
@@ -178,20 +185,20 @@ func applyBaseIntentPatchForOverriddenCharge(charge usagebased.Charge, patch met
 	return nil, nil
 }
 
-func (s *service) updateSubscriptionReference(ctx context.Context, charge *usagebased.Charge, patch meta.Patch) error {
+func (s *service) updateSubscriptionReference(ctx context.Context, charge usagebased.ChargeBase, patch meta.Patch) (usagebased.ChargeBase, error) {
 	subscriptionReferencePatch, ok := patch.(meta.PatchUpdateSubscriptionReference)
 	if !ok {
-		return fmt.Errorf("expected %s patch, got %T", meta.PatchTypeUpdateSubscriptionReference, patch)
+		return usagebased.ChargeBase{}, fmt.Errorf("expected %s patch, got %T", meta.PatchTypeUpdateSubscriptionReference, patch)
 	}
 
 	current := charge.Intent.GetSubscription()
 	if current == nil {
-		return models.NewGenericPreConditionFailedError(fmt.Errorf("charge[%s] is not associated with a subscription", charge.ID))
+		return usagebased.ChargeBase{}, models.NewGenericPreConditionFailedError(fmt.Errorf("charge[%s] is not associated with a subscription", charge.ID))
 	}
 
 	updated, err := subscriptionReferencePatch.Apply(*current)
 	if err != nil {
-		return fmt.Errorf("patch: %w", err)
+		return usagebased.ChargeBase{}, fmt.Errorf("patch: %w", err)
 	}
 
 	if err := s.itemReferenceValidator.ValidateItemReference(ctx, itemreference.ValidateInput{
@@ -200,14 +207,14 @@ func (s *service) updateSubscriptionReference(ctx context.Context, charge *usage
 		PhaseID:        updated.PhaseID,
 		ItemID:         updated.ItemID,
 	}); err != nil {
-		return fmt.Errorf("validate subscription reference: %w", err)
+		return usagebased.ChargeBase{}, fmt.Errorf("validate subscription reference: %w", err)
 	}
 
 	if err := s.adapter.UpdateSubscriptionReference(ctx, meta.UpdateSubscriptionReferenceInput{
 		ChargeID: charge.GetChargeID(),
 		Target:   updated,
 	}); err != nil {
-		return fmt.Errorf("update subscription reference: %w", err)
+		return usagebased.ChargeBase{}, fmt.Errorf("update subscription reference: %w", err)
 	}
 
 	lineReferenceInput := billing.SetLineSubscriptionReferenceByChargeIDInput{
@@ -219,11 +226,11 @@ func (s *service) updateSubscriptionReference(ctx context.Context, charge *usage
 	}
 
 	if err := s.lineSubscriptionReferenceService.SetGatheringLineSubscriptionReferenceByChargeID(ctx, lineReferenceInput); err != nil {
-		return fmt.Errorf("set gathering line subscription reference: %w", err)
+		return usagebased.ChargeBase{}, fmt.Errorf("set gathering line subscription reference: %w", err)
 	}
 
 	if err := s.lineSubscriptionReferenceService.SetStandardLineSubscriptionReferenceByChargeID(ctx, lineReferenceInput); err != nil {
-		return fmt.Errorf("set standard line subscription reference: %w", err)
+		return usagebased.ChargeBase{}, fmt.Errorf("set standard line subscription reference: %w", err)
 	}
 
 	if *current != updated {
@@ -232,10 +239,10 @@ func (s *service) updateSubscriptionReference(ctx context.Context, charge *usage
 		charge.Intent = usagebased.NewOverridableIntent(baseIntent, charge.Intent.GetOverrideLayerMutableFields())
 	}
 
-	return nil
+	return charge, nil
 }
 
-func mutateBaseIntentPeriodForOverriddenCharge(charge *usagebased.Charge, patch periodPatch) error {
+func mutateBaseIntentPeriodForOverriddenCharge(charge *usagebased.ChargeBase, patch periodPatch) error {
 	if err := charge.Intent.Mutate(meta.ChangeTargetBase, func(fields *usagebased.IntentMutableFields) error {
 		if err := patch.ValidateWith(fields.IntentMutableFields); err != nil {
 			return fmt.Errorf("validate %s patch: %w", patch.Op(), err)
@@ -255,7 +262,7 @@ func mutateBaseIntentPeriodForOverriddenCharge(charge *usagebased.Charge, patch 
 }
 
 func (s *service) newStateMachine(config StateMachineConfig) (StateMachine, error) {
-	switch config.Charge.Intent.GetSettlementMode() {
+	switch config.Charge.SettlementMode() {
 	case productcatalog.CreditOnlySettlementMode:
 		stateMachine, err := NewCreditsOnlyStateMachine(config)
 		if err != nil {
@@ -272,7 +279,7 @@ func (s *service) newStateMachine(config StateMachineConfig) (StateMachine, erro
 		return stateMachine, nil
 	default:
 		return nil, models.NewGenericNotImplementedError(
-			fmt.Errorf("unsupported settlement mode %s for usage based charge %s", config.Charge.Intent.GetSettlementMode(), config.Charge.ID),
+			fmt.Errorf("unsupported settlement mode %s for usage based charge", config.Charge.SettlementMode()),
 		)
 	}
 }
@@ -304,14 +311,17 @@ func (s *service) getStateMachineConfigForCharge(ctx context.Context, charge usa
 // getStateMachineConfigForChargeWithHints resolves omitted state-machine dependencies
 // while treating supplied advancement hints as authoritative snapshots.
 func (s *service) getStateMachineConfigForChargeWithHints(ctx context.Context, charge usagebased.Charge, hints usagebased.AdvanceChargeInput) (StateMachineConfig, error) {
+	chargeAccessor, err := charge.AsChargeAccessor()
+	if err != nil {
+		return StateMachineConfig{}, err
+	}
+
+	chargeBase := chargeAccessor.GetBase()
+
 	customerOverride, hasCustomerOverrideHint := hints.CustomerBillingProfile.Get()
 	if !hasCustomerOverrideHint {
-		var err error
 		customerOverride, err = s.customerOverrideService.GetCustomerBillingProfile(ctx, billing.GetCustomerBillingProfileInput{
-			Customer: customer.CustomerID{
-				Namespace: charge.Namespace,
-				ID:        charge.Intent.GetCustomerID(),
-			},
+			Customer: chargeBase.GetCustomerID(),
 			Expand: billing.CustomerBillingProfileExpand{
 				Customer: true,
 			},
@@ -323,10 +333,10 @@ func (s *service) getStateMachineConfigForChargeWithHints(ctx context.Context, c
 
 	featureMeters, hasFeatureMetersHint := hints.FeatureMeters.Get()
 	if !hasFeatureMetersHint {
-		featureMeters = s.featureMeterResolver.ResolveLazy(ctx, charge.Namespace, charge)
+		featureMeters = s.featureMeterResolver.ResolveLazy(ctx, chargeBase.Namespace, chargeBase)
 	}
 
-	currency := charge.Intent.GetCurrency()
+	currency := chargeBase.Intent.GetCurrency()
 
 	return StateMachineConfig{
 		Charge:                 charge,
