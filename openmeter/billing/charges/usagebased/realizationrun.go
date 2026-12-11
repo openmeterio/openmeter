@@ -421,6 +421,30 @@ func (r CreditThenInvoiceRealizationRun) GetDetailedLinesIncludeCreditAllocation
 	return r.DetailedLinesIncludeCreditAllocations
 }
 
+type CreditThenInvoiceRealizationRuns []CreditThenInvoiceRealizationRun
+
+func (r CreditThenInvoiceRealizationRuns) GetByLineID(lineID string) (CreditThenInvoiceRealizationRun, error) {
+	run, found := lo.Find(r, func(run CreditThenInvoiceRealizationRun) bool {
+		return run.LineID != nil && *run.LineID == lineID
+	})
+	if found {
+		return run, nil
+	}
+
+	return CreditThenInvoiceRealizationRun{}, fmt.Errorf("realization run not found [line_id=%s]", lineID)
+}
+
+func (r *CreditThenInvoiceRealizationRuns) SetRealizationRun(updatedRun CreditThenInvoiceRealizationRun) error {
+	for idx, realizationRun := range *r {
+		if realizationRun.ID.ID == updatedRun.ID.ID {
+			(*r)[idx] = updatedRun
+			return nil
+		}
+	}
+
+	return fmt.Errorf("realization run not found [id=%s]", updatedRun.ID.ID)
+}
+
 // CreditsOnlyRealizationRun is the realization run of a credit-only
 // charge. There is no invoice, so it carries no line, payment, or issuance
 // state.

@@ -30,7 +30,7 @@ type invoiceAssignmentGateCheck struct {
 	ExcludeFromInvoice bool
 }
 
-func checkFeatureMeterAvailability(featureMeters billingfeaturemeter.FeatureMeters, charge usagebased.Charge) (invoiceAssignmentGateCheck, error) {
+func checkFeatureMeterAvailability(featureMeters billingfeaturemeter.FeatureMeters, charge billingfeaturemeter.FeatureReferenceGetter) (invoiceAssignmentGateCheck, error) {
 	_, err := featureMeters.Get(charge)
 	if err == nil {
 		return invoiceAssignmentGateCheck{}, nil
@@ -48,12 +48,12 @@ func checkFeatureMeterAvailability(featureMeters billingfeaturemeter.FeatureMete
 	}, nil
 }
 
-func checkCurrentRealizationRun(charge usagebased.Charge) (invoiceAssignmentGateCheck, error) {
+func checkCurrentRealizationRun(charge usagebased.CreditThenInvoiceCharge) (invoiceAssignmentGateCheck, error) {
 	if charge.State.CurrentRealizationRunID == nil {
 		return invoiceAssignmentGateCheck{}, nil
 	}
 
-	currentRun, err := charge.GetCurrentRealizationRun()
+	currentRun, err := getCurrentRunForCharge(charge)
 	if err != nil {
 		return invoiceAssignmentGateCheck{}, err
 	}
@@ -79,13 +79,13 @@ func replaceValidationIssueComponent(existing billing.ValidationIssues, componen
 }
 
 // Only charge rating warnings are forwarded to the invoice; other charge issues retain their own ownership.
-func ratingValidationIssues(charge usagebased.Charge) billing.ValidationIssues {
+func ratingValidationIssues(charge usagebased.ChargeBase) billing.ValidationIssues {
 	return lo.Filter(charge.ValidationIssues, func(issue billing.ValidationIssue, _ int) bool {
 		return issue.Component == billing.ValidationComponentBillingRating
 	})
 }
 
-func newActiveRunInvoiceAssignmentIssue(run usagebased.RealizationRun) (billing.ValidationIssue, error) {
+func newActiveRunInvoiceAssignmentIssue(run usagebased.CreditThenInvoiceRealizationRun) (billing.ValidationIssue, error) {
 	if run.InvoiceID == nil || *run.InvoiceID == "" {
 		return billing.ValidationIssue{}, fmt.Errorf("current realization run[%s] invoice ID is required", run.ID.ID)
 	}

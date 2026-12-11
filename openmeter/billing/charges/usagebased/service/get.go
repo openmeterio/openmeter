@@ -65,7 +65,7 @@ func (s *service) GetByID(ctx context.Context, input usagebased.GetByIDInput) (u
 	}
 
 	if input.Expands.Has(meta.ExpandRealtimeUsage) {
-		expanded, err := s.expandChargesUsage(ctx, charge.Namespace, usagebased.Charges{charge})
+		expanded, err := s.expandChargesUsage(ctx, input.ChargeID.Namespace, usagebased.Charges{charge})
 		if err != nil {
 			return usagebased.Charge{}, err
 		}
@@ -78,21 +78,27 @@ func (s *service) GetByID(ctx context.Context, input usagebased.GetByIDInput) (u
 
 func (s *service) expandChargesUsage(ctx context.Context, namespace string, charges usagebased.Charges) (usagebased.Charges, error) {
 	storedAt := clock.Now()
-	var eligible usagebased.Charges
+	var eligible []usagebased.ChargeAccessor
 	var eligibleIndexes []int
 	for idx, charge := range charges {
-		if charge.GetIntentDeletedAt() != nil {
+		chargeAccessor, err := charge.AsChargeAccessor()
+		if err != nil {
+			return nil, err
+		}
+
+		chargeBase := chargeAccessor.GetBase()
+		if chargeBase.GetIntentDeletedAt() != nil {
 			continue
 		}
 
-		status, err := charge.Status.ToMetaChargeStatus()
+		status, err := chargeBase.Status.ToMetaChargeStatus()
 		if err != nil {
-			return nil, fmt.Errorf("get status for charge %s: %w", charge.ID, err)
+			return nil, fmt.Errorf("get status for charge %s: %w", chargeBase.ID, err)
 		}
 
 		if status == meta.ChargeStatusActive ||
-			(status == meta.ChargeStatusCreated && charge.Intent.GetEffectiveServicePeriod().Contains(storedAt)) {
-			eligible = append(eligible, charge)
+			(status == meta.ChargeStatusCreated && chargeBase.Intent.GetEffectiveServicePeriod().Contains(storedAt)) {
+			eligible = append(eligible, chargeAccessor)
 			eligibleIndexes = append(eligibleIndexes, idx)
 		}
 	}
@@ -101,7 +107,7 @@ func (s *service) expandChargesUsage(ctx context.Context, namespace string, char
 		return charges, nil
 	}
 
-	uniqueCustomers := lo.Uniq(lo.Map(eligible, func(charge usagebased.Charge, _ int) customer.CustomerID {
+	uniqueCustomers := lo.Uniq(lo.Map(eligible, func(charge usagebased.ChargeAccessor, _ int) customer.CustomerID {
 		return charge.GetCustomerID()
 	}))
 
@@ -121,7 +127,9 @@ func (s *service) expandChargesUsage(ctx context.Context, namespace string, char
 	}
 
 	// Fetch all referenced feature meters in bulk.
-	featureMeters, err := s.featureMeterResolver.Resolve(ctx, namespace, eligible...)
+	featureMeters, err := s.featureMeterResolver.Resolve(ctx, namespace, lo.Map(eligible, func(charge usagebased.ChargeAccessor, _ int) usagebased.ChargeBase {
+		return charge.GetBase()
+	})...)
 	if err != nil {
 		return nil, err
 	}
@@ -132,8 +140,10 @@ func (s *service) expandChargesUsage(ctx context.Context, namespace string, char
 
 	var wg sync.WaitGroup
 
-	for idx, charge := range eligible {
-		featureMeter, err := featureMeters.Get(charge)
+	for idx, chargeAccessor := range eligible {
+		chargeBase := chargeAccessor.GetBase()
+
+		featureMeter, err := featureMeters.Get(chargeBase)
 		if err != nil {
 			errCh <- fmt.Errorf("resolving feature meter: %w", err)
 			break
@@ -157,26 +167,49 @@ func (s *service) expandChargesUsage(ctx context.Context, namespace string, char
 
 			defer func() {
 				if r := recover(); r != nil {
-					err = fmt.Errorf("rating charge %s: %v", charge.ID, r)
+					err = fmt.Errorf("rating charge %s: %v", chargeBase.ID, r)
 				}
 			}()
 
+			// The expanded charge is a copy, so the loaded charge stays as it was read.
+			expandedCharge := chargeAccessor.AsCharge()
+
 			ratedUsage, err := s.rater.GetTotalsForUsage(ctx, usagebasedrating.GetTotalsForUsageInput{
-				Charge:                  charge,
-				Customer:                customerOverridesById[charge.GetCustomerID()],
+				Charge:                  expandedCharge,
+				Customer:                customerOverridesById[chargeBase.GetCustomerID()],
 				FeatureMeter:            featureMeter,
 				StoredAtLT:              storedAt,
-				IgnoreMinimumCommitment: storedAt.Before(charge.Intent.GetEffectiveServicePeriod().To),
+				IgnoreMinimumCommitment: storedAt.Before(chargeBase.Intent.GetEffectiveServicePeriod().To),
 			})
 			issues, err := billing.ToValidationIssues(err, billing.RequireWarningsOnly())
 			if err != nil {
-				err = fmt.Errorf("get totals for charge %s: %w", charge.ID, err)
+				err = fmt.Errorf("get totals for charge %s: %w", chargeBase.ID, err)
 				return
 			}
 
-			charge.Expands.RealtimeUsage = &ratedUsage.Totals
-			charge.Expands.RealtimeQuantity = &ratedUsage.MeteredQuantity
-			expanded[eligibleIndexes[idx]] = withRealtimeValidationIssues(charge, issues)
+			mutableCharge, err := expandedCharge.AsMutableCharge()
+			if err != nil {
+				return
+			}
+
+			mutableCharge, err = mutableCharge.MapExpands(func(expands usagebased.Expands) (usagebased.Expands, error) {
+				expands.RealtimeUsage = &ratedUsage.Totals
+				expands.RealtimeQuantity = &ratedUsage.MeteredQuantity
+
+				return expands, nil
+			})
+			if err != nil {
+				return
+			}
+
+			mutableCharge, err = mutableCharge.MapBase(func(base usagebased.ChargeBase) (usagebased.ChargeBase, error) {
+				return withRealtimeValidationIssues(base, issues), nil
+			})
+			if err != nil {
+				return
+			}
+
+			expanded[eligibleIndexes[idx]] = mutableCharge.AsCharge()
 		})
 	}
 
@@ -200,7 +233,7 @@ func (s *service) expandChargesUsage(ctx context.Context, namespace string, char
 }
 
 // Realtime warnings describe this read's metered snapshot, not persisted charge state.
-func withRealtimeValidationIssues(charge usagebased.Charge, issues billing.ValidationIssues) usagebased.Charge {
+func withRealtimeValidationIssues(charge usagebased.ChargeBase, issues billing.ValidationIssues) usagebased.ChargeBase {
 	charge.ValidationIssues, _ = replaceValidationIssueComponent(
 		charge.ValidationIssues,
 		billing.ValidationComponentBillingRating,

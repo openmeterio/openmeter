@@ -14,6 +14,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/costbasis"
 	billingfeaturemeter "github.com/openmeterio/openmeter/openmeter/billing/featuremeter"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
+	billingrating "github.com/openmeterio/openmeter/openmeter/billing/rating"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
@@ -27,6 +28,8 @@ import (
 
 var (
 	_ meta.ChargeAccessor                        = (*ChargeBase)(nil)
+	_ billingfeaturemeter.FeatureReferenceGetter = ChargeBase{}
+	_ billingfeaturemeter.FeatureReferenceOwner  = ChargeBase{}
 	_ billingfeaturemeter.FeatureReferenceGetter = Intent{}
 	_ models.Equaler[Intent]                     = Intent{}
 )
@@ -135,6 +138,29 @@ func (c ChargeBase) ConvertCustomCurrencyOverageToFiat(creditCurrencyTotals tota
 	})
 }
 
+func (c ChargeBase) GetFeatureMeterRef() *billingfeaturemeter.FeatureMeterRef {
+	featureRef := ref.IDOrKey{ID: c.State.FeatureID}
+	if featureRef.ID == "" {
+		featureRef = ref.IDOrKey{Key: c.Intent.GetBaseIntent().FeatureKey}
+	}
+
+	if lo.IsEmpty(featureRef) {
+		return nil
+	}
+
+	return &billingfeaturemeter.FeatureMeterRef{
+		IDOrKey:      featureRef,
+		RequireMeter: true,
+	}
+}
+
+func (c ChargeBase) GetFeatureMeterOwner() billingfeaturemeter.FeatureReferenceIdentity {
+	return billingfeaturemeter.FeatureReferenceIdentity{
+		Kind: billingfeaturemeter.FeatureReferenceKindCharges,
+		ID:   c.ID,
+	}
+}
+
 func (c ChargeBase) ErrorAttributes() models.Attributes {
 	return models.Attributes{
 		"charge_id":   c.ID,
@@ -180,6 +206,7 @@ type MutableCharge interface {
 	ChargeAccessor
 
 	MapBase(func(ChargeBase) (ChargeBase, error)) (MutableCharge, error)
+	MapExpands(func(Expands) (Expands, error)) (MutableCharge, error)
 	MapRealizationRuns(func(MutableRealizationRun, int) (MutableRealizationRun, error)) (MutableCharge, error)
 	MapRevenueRecognitions(func(MutableRecognizedRevenue, int) (MutableRecognizedRevenue, error)) (MutableCharge, error)
 	// AppendRealizationRevenueRecord adds a realization run and its recognized
@@ -360,8 +387,8 @@ func (c Charge) AsMutableCharge() (MutableCharge, error) {
 type CreditThenInvoiceCharge struct {
 	ChargeBase
 
-	Realizations        []CreditThenInvoiceRealizationRun    `json:"realizations"`
-	RevenueRecognitions []CreditThenInvoiceRecognizedRevenue `json:"revenueRecognitions"`
+	Realizations        CreditThenInvoiceRealizationRuns    `json:"realizations"`
+	RevenueRecognitions CreditThenInvoiceRecognizedRevenues `json:"revenueRecognitions"`
 
 	Expands Expands `json:"expands"`
 }
@@ -402,6 +429,64 @@ func (c CreditThenInvoiceCharge) GetCurrentRealizationRun() (RealizationRunBase,
 	return c.GetRealizationBases().GetByID(*c.State.CurrentRealizationRunID)
 }
 
+// MapToBillingMeteredQuantity maps the run's cumulative metered quantity to
+// the invoice line's quantities. The current run and its record are passed in
+// because a gathering preview pair is not stored on the charge; only the prior
+// pair is looked up.
+func (c CreditThenInvoiceCharge) MapToBillingMeteredQuantity(currentRun CreditThenInvoiceRealizationRun, currentRevenue CreditThenInvoiceRecognizedRevenue) (BillingMeteredQuantity, error) {
+	preLinePeriod := alpacadecimal.Zero
+	if currentRun.PriorRunID != nil {
+		priorRun, err := c.GetRealizationBases().GetByID(currentRun.PriorRunID.ID)
+		if err != nil {
+			return BillingMeteredQuantity{}, fmt.Errorf("resolve prior realization run %s for run %s: %w", currentRun.PriorRunID.ID, currentRun.ID.ID, err)
+		}
+
+		if priorRun.ID.Namespace != currentRun.ID.Namespace {
+			return BillingMeteredQuantity{}, fmt.Errorf("prior realization run %s namespace does not match run %s namespace", priorRun.ID.ID, currentRun.ID.ID)
+		}
+
+		if priorRun.ID == currentRun.ID {
+			return BillingMeteredQuantity{}, fmt.Errorf("prior realization run cannot reference run %s itself", currentRun.ID.ID)
+		}
+
+		priorRevenue, err := c.RevenueRecognitions.GetByRealizationRun(priorRun)
+		if err != nil {
+			return BillingMeteredQuantity{}, fmt.Errorf("resolve prior realization run %s for run %s: %w", currentRun.PriorRunID.ID, currentRun.ID.ID, err)
+		}
+
+		// Standard invoice line quantities intentionally use the prior run's
+		// persisted cumulative quantity. That value may have been captured with
+		// an older StoredAtLT than the current run. Period-preserving rating may
+		// still freshly snapshot prior event-time periods with the current
+		// StoredAtLT for correction calculation, but the invoice line's raw
+		// metered fields retain the persisted prior snapshot.
+		preLinePeriod = priorRevenue.MeteredQuantity
+	}
+
+	clampedCurrent := alpacadecimal.Max(alpacadecimal.Zero, currentRevenue.MeteredQuantity)
+	clampedPreLinePeriod := alpacadecimal.Max(alpacadecimal.Zero, preLinePeriod)
+
+	return BillingMeteredQuantity{
+		PreLinePeriod: preLinePeriod,
+		LinePeriod:    currentRevenue.MeteredQuantity.Sub(preLinePeriod),
+		// The invoice retains the signed meter interval, while its billable quantity
+		// reflects the difference between clamped cumulative snapshots.
+		//
+		// Example:
+		// - PreLinePeriod: -5
+		// - MeteredQuantity: 8
+		// - LinePeriod: 8 - (-5) = 13
+		//
+		// BillableUsage will be:
+		// - Quantity: 8 - 0 = 8
+		// - PreLinePeriodQuantity: 0
+		BillableUsage: billingrating.Usage{
+			Quantity:              clampedCurrent.Sub(clampedPreLinePeriod),
+			PreLinePeriodQuantity: clampedPreLinePeriod,
+		},
+	}, nil
+}
+
 func (c *CreditThenInvoiceCharge) MapBase(f func(ChargeBase) (ChargeBase, error)) (MutableCharge, error) {
 	base, err := f(c.ChargeBase)
 	if err != nil {
@@ -409,6 +494,17 @@ func (c *CreditThenInvoiceCharge) MapBase(f func(ChargeBase) (ChargeBase, error)
 	}
 
 	c.ChargeBase = base
+
+	return c, nil
+}
+
+func (c *CreditThenInvoiceCharge) MapExpands(f func(Expands) (Expands, error)) (MutableCharge, error) {
+	expands, err := f(c.Expands)
+	if err != nil {
+		return nil, err
+	}
+
+	c.Expands = expands
 
 	return c, nil
 }
@@ -556,6 +652,17 @@ func (c *CreditsOnlyCharge) MapBase(f func(ChargeBase) (ChargeBase, error)) (Mut
 	}
 
 	c.ChargeBase = base
+
+	return c, nil
+}
+
+func (c *CreditsOnlyCharge) MapExpands(f func(Expands) (Expands, error)) (MutableCharge, error) {
+	expands, err := f(c.Expands)
+	if err != nil {
+		return nil, err
+	}
+
+	c.Expands = expands
 
 	return c, nil
 }

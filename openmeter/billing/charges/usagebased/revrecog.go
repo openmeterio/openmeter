@@ -3,9 +3,11 @@ package usagebased
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
+	"github.com/samber/lo"
 	"github.com/samber/mo"
 
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/creditrealization"
@@ -153,6 +155,22 @@ func (r *CreditThenInvoiceRecognizedRevenue) WithBase(base RecognizedRevenueBase
 	r.RecognizedRevenueBase = base
 
 	return r
+}
+
+type CreditThenInvoiceRecognizedRevenues []CreditThenInvoiceRecognizedRevenue
+
+// GetByRealizationRun returns the recognized revenue record the run includes.
+// The invoice line reads the snapshot cutoff, the credits and the invoiced
+// usage from it.
+func (r CreditThenInvoiceRecognizedRevenues) GetByRealizationRun(run RealizationRunAccessor) (CreditThenInvoiceRecognizedRevenue, error) {
+	revenue, found := lo.Find(r, func(revenue CreditThenInvoiceRecognizedRevenue) bool {
+		return slices.Contains(run.GetIncludesRecognizedRevenueFrom(), revenue.ID)
+	})
+	if found {
+		return revenue, nil
+	}
+
+	return CreditThenInvoiceRecognizedRevenue{}, fmt.Errorf("recognized revenue not found [realization_run_id=%s]", run.GetID())
 }
 
 // CreditsOnlyRecognizedRevenue is the recognized revenue of a credit-only

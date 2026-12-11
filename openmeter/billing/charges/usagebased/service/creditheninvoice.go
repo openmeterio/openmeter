@@ -1150,7 +1150,7 @@ func (s *CreditThenInvoiceStateMachine) StartInvoiceRun(
 	return nil
 }
 
-func getInvoiceRealizationRunType(charge usagebased.Charge, servicePeriod timeutil.ClosedPeriod) usagebased.RealizationRunType {
+func getInvoiceRealizationRunType(charge usagebased.CreditThenInvoiceCharge, servicePeriod timeutil.ClosedPeriod) usagebased.RealizationRunType {
 	if isFinalRunInPeriod(charge, servicePeriod) {
 		return usagebased.RealizationRunTypeFinalRealization
 	}
@@ -1158,7 +1158,7 @@ func getInvoiceRealizationRunType(charge usagebased.Charge, servicePeriod timeut
 	return usagebased.RealizationRunTypePartialInvoice
 }
 
-func isFinalRunInPeriod(charge usagebased.Charge, servicePeriod timeutil.ClosedPeriod) bool {
+func isFinalRunInPeriod(charge usagebased.CreditThenInvoiceCharge, servicePeriod timeutil.ClosedPeriod) bool {
 	return meta.NormalizeTimestamp(servicePeriod.To).Equal(meta.NormalizeTimestamp(charge.Intent.GetEffectiveServicePeriod().To))
 }
 
@@ -1425,12 +1425,17 @@ func (s *CreditThenInvoiceStateMachine) ReleaseInvoiceIssuedRun(_ context.Contex
 	return nil
 }
 
-func getRunForLine(charge usagebased.Charge, lineID string) (usagebased.RealizationRun, error) {
-	for _, run := range charge.Realizations {
-		if run.LineID != nil && *run.LineID == lineID {
-			return run, nil
-		}
+func getCurrentRunForCharge(charge usagebased.CreditThenInvoiceCharge) (usagebased.CreditThenInvoiceRealizationRun, error) {
+	if charge.State.CurrentRealizationRunID == nil {
+		return usagebased.CreditThenInvoiceRealizationRun{}, fmt.Errorf("no current realization run")
 	}
 
-	return usagebased.RealizationRun{}, fmt.Errorf("realization run not found for line %s", lineID)
+	run, found := lo.Find(charge.Realizations, func(run usagebased.CreditThenInvoiceRealizationRun) bool {
+		return run.ID.ID == *charge.State.CurrentRealizationRunID
+	})
+	if !found {
+		return usagebased.CreditThenInvoiceRealizationRun{}, fmt.Errorf("realization run not found [id=%s]", *charge.State.CurrentRealizationRunID)
+	}
+
+	return run, nil
 }
