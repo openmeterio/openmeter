@@ -16,6 +16,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/openmeter/streaming"
 	"github.com/openmeterio/openmeter/openmeter/subscription"
+	"github.com/openmeterio/openmeter/pkg/currencyx"
 	"github.com/openmeterio/openmeter/pkg/framework/tracex"
 	"github.com/openmeterio/openmeter/pkg/models"
 	"github.com/openmeterio/openmeter/pkg/slicesx"
@@ -63,18 +64,23 @@ type SubscriptionItemWithPeriods struct {
 	BillingPeriod timeutil.ClosedPeriod
 }
 
-// PeriodPercentage returns the percentage of the period that is actually billed, compared to the non-truncated period
-// can be used to calculate prorated prices
-func (r SubscriptionItemWithPeriods) PeriodPercentage() alpacadecimal.Decimal {
+// ProrateAmount scales amount by the billed share of the non-truncated period and rounds it to
+// the currency precision.
+//
+// It multiplies before dividing and rounds only once. Computing the share first with Div rounds
+// it to 16 decimal places, so an exact half-unit result can land just below the tie and round
+// down: 9.99 for 25 of 30 days is exactly 8.325, but 9.99 * 0.8333333333333333 rounds to 8.32.
+func (r SubscriptionItemWithPeriods) ProrateAmount(amount alpacadecimal.Decimal, currency currencyx.Currency) alpacadecimal.Decimal {
 	fullServicePeriodLength := int64(r.FullServicePeriod.Duration())
 
-	// If the period is empty, we can't calculate the percentage, so we return 1 (100%) to prevent
-	// any proration
+	// An empty full period has no share to apply, so bill the full amount.
 	if fullServicePeriodLength == 0 {
-		return alpacadecimal.NewFromInt(1)
+		return currency.RoundToPrecision(amount)
 	}
 
-	return alpacadecimal.NewFromInt(int64(r.ServicePeriod.Duration())).Div(alpacadecimal.NewFromInt(fullServicePeriodLength))
+	return amount.
+		Mul(alpacadecimal.NewFromInt(int64(r.ServicePeriod.Duration()))).
+		DivRound(alpacadecimal.NewFromInt(fullServicePeriodLength), int32(currency.Details().Precision))
 }
 
 func (r SubscriptionItemWithPeriods) GetInvoiceAt() time.Time {
