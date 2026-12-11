@@ -17,30 +17,77 @@ empty section fails it.
 
 1. Work out what changed before writing anything. Read the branch's commits with
    `git log --format='%s' <base>..HEAD` and the diff with `git diff <base>...HEAD`.
-   Never describe the change from memory or from a ticket.
-2. Draft each required section from the diff:
+   The diff is the source of truth for what changed: never describe a change
+   that is not in it.
+2. Work out why it changed and why it was done this way. Use the conversation
+   with the author: the problem they raised, the options that were discussed,
+   the reasons a change was requested, and the review comments. When the
+   conversation does not say why, read the linked issue or the planning
+   discussion. When none of them says why, ask the author before writing
+   `## Why`. Do not infer the reason from the diff.
+3. Draft each required section:
 
-   | Section   | Answers                                    | Comes from                     |
-   |-----------|--------------------------------------------|--------------------------------|
-   | `## What` | What changed, and where                   | The diff                        |
-   | `## Why`  | What problem the change solves             | Commits, linked issue, comments |
-   | `## How`  | Key decisions and trade-offs, not a list of files | The diff and the discussion   |
+   | Section   | Answers                                          | Comes from                  |
+   |-----------|--------------------------------------------------|-----------------------------|
+   | `## What` | What changed, and where                          | The diff                    |
+   | `## Why`  | What problem the change solves, and for whom    | The author's context        |
+   | `## How`  | Key decisions, the alternatives, and the trade-offs | The diff and the author's context |
 
-3. Add `## Notes for reviewer` only when there is something a reviewer must know
+4. Write the context as an explanation. The description is read by people who
+   were not in the conversation and cannot open its sources, so state the
+   problem, the decision and its reason in plain words. Do not refer to where
+   the information came from:
+
+   Bad:
+
+   ```markdown
+   ## Why
+
+   As discussed with Robert, and per the notes in the internal doc, the sample
+   of 50 PRs showed poor compliance, so we aligned with the Kong action.
+   ```
+
+   Good:
+
+   ```markdown
+   ## Why
+
+   Of 50 recent pull requests, only 4 described what changed, why, and how.
+   A template alone does not change that, so the description needs a check.
+
+   The check reuses the rules of the validation action used by Kong's own
+   repositories. That action is not public, so the same rules are implemented
+   here as a small script.
+   ```
+
+   Rules for writing the context:
+
+   - Name the source of a fact only when a reviewer can open it: a public
+     issue, a pull request, or a document in this repository.
+   - Do not mention internal documents, tickets, chat threads, private
+     repositories, company-internal tools, or names of people, teams or
+     customers. Explain the fact itself instead.
+   - A statement in the description must be true for the change as it is in the
+     diff. When the context is about an earlier plan, check the diff before
+     using it, and leave out what was dropped.
+   - When a fact is internal but the reason matters, state the reason without
+     the internal detail. For example, write "this action is not public"
+     instead of naming a private repository.
+5. Add `## Notes for reviewer` only when there is something a reviewer must know
    before reading the diff: a risky area, follow-up work, or a deliberate
    exclusion. Leave the section out otherwise; it is optional.
-4. Replace `Fixes #(issue)` with a real issue reference, or delete the line. Do not
+6. Replace `Fixes #(issue)` with a real issue reference, or delete the line. Do not
    leave the placeholder.
-5. Remove the template's HTML comments that you replaced with content. Keep the
+7. Remove the template's HTML comments that you replaced with content. Keep the
    commented-out checklist as it is.
-6. Write the body to a file and create the pull request with `--body-file`, so
+8. Write the body to a file and create the pull request with `--body-file`, so
    the shell does not reinterpret the Markdown:
 
    ```bash
    gh pr create --base <base> --head <branch> --title "<type>(<scope>): <summary>" --body-file <body-file>
    ```
 
-7. When a description is re-written, update it in place instead of commenting on
+9. When a description is re-written, update it in place instead of commenting on
    the pull request:
 
    ```bash
@@ -51,8 +98,12 @@ empty section fails it.
 
 - Describe the change as it exists in the diff, not as it was planned. A section
   that promises work the pull request does not contain is wrong.
-- Keep each section short enough to read on one screen. Link to a design
-  document instead of copying it.
+- State only what the diff shows or the author's context confirms. When neither
+  says why a change was made or how it behaves outside the diff, leave it out or
+  ask. Do not fill the gap with a plausible reason.
+- Keep each section short enough to read on one screen. Summarize a long
+  document in a few lines instead of copying it, and link it only when it is
+  public.
 - Name files, packages, and configuration keys in backticks, so a reviewer can
    open them.
 - In `## How`, explain the decision and its alternative. A list of changed files
