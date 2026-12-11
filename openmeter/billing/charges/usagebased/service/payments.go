@@ -53,9 +53,12 @@ func (e *LineEngine) recordRunPayments(ctx context.Context, input recordRunPayme
 }
 
 func (e *LineEngine) recordPaymentAuthorized(ctx context.Context, stateMachine StateMachine, line billing.StandardLine, invoice billing.StandardInvoice) error {
-	charge := stateMachine.GetCharge()
+	charge, err := stateMachine.GetCharge().AsCreditThenInvoice()
+	if err != nil {
+		return err
+	}
 
-	run, err := getRunForLine(charge, line.ID)
+	run, err := charge.Realizations.GetByLineID(line.ID)
 	if err != nil {
 		return err
 	}
@@ -74,9 +77,12 @@ func (e *LineEngine) recordPaymentAuthorized(ctx context.Context, stateMachine S
 }
 
 func (e *LineEngine) recordPaymentSettled(ctx context.Context, stateMachine StateMachine, line billing.StandardLine, invoice billing.StandardInvoice) error {
-	charge := stateMachine.GetCharge()
+	charge, err := stateMachine.GetCharge().AsCreditThenInvoice()
+	if err != nil {
+		return err
+	}
 
-	run, err := getRunForLine(charge, line.ID)
+	run, err := charge.Realizations.GetByLineID(line.ID)
 	if err != nil {
 		return err
 	}
@@ -111,7 +117,7 @@ func (e *LineEngine) recordPaymentSettled(ctx context.Context, stateMachine Stat
 		}
 	}
 
-	advancementStateMachine, err := e.service.newStateMachineForCharge(ctx, charge)
+	advancementStateMachine, err := e.service.newStateMachineForCharge(ctx, charge.AsCharge())
 	if err != nil {
 		return fmt.Errorf("new state machine: %w", err)
 	}
@@ -123,12 +129,17 @@ func (e *LineEngine) recordPaymentSettled(ctx context.Context, stateMachine Stat
 	return nil
 }
 
-func areAllRealizationRunsSettled(charge usagebased.Charge) (bool, error) {
+func areAllRealizationRunsSettled(charge usagebased.CreditThenInvoiceCharge) (bool, error) {
 	hasFinalRealization := false
 
 	for _, run := range charge.Realizations {
 		if run.IsVoidedBillingHistory() {
 			continue
+		}
+
+		recognizedRevenue, err := charge.RevenueRecognitions.GetByRealizationRun(run)
+		if err != nil {
+			return false, err
 		}
 
 		// Zero-fiat-amount overages bypass invoice issuance, they are removed from the
@@ -141,7 +152,7 @@ func areAllRealizationRunsSettled(charge usagebased.Charge) (bool, error) {
 		if isFinalRunInPeriod(charge, timeutil.ClosedPeriod{
 			From: charge.Intent.GetEffectiveServicePeriod().From,
 			To:   run.ServicePeriodTo,
-		}) && (run.InvoiceUsage != nil || fiatOverage.ShouldOmitInvoiceLine) {
+		}) && (recognizedRevenue.InvoiceUsage != nil || fiatOverage.ShouldOmitInvoiceLine) {
 			hasFinalRealization = true
 		}
 
@@ -149,7 +160,7 @@ func areAllRealizationRunsSettled(charge usagebased.Charge) (bool, error) {
 			continue
 		}
 
-		if run.InvoiceUsage == nil {
+		if recognizedRevenue.InvoiceUsage == nil {
 			continue
 		}
 
