@@ -216,7 +216,11 @@ func (d *queryMeter) toSQL() (string, []interface{}, error) {
 	case meterpkg.MeterAggregationCount:
 		selectColumns = append(selectColumns, fmt.Sprintf("%s(*) AS value", sqlAggregation))
 	case meterpkg.MeterAggregationUniqueCount:
-		value := fmt.Sprintf("nullIf(JSON_VALUE(%s, %s), 'null')", getColumn("data"), query.Var(*d.Meter.ValueProperty))
+		// JSON_VALUE returns an empty string both for a missing JSON Path and for a present
+		// empty string, and the literal 'null' for a JSON null. Use JSON_EXISTS to map only a
+		// missing path (and JSON null) to NULL, so uniqExact ignores events without a value but
+		// still counts a present empty string.
+		value := fmt.Sprintf("if(JSON_EXISTS(%s, %s), nullIf(JSON_VALUE(%s, %s), 'null'), NULL)", getColumn("data"), query.Var(*d.Meter.ValueProperty), getColumn("data"), query.Var(*d.Meter.ValueProperty))
 		if len(d.UniqueCountAt) > 0 {
 			selectColumns = []string{value + " AS distinct_value", "min(" + timeColumn + ") AS first_seen"}
 			groupByColumns = []string{"distinct_value"}
