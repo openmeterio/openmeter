@@ -162,8 +162,8 @@ func (Charge) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 
-		// customer_id is nullable: rows created before the column existed have no value, and pods of the
-		// previous release register charges without it while a deploy rolls out.
+		// customer_id scopes unique_reference_id to the customer across all charge types. It is nullable:
+		// pods of a release that predates the column register charges without it while a deploy rolls out.
 		field.String("customer_id").
 			NotEmpty().
 			Optional().
@@ -225,7 +225,7 @@ func (Charge) Edges() []ent.Edge {
 
 func (Charge) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("namespace", "unique_reference_id").
+		index.Fields("namespace", "customer_id", "unique_reference_id").
 			Annotations(
 				entsql.IndexWhere("unique_reference_id IS NOT NULL AND deleted_at IS NULL"),
 			).

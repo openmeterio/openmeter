@@ -48,8 +48,9 @@ func (i RegisterChargesInput) Validate() error {
 
 // RegisteredCharge is the charges table row of a charge stored in its per-type table.
 type RegisteredCharge struct {
-	ID                string
-	CustomerID        string
+	ID         string
+	CustomerID string
+	// UniqueReferenceID is unique per customer across all charge types.
 	UniqueReferenceID *string
 }
 
