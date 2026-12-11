@@ -192,7 +192,7 @@ func (s *service) expandChargesUsage(ctx context.Context, namespace string, char
 				return
 			}
 
-			mutableCharge, err = mutableCharge.MapExpands(func(expands usagebased.Expands) (usagebased.Expands, error) {
+			mutableCharge, err = mutableCharge.UpdateExpands(func(expands usagebased.Expands) (usagebased.Expands, error) {
 				expands.RealtimeUsage = &ratedUsage.Totals
 				expands.RealtimeQuantity = &ratedUsage.MeteredQuantity
 
@@ -202,7 +202,7 @@ func (s *service) expandChargesUsage(ctx context.Context, namespace string, char
 				return
 			}
 
-			mutableCharge, err = mutableCharge.MapBase(func(base usagebased.ChargeBase) (usagebased.ChargeBase, error) {
+			mutableCharge, err = mutableCharge.UpdateBase(func(base usagebased.ChargeBase) (usagebased.ChargeBase, error) {
 				return withRealtimeValidationIssues(base, issues), nil
 			})
 			if err != nil {

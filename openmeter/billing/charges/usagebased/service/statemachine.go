@@ -227,7 +227,7 @@ func mutateUsageBasedIntentFields(fields *usagebased.IntentMutableFields, editFn
 // setOverrideIntent replaces the complete mutable override snapshot while
 // preserving the charge's base intent.
 func (s *stateMachine[C]) setOverrideIntent(ctx context.Context, patch usagebased.PatchSetOverride) error {
-	target, err := patch.GetTargetLayer(s.Charge.GetBase().Intent)
+	target, err := patch.GetTargetLayer(s.Charge.GetIntent())
 	if err != nil {
 		return fmt.Errorf("getting patch target layer: %w", err)
 	}
@@ -270,7 +270,7 @@ func (s *stateMachine[C]) clearOverrideIntent(ctx context.Context) error {
 }
 
 func (s *stateMachine[C]) IsBaseIntentDeleted() bool {
-	return s.Charge.GetBase().Intent.GetBaseIntent().IntentDeletedAt != nil
+	return s.Charge.GetIntent().GetBaseIntent().IntentDeletedAt != nil
 }
 
 // ClearOverrideFromDeletedBase removes a redundant override from a charge whose
@@ -281,7 +281,7 @@ func (s *stateMachine[C]) ClearOverrideFromDeletedBase(ctx context.Context, _ me
 		return err
 	}
 
-	if s.Charge.GetBase().Intent.GetDeletedAt() == nil {
+	if s.Charge.GetIntent().GetDeletedAt() == nil {
 		return errors.New("clearing usage-based override did not restore the deleted base intent")
 	}
 
@@ -301,7 +301,7 @@ func (s *stateMachine[C]) UnsupportedClearOverrideOperation(_ context.Context, _
 // changes must be applied before state-machine dispatch by service-level
 // reconciliation, not interpreted as lifecycle events.
 func (s *stateMachine[C]) rejectHiddenIntentTarget(target meta.ChangeTarget) error {
-	if target == meta.ChangeTargetBase && s.Charge.GetBase().Intent.HasOverrideLayer() {
+	if target == meta.ChangeTargetBase && s.Charge.GetIntent().HasOverrideLayer() {
 		return models.NewGenericPreConditionFailedError(
 			fmt.Errorf("cannot mutate hidden base intent while override intent is active"),
 		)
@@ -311,15 +311,15 @@ func (s *stateMachine[C]) rejectHiddenIntentTarget(target meta.ChangeTarget) err
 }
 
 func (s *stateMachine[C]) IsManuallyManagedBeforeServicePeriod() bool {
-	return s.Charge.GetBase().Intent.GetBaseManagedBy() == billing.ManuallyManagedLine && !s.IsInsideServicePeriod()
+	return s.Charge.GetIntent().GetBaseManagedBy() == billing.ManuallyManagedLine && !s.IsInsideServicePeriod()
 }
 
 func (s *stateMachine[C]) IsInsideServicePeriod() bool {
-	return !clock.Now().Before(s.Charge.GetBase().Intent.GetEffectiveServicePeriod().From)
+	return !clock.Now().Before(s.Charge.GetIntent().GetEffectiveServicePeriod().From)
 }
 
 func (s *stateMachine[C]) IsAfterServicePeriod() bool {
-	return !clock.Now().Before(s.Charge.GetBase().Intent.GetEffectiveServicePeriod().To)
+	return !clock.Now().Before(s.Charge.GetIntent().GetEffectiveServicePeriod().To)
 }
 
 func (s *stateMachine[C]) AdvanceAfterServicePeriodTo(ctx context.Context) error {
@@ -376,7 +376,7 @@ func (s *stateMachine[C]) AdvanceAfterCollectionPeriodEnd(ctx context.Context) e
 func (s *stateMachine[C]) IsAfterCollectionPeriod(ctx context.Context, _ ...any) bool {
 	snapshotAfter, err := s.getCurrentRunSnapshotAfter()
 	if err != nil {
-		s.Logger.ErrorContext(ctx, "failed to get snapshot after", "error", err, "customerID", s.Charge.GetBase().Intent.GetCustomerID())
+		s.Logger.ErrorContext(ctx, "failed to get snapshot after", "error", err, "customerID", s.Charge.GetIntent().GetCustomerID())
 		return false
 	}
 
@@ -385,13 +385,13 @@ func (s *stateMachine[C]) IsAfterCollectionPeriod(ctx context.Context, _ ...any)
 
 func (s *stateMachine[C]) getFinalRunStoredAtLT() (time.Time, error) {
 	collectionPeriod := s.CustomerBillingProfile.EffectiveProfile.WorkflowConfig.Collection.Interval
-	storedAtLT, _ := collectionPeriod.AddTo(s.Charge.GetBase().Intent.GetEffectiveServicePeriod().To)
+	storedAtLT, _ := collectionPeriod.AddTo(s.Charge.GetIntent().GetEffectiveServicePeriod().To)
 
 	return meta.NormalizeTimestamp(storedAtLT), nil
 }
 
 func (s *stateMachine[C]) getCurrentRunSnapshotAfter() (time.Time, error) {
-	if s.Charge.GetBase().State.CurrentRealizationRunID == nil {
+	if s.Charge.GetState().CurrentRealizationRunID == nil {
 		return time.Time{}, fmt.Errorf("no realization run in progress [charge_id=%s]", s.Charge.GetChargeID().ID)
 	}
 

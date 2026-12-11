@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/samber/mo"
 
 	"github.com/openmeterio/openmeter/openmeter/billing"
@@ -215,10 +216,8 @@ func (i CorrectAccruedUsageInput) Validate() error {
 // CorrectAccruedUsage reverses a mutable custom-currency run's prepared gross
 // overage and removes the transient preparation so the run can be prepared again.
 func (s *Service) CorrectAccruedUsage(ctx context.Context, input CorrectAccruedUsageInput) (usagebased.CreditThenInvoiceRecognizedRevenue, error) {
-	empty := usagebased.CreditThenInvoiceRecognizedRevenue{}
-
 	if err := input.Validate(); err != nil {
-		return empty, err
+		return lo.Empty[usagebased.CreditThenInvoiceRecognizedRevenue](), err
 	}
 
 	correctionInput := usagebased.OnCustomCurrencyOverageAccruedCorrectionInput{
@@ -226,15 +225,15 @@ func (s *Service) CorrectAccruedUsage(ctx context.Context, input CorrectAccruedU
 		Run:    input.Run,
 	}
 	if err := correctionInput.Validate(); err != nil {
-		return empty, fmt.Errorf("validate custom-currency overage accrual correction: %w", err)
+		return lo.Empty[usagebased.CreditThenInvoiceRecognizedRevenue](), fmt.Errorf("validate custom-currency overage accrual correction: %w", err)
 	}
 
 	if err := s.handler.OnCustomCurrencyOverageAccruedCorrection(ctx, correctionInput); err != nil {
-		return empty, fmt.Errorf("correct custom-currency overage accrual: %w", err)
+		return lo.Empty[usagebased.CreditThenInvoiceRecognizedRevenue](), fmt.Errorf("correct custom-currency overage accrual: %w", err)
 	}
 
 	if err := s.adapter.DeleteRunInvoicedUsage(ctx, input.RecognizedRevenue.InvoiceUsage.NamespacedID); err != nil {
-		return empty, fmt.Errorf("delete custom-currency overage preparation: %w", err)
+		return lo.Empty[usagebased.CreditThenInvoiceRecognizedRevenue](), fmt.Errorf("delete custom-currency overage preparation: %w", err)
 	}
 
 	input.RecognizedRevenue.InvoiceUsage = nil

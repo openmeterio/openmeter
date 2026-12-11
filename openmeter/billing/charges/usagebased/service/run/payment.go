@@ -80,7 +80,7 @@ func (s *Service) BookInvoicedPaymentAuthorized(ctx context.Context, in BookInvo
 
 	eventAt := clock.Now()
 	input := usagebased.OnPaymentAuthorizedInput{
-		Charge:     in.Charge.AsCharge(),
+		Charge:     in.Charge,
 		Run:        in.Run,
 		EventAt:    eventAt,
 		FiatAmount: fiatAmount,
@@ -192,7 +192,7 @@ func (s *Service) SettleInvoicedPayment(ctx context.Context, in SettleInvoicedPa
 
 	eventAt := clock.Now()
 	input := usagebased.OnPaymentSettledInput{
-		Charge:     in.Charge.AsCharge(),
+		Charge:     in.Charge,
 		Run:        in.Run,
 		EventAt:    eventAt,
 		FiatAmount: fiatAmount,

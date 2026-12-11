@@ -110,7 +110,7 @@ func (i AllocateFiatOverageCreditsInput) GetFiatCurrency() (*currencyx.FiatCurre
 		return nil, err
 	}
 
-	costBasisIntent := chargeAccessor.GetBase().Intent.GetCostBasisIntent()
+	costBasisIntent := chargeAccessor.GetIntent().GetCostBasisIntent()
 	if costBasisIntent == nil {
 		return nil, errors.New("cost basis intent is required")
 	}
@@ -134,7 +134,7 @@ func (i AllocateFiatOverageCreditsInput) Validate() error {
 		return err
 	}
 
-	intent := chargeAccessor.GetBase().Intent.GetEffectiveIntent()
+	intent := chargeAccessor.GetIntent().GetEffectiveIntent()
 	if !intent.Currency.IsCustom() {
 		errs = append(errs, errors.New("charge currency must be custom"))
 	}
@@ -173,7 +173,7 @@ func (i CorrectFiatOverageCreditAllocationsInput) GetFiatCurrency() (*currencyx.
 		return nil, err
 	}
 
-	costBasisIntent := chargeAccessor.GetBase().Intent.GetCostBasisIntent()
+	costBasisIntent := chargeAccessor.GetIntent().GetCostBasisIntent()
 	if costBasisIntent == nil {
 		return nil, errors.New("cost basis intent is required")
 	}
@@ -197,7 +197,7 @@ func (i CorrectFiatOverageCreditAllocationsInput) Validate() error {
 		return err
 	}
 
-	intent := chargeAccessor.GetBase().Intent.GetEffectiveIntent()
+	intent := chargeAccessor.GetIntent().GetEffectiveIntent()
 	if !intent.Currency.IsCustom() {
 		errs = append(errs, errors.New("charge currency must be custom"))
 	}
@@ -264,7 +264,7 @@ func (i OnCustomCurrencyOverageAccruedInput) CustomCurrency() currencies.Currenc
 	if err != nil {
 		return currencies.Currency{}
 	}
-	return chargeAccessor.GetBase().Intent.GetEffectiveIntent().Currency
+	return chargeAccessor.GetIntent().GetEffectiveIntent().Currency
 }
 
 func (i OnCustomCurrencyOverageAccruedInput) GetFiatCurrency() (*currencyx.FiatCurrency, error) {
@@ -272,7 +272,7 @@ func (i OnCustomCurrencyOverageAccruedInput) GetFiatCurrency() (*currencyx.FiatC
 	if err != nil {
 		return nil, err
 	}
-	return chargeAccessor.GetBase().Intent.GetEffectiveIntent().CostBasis.GetFiatCurrency()
+	return chargeAccessor.GetIntent().GetEffectiveIntent().CostBasis.GetFiatCurrency()
 }
 
 func (i OnCustomCurrencyOverageAccruedInput) GetCostBasis() (alpacadecimal.Decimal, error) {
@@ -281,11 +281,11 @@ func (i OnCustomCurrencyOverageAccruedInput) GetCostBasis() (alpacadecimal.Decim
 		return alpacadecimal.Zero, err
 	}
 
-	if chargeAccessor.GetBase().State.ResolvedCostBasis == nil {
+	if chargeAccessor.GetState().ResolvedCostBasis == nil {
 		return alpacadecimal.Decimal{}, fmt.Errorf("cost basis is not resolved")
 	}
 
-	return chargeAccessor.GetBase().State.ResolvedCostBasis.CostBasis, nil
+	return chargeAccessor.GetState().ResolvedCostBasis.CostBasis, nil
 }
 
 func (i OnCustomCurrencyOverageAccruedInput) GetCustomCurrencyAmountAccrued() alpacadecimal.Decimal {
@@ -308,7 +308,7 @@ func (i OnCustomCurrencyOverageAccruedInput) Validate() error {
 		return err
 	}
 
-	effectiveIntent := chargeAccessor.GetBase().Intent.GetEffectiveIntent()
+	effectiveIntent := chargeAccessor.GetIntent().GetEffectiveIntent()
 
 	if err := effectiveIntent.Currency.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("custom currency: %w", err))
@@ -355,7 +355,7 @@ func (r OnCustomCurrencyOverageAccruedResult) Validate() error {
 }
 
 type PaymentEventInput struct {
-	Charge     Charge                          `json:"charge"`
+	Charge     CreditThenInvoiceCharge         `json:"charge"`
 	Run        CreditThenInvoiceRealizationRun `json:"run"`
 	EventAt    time.Time                       `json:"eventAt"`
 	FiatAmount alpacadecimal.Decimal           `json:"fiatAmount"`

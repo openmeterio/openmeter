@@ -39,7 +39,7 @@ func (s *Service) createCreditRealizationLineages(
 	}
 
 	chargeID := chargeAccessor.GetChargeID()
-	intent := chargeAccessor.GetBase().Intent
+	intent := chargeAccessor.GetIntent()
 
 	if err := s.lineage.CreateInitialLineages(ctx, legacylineage.CreateInitialLineagesInput{
 		Namespace:    chargeID.Namespace,
@@ -514,29 +514,27 @@ func (s *Service) CorrectPreparedCustomCurrencyInvoiceRealizations(
 	ctx context.Context,
 	input CreditReconciliationHandlerInput,
 ) (usagebased.CreditThenInvoiceRealizationRevenueRecord, error) {
-	empty := usagebased.CreditThenInvoiceRealizationRevenueRecord{}
-
 	if err := input.Validate(); err != nil {
-		return empty, err
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), err
 	}
 
 	charge, err := input.Charge.AsCreditThenInvoice()
 	if err != nil {
-		return empty, err
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), err
 	}
 
 	run, found := lo.Find(charge.Realizations, func(run usagebased.CreditThenInvoiceRealizationRun) bool {
 		return run.ID == input.Run.ID
 	})
 	if !found {
-		return empty, fmt.Errorf("realization run not found [id=%s]", input.Run.ID.ID)
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), fmt.Errorf("realization run not found [id=%s]", input.Run.ID.ID)
 	}
 
 	recognizedRevenue, found := lo.Find(charge.RevenueRecognitions, func(revenue usagebased.CreditThenInvoiceRecognizedRevenue) bool {
 		return revenue.ID == input.RecognizedRevenue.ID
 	})
 	if !found {
-		return empty, fmt.Errorf("recognized revenue not found [id=%s]", input.RecognizedRevenue.ID.ID)
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), fmt.Errorf("recognized revenue not found [id=%s]", input.RecognizedRevenue.ID.ID)
 	}
 
 	accruedUsageInput := CorrectAccruedUsageInput{
@@ -545,20 +543,20 @@ func (s *Service) CorrectPreparedCustomCurrencyInvoiceRealizations(
 		RecognizedRevenue: recognizedRevenue,
 	}
 	if err := accruedUsageInput.Validate(); err != nil {
-		return empty, err
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), err
 	}
 
 	if err := s.correctFiatOverageCreditRealizations(ctx, input); err != nil {
-		return empty, err
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), err
 	}
 
 	recognizedRevenue, err = s.CorrectAccruedUsage(ctx, accruedUsageInput)
 	if err != nil {
-		return empty, err
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), err
 	}
 
 	if err := s.correctChargeCurrencyCreditRealizations(ctx, input); err != nil {
-		return empty, err
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), err
 	}
 
 	runBase, err := s.adapter.UpdateRealizationRun(ctx, usagebased.UpdateRealizationRunInput{
@@ -566,7 +564,7 @@ func (s *Service) CorrectPreparedCustomCurrencyInvoiceRealizations(
 		FiatOverageCreditAllocationCompleted: mo.Some(false),
 	})
 	if err != nil {
-		return empty, fmt.Errorf("reset invoice preparation state: %w", err)
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), fmt.Errorf("reset invoice preparation state: %w", err)
 	}
 
 	// The stored run row holds neither the detailed lines nor the link to the

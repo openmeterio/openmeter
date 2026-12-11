@@ -111,7 +111,7 @@ func (s *Service) createNewRealizationRun(ctx context.Context, charge usagebased
 		return usagebased.Charge{}, err
 	}
 
-	if mutableCharge.GetBase().State.CurrentRealizationRunID != nil {
+	if mutableCharge.GetState().CurrentRealizationRunID != nil {
 		return usagebased.Charge{}, fmt.Errorf("current realization run already exists [charge_id=%s]", mutableCharge.GetChargeID())
 	}
 
@@ -129,7 +129,7 @@ func (s *Service) createNewRealizationRun(ctx context.Context, charge usagebased
 		return usagebased.Charge{}, fmt.Errorf("append realization run: %w", err)
 	}
 
-	mutableCharge, err = mutableCharge.MapBase(func(base usagebased.ChargeBase) (usagebased.ChargeBase, error) {
+	mutableCharge, err = mutableCharge.UpdateBase(func(base usagebased.ChargeBase) (usagebased.ChargeBase, error) {
 		base.State.CurrentRealizationRunID = lo.ToPtr(record.GetRunID().ID)
 
 		return s.adapter.UpdateCharge(ctx, base)
@@ -175,7 +175,7 @@ func (s *Service) CreateRatedRun(ctx context.Context, in CreateRatedRunInput) (C
 	isCreditsOnlySettlementMode := in.Charge.SettlementMode() == productcatalog.CreditOnlySettlementMode
 
 	updatedCharge, err := s.createNewRealizationRun(ctx, in.Charge, usagebased.CreateRealizationRunInput{
-		FeatureID:                 chargeAccessor.GetBase().State.FeatureID,
+		FeatureID:                 chargeAccessor.GetState().FeatureID,
 		Type:                      in.Type,
 		StoredAtLT:                in.StoredAtLT,
 		ServicePeriodTo:           in.ServicePeriodTo,

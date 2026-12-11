@@ -47,7 +47,7 @@ func (i ReconcileRatedRunInput) Validate() error {
 
 	// Charge.Validate above already reports a charge that cannot be read.
 	if chargeAccessor, err := i.Charge.AsChargeAccessor(); err == nil {
-		currentRunID := chargeAccessor.GetBase().State.CurrentRealizationRunID
+		currentRunID := chargeAccessor.GetState().CurrentRealizationRunID
 		if currentRunID == nil {
 			errs = append(errs, errors.New("charge has no current realization run"))
 		} else if *currentRunID != i.Run.ID.ID {
@@ -200,11 +200,7 @@ func (s *Service) ReconcileRatedRun(ctx context.Context, in ReconcileRatedRunInp
 	recognizedRevenue.StoredAtLT = meta.NormalizeTimestamp(recognizedRevenue.StoredAtLT)
 	recognizedRevenue.MeteredQuantity = in.Rating.Quantity
 
-	mutableCharge, err = mutableCharge.MapRealizationRuns(func(mutableRun usagebased.MutableRealizationRun, _ int) (usagebased.MutableRealizationRun, error) {
-		if mutableRun.GetRunID() != run.ID {
-			return mutableRun, nil
-		}
-
+	mutableCharge, err = mutableCharge.UpdateRealizationRunByID(run.ID, func(mutableRun usagebased.MutableRealizationRun) (usagebased.MutableRealizationRun, error) {
 		if settlementMode == productcatalog.CreditThenInvoiceSettlementMode {
 			creditThenInvoiceRun, ok := mutableRun.(usagebased.CreditThenInvoiceRealizationRunMutator)
 			if !ok {
@@ -221,11 +217,7 @@ func (s *Service) ReconcileRatedRun(ctx context.Context, in ReconcileRatedRunInp
 		return ReconcileRatedRunResult{}, fmt.Errorf("update realization run in charge: %w", err)
 	}
 
-	mutableCharge, err = mutableCharge.MapRevenueRecognitions(func(mutableRevenue usagebased.MutableRecognizedRevenue, _ int) (usagebased.MutableRecognizedRevenue, error) {
-		if mutableRevenue.GetRecognizedRevenueID() != recognizedRevenue.ID {
-			return mutableRevenue, nil
-		}
-
+	mutableCharge, err = mutableCharge.UpdateRecognizedRevenueByID(recognizedRevenue.ID, func(mutableRevenue usagebased.MutableRecognizedRevenue) (usagebased.MutableRecognizedRevenue, error) {
 		return mutableRevenue.WithBase(recognizedRevenue), nil
 	})
 	if err != nil {

@@ -263,25 +263,24 @@ func fromDBRunBase(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.RealizationRun
 }
 
 func fromDBCreditThenInvoiceRun(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.CreditThenInvoiceRealizationRevenueRecord, error) {
-	empty := usagebased.CreditThenInvoiceRealizationRevenueRecord{}
 	run, err := fromDBCreditThenInvoiceRunBase(dbRun)
 	if err != nil {
-		return empty, err
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), err
 	}
 
 	run.RecognizedRevenue.CreditsAllocated, err = creditrealization.FromDBRealizationsOrErr(dbRun.Edges.CreditAllocationsOrErr())
 	if err != nil {
-		return empty, fmt.Errorf("mapping credit realizations for usage based charge run [id=%s]: %w", dbRun.ID, err)
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), fmt.Errorf("mapping credit realizations for usage based charge run [id=%s]: %w", dbRun.ID, err)
 	}
 
 	run.RealizationRun.FiatOverageCreditRealizations, err = creditrealization.FromDBRealizationsOrErr(dbRun.Edges.FiatOverageCreditAllocationsOrErr())
 	if err != nil {
-		return empty, fmt.Errorf("mapping fiat overage credit realizations for usage based charge run [id=%s]: %w", dbRun.ID, err)
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), fmt.Errorf("mapping fiat overage credit realizations for usage based charge run [id=%s]: %w", dbRun.ID, err)
 	}
 
 	dbInvoiceUsage, err := dbRun.Edges.InvoicedUsageOrErr()
 	if _, ok := lo.ErrorsAs[*entdb.NotLoadedError](err); ok {
-		return empty, fmt.Errorf("invoice usage not loaded for usage based charge run [id=%s]", dbRun.ID)
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), fmt.Errorf("invoice usage not loaded for usage based charge run [id=%s]", dbRun.ID)
 	}
 
 	if dbInvoiceUsage != nil {
@@ -290,7 +289,7 @@ func fromDBCreditThenInvoiceRun(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.C
 
 	dbPayment, err := dbRun.Edges.PaymentOrErr()
 	if _, ok := lo.ErrorsAs[*entdb.NotLoadedError](err); ok {
-		return empty, fmt.Errorf("payment not loaded for usage based charge run [id=%s]", dbRun.ID)
+		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), fmt.Errorf("payment not loaded for usage based charge run [id=%s]", dbRun.ID)
 	}
 
 	if dbPayment != nil {
@@ -321,15 +320,14 @@ func fromDBCreditsOnlyRunBase(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.Cre
 }
 
 func fromDBCreditsOnlyRun(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.CreditsOnlyRealizationRevenueRecord, error) {
-	empty := usagebased.CreditsOnlyRealizationRevenueRecord{}
 	run, err := fromDBCreditsOnlyRunBase(dbRun)
 	if err != nil {
-		return empty, err
+		return lo.Empty[usagebased.CreditsOnlyRealizationRevenueRecord](), err
 	}
 
 	run.RecognizedRevenue.CreditsAllocated, err = creditrealization.FromDBRealizationsOrErr(dbRun.Edges.CreditAllocationsOrErr())
 	if err != nil {
-		return empty, fmt.Errorf("mapping credit realizations for usage based charge run [id=%s]: %w", dbRun.ID, err)
+		return lo.Empty[usagebased.CreditsOnlyRealizationRevenueRecord](), fmt.Errorf("mapping credit realizations for usage based charge run [id=%s]: %w", dbRun.ID, err)
 	}
 
 	return run, nil
