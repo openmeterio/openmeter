@@ -149,6 +149,9 @@ For changes or reviews that affect domain behavior, use the
 the scope to locate the relevant package documentation. Treat domain docs as
 intended semantics and code and tests as current behavior; investigate
 discrepancies instead of automatically preferring either.
+- When opening a pull request or writing its description, use the
+  [`pr-description`](.agents/skills/pr-description/SKILL.md) skill so the
+  description follows the What / Why / How template.
 
 ## CodeGraph and complex work
 
