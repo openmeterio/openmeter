@@ -127,6 +127,18 @@ func (r RecognizedRevenueBase) GetRealizationRunID() *RealizationRunID {
 
 type RecognizedRevenueBases []RecognizedRevenueBase
 
+// GetByRealizationRun returns the recognized revenue record the run includes.
+func (r RecognizedRevenueBases) GetByRealizationRun(run RealizationRunAccessor) (RecognizedRevenueBase, error) {
+	revenue, found := lo.Find(r, func(revenue RecognizedRevenueBase) bool {
+		return slices.Contains(run.GetIncludesRecognizedRevenueFrom(), revenue.ID)
+	})
+	if found {
+		return revenue, nil
+	}
+
+	return RecognizedRevenueBase{}, fmt.Errorf("recognized revenue not found [realization_run_id=%s]", run.GetID())
+}
+
 // CreditThenInvoiceRecognizedRevenue is the recognized revenue of a credit-then-invoice
 // charge.
 type CreditThenInvoiceRecognizedRevenue struct {
@@ -171,6 +183,23 @@ func (r CreditThenInvoiceRecognizedRevenues) GetByRealizationRun(run Realization
 	}
 
 	return CreditThenInvoiceRecognizedRevenue{}, fmt.Errorf("recognized revenue not found [realization_run_id=%s]", run.GetID())
+}
+
+func (r *CreditThenInvoiceRecognizedRevenues) SetRecognizedRevenue(updatedRevenue CreditThenInvoiceRecognizedRevenue) error {
+	for idx, revenue := range *r {
+		if revenue.ID == updatedRevenue.ID {
+			(*r)[idx] = updatedRevenue
+			return nil
+		}
+	}
+
+	return fmt.Errorf("recognized revenue not found [id=%s]", updatedRevenue.ID.ID)
+}
+
+func (r CreditThenInvoiceRecognizedRevenues) Without(id RecognizedRevenueID) CreditThenInvoiceRecognizedRevenues {
+	return lo.Filter(r, func(revenue CreditThenInvoiceRecognizedRevenue, _ int) bool {
+		return revenue.ID != id
+	})
 }
 
 // CreditsOnlyRecognizedRevenue is the recognized revenue of a credit-only

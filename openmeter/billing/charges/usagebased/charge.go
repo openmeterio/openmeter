@@ -3,6 +3,7 @@ package usagebased
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
@@ -189,7 +190,7 @@ type ChargeAccessor interface {
 	// or invoiced usage takes the typed charge.
 	GetRealizationBases() RealizationRunBases
 	GetRevenueRecognitionBases() RecognizedRevenueBases
-	GetCurrentRealizationRun() (RealizationRunBase, error)
+	GetCurrentRealizationRunBase() (RealizationRunBase, error)
 
 	AsCharge() Charge
 	Validate() error
@@ -401,8 +402,22 @@ func (c CreditThenInvoiceCharge) GetSettlementMode() productcatalog.SettlementMo
 	return productcatalog.CreditThenInvoiceSettlementMode
 }
 
+func (c CreditThenInvoiceCharge) GetStatus() Status {
+	return c.Status
+}
+
+func (c CreditThenInvoiceCharge) WithStatus(status Status) CreditThenInvoiceCharge {
+	c.Status = status
+	return c
+}
+
 func (c CreditThenInvoiceCharge) GetBase() ChargeBase {
 	return c.ChargeBase
+}
+
+func (c CreditThenInvoiceCharge) WithBase(base ChargeBase) CreditThenInvoiceCharge {
+	c.ChargeBase = base
+	return c
 }
 
 func (c CreditThenInvoiceCharge) GetExpands() Expands {
@@ -421,12 +436,90 @@ func (c CreditThenInvoiceCharge) GetRealizationBases() RealizationRunBases {
 	})
 }
 
-func (c CreditThenInvoiceCharge) GetCurrentRealizationRun() (RealizationRunBase, error) {
+func (c CreditThenInvoiceCharge) GetCurrentRealizationRun() (CreditThenInvoiceRealizationRun, error) {
 	if c.State.CurrentRealizationRunID == nil {
-		return RealizationRunBase{}, fmt.Errorf("no current realization run")
+		return CreditThenInvoiceRealizationRun{}, fmt.Errorf("no current realization run")
 	}
 
-	return c.GetRealizationBases().GetByID(*c.State.CurrentRealizationRunID)
+	return c.Realizations.GetByID(*c.State.CurrentRealizationRunID)
+}
+
+func (c CreditThenInvoiceCharge) GetCurrentRealizationRunBase() (RealizationRunBase, error) {
+	run, err := c.GetCurrentRealizationRun()
+	if err != nil {
+		return RealizationRunBase{}, err
+	}
+
+	return run.RealizationRunBase, nil
+}
+
+// ServicePeriodFor returns the nominal service period of a realization run.
+// A run starts at its referenced predecessor's persisted end, or at the
+// effective intent's service-period start when it has no predecessor.
+func (c CreditThenInvoiceCharge) ServicePeriodFor(currentRun RealizationRunBase) (timeutil.ClosedPeriod, error) {
+	periodTo := meta.NormalizeTimestamp(currentRun.ServicePeriodTo)
+	if currentRun.PriorRunID == nil {
+		return timeutil.ClosedPeriod{
+			From: meta.NormalizeTimestamp(c.Intent.GetEffectiveServicePeriod().From),
+			To:   periodTo,
+		}, nil
+	}
+
+	priorRun, err := c.Realizations.GetByID(currentRun.PriorRunID.ID)
+	if err != nil {
+		return timeutil.ClosedPeriod{}, fmt.Errorf("resolve prior realization run %s for run %s: %w", currentRun.PriorRunID.ID, currentRun.ID.ID, err)
+	}
+
+	if priorRun.ID.Namespace != currentRun.ID.Namespace {
+		return timeutil.ClosedPeriod{}, fmt.Errorf("prior realization run %s namespace does not match run %s namespace", priorRun.ID.ID, currentRun.ID.ID)
+	}
+
+	if priorRun.ID == currentRun.ID {
+		return timeutil.ClosedPeriod{}, fmt.Errorf("prior realization run cannot reference run %s itself", currentRun.ID.ID)
+	}
+
+	return timeutil.ClosedPeriod{
+		From: meta.NormalizeTimestamp(priorRun.ServicePeriodTo),
+		To:   periodTo,
+	}, nil
+}
+
+// BisectRealizationRunsByTimestamp splits non-voided realization runs by their
+// nominal service period relative to at.
+//
+// The returned before slice contains every non-voided run whose derived
+// service period ends at or before at. The returned containingOrAfter slice
+// contains every non-voided run whose derived service period contains at, or
+// whose nominal service period starts after at. Both returned slices are sorted
+// by ServicePeriodTo and then CreatedAt.
+func (c CreditThenInvoiceCharge) BisectRealizationRunsByTimestamp(at time.Time) (before CreditThenInvoiceRealizationRuns, containingOrAfter CreditThenInvoiceRealizationRuns, err error) {
+	at = meta.NormalizeTimestamp(at)
+
+	nonVoidedRuns := c.Realizations.WithoutVoidedBillingHistory()
+	slices.SortStableFunc(nonVoidedRuns, func(a CreditThenInvoiceRealizationRun, b CreditThenInvoiceRealizationRun) int {
+		if comparison := meta.NormalizeTimestamp(a.ServicePeriodTo).Compare(meta.NormalizeTimestamp(b.ServicePeriodTo)); comparison != 0 {
+			return comparison
+		}
+
+		return a.CreatedAt.Compare(b.CreatedAt)
+	})
+
+	for _, run := range nonVoidedRuns {
+		runPeriod, err := c.ServicePeriodFor(run.RealizationRunBase)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		containsAt := !at.Before(runPeriod.From) && at.Before(runPeriod.To)
+		startsAfterAt := runPeriod.From.After(at)
+		if containsAt || startsAfterAt {
+			containingOrAfter = append(containingOrAfter, run)
+		} else {
+			before = append(before, run)
+		}
+	}
+
+	return before, containingOrAfter, nil
 }
 
 // MapToBillingMeteredQuantity maps the run's cumulative metered quantity to
@@ -603,7 +696,7 @@ func (c CreditThenInvoiceCharge) Validate() error {
 type CreditsOnlyCharge struct {
 	ChargeBase
 
-	Realizations        []CreditsOnlyRealizationRun    `json:"realizations"`
+	Realizations        CreditsOnlyRealizationRuns     `json:"realizations"`
 	RevenueRecognitions []CreditsOnlyRecognizedRevenue `json:"revenueRecognitions"`
 
 	Expands Expands `json:"expands"`
@@ -617,8 +710,22 @@ func (c CreditsOnlyCharge) GetSettlementMode() productcatalog.SettlementMode {
 	return productcatalog.CreditOnlySettlementMode
 }
 
+func (c CreditsOnlyCharge) GetStatus() Status {
+	return c.Status
+}
+
+func (c CreditsOnlyCharge) WithStatus(status Status) CreditsOnlyCharge {
+	c.Status = status
+	return c
+}
+
 func (c CreditsOnlyCharge) GetBase() ChargeBase {
 	return c.ChargeBase
+}
+
+func (c CreditsOnlyCharge) WithBase(base ChargeBase) CreditsOnlyCharge {
+	c.ChargeBase = base
+	return c
 }
 
 func (c CreditsOnlyCharge) GetExpands() Expands {
@@ -631,7 +738,7 @@ func (c CreditsOnlyCharge) GetRealizationBases() RealizationRunBases {
 	})
 }
 
-func (c CreditsOnlyCharge) GetCurrentRealizationRun() (RealizationRunBase, error) {
+func (c CreditsOnlyCharge) GetCurrentRealizationRunBase() (RealizationRunBase, error) {
 	if c.State.CurrentRealizationRunID == nil {
 		return RealizationRunBase{}, fmt.Errorf("no current realization run")
 	}

@@ -294,6 +294,16 @@ func (r RealizationRunBase) IsVoidedBillingHistory() bool {
 	return r.Type.IsVoidedBillingHistory() || r.DeletedAt != nil
 }
 
+// WithPersisted returns the base read back from the stored run row, keeping
+// the detailed lines and the recognized revenue link of r. The row holds
+// neither, so the base mapped from it would drop them.
+func (r RealizationRunBase) WithPersisted(persisted RealizationRunBase) RealizationRunBase {
+	persisted.DetailedLines = r.DetailedLines
+	persisted.IncludesRecognizedRevenueFrom = r.IncludesRecognizedRevenueFrom
+
+	return persisted
+}
+
 func (r RealizationRunBase) GetID() string {
 	return r.ID.ID
 }
@@ -423,6 +433,16 @@ func (r CreditThenInvoiceRealizationRun) GetDetailedLinesIncludeCreditAllocation
 
 type CreditThenInvoiceRealizationRuns []CreditThenInvoiceRealizationRun
 
+func (r CreditThenInvoiceRealizationRuns) GetByID(id string) (CreditThenInvoiceRealizationRun, error) {
+	for _, run := range r {
+		if run.ID.ID == id {
+			return run, nil
+		}
+	}
+
+	return CreditThenInvoiceRealizationRun{}, fmt.Errorf("realization run not found [id=%s]", id)
+}
+
 func (r CreditThenInvoiceRealizationRuns) GetByLineID(lineID string) (CreditThenInvoiceRealizationRun, error) {
 	run, found := lo.Find(r, func(run CreditThenInvoiceRealizationRun) bool {
 		return run.LineID != nil && *run.LineID == lineID
@@ -443,6 +463,37 @@ func (r *CreditThenInvoiceRealizationRuns) SetRealizationRun(updatedRun CreditTh
 	}
 
 	return fmt.Errorf("realization run not found [id=%s]", updatedRun.ID.ID)
+}
+
+// WithoutVoidedBillingHistory returns runs that still represent effective
+// invoice or ledger history.
+func (r CreditThenInvoiceRealizationRuns) WithoutVoidedBillingHistory() CreditThenInvoiceRealizationRuns {
+	return lo.Filter(r, func(run CreditThenInvoiceRealizationRun, _ int) bool {
+		return !run.IsVoidedBillingHistory()
+	})
+}
+
+// Latest returns the run with the latest service-period end. Ties are
+// resolved by creation time so callers get the newest run for the same realized
+// boundary. Filtering voided history is a caller decision.
+func (r CreditThenInvoiceRealizationRuns) Latest() (CreditThenInvoiceRealizationRun, bool) {
+	if len(r) == 0 {
+		return CreditThenInvoiceRealizationRun{}, false
+	}
+
+	return lo.MaxBy(r, func(run CreditThenInvoiceRealizationRun, latest CreditThenInvoiceRealizationRun) bool {
+		if c := meta.NormalizeTimestamp(run.ServicePeriodTo).Compare(meta.NormalizeTimestamp(latest.ServicePeriodTo)); c != 0 {
+			return c > 0
+		}
+
+		return run.CreatedAt.After(latest.CreatedAt)
+	}), true
+}
+
+func (r CreditThenInvoiceRealizationRuns) Without(id RealizationRunID) CreditThenInvoiceRealizationRuns {
+	return lo.Filter(r, func(run CreditThenInvoiceRealizationRun, _ int) bool {
+		return run.ID != id
+	})
 }
 
 // CreditsOnlyRealizationRun is the realization run of a credit-only
@@ -476,6 +527,29 @@ func (r *CreditsOnlyRealizationRun) WithDetailedLines(detailedLines mo.Option[De
 	r.DetailedLines = detailedLines
 
 	return r
+}
+
+type CreditsOnlyRealizationRuns []CreditsOnlyRealizationRun
+
+func (r CreditsOnlyRealizationRuns) GetByID(id string) (CreditsOnlyRealizationRun, error) {
+	for _, run := range r {
+		if run.ID.ID == id {
+			return run, nil
+		}
+	}
+
+	return CreditsOnlyRealizationRun{}, fmt.Errorf("realization run not found [id=%s]", id)
+}
+
+func (r *CreditsOnlyRealizationRuns) SetRealizationRun(updatedRun CreditsOnlyRealizationRun) error {
+	for idx, realizationRun := range *r {
+		if realizationRun.ID.ID == updatedRun.ID.ID {
+			(*r)[idx] = updatedRun
+			return nil
+		}
+	}
+
+	return fmt.Errorf("realization run not found [id=%s]", updatedRun.ID.ID)
 }
 
 // validateRecognizedRevenueLinks checks the pairing between realization runs

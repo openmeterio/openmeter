@@ -194,7 +194,7 @@ func (s *Service) CreateRatedRun(ctx context.Context, in CreateRatedRunInput) (C
 		return CreateRatedRunResult{}, err
 	}
 
-	currentRun, err := updatedChargeAccessor.GetCurrentRealizationRun()
+	currentRun, err := updatedChargeAccessor.GetCurrentRealizationRunBase()
 	if err != nil {
 		return CreateRatedRunResult{}, err
 	}

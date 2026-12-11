@@ -466,7 +466,7 @@ func (e *LineEngine) OnStandardInvoiceCreated(ctx context.Context, input billing
 			return stdLine, err
 		}
 
-		currentRun, err := getCurrentRunForCharge(charge)
+		currentRun, err := charge.GetCurrentRealizationRun()
 		if err != nil {
 			return stdLine, fmt.Errorf("getting current realization run for charge[%s]: %w", charge.ID, err)
 		}
@@ -763,7 +763,7 @@ func (e *LineEngine) attachManualStandardLine(ctx context.Context, standardInvoi
 		return nil, err
 	}
 
-	currentRun, err := getCurrentRunForCharge(creditThenInvoiceCharge)
+	currentRun, err := creditThenInvoiceCharge.GetCurrentRealizationRun()
 	if err != nil {
 		return nil, fmt.Errorf("getting current realization run for charge[%s]: %w", chargeID, err)
 	}
