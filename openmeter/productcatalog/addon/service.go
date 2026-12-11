@@ -268,6 +268,29 @@ func (i UpdateAddonInput) Equal(p Addon) bool {
 	return true
 }
 
+// UpdateAddonEffectivePeriodInput changes only the effective period of an add-on. Publish and
+// archive use it, so they never touch the fields a full UpdateAddonInput carries.
+type UpdateAddonEffectivePeriodInput struct {
+	models.NamespacedID
+	productcatalog.EffectivePeriod
+}
+
+func (i UpdateAddonEffectivePeriodInput) Validate() error {
+	var errs []error
+
+	if err := i.NamespacedID.Validate(); err != nil {
+		errs = append(errs, err)
+	}
+
+	if i.EffectiveFrom != nil || i.EffectiveTo != nil {
+		if err := i.EffectivePeriod.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("invalid EffectivePeriod: %w", err))
+		}
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
 func (i UpdateAddonInput) Validate() error {
 	var errs []error
 
