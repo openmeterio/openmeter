@@ -79,7 +79,7 @@ func (s *service) TriggerPatch(ctx context.Context, chargeID meta.ChargeID, patc
 		}
 
 		if patch.Op() == meta.PatchTypeUpdateSubscriptionReference {
-			if _, err := mutableCharge.MapBase(func(chargeBase usagebased.ChargeBase) (usagebased.ChargeBase, error) {
+			if _, err := mutableCharge.UpdateBase(func(chargeBase usagebased.ChargeBase) (usagebased.ChargeBase, error) {
 				return s.updateSubscriptionReference(ctx, chargeBase, patch)
 			}); err != nil {
 				return nil, err
@@ -107,7 +107,7 @@ func (s *service) TriggerPatch(ctx context.Context, chargeID meta.ChargeID, patc
 			// not customer-facing lifecycle events. Persist the source intent and
 			// skip the state machine because the active override owns lifecycle
 			// state and hidden targets are rejected there.
-			if _, err := mutableCharge.MapBase(func(usagebased.ChargeBase) (usagebased.ChargeBase, error) {
+			if _, err := mutableCharge.UpdateBase(func(usagebased.ChargeBase) (usagebased.ChargeBase, error) {
 				return s.adapter.UpdateCharge(ctx, *chargeBaseWithUpdatedIntent)
 			}); err != nil {
 				return nil, fmt.Errorf("updating usage based charge[%s] base intent: %w", chargeBase.ID, err)
