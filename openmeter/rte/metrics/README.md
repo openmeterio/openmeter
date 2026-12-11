@@ -83,7 +83,9 @@ accepted update. The worker discards the value after timing the operation.
   `rte.demand.processing.duration`. Only claimed work contributes to the latter two histograms,
   so an idle or stopped worker produces no evidence about outstanding queue age.
 - Product HTTP handling, entitlement or currency lookup, Kafka lag and asynchronous update
-  delivery fall outside the paired timings. Check API latency and database and ClickHouse load
+  delivery fall outside the paired timings. Credit reads time each currency separately. Charge
+  ratings already computed during currency discovery or for a sibling currency are reused,
+  so the direct sample does not include that earlier work. Check API latency and database and ClickHouse load
   separately. The trial runs both paths and they share infrastructure.
 
 This query gives the percentage reduction in timed work for each kind, weighted by the mix

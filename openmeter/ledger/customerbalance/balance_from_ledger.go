@@ -10,6 +10,7 @@ import (
 	"github.com/alpacahq/alpacadecimal"
 	"github.com/samber/lo"
 
+	"github.com/openmeterio/openmeter/openmeter/currencies"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
@@ -61,28 +62,44 @@ func (s *service) calculateBalanceFromLedger(ctx context.Context, input Calculat
 		result.spendable = result.spendable.Add(source.Amount)
 	}
 
+	read := input.charges
+	if read == nil {
+		read = newBalanceChargeRead(input.BalanceQuery.AsOf, []currencies.CurrencyReference{input.Currency})
+	}
+
 	live := alpacadecimal.Zero
 	// Open-charge state is only available as a current projection. Historical
 	// queries return zero instead of mixing current impacts with a past ledger
 	// balance that never represented one coherent point in time.
 	if input.BalanceQuery.AsOf == nil {
-		impacts, err := s.getChargeLiveBalanceImpacts(ctx, input.CustomerID, input.Currency, normalizeFeatureFilter(input.FeatureFilter))
+		items, err := read.liveImpacts(ctx, s, input.CustomerID, normalizeFeatureFilter(input.FeatureFilter))
 		if err != nil {
 			return nil, fmt.Errorf("get charge live balance impacts: %w", err)
 		}
 
 		// Apply unbooked usage against credit that collection could still consume.
+		var impacts []Impact
+		for _, item := range items {
+			if currencyReferenceMatches(item.currency, input.Currency) {
+				impacts = append(impacts, item.impact)
+			}
+		}
+
 		slices.SortStableFunc(input.SpendableSources, SpendableSource.compare)
 		live = s.balanceCalculator.CalculateLiveBalanceFromSources(result.spendable, input.SpendableSources, impacts)
 	}
 
-	pending, err := s.getPendingGrantAmount(ctx, input.CustomerID, input.Currency, normalizeFeatureFilter(input.FeatureFilter), input.pendingGrantAsOf())
+	grants, err := read.pendingGrants(ctx, s, input.CustomerID, normalizeFeatureFilter(input.FeatureFilter))
 	if err != nil {
 		return nil, fmt.Errorf("get pending grant amount: %w", err)
 	}
 
 	result.live = live
-	result.pending = pending
+	for _, grant := range grants {
+		if currencyReferenceMatches(grant.Intent.Currency.Reference(), input.Currency) {
+			result.pending = result.pending.Add(grant.Intent.CreditAmount)
+		}
+	}
 
 	return result, nil
 }

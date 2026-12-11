@@ -51,7 +51,7 @@ type GetTotalsForUsageResult struct {
 
 // GetTotalsForUsage returns the rated totals for the charge at the requested stored-at offset.
 // It avoids generating detailed lines, so prefer it over GetDetailedRatingForUsage when only totals are needed.
-func (s *service) GetTotalsForUsage(ctx context.Context, in GetTotalsForUsageInput) (GetTotalsForUsageResult, error) {
+func (s *TotalsRater) GetTotalsForUsage(ctx context.Context, in GetTotalsForUsageInput) (GetTotalsForUsageResult, error) {
 	if err := in.Validate(); err != nil {
 		return GetTotalsForUsageResult{}, err
 	}
