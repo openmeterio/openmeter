@@ -90,6 +90,13 @@ do not automatically reschedule themselves.
 
 ## Metrics
 
+Worker observations of `balance_worker.entitlement_recalculation_time_ms` have
+`source=live` or `source=periodic_recalculation`, alongside `entitlement_type`.
+Use the histogram count grouped by source to compare successful value calculations,
+and its buckets to compare calculation latency. Filtered work and failed value
+calculations do not add observations; publication can still fail after recording.
+Direct CLI/analyzer recalculations retain their existing series without `source`.
+
 The scheduler owns the `balance_worker.scheduled` instruments and their collection
 lifecycle. The worker reports busy skips. These instruments report accepted
 `seeds` (including coalesced duplicates) and completed `executions` by

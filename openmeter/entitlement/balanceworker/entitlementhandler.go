@@ -369,6 +369,7 @@ func (w *Worker) createSnapshotEvent(ctx context.Context, entitlementEntity *ent
 
 	w.metricRecalculationTime.Record(ctx, time.Since(calculationStart).Milliseconds(), metric.WithAttributes(
 		attribute.String(metricAttributeKeyEntitltementType, string(entitlementEntity.EntitlementType)),
+		attribute.String(metricAttributeKeySource, string(opts.source)),
 	))
 
 	mappedValues, err := entitlementdriver.MapEntitlementValueToAPI(value)
