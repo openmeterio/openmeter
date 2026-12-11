@@ -537,7 +537,14 @@ func (c CreditThenInvoiceCharge) BisectRealizationRunsByTimestamp(at time.Time) 
 // the invoice line's quantities. The current run and its record are passed in
 // because a gathering preview pair is not stored on the charge; only the prior
 // pair is looked up.
-func (c CreditThenInvoiceCharge) MapToBillingMeteredQuantity(currentRun CreditThenInvoiceRealizationRun, currentRevenue CreditThenInvoiceRecognizedRevenue) (BillingMeteredQuantity, error) {
+func (c CreditThenInvoiceCharge) MapToBillingMeteredQuantity(current CreditThenInvoiceRealizationRevenueRecord) (BillingMeteredQuantity, error) {
+	if err := current.Validate(); err != nil {
+		return BillingMeteredQuantity{}, err
+	}
+
+	currentRun := current.RealizationRun
+	currentRevenue := current.RecognizedRevenue
+
 	preLinePeriod := alpacadecimal.Zero
 	if currentRun.PriorRunID != nil {
 		priorRun, err := c.GetRealizationBases().GetByID(currentRun.PriorRunID.ID)

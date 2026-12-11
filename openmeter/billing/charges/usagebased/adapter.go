@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/openmeterio/openmeter/openmeter/billing"
@@ -212,6 +213,18 @@ type CreditThenInvoiceRealizationRevenueRecord struct {
 
 func (r CreditThenInvoiceRealizationRevenueRecord) GetRunID() RealizationRunID {
 	return r.RealizationRun.ID
+}
+
+// Validate checks that the realization run includes the recognized revenue
+// record, so the two cannot be paired by mistake.
+func (r CreditThenInvoiceRealizationRevenueRecord) Validate() error {
+	if !slices.Contains(r.RealizationRun.IncludesRecognizedRevenueFrom, r.RecognizedRevenue.ID) {
+		return models.NewGenericValidationError(
+			fmt.Errorf("realization run %s does not include recognized revenue %s", r.RealizationRun.ID.ID, r.RecognizedRevenue.ID.ID),
+		)
+	}
+
+	return nil
 }
 
 type CreditsOnlyRealizationRevenueRecords []CreditsOnlyRealizationRevenueRecord
