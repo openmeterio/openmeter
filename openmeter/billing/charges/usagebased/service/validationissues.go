@@ -53,7 +53,7 @@ func checkCurrentRealizationRun(charge usagebased.CreditThenInvoiceCharge) (invo
 		return invoiceAssignmentGateCheck{}, nil
 	}
 
-	currentRun, err := getCurrentRunForCharge(charge)
+	currentRun, err := charge.GetCurrentRealizationRun()
 	if err != nil {
 		return invoiceAssignmentGateCheck{}, err
 	}
