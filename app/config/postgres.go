@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"strconv"
 
@@ -126,8 +127,13 @@ func (c PostgresConnectionParams) IsEmpty() bool {
 
 func (c PostgresConnectionParams) AsURL() string {
 	host := c.Host
+	// IPv6 literals must be enclosed in brackets in the URL authority.
+	if addr, err := netip.ParseAddr(c.Host); err == nil && addr.Is6() {
+		host = "[" + c.Host + "]"
+	}
+
 	if c.Port != 0 {
-		host = fmt.Sprintf("%s:%d", c.Host, c.Port)
+		host = fmt.Sprintf("%s:%d", host, c.Port)
 	}
 
 	runtimeParams := make(url.Values)
