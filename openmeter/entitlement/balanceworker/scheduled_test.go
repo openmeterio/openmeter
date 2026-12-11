@@ -585,6 +585,62 @@ func TestCalculationLockIndependentPeriodicCalculations(t *testing.T) {
 	require.Empty(t, locks.ongoing)
 }
 
+func TestRecalculationTimeMetricsBySource(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a worker with a collecting meter for the shared calculation histogram.
+		f := newScheduledWorkerFixture(t)
+		reader := sdkmetric.NewManualReader()
+		provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+		defer func() { require.NoError(t, provider.Shutdown(t.Context())) }()
+
+		f.worker.opts.MetricMeter = provider.Meter("test")
+		require.NoError(t, f.worker.initMetrics())
+
+		// When the scheduled callback and Kafka handler each calculate a balance.
+		scheduled := events.ScheduleRecalculationEvent{Entitlement: f.id, RecalculateAt: time.Now()}
+		require.NoError(t, f.worker.executeScheduledRecalculation(t.Context(), scheduled))
+		time.Sleep(time.Second)
+
+		live := events.RecalculateEvent{
+			Entitlement:         f.id,
+			AsOf:                time.Now(),
+			SourceOperation:     events.OperationTypeIngest,
+			OriginalEventSource: "test-ingest",
+		}
+		msg, err := f.worker.opts.EventBus.Marshaler().Marshal(live)
+		require.NoError(t, err)
+		msg.SetContext(t.Context())
+		require.NoError(t, f.worker.nonPublishingHandler.Handle(msg))
+		require.Len(t, f.snapshots(t), 2)
+
+		// A failed value calculation must not count as another successful observation.
+		time.Sleep(time.Second)
+		queryErr := errors.New("calculation failed")
+		f.entitlements.query = func(context.Context, time.Time) (entitlement.EntitlementValue, error) {
+			return nil, queryErr
+		}
+		require.ErrorIs(t, f.worker.executeScheduledRecalculation(t.Context(), scheduled), queryErr)
+
+		// Then the histogram contains one observation per source, retaining the type label.
+		metrics := readScheduledMetrics(t, reader)
+		histogram, ok := metrics[metricNameRecalculationTime].(metricdata.Histogram[int64])
+		require.True(t, ok)
+		require.Len(t, histogram.DataPoints, 2)
+
+		counts := make(map[string]uint64)
+		for _, point := range histogram.DataPoints {
+			source, ok := point.Attributes.Value(attribute.Key("source"))
+			require.True(t, ok)
+			entitlementType, ok := point.Attributes.Value(attribute.Key("entitlement_type"))
+			require.True(t, ok)
+			require.Equal(t, "metered", entitlementType.AsString())
+			counts[source.AsString()] += point.Count
+		}
+
+		require.Equal(t, map[string]uint64{"live": 1, "periodic_recalculation": 1}, counts)
+	})
+}
+
 func TestScheduledRecalculationMetrics(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Given real scheduler instruments, its worker callback, and one future seed.
