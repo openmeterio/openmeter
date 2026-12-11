@@ -2419,8 +2419,8 @@ func (n NoopTaxCodeResolver) Resolve(ctx context.Context, namespace string, id s
 	return &taxcode.TaxCode{}, nil
 }
 
-func (n NoopTaxCodeResolver) BatchResolve(ctx context.Context, namespace string, ids ...string) (map[string]*taxcode.TaxCode, error) {
-	return map[string]*taxcode.TaxCode{}, nil
+func (n NoopTaxCodeResolver) BatchResolve(ctx context.Context, namespace string, ids ...string) (productcatalog.TaxCodesByID, error) {
+	return productcatalog.TaxCodesByID{}, nil
 }
 
 func (n NoopTaxCodeResolver) WithNamespace(namespace string) productcatalog.NamespacedTaxCodeResolver {
@@ -2435,6 +2435,10 @@ func (n NoopTaxCodeResolver) ResolveOrBackfillTaxCode(ctx context.Context, input
 	return &taxcode.TaxCode{}, nil
 }
 
+func (n NoopTaxCodeResolver) GetByStripeCode(ctx context.Context, input productcatalog.GetTaxCodeByStripeCodeInput) (*taxcode.TaxCode, error) {
+	return &taxcode.TaxCode{}, nil
+}
+
 type noopNamespacedTaxCodeResolver struct {
 	namespace string
 }
@@ -2443,8 +2447,8 @@ func (n noopNamespacedTaxCodeResolver) Resolve(ctx context.Context, id string) (
 	return &taxcode.TaxCode{}, nil
 }
 
-func (n noopNamespacedTaxCodeResolver) BatchResolve(ctx context.Context, ids ...string) (map[string]*taxcode.TaxCode, error) {
-	return map[string]*taxcode.TaxCode{}, nil
+func (n noopNamespacedTaxCodeResolver) BatchResolve(ctx context.Context, ids ...string) (productcatalog.TaxCodesByID, error) {
+	return productcatalog.TaxCodesByID{}, nil
 }
 
 func (n noopNamespacedTaxCodeResolver) Namespace() string {

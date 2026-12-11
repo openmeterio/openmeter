@@ -8,6 +8,7 @@ import (
 	svixv2 "github.com/svix/svix-webhooks/v2/go"
 	"go.opentelemetry.io/otel/trace"
 
+	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	notificationprovider "github.com/openmeterio/openmeter/openmeter/notification/v4/provider"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
@@ -64,4 +65,9 @@ func New(config Config) (notificationprovider.WebhookProvider, error) {
 		logger: config.Logger,
 		tracer: config.Tracer,
 	}, nil
+}
+
+// Name identifies this provider implementation in persisted collections.
+func (*Provider) Name() v4.ProviderName {
+	return "svix"
 }

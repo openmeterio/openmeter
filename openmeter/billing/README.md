@@ -112,6 +112,24 @@ table, amount-discount table, and flat-fee reference column. Usage-based
 configurations, usage discounts, and parent-line relationships remain in use by
 standard and split lines.
 
+## Line tax config
+
+Line adapters read the `tax_code_id` and `tax_behavior` columns, plus
+`invoicing_app_tax_code`: the provider tax code the invoice's invoicing app bills
+a standard line with.
+`BilledTaxCode` returns the stamp, so `NULL` and `''` both mean the provider
+default. Gathering rows never get the stamp and keep the column `NULL`.
+
+The old `tax_config` JSON columns no longer exist; the tax identity of a line
+lives only in `tax_code_id` and `tax_behavior`.
+
+The legacy tax config shape (v1 responses and the event `taxOverrides`) is
+rendered in one place: `productcatalog.TaxCodeConfig.ToLegacyTaxConfig` reads the
+Tax Code's live Stripe mapping and fails on a Tax Code missing from the resolved
+set. `StandardLine.LegacyTaxConfig` builds on it and, on Stripe invoices, shows
+the stamp instead of the live mapping. Events rebuild `taxOverrides` from these
+at publish time.
+
 ## Time has distinct meanings
 
 - a line's service period is when the service was provided

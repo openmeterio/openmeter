@@ -28,7 +28,7 @@ func TestCreditBalanceStore(t *testing.T) {
 		require.NoError(t, database.PGDriver.Close())
 	})
 	logger := testutils.NewDiscardLogger(t)
-	newStore := func() rte.Store[creditbalance.Key, creditbalance.Balance] {
+	newStore := func() rte.CheckpointStore[creditbalance.Key, creditbalance.Balance] {
 		store, err := adapter.NewCreditBalanceStore(adapter.Config{Client: database.EntDriver.Client(), Logger: logger})
 		require.NoError(t, err)
 
@@ -68,6 +68,12 @@ func TestCreditBalanceStore(t *testing.T) {
 	require.True(t, expected.Spendable.Equal(stored.Value.Spendable))
 	require.True(t, expected.Live.Equal(stored.Value.Live))
 	require.True(t, expected.Pending.Equal(stored.Value.Pending))
+
+	t.Run("checkpoint history follows the accepted calculation", func(t *testing.T) {
+		freshKey := key
+		freshKey.CustomerID.ID = ulid.Make().String()
+		testCheckpointStorage(t, newStore(), newStore(), freshKey, expected)
+	})
 
 	t.Run("older and equal completions retain newer state", func(t *testing.T) {
 		// Given explicit start times from two independent replicas. No clock

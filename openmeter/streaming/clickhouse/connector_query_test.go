@@ -6,8 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alpacahq/alpacadecimal"
 	"github.com/oklog/ulid/v2"
 	"github.com/samber/lo"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
 	"github.com/openmeterio/openmeter/openmeter/meter"
@@ -53,6 +55,45 @@ func (s *ConnectorTestSuite) TearDownTest() {
 	s.CHTestSuite.TearDownTest()
 
 	s.Connector = nil
+}
+
+func (s *ConnectorTestSuite) TestDistinctCountsAtBoundaries() {
+	t := s.T()
+	ctx := t.Context()
+	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	var events []streaming.RawEvent
+	for _, event := range []struct {
+		minute  int
+		subject string
+		data    string
+	}{
+		{-1, "a", `{"value":"outside"}`},
+		{0, "a", `{"value":"first"}`},
+		{30, "b", `{"value":"other subject"}`},
+		{60, "a", `{"value":"first"}`},
+		{60, "a", `{"value":"second"}`},
+		{90, "a", `{"value":"null"}`},
+		{120, "a", `{"value":"outside"}`},
+	} {
+		events = append(events, streaming.RawEvent{
+			Namespace: namespace, ID: ulid.Make().String(), Subject: event.subject, Type: "usage", Source: "test",
+			Time: start.Add(time.Duration(event.minute) * time.Minute), Data: event.data, IngestedAt: start, StoredAt: start,
+		})
+	}
+
+	require.NoError(t, s.Connector.BatchInsert(ctx, events))
+	end := start.Add(2 * time.Hour)
+	bounds := []time.Time{start, start.Add(time.Hour), start.Add(61 * time.Minute), end}
+	rows, err := s.Connector.QueryMeter(ctx, namespace, meter.Meter{
+		Aggregation: meter.MeterAggregationUniqueCount, EventType: "usage", ValueProperty: lo.ToPtr("$.value"),
+	}, streaming.QueryParams{From: &start, To: &end, FilterSubject: []string{"a"}, UniqueCountAt: bounds})
+	require.NoError(t, err)
+	require.Len(t, rows, len(bounds))
+	for i, want := range []float64{0, 1, 2, 2} {
+		require.True(t, rows[i].WindowStart.Equal(start))
+		require.True(t, rows[i].WindowEnd.Equal(bounds[i]))
+		require.Equal(t, want, rows[i].Value)
+	}
 }
 
 func (s *ConnectorTestSuite) TestConnectorQueryMeter() {
@@ -140,6 +181,8 @@ func (s *ConnectorTestSuite) TestConnectorQueryMeter() {
 		from                   time.Time
 		to                     time.Time
 		wantValue              *float64
+		// Optional exact assertion; float-only cases leave this nil.
+		wantValueDecimal *string
 	}{
 		{
 			meterAggregation:       meter.MeterAggregationSum,
@@ -156,6 +199,7 @@ func (s *ConnectorTestSuite) TestConnectorQueryMeter() {
 			from:                   from,
 			to:                     to,
 			wantValue:              lo.ToPtr(123.45678901234568),
+			wantValueDecimal:       lo.ToPtr("123.4567890123456789"),
 		},
 		{
 			meterAggregation:       meter.MeterAggregationSum,
@@ -179,6 +223,7 @@ func (s *ConnectorTestSuite) TestConnectorQueryMeter() {
 			from:                   from,
 			to:                     to,
 			wantValue:              lo.ToPtr(float64(4)),
+			wantValueDecimal:       lo.ToPtr("4"),
 		},
 		{
 			meterAggregation:       meter.MeterAggregationCount,
@@ -186,6 +231,7 @@ func (s *ConnectorTestSuite) TestConnectorQueryMeter() {
 			from:                   from,
 			to:                     to,
 			wantValue:              lo.ToPtr(float64(4)),
+			wantValueDecimal:       lo.ToPtr("4"),
 		},
 		{
 			meterAggregation:       meter.MeterAggregationCount,
@@ -193,6 +239,7 @@ func (s *ConnectorTestSuite) TestConnectorQueryMeter() {
 			from:                   to,
 			to:                     to.Add(time.Hour),
 			wantValue:              lo.ToPtr(float64(0)),
+			wantValueDecimal:       lo.ToPtr("0"),
 		},
 		{
 			meterAggregation:       meter.MeterAggregationCount,
@@ -200,6 +247,7 @@ func (s *ConnectorTestSuite) TestConnectorQueryMeter() {
 			from:                   to,
 			to:                     to.Add(time.Hour),
 			wantValue:              lo.ToPtr(float64(0)),
+			wantValueDecimal:       lo.ToPtr("0"),
 		},
 		{
 			meterAggregation:       meter.MeterAggregationAvg,
@@ -248,6 +296,7 @@ func (s *ConnectorTestSuite) TestConnectorQueryMeter() {
 			from:                   from,
 			to:                     to,
 			wantValue:              lo.ToPtr(0.4567890123456789),
+			wantValueDecimal:       lo.ToPtr("0.4567890123456789"),
 		},
 		{
 			meterAggregation:       meter.MeterAggregationMin,
@@ -280,6 +329,7 @@ func (s *ConnectorTestSuite) TestConnectorQueryMeter() {
 			from:                   from,
 			to:                     to,
 			wantValue:              lo.ToPtr(float64(123)),
+			wantValueDecimal:       lo.ToPtr("123"),
 		},
 		{
 			meterAggregation:       meter.MeterAggregationMax,
@@ -305,6 +355,7 @@ func (s *ConnectorTestSuite) TestConnectorQueryMeter() {
 			from:                   from,
 			to:                     to,
 			wantValue:              lo.ToPtr(float64(2)),
+			wantValueDecimal:       lo.ToPtr("2"),
 		},
 		{
 			meterAggregation:       meter.MeterAggregationUniqueCount,
@@ -313,6 +364,7 @@ func (s *ConnectorTestSuite) TestConnectorQueryMeter() {
 			from:                   from,
 			to:                     to,
 			wantValue:              lo.ToPtr(float64(2)),
+			wantValueDecimal:       lo.ToPtr("2"),
 		},
 		{
 			// "1", "a" and the present empty name.
@@ -322,6 +374,7 @@ func (s *ConnectorTestSuite) TestConnectorQueryMeter() {
 			from:                   beforeFrom,
 			to:                     to,
 			wantValue:              lo.ToPtr(float64(3)),
+			wantValueDecimal:       lo.ToPtr("3"),
 		},
 		{
 			meterAggregation:       meter.MeterAggregationUniqueCount,
@@ -330,6 +383,7 @@ func (s *ConnectorTestSuite) TestConnectorQueryMeter() {
 			from:                   beforeFrom,
 			to:                     to,
 			wantValue:              lo.ToPtr(float64(3)),
+			wantValueDecimal:       lo.ToPtr("3"),
 		},
 		{
 			meterAggregation:       meter.MeterAggregationUniqueCount,
@@ -338,6 +392,7 @@ func (s *ConnectorTestSuite) TestConnectorQueryMeter() {
 			from:                   to,
 			to:                     to.Add(time.Hour),
 			wantValue:              lo.ToPtr(float64(0)),
+			wantValueDecimal:       lo.ToPtr("0"),
 		},
 		{
 			meterAggregation:       meter.MeterAggregationUniqueCount,
@@ -346,6 +401,7 @@ func (s *ConnectorTestSuite) TestConnectorQueryMeter() {
 			from:                   to,
 			to:                     to.Add(time.Hour),
 			wantValue:              lo.ToPtr(float64(0)),
+			wantValueDecimal:       lo.ToPtr("0"),
 		},
 		{
 			meterAggregation:       meter.MeterAggregationLatest,
@@ -362,6 +418,7 @@ func (s *ConnectorTestSuite) TestConnectorQueryMeter() {
 			from:                   from,
 			to:                     to,
 			wantValue:              lo.ToPtr(0.4567890123456789),
+			wantValueDecimal:       lo.ToPtr("0.4567890123456789"),
 		},
 		{
 			meterAggregation:       meter.MeterAggregationLatest,
@@ -401,7 +458,7 @@ func (s *ConnectorTestSuite) TestConnectorQueryMeter() {
 				Aggregation:   tt.meterAggregation,
 			}
 			err = m.Validate()
-			s.NoError(err)
+			require.NoError(t, err)
 
 			s.Connector.config.EnableDecimalPrecision = tt.enableDecimalPrecision
 
@@ -410,19 +467,29 @@ func (s *ConnectorTestSuite) TestConnectorQueryMeter() {
 				To:   &tt.to,
 			})
 
-			s.NoError(err)
+			require.NoError(t, err)
 
 			if tt.wantValue == nil {
-				s.Len(rows, 0)
+				require.Len(t, rows, 0)
 				return
 			}
 
-			s.Equal([]meter.MeterQueryRow{
+			require.Len(t, rows, 1)
+			if tt.wantValueDecimal != nil {
+				expectedDecimal, err := alpacadecimal.NewFromString(*tt.wantValueDecimal)
+				require.NoError(t, err)
+				require.True(t, expectedDecimal.Equal(rows[0].ValueDecimal), "expected %s, got %s", expectedDecimal, rows[0].ValueDecimal)
+			}
+
+			// Check the remaining response fields independently of decimal representation.
+			rows[0].ValueDecimal = alpacadecimal.Zero
+			require.Equal(t, []meter.MeterQueryRow{
 				{
-					WindowStart: tt.from,
-					WindowEnd:   tt.to,
-					Value:       *tt.wantValue,
-					GroupBy:     map[string]*string{},
+					WindowStart:  tt.from,
+					WindowEnd:    tt.to,
+					Value:        *tt.wantValue,
+					ValueDecimal: alpacadecimal.Zero,
+					GroupBy:      map[string]*string{},
 				},
 			}, rows)
 		})

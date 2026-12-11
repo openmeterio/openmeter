@@ -182,6 +182,11 @@ type stripeCustomerClientStub struct {
 	stripeclient.StripeAppClient
 
 	getCustomer func(context.Context, string) (stripeclient.StripeCustomer, error)
+	getAccount  func(context.Context) (stripeclient.StripeAccount, error)
+}
+
+func (c stripeCustomerClientStub) GetAccount(ctx context.Context) (stripeclient.StripeAccount, error) {
+	return c.getAccount(ctx)
 }
 
 func (c stripeCustomerClientStub) GetCustomer(ctx context.Context, stripeCustomerID string) (stripeclient.StripeCustomer, error) {

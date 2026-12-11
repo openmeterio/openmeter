@@ -29,6 +29,7 @@ func Initialize(ctx context.Context, conf config.Configuration, metadata common.
 	wire.Build(
 		wire.FieldsOf(new(config.RTEConfiguration), "ConsumerConfiguration"),
 		common.RTE,
+		common.NewLedgerFBOService,
 		common.NewCustomerBalanceService,
 		common.NewCreditVoidService,
 		common.App,

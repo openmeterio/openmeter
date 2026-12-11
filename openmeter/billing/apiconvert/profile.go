@@ -26,7 +26,12 @@ func LegacyProfileDefaultTaxConfig(ctx context.Context, resolver productcatalog.
 		return nil, err
 	}
 
-	return lo.ToPtr(cfg.ToLegacyTaxConfig(taxCodes)), nil
+	legacy, err := cfg.ToLegacyTaxConfig(taxCodes)
+	if err != nil {
+		return nil, err
+	}
+
+	return &legacy, nil
 }
 
 // ResolveProfileDefaultTaxConfigInput turns a billing profile's raw default tax config from a v1

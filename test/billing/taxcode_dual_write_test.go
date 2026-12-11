@@ -14,7 +14,6 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/app"
 	"github.com/openmeterio/openmeter/openmeter/billing"
 	billinginvoicedb "github.com/openmeterio/openmeter/openmeter/ent/db/billinginvoice"
-	taxcodedb "github.com/openmeterio/openmeter/openmeter/ent/db/taxcode"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/currencyx"
@@ -30,16 +29,20 @@ func TestTaxCodeDualWrite(t *testing.T) {
 	suite.Run(t, new(TaxCodeDualWriteTestSuite))
 }
 
-// assertInvoiceLineTaxCode verifies that an invoice line has a fully-stamped TaxCode: both
-// the FK (TaxCodeID) and the entity snapshot (TaxCode) are present with the expected code.
+// assertInvoiceLineTaxCode verifies that an invoice line references a Tax Code (by ID) whose
+// Stripe app mapping is wantCode.
 func (s *TaxCodeDualWriteTestSuite) assertInvoiceLineTaxCode(line *billing.StandardLine, wantCode string) {
 	s.T().Helper()
 	s.Require().NotNil(line.TaxConfig)
-	s.Require().NotNil(line.TaxConfig.TaxCodeID, "TaxCodeID must be stamped on line")
-	s.Require().NotNil(line.TaxConfig.TaxCode, "TaxCode entity must be stamped on line")
-	s.Require().NotNil(line.TaxConfig.Stripe)
-	s.Equal(wantCode, line.TaxConfig.Stripe.Code)
-	mapping, ok := line.TaxConfig.TaxCode.GetAppMapping(app.AppTypeStripe)
+	s.Require().NotEmpty(line.TaxConfig.TaxCodeID, "TaxCodeID must be stamped on line")
+
+	tc, err := s.TaxCodeEnv.Service.GetTaxCode(s.T().Context(), taxcode.GetTaxCodeInput{
+		NamespacedID:   models.NamespacedID{Namespace: line.Namespace, ID: line.TaxConfig.TaxCodeID},
+		IncludeDeleted: true,
+	})
+	s.Require().NoError(err)
+
+	mapping, ok := tc.GetAppMapping(app.AppTypeStripe)
 	s.True(ok, "TaxCode must have a Stripe app mapping")
 	s.Equal(wantCode, mapping.TaxCode)
 }
@@ -247,13 +250,11 @@ func (s *TaxCodeDualWriteTestSuite) TestProfileUpdateToNilClearsBothColumns() {
 	s.NoError(err)
 	s.Nil(dbWC.TaxCodeID)
 	s.Nil(dbWC.TaxBehavior)
-	s.Empty(dbWC.InvoiceDefaultTaxSettings)
 }
 
-// A6: The adapter reads only the tax_code_id / tax_behavior columns and writes a minimal JSON
-// copy (tax_code_id + behavior, no Stripe code), so older binaries reading the JSON see the same
-// default and the CHECK constraints hold.
-func (s *TaxCodeDualWriteTestSuite) TestWorkflowConfigWritesMinimalJSONCopy() {
+// A6: The adapter reads and writes the tax_code_id / tax_behavior columns, on the profile and on
+// the invoice's cloned config.
+func (s *TaxCodeDualWriteTestSuite) TestWorkflowConfigStoresTaxColumns() {
 	ctx := s.T().Context()
 	ns := s.GetUniqueNamespace("ns-taxcode-dw")
 	sandboxApp := s.InstallSandboxApp(s.T(), ns)
@@ -267,22 +268,8 @@ func (s *TaxCodeDualWriteTestSuite) TestWorkflowConfigWritesMinimalJSONCopy() {
 
 	dbWC, err := s.DBClient.BillingWorkflowConfig.Get(ctx, seeded.WorkflowConfigID)
 	s.Require().NoError(err)
-	s.Equal(productcatalog.TaxConfig{
-		Behavior:  lo.ToPtr(productcatalog.InclusiveTaxBehavior),
-		TaxCodeID: lo.ToPtr(tc.ID),
-	}, dbWC.InvoiceDefaultTaxSettings)
 	s.Equal(lo.ToPtr(tc.ID), dbWC.TaxCodeID)
 	s.Equal(lo.ToPtr(productcatalog.InclusiveTaxBehavior), dbWC.TaxBehavior)
-
-	// Columns are the source of truth on read: a legacy Stripe code left in the JSON is ignored.
-	_, err = s.DBClient.BillingWorkflowConfig.UpdateOneID(seeded.WorkflowConfigID).
-		SetInvoiceDefaultTaxSettings(productcatalog.TaxConfig{
-			Behavior:  lo.ToPtr(productcatalog.InclusiveTaxBehavior),
-			TaxCodeID: lo.ToPtr(tc.ID),
-			Stripe:    &productcatalog.StripeTaxConfig{Code: "txcd_99999999"},
-		}).
-		Save(ctx)
-	s.Require().NoError(err)
 
 	readBack, err := s.BillingService.GetDefaultProfile(ctx, billing.GetDefaultProfileInput{Namespace: ns})
 	s.Require().NoError(err)
@@ -291,13 +278,14 @@ func (s *TaxCodeDualWriteTestSuite) TestWorkflowConfigWritesMinimalJSONCopy() {
 		TaxCodeID: tc.ID,
 	}, readBack.WorkflowConfig.Invoicing.DefaultTaxConfig)
 
-	// The invoice's cloned workflow config gets the same minimal copy.
+	// The invoice's cloned workflow config keeps the columns too.
 	cust := s.CreateTestCustomer(ns, "test")
 	now := time.Now().Truncate(time.Microsecond).UTC()
 
 	_, err = s.BillingService.CreatePendingInvoiceLines(ctx, billing.CreatePendingInvoiceLinesInput{
-		Customer: cust.GetID(),
-		Currency: currencyx.FiatCode(currency.USD),
+		ChangeSource: billing.ChangeSourceAPIRequest,
+		Customer:     cust.GetID(),
+		Currency:     currencyx.FiatCode(currency.USD),
 		Lines: billing.NewCreatePendingInvoiceLines([]billing.GatheringLine{
 			billing.NewFlatFeeGatheringLine(billing.NewFlatFeeLineInput{
 				Namespace:     ns,
@@ -324,10 +312,8 @@ func (s *TaxCodeDualWriteTestSuite) TestWorkflowConfigWritesMinimalJSONCopy() {
 		WithBillingWorkflowConfig().
 		Only(ctx)
 	s.Require().NoError(err)
-	s.Equal(productcatalog.TaxConfig{
-		Behavior:  lo.ToPtr(productcatalog.InclusiveTaxBehavior),
-		TaxCodeID: lo.ToPtr(tc.ID),
-	}, dbInvoice.Edges.BillingWorkflowConfig.InvoiceDefaultTaxSettings)
+	s.Equal(lo.ToPtr(tc.ID), dbInvoice.Edges.BillingWorkflowConfig.TaxCodeID)
+	s.Equal(lo.ToPtr(productcatalog.InclusiveTaxBehavior), dbInvoice.Edges.BillingWorkflowConfig.TaxBehavior)
 }
 
 // ── Group D: Invoice snapshotting (end-to-end) ────────────────────────────
@@ -348,8 +334,9 @@ func (s *TaxCodeDualWriteTestSuite) TestSnapshotTaxCodeIntoLinesOnAdvance() {
 	now := time.Now().Truncate(time.Microsecond).UTC()
 
 	_, err := s.BillingService.CreatePendingInvoiceLines(ctx, billing.CreatePendingInvoiceLinesInput{
-		Customer: cust.GetID(),
-		Currency: currencyx.FiatCode(currency.USD),
+		ChangeSource: billing.ChangeSourceAPIRequest,
+		Customer:     cust.GetID(),
+		Currency:     currencyx.FiatCode(currency.USD),
 		Lines: billing.NewCreatePendingInvoiceLines([]billing.GatheringLine{
 			billing.NewFlatFeeGatheringLine(billing.NewFlatFeeLineInput{
 				Namespace:     ns,
@@ -394,8 +381,9 @@ func (s *TaxCodeDualWriteTestSuite) TestSnapshotLineOwnCodeTakesPrecedence() {
 	now := time.Now().Truncate(time.Microsecond).UTC()
 
 	_, err := s.BillingService.CreatePendingInvoiceLines(ctx, billing.CreatePendingInvoiceLinesInput{
-		Customer: cust.GetID(),
-		Currency: currencyx.FiatCode(currency.USD),
+		ChangeSource: billing.ChangeSourceAPIRequest,
+		Customer:     cust.GetID(),
+		Currency:     currencyx.FiatCode(currency.USD),
 		Lines: billing.NewCreatePendingInvoiceLines([]billing.GatheringLine{
 			{
 				GatheringLineBase: billing.GatheringLineBase{
@@ -406,8 +394,8 @@ func (s *TaxCodeDualWriteTestSuite) TestSnapshotLineOwnCodeTakesPrecedence() {
 					ServicePeriod: timeutil.ClosedPeriod{From: now, To: now.Add(time.Hour * 24)},
 					InvoiceAt:     now,
 					ManagedBy:     billing.ManuallyManagedLine,
-					TaxConfig: &productcatalog.TaxConfig{
-						Stripe: &productcatalog.StripeTaxConfig{Code: "txcd_20000000"},
+					TaxConfig: &productcatalog.TaxCodeConfig{
+						TaxCodeID: s.TaxCodeEnv.GetOrCreateByAppMapping(s.T(), ns, app.AppTypeStripe, "txcd_20000000").ID,
 					},
 					Price: lo.FromPtr(productcatalog.NewPriceFrom(productcatalog.FlatPrice{
 						Amount:      alpacadecimal.NewFromFloat(100),
@@ -452,8 +440,9 @@ func (s *TaxCodeDualWriteTestSuite) TestSnapshotPreservesExistingTaxCodeID() {
 
 	// Create a pending line with the TaxCodeID already stamped (as subscription sync would do).
 	_, err := s.BillingService.CreatePendingInvoiceLines(ctx, billing.CreatePendingInvoiceLinesInput{
-		Customer: cust.GetID(),
-		Currency: currencyx.FiatCode(currency.USD),
+		ChangeSource: billing.ChangeSourceAPIRequest,
+		Customer:     cust.GetID(),
+		Currency:     currencyx.FiatCode(currency.USD),
 		Lines: billing.NewCreatePendingInvoiceLines([]billing.GatheringLine{
 			{
 				GatheringLineBase: billing.GatheringLineBase{
@@ -464,9 +453,8 @@ func (s *TaxCodeDualWriteTestSuite) TestSnapshotPreservesExistingTaxCodeID() {
 					ServicePeriod: timeutil.ClosedPeriod{From: now, To: now.Add(time.Hour * 24)},
 					InvoiceAt:     now,
 					ManagedBy:     billing.ManuallyManagedLine,
-					TaxConfig: &productcatalog.TaxConfig{
-						Stripe:    &productcatalog.StripeTaxConfig{Code: "txcd_10000000"},
-						TaxCodeID: existingID,
+					TaxConfig: &productcatalog.TaxCodeConfig{
+						TaxCodeID: *existingID,
 					},
 					Price: lo.FromPtr(productcatalog.NewPriceFrom(productcatalog.FlatPrice{
 						Amount:      alpacadecimal.NewFromFloat(100),
@@ -489,52 +477,5 @@ func (s *TaxCodeDualWriteTestSuite) TestSnapshotPreservesExistingTaxCodeID() {
 	s.Require().Len(lines, 1)
 
 	s.Require().NotNil(lines[0].TaxConfig)
-	s.Require().NotNil(lines[0].TaxConfig.TaxCodeID)
-	s.Equal(*existingID, *lines[0].TaxConfig.TaxCodeID, "pre-stamped TaxCodeID must not be overwritten")
-	s.NotNil(lines[0].TaxConfig.TaxCode, "entity snapshot should still be stamped from the deps map")
-}
-
-// D4: SimulateInvoice (readOnly=true) does not create TaxCode entities for unknown codes.
-func (s *TaxCodeDualWriteTestSuite) TestSimulateInvoiceReadOnly() {
-	ctx := context.Background()
-	ns := s.GetUniqueNamespace("ns-taxcode-dw")
-	sandboxApp := s.InstallSandboxApp(s.T(), ns)
-
-	s.ProvisionBillingProfile(ctx, ns, sandboxApp.GetID())
-	cust := s.CreateTestCustomer(ns, "test")
-
-	now := time.Now().Truncate(time.Microsecond).UTC()
-
-	line := billing.NewFlatFeeLine(billing.NewFlatFeeLineInput{
-		Namespace:     ns,
-		Period:        timeutil.ClosedPeriod{From: now, To: now.Add(time.Hour * 24)},
-		InvoiceAt:     now,
-		Name:          "simulate line",
-		PerUnitAmount: alpacadecimal.NewFromFloat(100),
-		PaymentTerm:   productcatalog.InAdvancePaymentTerm,
-		ManagedBy:     billing.ManuallyManagedLine,
-	})
-	line.TaxConfig = billing.FromProductCatalog(&productcatalog.TaxConfig{
-		Stripe: &productcatalog.StripeTaxConfig{Code: "txcd_99999999"},
-	})
-
-	result, err := s.BillingService.SimulateInvoice(ctx, billing.SimulateInvoiceInput{
-		Namespace:  ns,
-		CustomerID: &cust.ID,
-		Currency:   currencyx.FiatCode(currency.USD),
-		Lines:      billing.NewStandardInvoiceLines([]*billing.StandardLine{line}),
-	})
-	s.NoError(err)
-
-	lines := result.Lines.OrEmpty()
-	s.Require().Len(lines, 1)
-	s.Require().NotNil(lines[0].TaxConfig)
-	s.Nil(lines[0].TaxConfig.TaxCodeID, "readOnly path must not stamp TaxCodeID for unknown codes")
-
-	// Verify that no TaxCode entity was persisted.
-	count, err := s.DBClient.TaxCode.Query().
-		Where(taxcodedb.Namespace(ns)).
-		Count(ctx)
-	s.NoError(err)
-	s.Equal(0, count, "SimulateInvoice must not write TaxCode entities to the DB")
+	s.Equal(*existingID, lines[0].TaxConfig.TaxCodeID, "pre-stamped TaxCodeID must not be overwritten")
 }

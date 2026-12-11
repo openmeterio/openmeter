@@ -975,6 +975,7 @@ func TestChannelEventTypeFilterPreservation(t *testing.T) {
 	tests := []struct {
 		name   string
 		filter []string
+		want   []notification.EventType
 	}{
 		{
 			name: "unset filter",
@@ -982,10 +983,12 @@ func TestChannelEventTypeFilterPreservation(t *testing.T) {
 		{
 			name:   "empty filter",
 			filter: []string{},
+			want:   []notification.EventType{},
 		},
 		{
 			name:   "populated filter",
 			filter: []string{"v1.billing.invoice.created", "v1.billing.invoice.updated"},
+			want:   []notification.EventType{notification.EventTypeInvoiceCreated, notification.EventTypeInvoiceUpdated},
 		},
 	}
 
@@ -1012,6 +1015,24 @@ func TestChannelEventTypeFilterPreservation(t *testing.T) {
 
 			require.NoError(t, update.Exec(t.Context()))
 
+			// when: reading through the adapter, the stored subscriptions use legacy names
+			got, err := env.adapter.GetChannel(t.Context(), notification.GetChannelInput{
+				Namespace: channel.Namespace,
+				ID:        channel.ID,
+			})
+			require.NoError(t, err)
+
+			require.Equal(t, tt.want, got.EventTypeFilter)
+
+			listed, err := env.adapter.ListChannels(t.Context(), notification.ListChannelsInput{
+				Namespaces: []string{channel.Namespace},
+				Page:       pagination.NewPage(1, 10),
+			})
+			require.NoError(t, err)
+
+			require.Len(t, listed.Items, 1)
+			require.Equal(t, tt.want, listed.Items[0].EventTypeFilter)
+
 			// when: existing adapter code updates the channel's desired state
 			config := channel.Config
 			config.WebHook.URL = "https://example.com/updated"
@@ -1031,6 +1052,7 @@ func TestChannelEventTypeFilterPreservation(t *testing.T) {
 			assert.Equal(t, "updated", updated.Name)
 			assert.True(t, updated.Disabled)
 			assert.Equal(t, config, updated.Config)
+			assert.Equal(t, tt.want, updated.EventTypeFilter)
 
 			entity, err := env.db.NotificationChannel.Get(t.Context(), channel.ID)
 			require.NoError(t, err)
@@ -1058,24 +1080,87 @@ func TestChannelEventTypeFilterPreservation(t *testing.T) {
 	}
 }
 
+func TestChannelEventTypeFilterMapping(t *testing.T) {
+	tests := []struct {
+		name   string
+		stored []string
+		want   []notification.EventType
+	}{
+		{
+			name: "unset filter",
+		},
+		{
+			name:   "empty filter",
+			stored: []string{},
+			want:   []notification.EventType{},
+		},
+		{
+			name: "canonical event types",
+			stored: []string{
+				"v1.entitlement.balance_threshold.triggered",
+				"v1.entitlement.usage_period.reset",
+				"v1.billing.invoice.created",
+				"v1.billing.invoice.updated",
+			},
+			want: []notification.EventType{
+				notification.EventTypeBalanceThreshold,
+				notification.EventTypeEntitlementReset,
+				notification.EventTypeInvoiceCreated,
+				notification.EventTypeInvoiceUpdated,
+			},
+		},
+		{
+			name:   "legacy event types",
+			stored: []string{"entitlements.balance.threshold", "entitlements.reset", "invoice.created", "invoice.updated"},
+			want: []notification.EventType{
+				notification.EventTypeBalanceThreshold,
+				notification.EventTypeEntitlementReset,
+				notification.EventTypeInvoiceCreated,
+				notification.EventTypeInvoiceUpdated,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given a stored filter, mapping must preserve absence and explicit emptiness.
+			row := entdb.NotificationChannel{
+				Type:            notification.ChannelTypeWebhook,
+				Config:          json.RawMessage(`{"url":"https://example.com/hook"}`),
+				EventTypeFilter: tt.stored,
+			}
+
+			// When the row is exposed to V1, only its representation changes.
+			channel, err := ChannelFromDBEntity(row)
+			require.NoError(t, err)
+
+			// Then legacy names are returned and the stored representation is untouched.
+			require.Equal(t, tt.want, channel.EventTypeFilter)
+			require.Equal(t, tt.stored, row.EventTypeFilter)
+		})
+	}
+}
+
 func TestChannelProviderDataPreservation(t *testing.T) {
 	env := newChannelTestEnv(t)
-	tests := []struct {
+	type test struct {
 		name         string
-		providerData map[string]string
-	}{
+		providerData map[string]map[string]string
+	}
+
+	tests := []test{
 		{
 			name: "unset provider data",
 		},
 		{
 			name:         "empty provider data",
-			providerData: map[string]string{},
+			providerData: map[string]map[string]string{},
 		},
 		{
 			name: "populated provider data",
-			providerData: map[string]string{
-				"svix.endpoint_id": "ep_existing",
-				"other.entity_id":  "other_existing",
+			providerData: map[string]map[string]string{
+				"svix":  {"endpoint_id": "ep_existing"},
+				"other": {"entity_id": "other_existing"},
 			},
 		},
 	}
@@ -1453,7 +1538,7 @@ func TestChannelTypeNormalizationMigration(t *testing.T) {
 					 metadata, annotations, event_type_filter, provider_data, generation, reconcile_status, reconcile_next_at)
 				VALUES ($1, $2, $3, $4, $5, $6, '2026-01-01T00:00:00Z', '2026-01-01T12:00:00Z', $7,
 					 '{"team":"billing"}', '{"preserve":9007199254740993}', '["v1.billing.invoice.created"]',
-					 '{"svix.endpoint_id":"ep_preserve"}', 7, 'pending', '2026-01-03T00:00:00Z')
+					 '{"svix":{"endpoint_id":"ep_preserve"}}', 7, 'pending', '2026-01-03T00:00:00Z')
 				RETURNING (to_jsonb(c) - 'type')::text`,
 				id, namespace, tc.name, tc.storedType, tc.disabled, config, deletedAt).Scan(&before)
 			require.NoError(t, err)
@@ -1697,7 +1782,7 @@ func TestChannelConfigNormalizationMigration(t *testing.T) {
 						 metadata, annotations, event_type_filter, provider_data, generation, reconcile_status, reconcile_next_at)
 					VALUES ($1, $2, $3, $4, $5, $6, '2026-01-01T00:00:00Z', '2026-01-01T12:00:00Z', $7,
 						 '{"team":"billing"}', $9, '["v1.billing.invoice.created"]',
-						 '{"svix.endpoint_id":"ep_preserve"}', 7, 'pending', '2026-01-03T00:00:00Z')
+						 '{"svix":{"endpoint_id":"ep_preserve"}}', 7, 'pending', '2026-01-03T00:00:00Z')
 					RETURNING (to_jsonb(c) - 'config')::text, xmin::text, $8::jsonb::text, $10::jsonb::text`,
 					snapshot.id, namespace, tc.name, storedType, tc.disabled, tc.config, deletedAt, wantConfig, storedAnnotations, legacyConfig,
 				).Scan(&snapshot.before, &snapshot.xmin, &snapshot.wantConfig, &snapshot.wantLegacyConfig)

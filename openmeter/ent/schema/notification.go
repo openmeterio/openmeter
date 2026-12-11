@@ -60,8 +60,8 @@ func (NotificationChannel) Fields() []ent.Field {
 			Optional().
 			Comment("Unique resolved event types for V4 routing; inactive during migration Phase 1."),
 		field.String("provider_data").
-			GoType(map[string]string{}).
-			ValueScanner(entutils.JSONStringValueScanner[map[string]string]()).
+			GoType(map[string]map[string]string{}).
+			ValueScanner(entutils.JSONStringValueScanner[map[string]map[string]string]()).
 			SchemaType(map[string]string{
 				dialect.Postgres: "jsonb",
 			}).
@@ -210,8 +210,8 @@ func (NotificationEvent) Fields() []ent.Field {
 				dialect.Postgres: "jsonb",
 			}),
 		field.String("provider_data").
-			GoType(map[string]string{}).
-			ValueScanner(entutils.JSONStringValueScanner[map[string]string]()).
+			GoType(map[string]map[string]string{}).
+			ValueScanner(entutils.JSONStringValueScanner[map[string]map[string]string]()).
 			SchemaType(map[string]string{
 				dialect.Postgres: "jsonb",
 			}).
@@ -293,8 +293,8 @@ func (NotificationEventDeliveryStatus) Fields() []ent.Field {
 			SchemaType(map[string]string{dialect.Postgres: "jsonb"}).
 			Optional(),
 		field.String("provider_data").
-			GoType(map[string]string{}).
-			ValueScanner(entutils.JSONStringValueScanner[map[string]string]()).
+			GoType(map[string]map[string]string{}).
+			ValueScanner(entutils.JSONStringValueScanner[map[string]map[string]string]()).
 			SchemaType(map[string]string{
 				dialect.Postgres: "jsonb",
 			}).
@@ -312,7 +312,7 @@ func (NotificationEventDeliveryStatus) Edges() []ent.Edge {
 func (NotificationEventDeliveryStatus) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("namespace", "id"),
-		index.Fields("namespace", "event_id", "channel_id"),
+		index.Fields("namespace", "event_id", "channel_id").Unique().StorageKey("notification_delivery_destination_unique"),
 		index.Fields("namespace", "state"),
 		index.Fields("namespace", "state", "next_attempt_at"),
 	}

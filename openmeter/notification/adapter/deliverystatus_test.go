@@ -197,7 +197,7 @@ func TestDeliveryStatusStateNormalizationMigration(t *testing.T) {
 			UPDATE notification_event_delivery_status SET state = $1, reason = 'preserve reason',
 				next_attempt_at = '2026-11-02T00:00:00Z', dispatch_generation = 7,
 				dispatch_queued_at = '2026-11-01T00:00:00Z', attempts = $2,
-				annotations = '{"preserve":9007199254740993}', provider_data = '{"svix.message_id":"msg_preserve"}'
+				annotations = '{"preserve":9007199254740993}', provider_data = '{"svix":{"message_id":"msg_preserve"}}'
 			WHERE id = $3`, state, string(attempts), id)
 		require.NoError(t, err)
 
@@ -662,17 +662,25 @@ func TestDeliveryStatusProviderDataPreservation(t *testing.T) {
 		{name: "Ent schema", state: testutils.PostgresDBStateEntMigrated},
 		{name: "SQL migrations", state: testutils.PostgresDBStateAtlasMigrated},
 	}
-	tests := []struct {
+	type test struct {
 		name         string
-		providerData map[string]string
-	}{
-		{name: "unset provider data"},
-		{name: "empty provider data", providerData: map[string]string{}},
+		providerData map[string]map[string]string
+	}
+
+	tests := []test{
+		{
+			name:         "unset provider data",
+			providerData: nil,
+		},
+		{
+			name:         "empty provider data",
+			providerData: map[string]map[string]string{},
+		},
 		{
 			name: "populated provider data",
-			providerData: map[string]string{
-				"svix.message_id": "msg_existing",
-				"other.entity_id": "other_existing",
+			providerData: map[string]map[string]string{
+				"svix":  {"message_id": "msg_existing"},
+				"other": {"entity_id": "other_existing"},
 			},
 		},
 	}
@@ -867,12 +875,13 @@ func TestDeliveryStatusDispatchGenerationPreservation(t *testing.T) {
 
 					assert.Equal(t, 1, stored.DispatchGeneration)
 
-					// Simulate an old binary that omits the new column from its INSERT.
+					// Simulate an old binary creating a delivery for another destination.
+					otherChannel := seedChannel(t, env, namespace)
 					var sqlDefault int
 					err = env.sqlDB.QueryRowContext(t.Context(),
 						`INSERT INTO notification_event_delivery_status (id, namespace, event_id, channel_id, created_at, updated_at)
 						VALUES ($1, $2, $3, $4, NOW(), NOW()) RETURNING dispatch_generation`,
-						ulid.Make().String(), namespace, event.ID, channel.ID,
+						ulid.Make().String(), namespace, event.ID, otherChannel.ID,
 					).Scan(&sqlDefault)
 					require.NoError(t, err)
 
@@ -946,13 +955,14 @@ func TestDeliveryStatusDispatchGenerationValidation(t *testing.T) {
 
 			id := event.DeliveryStatus[0].ID
 			createdID := ulid.Make().String()
+			otherChannel := seedChannel(t, env, namespace)
 
 			// when: Ent create, single update and bulk update receive the candidate value
 			_, createErr := env.db.NotificationEventDeliveryStatus.Create().
 				SetID(createdID).
 				SetNamespace(namespace).
 				SetEventID(event.ID).
-				SetChannelID(channel.ID).
+				SetChannelID(otherChannel.ID).
 				SetDispatchGeneration(tt.generation).
 				Save(t.Context())
 

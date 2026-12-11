@@ -28,6 +28,8 @@ func (c RegistryConfig) Validate() error {
 
 	if lo.IsNil(c.Webhook) {
 		errs = append(errs, errors.New("webhook provider is required"))
+	} else if err := c.Webhook.Name().Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("invalid webhook provider name: %w", err))
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))

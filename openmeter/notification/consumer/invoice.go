@@ -18,7 +18,10 @@ import (
 
 type InvoiceEventHandler struct {
 	Notification notification.Service
-	// TaxCodeResolver fills in the invoice default's stripe.code, which the event doesn't carry.
+	// TaxCodeResolver loads the Tax Codes the payload still renders live: the invoice default's
+	// stripe.code, which the event doesn't carry, the lines' Tax Code references, and the lines'
+	// stripe.code on non-Stripe invoices. On Stripe invoices a line's stripe.code is the code it
+	// was billed with, which comes from the stamp in the event itself.
 	TaxCodeResolver productcatalog.TaxCodeResolver
 	Logger          *slog.Logger
 }
@@ -55,7 +58,11 @@ func (h *InvoiceEventHandler) Handle(ctx context.Context, event billing.EventSta
 		return nil
 	}
 
-	taxCodes, err := billingconvert.ResolveWorkflowTaxCodes(ctx, h.TaxCodeResolver, event.Invoice.Namespace, event.Invoice.Workflow.Config)
+	taxCodes, err := billingconvert.ResolveInvoiceTaxCodes(ctx, h.TaxCodeResolver, billingconvert.ResolveInvoiceTaxCodesInput{
+		Namespace:     event.Invoice.Namespace,
+		Workflows:     []billing.WorkflowConfig{event.Invoice.Workflow.Config},
+		StandardLines: event.Invoice.Lines.OrEmpty(),
+	})
 	if err != nil {
 		return fmt.Errorf("failed to resolve tax codes for event invoice: %w", err)
 	}

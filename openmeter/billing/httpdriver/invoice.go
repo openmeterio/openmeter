@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/oklog/ulid/v2"
 	"github.com/samber/lo"
 	"github.com/samber/mo"
 
@@ -14,7 +15,7 @@ import (
 	billingconvert "github.com/openmeterio/openmeter/openmeter/billing/apiconvert"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	customerhttpdriver "github.com/openmeterio/openmeter/openmeter/customer/httpdriver"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/pkg/currencyx"
 	"github.com/openmeterio/openmeter/pkg/datetime"
 	"github.com/openmeterio/openmeter/pkg/filter"
@@ -429,7 +430,13 @@ func (h *handler) deleteStandardInvoice(ctx context.Context, request DeleteInvoi
 }
 
 type (
-	SimulateInvoiceRequest  = billing.SimulateInvoiceInput
+	SimulateInvoiceRequest struct {
+		Input billing.SimulateInvoiceInput
+		// UnresolvedStripeCodes holds, by line ID, the stripe.code of lines whose code no Tax
+		// Code maps to yet. Simulation can't create the Tax Code, so these lines are rendered
+		// with the requested code instead of the invoice default they inherit.
+		UnresolvedStripeCodes map[string]string
+	}
 	SimulateInvoiceResponse = apiv1models.Invoice
 	SimulateInvoiceParams   struct {
 		CustomerID string
@@ -451,6 +458,11 @@ func (h *handler) SimulateInvoice() SimulateInvoiceHandler {
 				return SimulateInvoiceRequest{}, err
 			}
 
+			unresolvedByIndex, err := resolveSimulationLineTaxConfigs(ctx, h.taxCodeResolver, ns, body.Lines)
+			if err != nil {
+				return SimulateInvoiceRequest{}, err
+			}
+
 			lines, err := slicesx.MapWithErr(body.Lines, mapSimulationLineToEntity)
 			if err != nil {
 				return SimulateInvoiceRequest{}, billing.ValidationError{
@@ -458,22 +470,43 @@ func (h *handler) SimulateInvoice() SimulateInvoiceHandler {
 				}
 			}
 
-			return SimulateInvoiceRequest{
-				Namespace:  ns,
-				CustomerID: &params.CustomerID,
+			// The simulation keeps the line IDs it is given, so an ID is how the rendered line
+			// is matched back to its unresolved code.
+			unresolvedStripeCodes := make(map[string]string, len(unresolvedByIndex))
+			for idx, stripeCode := range unresolvedByIndex {
+				if lines[idx].ID == "" {
+					lines[idx].ID = ulid.Make().String()
+				}
 
-				Number:   body.Number,
-				Currency: currencyx.FiatCode(body.Currency),
-				Lines:    billing.NewStandardInvoiceLines(lines),
+				unresolvedStripeCodes[lines[idx].ID] = stripeCode
+			}
+
+			return SimulateInvoiceRequest{
+				Input: billing.SimulateInvoiceInput{
+					Namespace:  ns,
+					CustomerID: &params.CustomerID,
+
+					Number:   body.Number,
+					Currency: currencyx.FiatCode(body.Currency),
+					Lines:    billing.NewStandardInvoiceLines(lines),
+				},
+				UnresolvedStripeCodes: unresolvedStripeCodes,
 			}, nil
 		},
 		func(ctx context.Context, request SimulateInvoiceRequest) (SimulateInvoiceResponse, error) {
-			invoice, err := h.service.SimulateInvoice(ctx, request)
+			invoice, err := h.service.SimulateInvoice(ctx, request.Input)
 			if err != nil {
 				return SimulateInvoiceResponse{}, err
 			}
 
-			return h.mapStandardInvoiceWithTaxCodesToAPI(ctx, invoice)
+			out, err := h.mapStandardInvoiceWithTaxCodesToAPI(ctx, invoice)
+			if err != nil {
+				return SimulateInvoiceResponse{}, err
+			}
+
+			renderUnresolvedSimulationStripeCodes(&out, request.UnresolvedStripeCodes)
+
+			return out, nil
 		},
 		commonhttp.JSONResponseEncoderWithStatus[SimulateInvoiceResponse](http.StatusOK),
 		httptransport.AppendOptions(
@@ -482,6 +515,45 @@ func (h *handler) SimulateInvoice() SimulateInvoiceHandler {
 			httptransport.WithErrorEncoder(errorEncoder()),
 		)...,
 	)
+}
+
+// renderUnresolvedSimulationStripeCodes shows the requested stripe.code on simulated lines whose
+// code no Tax Code maps to yet. Those lines carry no Tax Code ID, so the calculation filled in
+// the invoice default's; creating the line would instead create a Tax Code for the requested
+// code, so the preview shows that code and no Tax Code ID. The tax behavior stays as calculated.
+func renderUnresolvedSimulationStripeCodes(invoice *apiv1models.Invoice, unresolvedStripeCodes map[string]string) {
+	if len(unresolvedStripeCodes) == 0 || invoice.Lines == nil {
+		return
+	}
+
+	for i := range *invoice.Lines {
+		line := &(*invoice.Lines)[i]
+
+		stripeCode, ok := unresolvedStripeCodes[line.Id]
+		if !ok {
+			continue
+		}
+
+		taxConfig := &apiv1models.TaxConfig{
+			Stripe: &apiv1models.StripeTaxConfig{Code: stripeCode},
+		}
+		if line.TaxConfig != nil {
+			taxConfig.Behavior = line.TaxConfig.Behavior
+		}
+
+		line.TaxConfig = taxConfig
+		if line.RateCard != nil {
+			line.RateCard.TaxConfig = taxConfig
+		}
+
+		for j := range lo.FromPtr(line.Children) {
+			child := &(*line.Children)[j]
+			child.TaxConfig = taxConfig
+			if child.RateCard != nil {
+				child.RateCard.TaxConfig = taxConfig
+			}
+		}
+	}
 }
 
 type (
@@ -528,26 +600,24 @@ func (h *handler) UpdateInvoice() UpdateInvoiceHandler {
 				return UpdateInvoiceResponse{}, err
 			}
 
-			var updatedInvoice billing.Invoice
-
 			switch invoice.Type() {
 			case billing.InvoiceTypeGathering:
-				updatedInvoice, err = h.updateGatheringInvoice(ctx, invoice, request)
+				resp, err := h.updateGatheringInvoice(ctx, invoice, request)
 				if err != nil {
-					h.logInvoiceEditRejected(ctx, invoice.Type(), request, err)
 					return UpdateInvoiceResponse{}, fmt.Errorf("updating gathering invoice: %w", err)
 				}
+
+				return resp, nil
 			case billing.InvoiceTypeStandard:
-				updatedInvoice, err = h.updateStandardInvoice(ctx, invoice, request)
+				resp, err := h.updateStandardInvoice(ctx, invoice, request)
 				if err != nil {
-					h.logInvoiceEditRejected(ctx, invoice.Type(), request, err)
 					return UpdateInvoiceResponse{}, fmt.Errorf("updating standard invoice: %w", err)
 				}
+
+				return resp, nil
 			default:
 				return UpdateInvoiceResponse{}, models.NewNillableGenericValidationError(fmt.Errorf("invalid invoice type: %s", invoice.Type()))
 			}
-
-			return h.MapInvoiceToAPI(ctx, updatedInvoice)
 		},
 		commonhttp.JSONResponseEncoderWithStatus[UpdateInvoiceResponse](http.StatusOK),
 		httptransport.AppendOptions(
@@ -573,68 +643,106 @@ func (h *handler) logInvoiceEditRejected(ctx context.Context, invoiceType billin
 	)
 }
 
-func (h *handler) updateGatheringInvoice(ctx context.Context, invoice billing.Invoice, request UpdateInvoiceRequest) (billing.Invoice, error) {
+func (h *handler) updateGatheringInvoice(ctx context.Context, invoice billing.Invoice, request UpdateInvoiceRequest) (UpdateInvoiceResponse, error) {
 	gatheringInvoice, err := invoice.AsGatheringInvoice()
 	if err != nil {
-		return billing.Invoice{}, fmt.Errorf("converting invoice to gathering invoice: %w", err)
+		return UpdateInvoiceResponse{}, fmt.Errorf("converting invoice to gathering invoice: %w", err)
 	}
 
-	updatedGatheringInvoice, err := h.service.UpdateGatheringInvoice(ctx, billing.UpdateGatheringInvoiceInput{
-		Invoice:      gatheringInvoice.GetInvoiceID(),
-		ChangeSource: billing.ChangeSourceAPIRequest,
-		EditFn: func(invoice *billing.GatheringInvoice) error {
-			var err error
-			invoice.Lines, err = h.mergeGatheringInvoiceLinesFromAPI(ctx, invoice, request.Input.Lines)
-			if err != nil {
-				return fmt.Errorf("merging lines: %w", err)
-			}
+	// Resolution, the edit and the response share one transaction, so a stripe.code is created
+	// with (or rolled back with) the edit, and a failed response rolls the edit back too. The
+	// EditFn only applies the already-resolved IDs.
+	var resp UpdateInvoiceResponse
+	if err := h.taxCodeResolver.WithResolver(ctx, func(ctx context.Context, resolver productcatalog.TaxCodeBackfillResolver) error {
+		resolvedTaxConfigs, err := resolveUpdateLineTaxConfigs(ctx, resolver, request.InvoiceID.Namespace, request.Input.Lines)
+		if err != nil {
+			h.logInvoiceEditRejected(ctx, invoice.Type(), request, err)
+			return err
+		}
 
-			return nil
-		},
-	})
-	if err != nil {
-		return billing.Invoice{}, err
+		result, err := h.service.UpdateGatheringInvoice(ctx, billing.UpdateGatheringInvoiceInput{
+			Invoice:      gatheringInvoice.GetInvoiceID(),
+			ChangeSource: billing.ChangeSourceAPIRequest,
+			EditFn: func(invoice *billing.GatheringInvoice) error {
+				var err error
+				invoice.Lines, err = h.mergeGatheringInvoiceLinesFromAPI(ctx, invoice, request.Input.Lines, resolvedTaxConfigs)
+				if err != nil {
+					return fmt.Errorf("merging lines: %w", err)
+				}
+
+				invoice.Metadata = lo.FromPtrOr(request.Input.Metadata, map[string]string{})
+
+				return nil
+			},
+		})
+		if err != nil {
+			h.logInvoiceEditRejected(ctx, invoice.Type(), request, err)
+			return err
+		}
+
+		resp, err = h.MapInvoiceToAPI(ctx, billing.NewInvoice(result))
+
+		return err
+	}); err != nil {
+		return UpdateInvoiceResponse{}, err
 	}
 
-	return billing.NewInvoice(updatedGatheringInvoice), nil
+	return resp, nil
 }
 
-func (h *handler) updateStandardInvoice(ctx context.Context, invoice billing.Invoice, request UpdateInvoiceRequest) (billing.Invoice, error) {
+func (h *handler) updateStandardInvoice(ctx context.Context, invoice billing.Invoice, request UpdateInvoiceRequest) (UpdateInvoiceResponse, error) {
 	stdInvoice, err := invoice.AsStandardInvoice()
 	if err != nil {
-		return billing.Invoice{}, fmt.Errorf("converting invoice to standard invoice: %w", err)
+		return UpdateInvoiceResponse{}, fmt.Errorf("converting invoice to standard invoice: %w", err)
 	}
 
-	updatedStandardInvoice, err := h.service.UpdateStandardInvoice(ctx, billing.UpdateStandardInvoiceInput{
-		Invoice:      stdInvoice.GetInvoiceID(),
-		ChangeSource: billing.ChangeSourceAPIRequest,
-		EditFn: func(invoice *billing.StandardInvoice) error {
-			invoice.Supplier = mergeInvoiceSupplierFromAPI(invoice.Supplier, request.Input.Supplier)
-			invoice.Customer = mergeInvoiceCustomerFromAPI(invoice.Customer, request.Input.Customer)
+	// Same transaction scope as updateGatheringInvoice.
+	var resp UpdateInvoiceResponse
+	if err := h.taxCodeResolver.WithResolver(ctx, func(ctx context.Context, resolver productcatalog.TaxCodeBackfillResolver) error {
+		resolvedTaxConfigs, err := resolveUpdateLineTaxConfigs(ctx, resolver, request.InvoiceID.Namespace, request.Input.Lines)
+		if err != nil {
+			h.logInvoiceEditRejected(ctx, invoice.Type(), request, err)
+			return err
+		}
 
-			var err error
-			invoice.Workflow, err = mergeInvoiceWorkflowFromAPI(invoice.Workflow, request.Input.Workflow)
-			if err != nil {
-				return fmt.Errorf("merging workflow: %w", err)
-			}
+		result, err := h.service.UpdateStandardInvoice(ctx, billing.UpdateStandardInvoiceInput{
+			Invoice:      stdInvoice.GetInvoiceID(),
+			ChangeSource: billing.ChangeSourceAPIRequest,
+			EditFn: func(invoice *billing.StandardInvoice) error {
+				invoice.Supplier = mergeInvoiceSupplierFromAPI(invoice.Supplier, request.Input.Supplier)
+				invoice.Customer = mergeInvoiceCustomerFromAPI(invoice.Customer, request.Input.Customer)
 
-			invoice.Lines, err = h.mergeStandardInvoiceLinesFromAPI(ctx, invoice, request.Input.Lines)
-			if err != nil {
-				return fmt.Errorf("merging lines: %w", err)
-			}
+				var err error
+				invoice.Workflow, err = mergeInvoiceWorkflowFromAPI(invoice.Workflow, request.Input.Workflow)
+				if err != nil {
+					return fmt.Errorf("merging workflow: %w", err)
+				}
 
-			// basic fields
-			invoice.Description = request.Input.Description
-			invoice.Metadata = lo.FromPtrOr(request.Input.Metadata, map[string]string{})
+				invoice.Lines, err = h.mergeStandardInvoiceLinesFromAPI(ctx, invoice, request.Input.Lines, resolvedTaxConfigs)
+				if err != nil {
+					return fmt.Errorf("merging lines: %w", err)
+				}
 
-			return nil
-		},
-	})
-	if err != nil {
-		return billing.Invoice{}, err
+				// basic fields
+				invoice.Description = request.Input.Description
+				invoice.Metadata = lo.FromPtrOr(request.Input.Metadata, map[string]string{})
+
+				return nil
+			},
+		})
+		if err != nil {
+			h.logInvoiceEditRejected(ctx, invoice.Type(), request, err)
+			return err
+		}
+
+		resp, err = h.MapInvoiceToAPI(ctx, billing.NewInvoice(result))
+
+		return err
+	}); err != nil {
+		return UpdateInvoiceResponse{}, err
 	}
 
-	return billing.NewInvoice(updatedStandardInvoice), nil
+	return resp, nil
 }
 
 func (h *handler) MapInvoiceToAPI(ctx context.Context, invoice billing.Invoice) (apiv1models.Invoice, error) {
@@ -659,17 +767,14 @@ type invoiceToMap struct {
 	mergedProfile billing.CustomerBillingProfile
 }
 
-func (i invoiceToMap) workflow() billing.WorkflowConfig {
-	if i.standard != nil {
-		return i.standard.Workflow.Config
-	}
-
-	return i.mergedProfile.EffectiveProfile.WorkflowConfig
-}
-
-// mapInvoicesToAPI maps invoices with one Tax Code lookup for all of their default tax configs.
+// mapInvoicesToAPI maps invoices with one Tax Code lookup for the default and line tax configs
+// of the whole page.
 func (h *handler) mapInvoicesToAPI(ctx context.Context, namespace string, invoices ...billing.Invoice) ([]apiv1models.Invoice, error) {
 	prepared := make([]invoiceToMap, 0, len(invoices))
+
+	workflows := make([]billing.WorkflowConfig, 0, len(invoices))
+	standardLines := make([]*billing.StandardLine, 0, len(invoices))
+	gatheringLines := make([]billing.GatheringLine, 0, len(invoices))
 
 	for _, invoice := range invoices {
 		switch invoice.Type() {
@@ -680,6 +785,8 @@ func (h *handler) mapInvoicesToAPI(ctx context.Context, namespace string, invoic
 			}
 
 			prepared = append(prepared, invoiceToMap{standard: &standardInvoice})
+			workflows = append(workflows, standardInvoice.Workflow.Config)
+			standardLines = append(standardLines, standardInvoice.Lines.OrEmpty()...)
 		case billing.InvoiceTypeGathering:
 			gatheringInvoice, err := invoice.AsGatheringInvoice()
 			if err != nil {
@@ -699,15 +806,19 @@ func (h *handler) mapInvoicesToAPI(ctx context.Context, namespace string, invoic
 			}
 
 			prepared = append(prepared, invoiceToMap{gathering: &gatheringInvoice, mergedProfile: mergedProfile})
+			workflows = append(workflows, mergedProfile.EffectiveProfile.WorkflowConfig)
+			gatheringLines = append(gatheringLines, gatheringInvoice.Lines.OrEmpty()...)
 		default:
 			return nil, fmt.Errorf("invalid invoice type: %s", invoice.Type())
 		}
 	}
 
-	taxCodes, err := billingconvert.ResolveWorkflowTaxCodes(ctx, h.taxCodeResolver, namespace,
-		lo.Map(prepared, func(i invoiceToMap, _ int) billing.WorkflowConfig {
-			return i.workflow()
-		})...)
+	taxCodes, err := billingconvert.ResolveInvoiceTaxCodes(ctx, h.taxCodeResolver, billingconvert.ResolveInvoiceTaxCodesInput{
+		Namespace:      namespace,
+		Workflows:      workflows,
+		StandardLines:  standardLines,
+		GatheringLines: gatheringLines,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -736,10 +847,20 @@ func (h *handler) mapInvoicesToAPI(ctx context.Context, namespace string, invoic
 	return out, nil
 }
 
-func (h *handler) taxCodesForStandardInvoices(ctx context.Context, namespace string, invoices ...billing.StandardInvoice) (map[string]*taxcode.TaxCode, error) {
-	return billingconvert.ResolveWorkflowTaxCodes(ctx, h.taxCodeResolver, namespace, lo.Map(invoices, func(invoice billing.StandardInvoice, _ int) billing.WorkflowConfig {
-		return invoice.Workflow.Config
-	})...)
+func (h *handler) taxCodesForStandardInvoices(ctx context.Context, namespace string, invoices ...billing.StandardInvoice) (productcatalog.TaxCodesByID, error) {
+	workflows := make([]billing.WorkflowConfig, 0, len(invoices))
+	lines := make([]*billing.StandardLine, 0, len(invoices))
+
+	for _, invoice := range invoices {
+		workflows = append(workflows, invoice.Workflow.Config)
+		lines = append(lines, invoice.Lines.OrEmpty()...)
+	}
+
+	return billingconvert.ResolveInvoiceTaxCodes(ctx, h.taxCodeResolver, billingconvert.ResolveInvoiceTaxCodesInput{
+		Namespace:     namespace,
+		Workflows:     workflows,
+		StandardLines: lines,
+	})
 }
 
 func (h *handler) mapStandardInvoiceWithTaxCodesToAPI(ctx context.Context, invoice billing.StandardInvoice) (apiv1models.Invoice, error) {
@@ -752,14 +873,16 @@ func (h *handler) mapStandardInvoiceWithTaxCodesToAPI(ctx context.Context, invoi
 }
 
 // MapStandardInvoiceToAPI maps a standard invoice. taxCodes must hold the invoice's default Tax
-// Code (see ResolveWorkflowTaxCodes) for its stripe.code to show.
-func MapStandardInvoiceToAPI(invoice billing.StandardInvoice, taxCodes map[string]*taxcode.TaxCode) (apiv1models.Invoice, error) {
-	return billingconvert.ToAPIStandardInvoice(invoice, taxCodes)
+// Code and every Tax Code its lines' tax configs reference (see ResolveInvoiceTaxCodes) for
+// their stripe.code to show.
+func MapStandardInvoiceToAPI(invoice billing.StandardInvoice, taxCodes productcatalog.TaxCodesByID) (apiv1models.Invoice, error) {
+	return billingconvert.ToAPIStandardInvoice(invoice, taxCodes, invoice.Workflow.InvoicingAppType())
 }
 
 // MapEventInvoiceToAPI maps an invoice event to the v1 invoice shape notifications carry. The event
-// has no Stripe code for the invoice default; taxCodes (see ResolveWorkflowTaxCodes) supplies it.
-func MapEventInvoiceToAPI(event billing.EventStandardInvoice, taxCodes map[string]*taxcode.TaxCode) (apiv1models.Invoice, error) {
+// has no Stripe code for the invoice default; taxCodes (see ResolveInvoiceTaxCodes) supplies it
+// and the lines' stripe.code.
+func MapEventInvoiceToAPI(event billing.EventStandardInvoice, taxCodes productcatalog.TaxCodesByID) (apiv1models.Invoice, error) {
 	return billingconvert.ToAPIEventInvoice(event, taxCodes)
 }
 

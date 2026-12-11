@@ -12,6 +12,7 @@ import (
 
 	"github.com/openmeterio/openmeter/openmeter/entitlement"
 	"github.com/openmeterio/openmeter/openmeter/entitlement/balanceworker/filters"
+	"github.com/openmeterio/openmeter/openmeter/entitlement/balanceworker/scheduler"
 	entitlementdriver "github.com/openmeterio/openmeter/openmeter/entitlement/driver"
 	entitlementmetrics "github.com/openmeterio/openmeter/openmeter/entitlement/metrics"
 	"github.com/openmeterio/openmeter/openmeter/entitlement/snapshot"
@@ -24,11 +25,30 @@ import (
 	pkgmodels "github.com/openmeterio/openmeter/pkg/models"
 )
 
-type handleEntitlementEventOptions struct {
-	// Source is the source of the event, e.g. the "subject" field from the upstream cloudevents event causing the change
-	source string
+const (
+	EventSourceLive                  EventSource = "live"
+	EventSourcePeriodicRecalculation EventSource = "periodic_recalculation"
+)
 
-	// EventAt is the time of the event, e.g. the "time" field from the upstream cloudevents event causing the change
+// EventSource identifies what triggered the calculation, independently of the
+// resource path used as the published snapshot's CloudEvents source.
+type EventSource string
+
+func (s EventSource) Validate() error {
+	switch s {
+	case EventSourceLive, EventSourcePeriodicRecalculation:
+		return nil
+	default:
+		return pkgmodels.NewGenericValidationError(fmt.Errorf("invalid event source: %s", s))
+	}
+}
+
+type handleEntitlementEventOptions struct {
+	source EventSource
+	// snapshotSource preserves the upstream resource path in the published snapshot's CloudEvents source.
+	snapshotSource string
+
+	// eventAt is the upstream live event time. Periodic runs use their execution time.
 	eventAt time.Time
 
 	// SourceOperation is the operation that caused the entitlement change (if empty update is assumed)
@@ -38,18 +58,23 @@ type handleEntitlementEventOptions struct {
 }
 
 func (o *handleEntitlementEventOptions) Validate() error {
-	if o.eventAt.IsZero() {
-		return errors.New("eventAt is required")
+	var errs []error
+	if o.source == EventSourceLive && o.eventAt.IsZero() {
+		errs = append(errs, errors.New("eventAt is required"))
 	}
 
-	return nil
+	if err := o.source.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("source: %w", err))
+	}
+
+	return pkgmodels.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
 type handleOption func(*handleEntitlementEventOptions)
 
-func WithSource(source string) handleOption {
+func WithSnapshotSource(source string) handleOption {
 	return func(o *handleEntitlementEventOptions) {
-		o.source = source
+		o.snapshotSource = source
 	}
 }
 
@@ -71,8 +96,13 @@ func WithRawIngestedEvents(rawIngestedEvents []serializer.CloudEventsKafkaPayloa
 	}
 }
 
+// WithSource distinguishes disposable periodic recalculations from live events.
+func WithSource(source EventSource) handleOption {
+	return func(o *handleEntitlementEventOptions) { o.source = source }
+}
+
 func getOptions(opts ...handleOption) handleEntitlementEventOptions {
-	options := handleEntitlementEventOptions{}
+	options := handleEntitlementEventOptions{source: EventSourceLive}
 
 	for _, opt := range opts {
 		opt(&options)
@@ -83,22 +113,55 @@ func getOptions(opts ...handleOption) handleEntitlementEventOptions {
 
 // BalanceWorker simply calculates the entitlement value when a relevant lifecycle change occurs (e.g. granting, voiding, entitlement creation, etc...), thus we can have a unified handler for multiple event types.
 // The handler usually fetches the live state of dependent resources which helps with migration across event versions.
-func (w *Worker) handleEntitlementEvent(ctx context.Context, entitlementID pkgmodels.NamespacedID, options ...handleOption) (marshaler.Event, error) {
-	calculatedAt := time.Now()
-
+func (w *Worker) handleEntitlementEvent(ctx context.Context, entitlementID pkgmodels.NamespacedID, options ...handleOption) (resultErr error) {
 	opts := getOptions(options...)
-
 	if err := opts.Validate(); err != nil {
-		return nil, fmt.Errorf("handling entitlement event: %w", err)
+		return fmt.Errorf("handling entitlement event: %w", err)
+	}
+
+	lease, err := w.calculations.acquire(ctx, calculationLockInput{
+		Entitlement: entitlementID,
+		Operation:   lo.FromPtrOr(opts.sourceOperation, snapshot.ValueOperationUpdate),
+		Source:      opts.source,
+	})
+	switch {
+	case err == scheduler.ErrRecalculationPreempted:
+		return scheduler.ErrRecalculationPreempted
+	case err != nil:
+		return fmt.Errorf("wait for entitlement calculation: %w", err)
+	}
+
+	if lease == nil {
+		w.opts.PeriodicRecalculationScheduler.RecordBusySkip(ctx)
+		return nil
+	}
+
+	defer lease.release()
+	ctx = lease.ctx
+	defer func() {
+		// Only cooperative cancellation is preemption. A query or publication
+		// failure racing with live work must still be reported as a failure.
+		if errors.Is(resultErr, context.Canceled) && errors.Is(context.Cause(ctx), scheduler.ErrRecalculationPreempted) {
+			resultErr = scheduler.ErrRecalculationPreempted
+		}
+	}()
+
+	// Capture time after waiting so serialized calculations cannot move the watermark backwards.
+	calculatedAt := time.Now()
+	filterEventAt := opts.eventAt
+	if opts.source == EventSourcePeriodicRecalculation {
+		// An overdue run checks the balance now. Earlier calculations must not
+		// suppress it just because they completed after its scheduled due time.
+		filterEventAt = calculatedAt
 	}
 
 	inScope, err := w.filters.IsNamespaceInScope(ctx, entitlementID.Namespace)
 	if err != nil {
-		return nil, fmt.Errorf("failed to check if entitlement is in scope: %w", err)
+		return fmt.Errorf("failed to check if entitlement is in scope: %w", err)
 	}
 
 	if !inScope {
-		return nil, nil
+		return nil
 	}
 
 	entitlements, err := w.opts.Entitlement.Entitlement.ListEntitlements(ctx, entitlement.ListEntitlementsParams{
@@ -107,85 +170,81 @@ func (w *Worker) handleEntitlementEvent(ctx context.Context, entitlementID pkgmo
 		IncludeDeleted: true,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to get entitlement: %w", err)
+		return fmt.Errorf("failed to get entitlement: %w", err)
 	}
 
 	if len(entitlements.Items) == 0 {
 		// Given that rolled back transactions also fire events, we can expect that sometimes the entitlement is not found
 		// we still need to retry, as if the originating transaction is running for a while, the entitlement might
 		// appear after the transaction is committed.
-		return nil, router.NewWarningLogSeverityError(fmt.Errorf("entitlement not found: %s", entitlementID.ID))
+		return router.NewWarningLogSeverityError(fmt.Errorf("entitlement not found: %s", entitlementID.ID))
 	}
 
 	if len(entitlements.Items) > 1 {
-		return nil, fmt.Errorf("multiple entitlements found: %s", entitlementID.ID)
+		return fmt.Errorf("multiple entitlements found: %s", entitlementID.ID)
 	}
 
 	entitlementEntity := entitlements.Items[0]
 
 	inScope, err = w.filters.IsEntitlementInScope(ctx, filters.EntitlementFilterRequest{
 		Entitlement: entitlementEntity,
-		EventAt:     opts.eventAt,
+		EventAt:     filterEventAt,
 		Operation:   lo.FromPtrOr(opts.sourceOperation, snapshot.ValueOperationUpdate),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to check if entitlement is in scope: %w", err)
+		return fmt.Errorf("failed to check if entitlement is in scope: %w", err)
 	}
 
 	if !inScope {
-		return nil, nil
+		return nil
 	}
+
+	if entitlementEntity.ActiveFrom != nil && entitlementEntity.ActiveFrom.After(calculatedAt) {
+		// This request will not calculate a balance. A periodic seed waiting
+		// for activation must not skip behind it as an ongoing calculation.
+		return nil
+	}
+
+	lease.markCalculating()
 
 	return w.processEntitlementEntity(ctx, &entitlementEntity, calculatedAt, options...)
 }
 
-func (w *Worker) processEntitlementEntity(ctx context.Context, entitlementEntity *entitlement.Entitlement, calculatedAt time.Time, options ...handleOption) (marshaler.Event, error) {
+func (w *Worker) processEntitlementEntity(ctx context.Context, entitlementEntity *entitlement.Entitlement, calculatedAt time.Time, options ...handleOption) error {
 	if entitlementEntity == nil {
-		return nil, fmt.Errorf("entitlement entity is nil")
+		return fmt.Errorf("entitlement entity is nil")
 	}
 
 	opts := getOptions(options...)
-
-	if entitlementEntity.ActiveFrom != nil && entitlementEntity.ActiveFrom.After(calculatedAt) {
-		// Not yet active entitlement we don't need to process it yet
-		return nil, nil
-	}
 
 	if entitlementEntity.DeletedAt != nil ||
 		(entitlementEntity.ActiveTo != nil && entitlementEntity.ActiveTo.Before(calculatedAt)) {
 		// entitlement got deleted while processing changes => let's create a delete event so that we are not working
 		snap, err := w.createDeletedSnapshotEvent(ctx, entitlementEntity, calculatedAt)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create entitlement delete snapshot event: %w", err)
+			return fmt.Errorf("failed to create entitlement delete snapshot event: %w", err)
 		}
 
-		err = w.filters.RecordLastCalculation(ctx, filters.RecordLastCalculationRequest{
+		return w.publishSnapshot(ctx, snap, &filters.RecordLastCalculationRequest{
 			Entitlement:  *entitlementEntity,
 			CalculatedAt: calculatedAt,
 			IsDeleted:    true,
 		})
-		if err != nil {
-			// This is not critical, as worst case we are going to unnecessarily recalculate the entitlement
-			// for the next event
-			w.opts.Logger.WarnContext(ctx, "failed to record last calculation for deleted entitlement", "error", err, "entitlement", entitlementEntity.ID)
-		}
-
-		return snap, nil
 	}
 
 	// Reset events are always recalculated asOf the time of reset, so that we have a snapshot of initial grants
 	// and overages.
 	if lo.FromPtr(opts.sourceOperation) == snapshot.ValueOperationReset {
 		if entitlementEntity.CurrentUsagePeriod == nil {
-			return nil, fmt.Errorf("entitlement has no current usage period, cannot create snapshot event")
+			return fmt.Errorf("entitlement has no current usage period, cannot create snapshot event")
 		}
 
 		snap, err := w.createSnapshotEvent(ctx, entitlementEntity, entitlementEntity.CurrentUsagePeriod.From, opts)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create entitlement update snapshot event: %w", err)
+			return fmt.Errorf("failed to create entitlement update snapshot event: %w", err)
 		}
 
-		return snap, nil
+		return w.publishSnapshot(ctx, snap, nil)
 	}
 
 	metricsCtx := entitlementmetrics.WithMetricsContext(ctx, entitlementmetrics.MetricsContext{
@@ -193,20 +252,34 @@ func (w *Worker) processEntitlementEntity(ctx context.Context, entitlementEntity
 	})
 	snap, err := w.createSnapshotEvent(metricsCtx, entitlementEntity, calculatedAt, opts)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create entitlement update snapshot event: %w", err)
+		return fmt.Errorf("failed to create entitlement update snapshot event: %w", err)
 	}
 
-	err = w.filters.RecordLastCalculation(ctx, filters.RecordLastCalculationRequest{
+	return w.publishSnapshot(ctx, snap, &filters.RecordLastCalculationRequest{
 		Entitlement:  *entitlementEntity,
 		CalculatedAt: calculatedAt,
 	})
-	if err != nil {
-		// This is not critical, as worst case we are going to unnecessarily recalculate the entitlement
-		// for the next event
-		w.opts.Logger.WarnContext(ctx, "failed to record last calculation for entitlement", "error", err, "entitlement", entitlementEntity.ID)
+}
+
+// Keep publication and watermark recording inside the entitlement calculation lock.
+// A failed publish must remain retryable; marking it complete would suppress its retry.
+func (w *Worker) publishSnapshot(ctx context.Context, event marshaler.Event, calculation *filters.RecordLastCalculationRequest) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 
-	return snap, nil
+	if err := w.opts.EventBus.Publish(ctx, event); err != nil {
+		return fmt.Errorf("publish entitlement snapshot: %w", err)
+	}
+
+	if calculation != nil {
+		if err := w.filters.RecordLastCalculation(ctx, *calculation); err != nil {
+			// Publication succeeded. A missing watermark only causes redundant work.
+			w.opts.Logger.WarnContext(ctx, "failed to record last entitlement calculation", "error", err, "entitlement", calculation.Entitlement.ID)
+		}
+	}
+
+	return nil
 }
 
 type snapshotToEventInput struct {
@@ -296,6 +369,7 @@ func (w *Worker) createSnapshotEvent(ctx context.Context, entitlementEntity *ent
 
 	w.metricRecalculationTime.Record(ctx, time.Since(calculationStart).Milliseconds(), metric.WithAttributes(
 		attribute.String(metricAttributeKeyEntitltementType, string(entitlementEntity.EntitlementType)),
+		attribute.String(metricAttributeKeySource, string(opts.source)),
 	))
 
 	mappedValues, err := entitlementdriver.MapEntitlementValueToAPI(value)
@@ -308,7 +382,7 @@ func (w *Worker) createSnapshotEvent(ctx context.Context, entitlementEntity *ent
 		Feature:           feat,
 		Value:             convert.ToPointer(snapshot.EntitlementValue(mappedValues)),
 		CalculatedAt:      calculatedAt,
-		Source:            opts.source,
+		Source:            opts.snapshotSource,
 		OverrideOperation: opts.sourceOperation,
 	})
 }

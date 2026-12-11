@@ -209,6 +209,10 @@ func diffGatheringInvoiceLines(lines billing.GatheringLines) (gatheringLineDiff,
 }
 
 func (a *adapter) updateGatheringLines(ctx context.Context, lines billing.GatheringLines) error {
+	if len(lines) == 0 {
+		return nil
+	}
+
 	diff, err := diffGatheringInvoiceLines(lines)
 	if err != nil {
 		return err
@@ -300,8 +304,8 @@ func (a *adapter) updateGatheringLines(ctx context.Context, lines billing.Gather
 			}
 
 			if line.TaxConfig != nil {
-				create = create.SetNillableTaxConfig(billing.FromProductCatalog(line.TaxConfig)).
-					SetNillableTaxCodeID(line.TaxConfig.TaxCodeID).
+				create = create.
+					SetNillableTaxCodeID(lo.EmptyableToPtr(line.TaxConfig.TaxCodeID)).
 					SetNillableTaxBehavior(line.TaxConfig.Behavior)
 			}
 
@@ -323,7 +327,6 @@ func (a *adapter) updateGatheringLines(ctx context.Context, lines billing.Gather
 						u.SetIgnore(billinginvoiceline.FieldCreatedAt)
 					})).
 				UpdateChildUniqueReferenceID().
-				UpdateTaxConfig().
 				UpdateTaxCodeID().
 				UpdateTaxBehavior().
 				UpdateDescription().
@@ -368,11 +371,6 @@ func (a *adapter) mapGatheringInvoiceLineFromDB(dbLine *db.BillingInvoiceLine) (
 		return billing.GatheringLine{}, fmt.Errorf("usage based line data is missing [line_id=%s]", dbLine.ID)
 	}
 
-	lineTaxCode, err := taxCodeFromInvoiceLineEdge(dbLine)
-	if err != nil {
-		return billing.GatheringLine{}, fmt.Errorf("mapping tax code [line_id=%s]: %w", dbLine.ID, err)
-	}
-
 	line := billing.GatheringLine{
 		GatheringLineBase: billing.GatheringLineBase{
 			ManagedResource: models.NewManagedResource(models.ManagedResourceInput{
@@ -404,11 +402,7 @@ func (a *adapter) mapGatheringInvoiceLineFromDB(dbLine *db.BillingInvoiceLine) (
 
 			Currency: dbLine.Currency,
 
-			TaxConfig: productcatalog.BackfillTaxConfig(
-				lo.EmptyableToPtr(dbLine.TaxConfig).ToProductCatalog(),
-				dbLine.TaxBehavior,
-				lineTaxCode,
-			),
+			TaxConfig:         productcatalog.FromDBTaxColumns(dbLine.TaxCodeID, dbLine.TaxBehavior),
 			RateCardDiscounts: lo.FromPtr(dbLine.RatecardDiscounts),
 
 			UBPConfigID: ubpLine.ID,

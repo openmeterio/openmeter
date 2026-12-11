@@ -151,26 +151,6 @@ func (_u *BillingGatheringInvoiceLineUpdate) SetNillableServicePeriodEnd(v *time
 	return _u
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (_u *BillingGatheringInvoiceLineUpdate) SetTaxConfig(v billing.TaxConfig) *BillingGatheringInvoiceLineUpdate {
-	_u.mutation.SetTaxConfig(v)
-	return _u
-}
-
-// SetNillableTaxConfig sets the "tax_config" field if the given value is not nil.
-func (_u *BillingGatheringInvoiceLineUpdate) SetNillableTaxConfig(v *billing.TaxConfig) *BillingGatheringInvoiceLineUpdate {
-	if v != nil {
-		_u.SetTaxConfig(*v)
-	}
-	return _u
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (_u *BillingGatheringInvoiceLineUpdate) ClearTaxConfig() *BillingGatheringInvoiceLineUpdate {
-	_u.mutation.ClearTaxConfig()
-	return _u
-}
-
 // SetPriceType sets the "price_type" field.
 func (_u *BillingGatheringInvoiceLineUpdate) SetPriceType(v productcatalog.PriceType) *BillingGatheringInvoiceLineUpdate {
 	_u.mutation.SetPriceType(v)
@@ -617,11 +597,6 @@ func (_u *BillingGatheringInvoiceLineUpdate) defaults() {
 
 // check runs all checks and user-defined validators on the builder.
 func (_u *BillingGatheringInvoiceLineUpdate) check() error {
-	if v, ok := _u.mutation.TaxConfig(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "tax_config", err: fmt.Errorf(`db: validator failed for field "BillingGatheringInvoiceLine.tax_config": %w`, err)}
-		}
-	}
 	if v, ok := _u.mutation.PriceType(); ok {
 		if err := billinggatheringinvoiceline.PriceTypeValidator(v); err != nil {
 			return &ValidationError{Name: "price_type", err: fmt.Errorf(`db: validator failed for field "BillingGatheringInvoiceLine.price_type": %w`, err)}
@@ -710,12 +685,6 @@ func (_u *BillingGatheringInvoiceLineUpdate) sqlSave(ctx context.Context) (_node
 	}
 	if value, ok := _u.mutation.ServicePeriodEnd(); ok {
 		_spec.SetField(billinggatheringinvoiceline.FieldServicePeriodEnd, field.TypeTime, value)
-	}
-	if value, ok := _u.mutation.TaxConfig(); ok {
-		_spec.SetField(billinggatheringinvoiceline.FieldTaxConfig, field.TypeJSON, value)
-	}
-	if _u.mutation.TaxConfigCleared() {
-		_spec.ClearField(billinggatheringinvoiceline.FieldTaxConfig, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.PriceType(); ok {
 		_spec.SetField(billinggatheringinvoiceline.FieldPriceType, field.TypeEnum, value)
@@ -1118,26 +1087,6 @@ func (_u *BillingGatheringInvoiceLineUpdateOne) SetNillableServicePeriodEnd(v *t
 	if v != nil {
 		_u.SetServicePeriodEnd(*v)
 	}
-	return _u
-}
-
-// SetTaxConfig sets the "tax_config" field.
-func (_u *BillingGatheringInvoiceLineUpdateOne) SetTaxConfig(v billing.TaxConfig) *BillingGatheringInvoiceLineUpdateOne {
-	_u.mutation.SetTaxConfig(v)
-	return _u
-}
-
-// SetNillableTaxConfig sets the "tax_config" field if the given value is not nil.
-func (_u *BillingGatheringInvoiceLineUpdateOne) SetNillableTaxConfig(v *billing.TaxConfig) *BillingGatheringInvoiceLineUpdateOne {
-	if v != nil {
-		_u.SetTaxConfig(*v)
-	}
-	return _u
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (_u *BillingGatheringInvoiceLineUpdateOne) ClearTaxConfig() *BillingGatheringInvoiceLineUpdateOne {
-	_u.mutation.ClearTaxConfig()
 	return _u
 }
 
@@ -1600,11 +1549,6 @@ func (_u *BillingGatheringInvoiceLineUpdateOne) defaults() {
 
 // check runs all checks and user-defined validators on the builder.
 func (_u *BillingGatheringInvoiceLineUpdateOne) check() error {
-	if v, ok := _u.mutation.TaxConfig(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "tax_config", err: fmt.Errorf(`db: validator failed for field "BillingGatheringInvoiceLine.tax_config": %w`, err)}
-		}
-	}
 	if v, ok := _u.mutation.PriceType(); ok {
 		if err := billinggatheringinvoiceline.PriceTypeValidator(v); err != nil {
 			return &ValidationError{Name: "price_type", err: fmt.Errorf(`db: validator failed for field "BillingGatheringInvoiceLine.price_type": %w`, err)}
@@ -1710,12 +1654,6 @@ func (_u *BillingGatheringInvoiceLineUpdateOne) sqlSave(ctx context.Context) (_n
 	}
 	if value, ok := _u.mutation.ServicePeriodEnd(); ok {
 		_spec.SetField(billinggatheringinvoiceline.FieldServicePeriodEnd, field.TypeTime, value)
-	}
-	if value, ok := _u.mutation.TaxConfig(); ok {
-		_spec.SetField(billinggatheringinvoiceline.FieldTaxConfig, field.TypeJSON, value)
-	}
-	if _u.mutation.TaxConfigCleared() {
-		_spec.ClearField(billinggatheringinvoiceline.FieldTaxConfig, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.PriceType(); ok {
 		_spec.SetField(billinggatheringinvoiceline.FieldPriceType, field.TypeEnum, value)

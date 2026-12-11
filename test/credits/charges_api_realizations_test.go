@@ -44,6 +44,7 @@ func (s *CreditThenInvoiceTestSuite) mustListChargeWireOverHTTP(ns string, custo
 	handler := chargeshandler.New(
 		func(ctx context.Context) (string, error) { return ns, nil },
 		s.Charges,
+		s.TaxCodeResolver,
 		true,
 	)
 
@@ -151,7 +152,8 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedRealizationsWireShapeAcrossLi
 		)
 
 		res, err := s.Charges.Create(ctx, charges.CreateInput{
-			Namespace: ns,
+			ChangeSource: billing.ChangeSourceSystem,
+			Namespace:    ns,
 			Intents: charges.NewCreateChargeIntents(
 				s.CreateMockChargeIntent(CreateMockChargeIntentInput{
 					Customer:       cust.GetID(),

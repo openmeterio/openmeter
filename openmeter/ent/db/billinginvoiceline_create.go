@@ -131,20 +131,6 @@ func (_c *BillingInvoiceLineCreate) SetCurrency(v currencyx.FiatCode) *BillingIn
 	return _c
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (_c *BillingInvoiceLineCreate) SetTaxConfig(v billing.TaxConfig) *BillingInvoiceLineCreate {
-	_c.mutation.SetTaxConfig(v)
-	return _c
-}
-
-// SetNillableTaxConfig sets the "tax_config" field if the given value is not nil.
-func (_c *BillingInvoiceLineCreate) SetNillableTaxConfig(v *billing.TaxConfig) *BillingInvoiceLineCreate {
-	if v != nil {
-		_c.SetTaxConfig(*v)
-	}
-	return _c
-}
-
 // SetTaxCodeID sets the "tax_code_id" field.
 func (_c *BillingInvoiceLineCreate) SetTaxCodeID(v string) *BillingInvoiceLineCreate {
 	_c.mutation.SetTaxCodeID(v)
@@ -289,6 +275,20 @@ func (_c *BillingInvoiceLineCreate) SetOverrideCollectionPeriodEnd(v time.Time) 
 func (_c *BillingInvoiceLineCreate) SetNillableOverrideCollectionPeriodEnd(v *time.Time) *BillingInvoiceLineCreate {
 	if v != nil {
 		_c.SetOverrideCollectionPeriodEnd(*v)
+	}
+	return _c
+}
+
+// SetInvoicingAppTaxCode sets the "invoicing_app_tax_code" field.
+func (_c *BillingInvoiceLineCreate) SetInvoicingAppTaxCode(v string) *BillingInvoiceLineCreate {
+	_c.mutation.SetInvoicingAppTaxCode(v)
+	return _c
+}
+
+// SetNillableInvoicingAppTaxCode sets the "invoicing_app_tax_code" field if the given value is not nil.
+func (_c *BillingInvoiceLineCreate) SetNillableInvoicingAppTaxCode(v *string) *BillingInvoiceLineCreate {
+	if v != nil {
+		_c.SetInvoicingAppTaxCode(*v)
 	}
 	return _c
 }
@@ -767,11 +767,6 @@ func (_c *BillingInvoiceLineCreate) check() error {
 			return &ValidationError{Name: "currency", err: fmt.Errorf(`db: validator failed for field "BillingInvoiceLine.currency": %w`, err)}
 		}
 	}
-	if v, ok := _c.mutation.TaxConfig(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "tax_config", err: fmt.Errorf(`db: validator failed for field "BillingInvoiceLine.tax_config": %w`, err)}
-		}
-	}
 	if v, ok := _c.mutation.TaxBehavior(); ok {
 		if err := billinginvoiceline.TaxBehaviorValidator(v); err != nil {
 			return &ValidationError{Name: "tax_behavior", err: fmt.Errorf(`db: validator failed for field "BillingInvoiceLine.tax_behavior": %w`, err)}
@@ -933,10 +928,6 @@ func (_c *BillingInvoiceLineCreate) createSpec() (*BillingInvoiceLine, *sqlgraph
 		_spec.SetField(billinginvoiceline.FieldCurrency, field.TypeString, value)
 		_node.Currency = value
 	}
-	if value, ok := _c.mutation.TaxConfig(); ok {
-		_spec.SetField(billinginvoiceline.FieldTaxConfig, field.TypeJSON, value)
-		_node.TaxConfig = value
-	}
 	if value, ok := _c.mutation.TaxBehavior(); ok {
 		_spec.SetField(billinginvoiceline.FieldTaxBehavior, field.TypeEnum, value)
 		_node.TaxBehavior = &value
@@ -996,6 +987,10 @@ func (_c *BillingInvoiceLineCreate) createSpec() (*BillingInvoiceLine, *sqlgraph
 	if value, ok := _c.mutation.OverrideCollectionPeriodEnd(); ok {
 		_spec.SetField(billinginvoiceline.FieldOverrideCollectionPeriodEnd, field.TypeTime, value)
 		_node.OverrideCollectionPeriodEnd = &value
+	}
+	if value, ok := _c.mutation.InvoicingAppTaxCode(); ok {
+		_spec.SetField(billinginvoiceline.FieldInvoicingAppTaxCode, field.TypeString, value)
+		_node.InvoicingAppTaxCode = &value
 	}
 	if value, ok := _c.mutation.GetType(); ok {
 		_spec.SetField(billinginvoiceline.FieldType, field.TypeEnum, value)
@@ -1486,24 +1481,6 @@ func (u *BillingInvoiceLineUpsert) ClearDescription() *BillingInvoiceLineUpsert 
 	return u
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (u *BillingInvoiceLineUpsert) SetTaxConfig(v billing.TaxConfig) *BillingInvoiceLineUpsert {
-	u.Set(billinginvoiceline.FieldTaxConfig, v)
-	return u
-}
-
-// UpdateTaxConfig sets the "tax_config" field to the value that was provided on create.
-func (u *BillingInvoiceLineUpsert) UpdateTaxConfig() *BillingInvoiceLineUpsert {
-	u.SetExcluded(billinginvoiceline.FieldTaxConfig)
-	return u
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (u *BillingInvoiceLineUpsert) ClearTaxConfig() *BillingInvoiceLineUpsert {
-	u.SetNull(billinginvoiceline.FieldTaxConfig)
-	return u
-}
-
 // SetTaxCodeID sets the "tax_code_id" field.
 func (u *BillingInvoiceLineUpsert) SetTaxCodeID(v string) *BillingInvoiceLineUpsert {
 	u.Set(billinginvoiceline.FieldTaxCodeID, v)
@@ -1747,6 +1724,24 @@ func (u *BillingInvoiceLineUpsert) UpdateOverrideCollectionPeriodEnd() *BillingI
 // ClearOverrideCollectionPeriodEnd clears the value of the "override_collection_period_end" field.
 func (u *BillingInvoiceLineUpsert) ClearOverrideCollectionPeriodEnd() *BillingInvoiceLineUpsert {
 	u.SetNull(billinginvoiceline.FieldOverrideCollectionPeriodEnd)
+	return u
+}
+
+// SetInvoicingAppTaxCode sets the "invoicing_app_tax_code" field.
+func (u *BillingInvoiceLineUpsert) SetInvoicingAppTaxCode(v string) *BillingInvoiceLineUpsert {
+	u.Set(billinginvoiceline.FieldInvoicingAppTaxCode, v)
+	return u
+}
+
+// UpdateInvoicingAppTaxCode sets the "invoicing_app_tax_code" field to the value that was provided on create.
+func (u *BillingInvoiceLineUpsert) UpdateInvoicingAppTaxCode() *BillingInvoiceLineUpsert {
+	u.SetExcluded(billinginvoiceline.FieldInvoicingAppTaxCode)
+	return u
+}
+
+// ClearInvoicingAppTaxCode clears the value of the "invoicing_app_tax_code" field.
+func (u *BillingInvoiceLineUpsert) ClearInvoicingAppTaxCode() *BillingInvoiceLineUpsert {
+	u.SetNull(billinginvoiceline.FieldInvoicingAppTaxCode)
 	return u
 }
 
@@ -2144,27 +2139,6 @@ func (u *BillingInvoiceLineUpsertOne) ClearDescription() *BillingInvoiceLineUpse
 	})
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (u *BillingInvoiceLineUpsertOne) SetTaxConfig(v billing.TaxConfig) *BillingInvoiceLineUpsertOne {
-	return u.Update(func(s *BillingInvoiceLineUpsert) {
-		s.SetTaxConfig(v)
-	})
-}
-
-// UpdateTaxConfig sets the "tax_config" field to the value that was provided on create.
-func (u *BillingInvoiceLineUpsertOne) UpdateTaxConfig() *BillingInvoiceLineUpsertOne {
-	return u.Update(func(s *BillingInvoiceLineUpsert) {
-		s.UpdateTaxConfig()
-	})
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (u *BillingInvoiceLineUpsertOne) ClearTaxConfig() *BillingInvoiceLineUpsertOne {
-	return u.Update(func(s *BillingInvoiceLineUpsert) {
-		s.ClearTaxConfig()
-	})
-}
-
 // SetTaxCodeID sets the "tax_code_id" field.
 func (u *BillingInvoiceLineUpsertOne) SetTaxCodeID(v string) *BillingInvoiceLineUpsertOne {
 	return u.Update(func(s *BillingInvoiceLineUpsert) {
@@ -2449,6 +2423,27 @@ func (u *BillingInvoiceLineUpsertOne) UpdateOverrideCollectionPeriodEnd() *Billi
 func (u *BillingInvoiceLineUpsertOne) ClearOverrideCollectionPeriodEnd() *BillingInvoiceLineUpsertOne {
 	return u.Update(func(s *BillingInvoiceLineUpsert) {
 		s.ClearOverrideCollectionPeriodEnd()
+	})
+}
+
+// SetInvoicingAppTaxCode sets the "invoicing_app_tax_code" field.
+func (u *BillingInvoiceLineUpsertOne) SetInvoicingAppTaxCode(v string) *BillingInvoiceLineUpsertOne {
+	return u.Update(func(s *BillingInvoiceLineUpsert) {
+		s.SetInvoicingAppTaxCode(v)
+	})
+}
+
+// UpdateInvoicingAppTaxCode sets the "invoicing_app_tax_code" field to the value that was provided on create.
+func (u *BillingInvoiceLineUpsertOne) UpdateInvoicingAppTaxCode() *BillingInvoiceLineUpsertOne {
+	return u.Update(func(s *BillingInvoiceLineUpsert) {
+		s.UpdateInvoicingAppTaxCode()
+	})
+}
+
+// ClearInvoicingAppTaxCode clears the value of the "invoicing_app_tax_code" field.
+func (u *BillingInvoiceLineUpsertOne) ClearInvoicingAppTaxCode() *BillingInvoiceLineUpsertOne {
+	return u.Update(func(s *BillingInvoiceLineUpsert) {
+		s.ClearInvoicingAppTaxCode()
 	})
 }
 
@@ -3053,27 +3048,6 @@ func (u *BillingInvoiceLineUpsertBulk) ClearDescription() *BillingInvoiceLineUps
 	})
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (u *BillingInvoiceLineUpsertBulk) SetTaxConfig(v billing.TaxConfig) *BillingInvoiceLineUpsertBulk {
-	return u.Update(func(s *BillingInvoiceLineUpsert) {
-		s.SetTaxConfig(v)
-	})
-}
-
-// UpdateTaxConfig sets the "tax_config" field to the value that was provided on create.
-func (u *BillingInvoiceLineUpsertBulk) UpdateTaxConfig() *BillingInvoiceLineUpsertBulk {
-	return u.Update(func(s *BillingInvoiceLineUpsert) {
-		s.UpdateTaxConfig()
-	})
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (u *BillingInvoiceLineUpsertBulk) ClearTaxConfig() *BillingInvoiceLineUpsertBulk {
-	return u.Update(func(s *BillingInvoiceLineUpsert) {
-		s.ClearTaxConfig()
-	})
-}
-
 // SetTaxCodeID sets the "tax_code_id" field.
 func (u *BillingInvoiceLineUpsertBulk) SetTaxCodeID(v string) *BillingInvoiceLineUpsertBulk {
 	return u.Update(func(s *BillingInvoiceLineUpsert) {
@@ -3358,6 +3332,27 @@ func (u *BillingInvoiceLineUpsertBulk) UpdateOverrideCollectionPeriodEnd() *Bill
 func (u *BillingInvoiceLineUpsertBulk) ClearOverrideCollectionPeriodEnd() *BillingInvoiceLineUpsertBulk {
 	return u.Update(func(s *BillingInvoiceLineUpsert) {
 		s.ClearOverrideCollectionPeriodEnd()
+	})
+}
+
+// SetInvoicingAppTaxCode sets the "invoicing_app_tax_code" field.
+func (u *BillingInvoiceLineUpsertBulk) SetInvoicingAppTaxCode(v string) *BillingInvoiceLineUpsertBulk {
+	return u.Update(func(s *BillingInvoiceLineUpsert) {
+		s.SetInvoicingAppTaxCode(v)
+	})
+}
+
+// UpdateInvoicingAppTaxCode sets the "invoicing_app_tax_code" field to the value that was provided on create.
+func (u *BillingInvoiceLineUpsertBulk) UpdateInvoicingAppTaxCode() *BillingInvoiceLineUpsertBulk {
+	return u.Update(func(s *BillingInvoiceLineUpsert) {
+		s.UpdateInvoicingAppTaxCode()
+	})
+}
+
+// ClearInvoicingAppTaxCode clears the value of the "invoicing_app_tax_code" field.
+func (u *BillingInvoiceLineUpsertBulk) ClearInvoicingAppTaxCode() *BillingInvoiceLineUpsertBulk {
+	return u.Update(func(s *BillingInvoiceLineUpsert) {
+		s.ClearInvoicingAppTaxCode()
 	})
 }
 

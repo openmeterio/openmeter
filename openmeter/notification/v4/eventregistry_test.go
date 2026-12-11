@@ -17,14 +17,23 @@ const testSchema = `{"$schema": "https://json-schema.org/draft/2020-12/schema", 
 
 func testDefinition(name string, version int) v4.EventTypeDefinition {
 	return v4.EventTypeDefinition{
-		EventType:         v4.EventType{Name: name, Version: version},
+		EventType: v4.EventType{
+			Name:    name,
+			Version: version,
+		},
 		PayloadJSONSchema: json.RawMessage(testSchema),
 	}
 }
 
 func TestEventTypeDefinitionValidate(t *testing.T) {
-	eventType := v4.EventType{Name: "billing.invoice.created", Version: 1}
-	replacement := v4.EventType{Name: "billing.invoice.created", Version: 2}
+	eventType := v4.EventType{
+		Name:    "billing.invoice.created",
+		Version: 1,
+	}
+	replacement := v4.EventType{
+		Name:    "billing.invoice.created",
+		Version: 2,
+	}
 
 	valid := v4.EventTypeDefinition{
 		EventType:         eventType,
@@ -36,16 +45,51 @@ func TestEventTypeDefinitionValidate(t *testing.T) {
 	require.NoError(t, valid.Validate())
 	require.True(t, valid.Deprecated())
 
-	tests := []struct {
+	type test struct {
 		name   string
 		modify func(d *v4.EventTypeDefinition)
-	}{
-		{"invalid event type", func(d *v4.EventTypeDefinition) { d.EventType.Version = 0 }},
-		{"missing payload schema", func(d *v4.EventTypeDefinition) { d.PayloadJSONSchema = nil }},
-		{"payload schema is not JSON", func(d *v4.EventTypeDefinition) { d.PayloadJSONSchema = json.RawMessage(`{`) }},
-		{"missing rule config schema", func(d *v4.EventTypeDefinition) { d.Rule = &v4.RuleConfigDefinition{} }},
-		{"invalid deprecated by", func(d *v4.EventTypeDefinition) { d.DeprecatedBy = &v4.EventType{Name: "invoice", Version: 1} }},
-		{"deprecated by itself", func(d *v4.EventTypeDefinition) { d.DeprecatedBy = &eventType }},
+	}
+
+	tests := []test{
+		{
+			name: "invalid event type",
+			modify: func(d *v4.EventTypeDefinition) {
+				d.EventType.Version = 0
+			},
+		},
+		{
+			name: "missing payload schema",
+			modify: func(d *v4.EventTypeDefinition) {
+				d.PayloadJSONSchema = nil
+			},
+		},
+		{
+			name: "payload schema is not JSON",
+			modify: func(d *v4.EventTypeDefinition) {
+				d.PayloadJSONSchema = json.RawMessage(`{`)
+			},
+		},
+		{
+			name: "missing rule config schema",
+			modify: func(d *v4.EventTypeDefinition) {
+				d.Rule = &v4.RuleConfigDefinition{}
+			},
+		},
+		{
+			name: "invalid deprecated by",
+			modify: func(d *v4.EventTypeDefinition) {
+				d.DeprecatedBy = &v4.EventType{
+					Name:    "invoice",
+					Version: 1,
+				}
+			},
+		},
+		{
+			name: "deprecated by itself",
+			modify: func(d *v4.EventTypeDefinition) {
+				d.DeprecatedBy = &eventType
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -60,9 +104,15 @@ func TestEventTypeDefinitionValidate(t *testing.T) {
 }
 
 func TestEventTypeDefinitionEqual(t *testing.T) {
-	replacement := v4.EventType{Name: "billing.invoice.created", Version: 2}
+	replacement := v4.EventType{
+		Name:    "billing.invoice.created",
+		Version: 2,
+	}
 	def := v4.EventTypeDefinition{
-		EventType:         v4.EventType{Name: "billing.invoice.created", Version: 1},
+		EventType: v4.EventType{
+			Name:    "billing.invoice.created",
+			Version: 1,
+		},
 		PayloadJSONSchema: json.RawMessage(testSchema),
 		Rule:              &v4.RuleConfigDefinition{JSONSchema: json.RawMessage(testSchema)},
 		DeprecatedBy:      &replacement,
@@ -90,18 +140,53 @@ func TestEventTypeDefinitionEqual(t *testing.T) {
 	}`)}
 	require.True(t, def.Equal(reformatted))
 
-	tests := []struct {
+	type test struct {
 		name   string
 		modify func(d *v4.EventTypeDefinition)
-	}{
-		{"event type", func(d *v4.EventTypeDefinition) { d.EventType.Version = 3 }},
-		{"payload schema", func(d *v4.EventTypeDefinition) { d.PayloadJSONSchema = json.RawMessage(`{}`) }},
-		{"rule removed", func(d *v4.EventTypeDefinition) { d.Rule = nil }},
-		{"rule schema", func(d *v4.EventTypeDefinition) { d.Rule = &v4.RuleConfigDefinition{JSONSchema: json.RawMessage(`{}`)} }},
-		{"deprecation removed", func(d *v4.EventTypeDefinition) { d.DeprecatedBy = nil }},
-		{"replacement", func(d *v4.EventTypeDefinition) {
-			d.DeprecatedBy = &v4.EventType{Name: "billing.invoice.created", Version: 3}
-		}},
+	}
+
+	tests := []test{
+		{
+			name: "event type",
+			modify: func(d *v4.EventTypeDefinition) {
+				d.EventType.Version = 3
+			},
+		},
+		{
+			name: "payload schema",
+			modify: func(d *v4.EventTypeDefinition) {
+				d.PayloadJSONSchema = json.RawMessage(`{}`)
+			},
+		},
+		{
+			name: "rule removed",
+			modify: func(d *v4.EventTypeDefinition) {
+				d.Rule = nil
+			},
+		},
+		{
+			name: "rule schema",
+			modify: func(d *v4.EventTypeDefinition) {
+				d.Rule = &v4.RuleConfigDefinition{
+					JSONSchema: json.RawMessage(`{}`),
+				}
+			},
+		},
+		{
+			name: "deprecation removed",
+			modify: func(d *v4.EventTypeDefinition) {
+				d.DeprecatedBy = nil
+			},
+		},
+		{
+			name: "replacement",
+			modify: func(d *v4.EventTypeDefinition) {
+				d.DeprecatedBy = &v4.EventType{
+					Name:    "billing.invoice.created",
+					Version: 3,
+				}
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -118,7 +203,10 @@ func TestEventTypeDefinitionEqual(t *testing.T) {
 
 func TestEventTypeDefinitionValidateWith(t *testing.T) {
 	def := v4.EventTypeDefinition{
-		EventType:         v4.EventType{Name: "billing.invoice.created", Version: 1},
+		EventType: v4.EventType{
+			Name:    "billing.invoice.created",
+			Version: 1,
+		},
 		PayloadJSONSchema: json.RawMessage(testSchema),
 	}
 
@@ -137,29 +225,75 @@ func TestEventTypeDefinitionValidateWith(t *testing.T) {
 }
 
 func TestEventTypePattern(t *testing.T) {
-	created := v4.EventType{Name: "billing.invoice.created", Version: 1}
-	updated := v4.EventType{Name: "billing.invoice.updated", Version: 1}
-	createdV2 := v4.EventType{Name: "billing.invoice.created", Version: 2}
-	billingx := v4.EventType{Name: "billingx.invoice.created", Version: 1}
-	triggered := v4.EventType{Name: "entitlement.balance_threshold.triggered", Version: 1}
+	created := v4.EventType{
+		Name:    "billing.invoice.created",
+		Version: 1,
+	}
+	updated := v4.EventType{
+		Name:    "billing.invoice.updated",
+		Version: 1,
+	}
+	createdV2 := v4.EventType{
+		Name:    "billing.invoice.created",
+		Version: 2,
+	}
+	billingx := v4.EventType{
+		Name:    "billingx.invoice.created",
+		Version: 1,
+	}
+	triggered := v4.EventType{
+		Name:    "entitlement.balance_threshold.triggered",
+		Version: 1,
+	}
 
 	all := []v4.EventType{created, updated, createdV2, billingx, triggered}
 
-	tests := []struct {
+	type test struct {
+		name    string
 		pattern string
 		matches []v4.EventType
-	}{
-		{"v1.billing.invoice.created", []v4.EventType{created}},
-		{"v1.billing.invoice.*", []v4.EventType{created, updated}},
-		{"v1.billing.*", []v4.EventType{created, updated}},
-		{"v1.*", []v4.EventType{created, updated, billingx, triggered}},
-		{"v2.*", []v4.EventType{createdV2}},
-		{"v1.billing.invoice.created.*", nil},
-		{"v3.billing.invoice.created", nil},
+	}
+
+	tests := []test{
+		{
+			name:    "v1.billing.invoice.created",
+			pattern: "v1.billing.invoice.created",
+			matches: []v4.EventType{created},
+		},
+		{
+			name:    "v1.billing.invoice.*",
+			pattern: "v1.billing.invoice.*",
+			matches: []v4.EventType{created, updated},
+		},
+		{
+			name:    "v1.billing.*",
+			pattern: "v1.billing.*",
+			matches: []v4.EventType{created, updated},
+		},
+		{
+			name:    "v1.*",
+			pattern: "v1.*",
+			matches: []v4.EventType{created, updated, billingx, triggered},
+		},
+		{
+			name:    "v2.*",
+			pattern: "v2.*",
+			matches: []v4.EventType{createdV2},
+		},
+		{
+			name:    "v1.billing.invoice.created.*",
+			pattern: "v1.billing.invoice.created.*",
+			matches: nil,
+		},
+		{
+			name:    "v3.billing.invoice.created",
+			pattern: "v3.billing.invoice.created",
+			matches: nil,
+		},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.pattern, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			p, err := v4.ParseEventTypePattern(tt.pattern)
 			require.NoError(t, err)
 			require.Equal(t, tt.pattern, p.String())
@@ -176,25 +310,79 @@ func TestEventTypePattern(t *testing.T) {
 		})
 	}
 
-	for _, invalid := range []string{
-		"",
-		"*",
-		"v1",
-		"v1.",
-		"v*.billing.invoice.created",
-		"v1.billing",
-		"v1.billing*",
-		"v1.*.created",
-		"v1.billing.*.created",
-		"v1.*.*",
-		"v1.billing.**",
-		"v1.Billing.*",
-		"v1.billing..*",
-		"v1..*",
-		"!v1.billing.*",
-	} {
-		_, err := v4.ParseEventTypePattern(invalid)
-		require.True(t, models.IsGenericValidationError(err), "%q: %v", invalid, err)
+	type invalidTest struct {
+		name    string
+		invalid string
+	}
+
+	invalidCases := []invalidTest{
+		{
+			name:    "empty",
+			invalid: "",
+		},
+		{
+			name:    "*",
+			invalid: "*",
+		},
+		{
+			name:    "v1",
+			invalid: "v1",
+		},
+		{
+			name:    "v1.",
+			invalid: "v1.",
+		},
+		{
+			name:    "v*.billing.invoice.created",
+			invalid: "v*.billing.invoice.created",
+		},
+		{
+			name:    "v1.billing",
+			invalid: "v1.billing",
+		},
+		{
+			name:    "v1.billing*",
+			invalid: "v1.billing*",
+		},
+		{
+			name:    "v1.*.created",
+			invalid: "v1.*.created",
+		},
+		{
+			name:    "v1.billing.*.created",
+			invalid: "v1.billing.*.created",
+		},
+		{
+			name:    "v1.*.*",
+			invalid: "v1.*.*",
+		},
+		{
+			name:    "v1.billing.**",
+			invalid: "v1.billing.**",
+		},
+		{
+			name:    "v1.Billing.*",
+			invalid: "v1.Billing.*",
+		},
+		{
+			name:    "v1.billing..*",
+			invalid: "v1.billing..*",
+		},
+		{
+			name:    "v1..*",
+			invalid: "v1..*",
+		},
+		{
+			name:    "!v1.billing.*",
+			invalid: "!v1.billing.*",
+		},
+	}
+
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := v4.ParseEventTypePattern(tc.invalid)
+			require.True(t, models.IsGenericValidationError(err), "%q: %v", tc.invalid, err)
+		})
 	}
 }
 
@@ -233,7 +421,10 @@ func TestNewEventRegistry(t *testing.T) {
 	})
 
 	t.Run("returns copies", func(t *testing.T) {
-		registry, err := v4.NewEventRegistry(v4.EventRegistryConfig{Logger: logger, Definitions: []v4.EventTypeDefinition{v1}})
+		registry, err := v4.NewEventRegistry(v4.EventRegistryConfig{
+			Logger:      logger,
+			Definitions: []v4.EventTypeDefinition{v1},
+		})
 		require.NoError(t, err)
 
 		def, err := registry.EventType(v1.EventType)
@@ -265,71 +456,113 @@ func TestNewEventRegistry(t *testing.T) {
 
 	acceptAll := func(context.Context, string, json.RawMessage) error { return nil }
 
-	invalid := []struct {
+	type test struct {
 		name   string
 		config v4.EventRegistryConfig
-	}{
+	}
+
+	invalid := []test{
 		{
-			name:   "missing logger",
-			config: v4.EventRegistryConfig{Definitions: []v4.EventTypeDefinition{v1}},
+			name: "missing logger",
+			config: v4.EventRegistryConfig{
+				Definitions: []v4.EventTypeDefinition{v1},
+			},
 		},
 		{
-			name:   "invalid definition",
-			config: v4.EventRegistryConfig{Logger: logger, Definitions: []v4.EventTypeDefinition{{EventType: v1.EventType}}},
+			name: "invalid definition",
+			config: v4.EventRegistryConfig{
+				Logger: logger,
+				Definitions: []v4.EventTypeDefinition{{
+					EventType: v1.EventType,
+				}},
+			},
 		},
 		{
-			name:   "duplicate event type",
-			config: v4.EventRegistryConfig{Logger: logger, Definitions: []v4.EventTypeDefinition{v1, v1}},
+			name: "duplicate event type",
+			config: v4.EventRegistryConfig{
+				Logger:      logger,
+				Definitions: []v4.EventTypeDefinition{v1, v1},
+			},
 		},
 		{
-			name:   "deprecated by unregistered event type",
-			config: v4.EventRegistryConfig{Logger: logger, Definitions: []v4.EventTypeDefinition{deprecatedBy(v1, v2.EventType)}},
+			name: "deprecated by unregistered event type",
+			config: v4.EventRegistryConfig{
+				Logger:      logger,
+				Definitions: []v4.EventTypeDefinition{deprecatedBy(v1, v2.EventType)},
+			},
 		},
 		{
 			name: "deprecation cycle",
-			config: v4.EventRegistryConfig{Logger: logger, Definitions: []v4.EventTypeDefinition{
-				deprecatedBy(v1, v2.EventType),
-				deprecatedBy(v2, v3.EventType),
-				deprecatedBy(v3, v2.EventType),
-			}},
+			config: v4.EventRegistryConfig{
+				Logger: logger,
+				Definitions: []v4.EventTypeDefinition{
+					deprecatedBy(v1, v2.EventType),
+					deprecatedBy(v2, v3.EventType),
+					deprecatedBy(v3, v2.EventType),
+				},
+			},
 		},
 		{
 			name: "invalid payload schema",
-			config: v4.EventRegistryConfig{Logger: logger, Definitions: []v4.EventTypeDefinition{{
-				EventType:         v1.EventType,
-				PayloadJSONSchema: json.RawMessage(`{"type": 5}`),
-			}}},
+			config: v4.EventRegistryConfig{
+				Logger: logger,
+				Definitions: []v4.EventTypeDefinition{
+					{
+						EventType:         v1.EventType,
+						PayloadJSONSchema: json.RawMessage(`{"type": 5}`),
+					},
+				},
+			},
 		},
 		{
 			name: "invalid rule config schema",
-			config: v4.EventRegistryConfig{Logger: logger, Definitions: []v4.EventTypeDefinition{{
-				EventType:         v1.EventType,
-				PayloadJSONSchema: json.RawMessage(testSchema),
-				Rule:              &v4.RuleConfigDefinition{JSONSchema: json.RawMessage(`{"minimum": "1"}`)},
-			}}},
+			config: v4.EventRegistryConfig{
+				Logger: logger,
+				Definitions: []v4.EventTypeDefinition{
+					{
+						EventType:         v1.EventType,
+						PayloadJSONSchema: json.RawMessage(testSchema),
+						Rule: &v4.RuleConfigDefinition{
+							JSONSchema: json.RawMessage(`{"minimum": "1"}`),
+						},
+					},
+				},
+			},
 		},
 		{
 			name: "nil rule config validator",
 			config: v4.EventRegistryConfig{
-				Logger:               logger,
-				Definitions:          []v4.EventTypeDefinition{ruleProduced},
-				RuleConfigValidators: []v4.RuleConfigValidatorBinding{{EventType: ruleProduced.EventType}},
+				Logger:      logger,
+				Definitions: []v4.EventTypeDefinition{ruleProduced},
+				RuleConfigValidators: []v4.RuleConfigValidatorBinding{{
+					EventType: ruleProduced.EventType,
+				}},
 			},
 		},
 		{
 			name: "rule config validator of unregistered event type",
 			config: v4.EventRegistryConfig{
-				Logger:               logger,
-				Definitions:          []v4.EventTypeDefinition{ruleProduced},
-				RuleConfigValidators: []v4.RuleConfigValidatorBinding{{EventType: v2.EventType, Validate: acceptAll}},
+				Logger:      logger,
+				Definitions: []v4.EventTypeDefinition{ruleProduced},
+				RuleConfigValidators: []v4.RuleConfigValidatorBinding{
+					{
+						EventType: v2.EventType,
+						Validate:  acceptAll,
+					},
+				},
 			},
 		},
 		{
 			name: "rule config validator of event type without rule",
 			config: v4.EventRegistryConfig{
-				Logger:               logger,
-				Definitions:          []v4.EventTypeDefinition{v1},
-				RuleConfigValidators: []v4.RuleConfigValidatorBinding{{EventType: v1.EventType, Validate: acceptAll}},
+				Logger:      logger,
+				Definitions: []v4.EventTypeDefinition{v1},
+				RuleConfigValidators: []v4.RuleConfigValidatorBinding{
+					{
+						EventType: v1.EventType,
+						Validate:  acceptAll,
+					},
+				},
 			},
 		},
 		{
@@ -338,17 +571,28 @@ func TestNewEventRegistry(t *testing.T) {
 				Logger:      logger,
 				Definitions: []v4.EventTypeDefinition{ruleProduced},
 				RuleConfigValidators: []v4.RuleConfigValidatorBinding{
-					{EventType: ruleProduced.EventType, Validate: acceptAll},
-					{EventType: ruleProduced.EventType, Validate: acceptAll},
+					{
+						EventType: ruleProduced.EventType,
+						Validate:  acceptAll,
+					},
+					{
+						EventType: ruleProduced.EventType,
+						Validate:  acceptAll,
+					},
 				},
 			},
 		},
 		{
 			name: "external schema reference",
-			config: v4.EventRegistryConfig{Logger: logger, Definitions: []v4.EventTypeDefinition{{
-				EventType:         v1.EventType,
-				PayloadJSONSchema: json.RawMessage(`{"$ref": "other.json"}`),
-			}}},
+			config: v4.EventRegistryConfig{
+				Logger: logger,
+				Definitions: []v4.EventTypeDefinition{
+					{
+						EventType:         v1.EventType,
+						PayloadJSONSchema: json.RawMessage(`{"$ref": "other.json"}`),
+					},
+				},
+			},
 		},
 	}
 
@@ -398,8 +642,14 @@ func TestEventRegistryEventTypes(t *testing.T) {
 func TestEventRegistryValidators(t *testing.T) {
 	errDomain := errors.New("domain rejected rule config")
 
-	invoiceCreated := v4.EventType{Name: "billing.invoice.created", Version: 1}
-	thresholdTriggered := v4.EventType{Name: "entitlement.balance_threshold.triggered", Version: 1}
+	invoiceCreated := v4.EventType{
+		Name:    "billing.invoice.created",
+		Version: 1,
+	}
+	thresholdTriggered := v4.EventType{
+		Name:    "entitlement.balance_threshold.triggered",
+		Version: 1,
+	}
 
 	registry, err := v4.NewEventRegistry(v4.EventRegistryConfig{
 		Logger: slog.New(slog.DiscardHandler),
@@ -425,16 +675,18 @@ func TestEventRegistryValidators(t *testing.T) {
 				}`)},
 			},
 		},
-		RuleConfigValidators: []v4.RuleConfigValidatorBinding{{
-			EventType: thresholdTriggered,
-			Validate: func(_ context.Context, namespace string, _ json.RawMessage) error {
-				if namespace != "default" {
-					return errDomain
-				}
+		RuleConfigValidators: []v4.RuleConfigValidatorBinding{
+			{
+				EventType: thresholdTriggered,
+				Validate: func(_ context.Context, namespace string, _ json.RawMessage) error {
+					if namespace != "default" {
+						return errDomain
+					}
 
-				return nil
+					return nil
+				},
 			},
-		}},
+		},
 	})
 	require.NoError(t, err)
 
@@ -445,9 +697,36 @@ func TestEventRegistryValidators(t *testing.T) {
 		require.NoError(t, validate(t.Context(), "default", json.RawMessage(`{"invoice_id": "01J2KNAG7SY9X6V8E5P4D3C2ZF"}`)))
 
 		// Payloads that break the contract are rejected.
-		for _, invalid := range []string{`{`, `{}`, `[]`, `{"invoice_id": "x", "other": 1}`} {
-			err := validate(t.Context(), "default", json.RawMessage(invalid))
-			require.True(t, models.IsGenericValidationError(err), invalid)
+
+		type test struct {
+			name    string
+			invalid string
+		}
+
+		cases := []test{
+			{
+				name:    "{",
+				invalid: `{`,
+			},
+			{
+				name:    "{}",
+				invalid: `{}`,
+			},
+			{
+				name:    "[]",
+				invalid: `[]`,
+			},
+			{
+				name:    "{\"invoice_id\": \"x\", \"other\": 1}",
+				invalid: `{"invoice_id": "x", "other": 1}`,
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				err := validate(t.Context(), "default", json.RawMessage(tc.invalid))
+				require.True(t, models.IsGenericValidationError(err), tc.invalid)
+			})
 		}
 	})
 
@@ -486,7 +765,10 @@ func TestEventRegistryValidators(t *testing.T) {
 	})
 
 	t.Run("unregistered event type", func(t *testing.T) {
-		eventType := v4.EventType{Name: "billing.invoice.created", Version: 2}
+		eventType := v4.EventType{
+			Name:    "billing.invoice.created",
+			Version: 2,
+		}
 
 		_, err := registry.PayloadValidator(eventType)
 		require.True(t, models.IsGenericNotFoundError(err), err)
@@ -497,4 +779,105 @@ func TestEventRegistryValidators(t *testing.T) {
 		_, err = registry.RuleConfigSchemaValidator(eventType)
 		require.True(t, models.IsGenericNotFoundError(err), err)
 	})
+}
+
+func TestEventRegistryRuleConfigSchemaValidator(t *testing.T) {
+	ruleType := v4.EventType{
+		Name:    "entitlement.balance_threshold.triggered",
+		Version: 1,
+	}
+	systemType := v4.EventType{
+		Name:    "billing.invoice.created",
+		Version: 1,
+	}
+
+	type test struct {
+		name            string
+		eventType       v4.EventType
+		config          json.RawMessage
+		lookupError     bool
+		validationError bool
+	}
+
+	tests := []test{
+		{
+			name:      "valid snapshot ignores runtime state",
+			eventType: ruleType,
+			config:    json.RawMessage(`{"threshold":10}`),
+		},
+		{
+			name:            "invalid schema",
+			eventType:       ruleType,
+			config:          json.RawMessage(`{"threshold":"ten"}`),
+			validationError: true,
+		},
+		{
+			name:            "invalid JSON",
+			eventType:       ruleType,
+			config:          json.RawMessage(`{`),
+			validationError: true,
+		},
+		{
+			name:        "system event",
+			eventType:   systemType,
+			lookupError: true,
+		},
+		{
+			name: "unknown event",
+			eventType: v4.EventType{
+				Name:    "unknown.created",
+				Version: 1,
+			},
+			lookupError: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given a Rule whose current domain state no longer accepts its configuration.
+			calls := 0
+			definition := testDefinition(ruleType.Name, ruleType.Version)
+			definition.Rule = &v4.RuleConfigDefinition{
+				JSONSchema: json.RawMessage(`{"type":"object","required":["threshold"],"properties":{"threshold":{"type":"integer"}}}`),
+			}
+			registry, err := v4.NewEventRegistry(v4.EventRegistryConfig{
+				Logger:      slog.New(slog.DiscardHandler),
+				Definitions: []v4.EventTypeDefinition{definition, testDefinition(systemType.Name, systemType.Version)},
+				RuleConfigValidators: []v4.RuleConfigValidatorBinding{
+					{
+						EventType: ruleType,
+						Validate: func(context.Context, string, json.RawMessage) error {
+							calls++
+
+							return errors.New("domain state changed")
+						},
+					},
+				},
+			})
+			require.NoError(t, err)
+
+			// When validating a historical snapshot, only its registered schema applies.
+			validate, err := registry.RuleConfigSchemaValidator(tt.eventType)
+			if tt.lookupError {
+				require.Error(t, err)
+				require.Nil(t, validate)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.NotNil(t, validate)
+
+			err = validate(t.Context(), "test-namespace", tt.config)
+
+			// Then malformed snapshots fail without consulting current domain state.
+			if tt.validationError {
+				require.True(t, models.IsGenericValidationError(err))
+			} else {
+				require.NoError(t, err)
+			}
+
+			require.Zero(t, calls)
+		})
+	}
 }

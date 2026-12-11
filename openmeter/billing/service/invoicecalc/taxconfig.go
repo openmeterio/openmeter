@@ -1,15 +1,16 @@
 package invoicecalc
 
 import (
+	"fmt"
+
 	"github.com/samber/lo"
 
 	"github.com/openmeterio/openmeter/openmeter/billing"
+	"github.com/openmeterio/openmeter/openmeter/taxcode"
 )
 
-// SnapshotTaxConfigIntoLines merges the invoice's default tax config (deps.DefaultTaxConfig) into each line and
-// stamps the resolved TaxCode entity (and its ID) onto the line's TaxConfig. Lines referencing the
-// default get its Tax Code by ID; others are resolved by Stripe code. A line only ever carries the
-// Tax Code its ID points at.
+// SnapshotTaxConfigIntoLines merges the invoice's default tax config (deps.DefaultTaxConfig) into
+// each line: the default's Tax Code ID and behavior fill in what the line leaves unset.
 // Skipped for gathering invoices — snapshotting only applies to standard invoices.
 func SnapshotTaxConfigIntoLines(invoice *billing.StandardInvoice, deps StandardInvoiceCalculatorDependencies) error {
 	if invoice.Status == billing.StandardInvoiceStatusGathering {
@@ -18,39 +19,42 @@ func SnapshotTaxConfigIntoLines(invoice *billing.StandardInvoice, deps StandardI
 
 	for _, line := range invoice.Lines.OrEmpty() {
 		line.TaxConfig = billing.MergeTaxConfigs(deps.DefaultTaxConfig, line.TaxConfig)
+	}
 
-		cfg := line.TaxConfig
-		if cfg == nil {
+	return nil
+}
+
+// StampInvoicingAppTaxCodes writes the provider tax code that the invoice's invoicing app bills
+// into each line's InvoicingAppTaxCode. It runs after SnapshotTaxConfigIntoLines, so a line that
+// inherits the invoice default's Tax Code is stamped with that code's mapping.
+//
+// Every draft calculation restamps all lines, so an edit made while the invoice waits in draft
+// (a line change, a new mapping on the Tax Code) is what the draft sync sends to the app. The
+// stamp freezes when the invoice leaves draft: nothing recalculates it afterwards, so later Tax
+// Code changes no longer reach the invoice.
+//
+// A line without a Tax Code, or whose Tax Code has no mapping for the invoicing app, gets "":
+// the provider's default applies. Gathering invoices are skipped because they are not tied to an
+// invoicing app yet. Without an invoicing app type there is nothing to stamp with, so lines are
+// left untouched; the billing service always provides one.
+func StampInvoicingAppTaxCodes(invoice *billing.StandardInvoice, deps StandardInvoiceCalculatorDependencies) error {
+	if invoice.Status == billing.StandardInvoiceStatusGathering || deps.InvoicingAppType == "" {
+		return nil
+	}
+
+	for _, line := range invoice.Lines.OrEmpty() {
+		if line.TaxConfig == nil || line.TaxConfig.TaxCodeID == "" {
+			line.InvoicingAppTaxCode = lo.ToPtr("")
 			continue
 		}
 
-		if cfg.TaxCode != nil && (cfg.TaxCodeID == nil || cfg.TaxCode.ID != *cfg.TaxCodeID) {
-			cfg.TaxCode = nil
-		}
-
-		if deps.DefaultTaxCode != nil && cfg.TaxCodeID != nil && *cfg.TaxCodeID == deps.DefaultTaxCode.ID {
-			cfg.TaxCode = lo.ToPtr(*deps.DefaultTaxCode)
-
-			continue
-		}
-
-		if cfg.Stripe == nil {
-			continue
-		}
-
-		tc, ok := deps.TaxCodes.Get(cfg.Stripe.Code)
+		tc, ok := deps.TaxCodes.Get(line.TaxConfig.TaxCodeID)
 		if !ok {
-			continue
+			return fmt.Errorf("stamping invoicing app tax code on line [%s]: tax code [%s] is not resolved: %w", line.ID, line.TaxConfig.TaxCodeID, taxcode.NewTaxCodeNotFoundError(line.TaxConfig.TaxCodeID))
 		}
 
-		if cfg.TaxCodeID == nil {
-			cfg.TaxCodeID = lo.ToPtr(tc.ID)
-		}
-
-		// Same rule as the adapter on read: a line only carries the Tax Code it references.
-		if *cfg.TaxCodeID == tc.ID {
-			cfg.TaxCode = tc
-		}
+		mapping, _ := tc.GetAppMapping(deps.InvoicingAppType)
+		line.InvoicingAppTaxCode = lo.ToPtr(mapping.TaxCode)
 	}
 
 	return nil

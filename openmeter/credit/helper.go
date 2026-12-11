@@ -16,6 +16,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
 	"github.com/openmeterio/openmeter/openmeter/meter"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/unitconfig"
+	"github.com/openmeterio/openmeter/openmeter/streaming/cache"
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
 	"github.com/openmeterio/openmeter/pkg/framework/transaction"
 	"github.com/openmeterio/openmeter/pkg/models"
@@ -33,6 +34,19 @@ func (m *connector) listActiveGrantsBetween(ctx context.Context, owner models.Na
 // GetLastValidSnapshotAt fetches the last valid snapshot for an owner.
 // If no usable snapshot exists returns a default snapshot for measurement start to recalculate the entire history.
 func (m *connector) GetLastValidSnapshotAt(ctx context.Context, owner models.NamespacedID, at time.Time) (balance.Snapshot, error) {
+	return m.getLastValidSnapshotAt(ctx, snapshotLookupParams{ownerID: owner, at: at})
+}
+
+type snapshotLookupParams struct {
+	ownerID models.NamespacedID
+	at      time.Time
+	// Balance and reset calculations supply their resolved owner. Standalone
+	// snapshot lookups resolve it only when a saved snapshot needs validation.
+	owner *grant.Owner
+}
+
+func (m *connector) getLastValidSnapshotAt(ctx context.Context, params snapshotLookupParams) (balance.Snapshot, error) {
+	owner, at := params.ownerID, params.at
 	ctx, span := m.Tracer.Start(ctx, "credit.GetLastValidSnapshotAt", cTrace.WithOwner(owner), trace.WithAttributes(attribute.String("at", at.String())))
 	defer span.End()
 
@@ -54,12 +68,17 @@ func (m *connector) GetLastValidSnapshotAt(ctx context.Context, owner models.Nam
 	// state with converted incremental usage. Recompute from the start of measurement in
 	// the current regime instead. This is the enforced invariant behind Option A's
 	// "an entitlement converts for its whole life or never" (it also covers a flag flip).
-	regime, err := m.OwnerConnector.DescribeOwner(ctx, owner)
-	if err != nil {
-		return bal, fmt.Errorf("failed to describe owner %s: %w", owner.ID, err)
+	resolvedOwner := params.owner
+	if resolvedOwner == nil {
+		describedOwner, err := m.OwnerConnector.DescribeOwner(ctx, owner)
+		if err != nil {
+			return bal, fmt.Errorf("failed to describe owner %s: %w", owner.ID, err)
+		}
+
+		resolvedOwner = &describedOwner
 	}
 
-	if !bal.UnitConfig.Equal(regime.UnitConfig) {
+	if !bal.UnitConfig.Equal(resolvedOwner.UnitConfig) {
 		m.Logger.WarnContext(ctx, "balance snapshot unit_config regime does not match owner; recomputing from start of measurement",
 			"owner", owner.ID, "at", at)
 
@@ -109,6 +128,12 @@ func (m *connector) runEngineInSpan(ctx context.Context, eng engine.Engine, runP
 }
 
 type buildEngineForOwnerParams struct {
+	// Resets leave caching disabled so their transaction never reads or writes cache entries.
+	usageCachePolicy cache.CachePolicy
+	// sourceUsageOnly reports whether the phase ending at the given time can feed a
+	// balance snapshot saved by this run. Such phases query source usage instead of
+	// the usage cache. Nil means the run saves no snapshot.
+	sourceUsageOnly func(ctx context.Context, phaseEnd time.Time) (bool, error)
 	// The owner that will be queried
 	owner grant.Owner
 	// A limit to that period that can be queried
@@ -146,7 +171,7 @@ func (m *connector) buildEngineForOwner(ctx context.Context, params buildEngineF
 	}
 
 	// We build a custom UsageQuerier for our usecase here. The engine should only every query the one owner we fetched above.
-	usageQuerier := balance.NewUsageQuerier(balance.UsageQuerierConfig{
+	usageConfig := balance.UsageQuerierConfig{
 		StreamingConnector: m.StreamingConnector,
 		DescribeOwner: func(ctx context.Context, id models.NamespacedID) (grant.Owner, error) {
 			if id != params.owner.NamespacedID {
@@ -165,9 +190,22 @@ func (m *connector) buildEngineForOwner(ctx context.Context, params buildEngineF
 
 			return time.Time{}, fmt.Errorf("no period start time found for %s, known periods: %+v", at, periodCache)
 		},
-	})
+	}
 
-	eng := engine.NewEngine(engine.EngineConfig{
+	// Persisted snapshots must not depend on the usage cache's visibility assumption.
+	sourceUsageQuerier := balance.NewUsageQuerier(usageConfig)
+
+	if m.UsageCache != nil && params.owner.UsageCacheIdentifier != "" && params.usageCachePolicy != cache.CachePolicyDisabled {
+		usageConfig.UsageCache = m.UsageCache
+		usageConfig.UsageCachePolicy = params.usageCachePolicy
+		if ctx.Value(skipBalanceSnapshotWrite{}) == true {
+			usageConfig.UsageCachePolicy = cache.CachePolicyReadOnly
+		}
+	}
+
+	usageQuerier := balance.NewUsageQuerier(usageConfig)
+
+	engineConfig := engine.EngineConfig{
 		QueryUsage: func(ctx context.Context, from, to time.Time) (float64, error) {
 			ctx, span := m.Tracer.Start(
 				ctx,
@@ -182,12 +220,24 @@ func (m *connector) buildEngineForOwner(ctx context.Context, params buildEngineF
 				return 0.0, fmt.Errorf("query bounds between %s and %s do not contain query from %s to %s: %t %t", params.queryBounds.From, params.queryBounds.To, from, to, params.queryBounds.ContainsInclusive(from), params.queryBounds.ContainsInclusive(to))
 			}
 
+			// Without the cache both queriers are the same, so skip the decision.
+			if usageConfig.UsageCache != nil && params.sourceUsageOnly != nil {
+				sourceOnly, err := params.sourceUsageOnly(ctx, to)
+				if err != nil {
+					return 0.0, err
+				}
+
+				if sourceOnly {
+					return sourceUsageQuerier.QueryUsage(ctx, params.owner.NamespacedID, timeutil.ClosedPeriod{From: from, To: to})
+				}
+			}
+
 			// If we're inside the period cache, we can just use the UsageQuerier
 			return usageQuerier.QueryUsage(ctx, params.owner.NamespacedID, timeutil.ClosedPeriod{From: from, To: to})
 		},
-	})
+	}
 
-	return eng, nil
+	return engine.NewEngine(engineConfig), nil
 }
 
 type snapshotParams struct {
@@ -199,6 +249,9 @@ type snapshotParams struct {
 	owner models.NamespacedID
 	// Snapshot is saved if the segment is not after this time & the start of the current usage period (at time of snapshot)
 	notAfter time.Time
+	// When set, the snapshot must also start before this time: the phase ending
+	// here may have used the usage cache, and cached usage is never persisted.
+	before time.Time
 	// unitConfig is the owner's current conversion regime, stamped onto the saved
 	// snapshot so the resume path can detect a later regime change (OM-400). Nil = raw.
 	unitConfig *unitconfig.UnitConfig
@@ -208,13 +261,6 @@ type snapshotParams struct {
 func (m *connector) snapshotEngineResult(ctx context.Context, snapParams snapshotParams, runRes engine.RunResult) error {
 	ctx, span := m.Tracer.Start(ctx, "credit.snapshotEngineResult", cTrace.WithOwner(snapParams.owner))
 	defer span.End()
-
-	if err := transaction.RunWithNoValue(ctx, m.GrantRepo, func(ctx context.Context) error {
-		return m.OwnerConnector.LockOwnerForTx(ctx, snapParams.owner, false)
-	}); err != nil {
-		// If we failed to acquire the lock we simply don't save the snapshot
-		return nil
-	}
 
 	// Skip snapshotting for LATEST type entitlements as the values fluctuate and snapshots can't be used
 	if snapParams.meter.Aggregation == meter.MeterAggregationLatest {
@@ -230,7 +276,20 @@ func (m *connector) snapshotEngineResult(ctx context.Context, snapParams snapsho
 		seg := segs[i]
 
 		// We can save a segment if its not after the current period start (this way backfilling, granting, resetting, etc... will work for the current UsagePeriod)
+		if !snapParams.before.IsZero() && !seg.From.Before(snapParams.before) {
+			continue
+		}
+
 		if !seg.From.After(snapParams.notAfter) {
+			// Acquire the owner lock only when there is a new eligible checkpoint;
+			// balance reads without one need no snapshot transaction or locking read.
+			if err := transaction.RunWithNoValue(ctx, m.GrantRepo, func(ctx context.Context) error {
+				return m.OwnerConnector.LockOwnerForTx(ctx, snapParams.owner, false)
+			}); err != nil {
+				// If we failed to acquire the lock we simply don't save the snapshot.
+				return nil
+			}
+
 			snap, err := runRes.History.GetSnapshotAtStartOfSegment(i)
 			if err != nil {
 				return fmt.Errorf("failed to get snapshot at start of segment: %w", err)

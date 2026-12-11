@@ -780,10 +780,9 @@ func (a *adapter) UpdateCustomer(ctx context.Context, input customer.UpdateCusto
 			query = query.ClearMetadata()
 		}
 
+		// Annotations are server-managed and never sent by API clients, so nil leaves them untouched.
 		if input.Annotation != nil {
 			query = query.SetAnnotations(*input.Annotation)
-		} else {
-			query = query.ClearAnnotations()
 		}
 
 		if input.BillingAddress != nil {

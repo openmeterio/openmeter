@@ -66,8 +66,6 @@ type SubscriptionItem struct {
 	FeatureKey *string `json:"feature_key,omitempty"`
 	// EntitlementTemplate holds the value of the "entitlement_template" field.
 	EntitlementTemplate *productcatalog.EntitlementTemplate `json:"entitlement_template,omitempty"`
-	// TaxConfig holds the value of the "tax_config" field.
-	TaxConfig *productcatalog.TaxConfig `json:"tax_config,omitempty"`
 	// BillingCadence holds the value of the "billing_cadence" field.
 	BillingCadence *datetime.ISODurationString `json:"billing_cadence,omitempty"`
 	// Price holds the value of the "price" field.
@@ -228,8 +226,6 @@ func (*SubscriptionItem) scanValues(columns []string) ([]any, error) {
 			values[i] = subscriptionitem.ValueScanner.Annotations.ScanValue()
 		case subscriptionitem.FieldEntitlementTemplate:
 			values[i] = subscriptionitem.ValueScanner.EntitlementTemplate.ScanValue()
-		case subscriptionitem.FieldTaxConfig:
-			values[i] = subscriptionitem.ValueScanner.TaxConfig.ScanValue()
 		case subscriptionitem.FieldPrice:
 			values[i] = subscriptionitem.ValueScanner.Price.ScanValue()
 		case subscriptionitem.FieldDiscounts:
@@ -388,12 +384,6 @@ func (_m *SubscriptionItem) assignValues(columns []string, values []any) error {
 				return err
 			} else {
 				_m.EntitlementTemplate = value
-			}
-		case subscriptionitem.FieldTaxConfig:
-			if value, err := subscriptionitem.ValueScanner.TaxConfig.FromValue(values[i]); err != nil {
-				return err
-			} else {
-				_m.TaxConfig = value
 			}
 		case subscriptionitem.FieldBillingCadence:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -599,11 +589,6 @@ func (_m *SubscriptionItem) String() string {
 	builder.WriteString(", ")
 	if v := _m.EntitlementTemplate; v != nil {
 		builder.WriteString("entitlement_template=")
-		builder.WriteString(fmt.Sprintf("%v", *v))
-	}
-	builder.WriteString(", ")
-	if v := _m.TaxConfig; v != nil {
-		builder.WriteString("tax_config=")
 		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
 	builder.WriteString(", ")

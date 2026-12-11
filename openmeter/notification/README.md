@@ -55,10 +55,19 @@ distinct canonical Event types of its non-deleted Rules, including disabled
 Rules. Removing the last assignment leaves an empty filter and preserves the
 Channel's enabled state. Ordinary Channel updates preserve the filter.
 
-Deploy this writer everywhere before backfilling historical Channels. Before
-activating V4 routing, review and disable enabled legacy Channels with no
-assignments: V4 interprets an empty filter as catch-all. Svix continues to use
-Rule IDs until the routing cutover.
+Channel reads expose the stored filter through `Channel.EventTypeFilter`, including
+Channels embedded in Rule reads. The adapter maps versioned storage names to legacy
+Event type names and preserves unset versus explicitly empty filters. Create and
+update inputs do not accept this field; V1 Rule assignments still maintain it.
+
+V1 HTTP Channel responses (Get, List, Create, and Update) expose the optional
+`eventTypeFilter` using legacy Event type names. Unset filters are omitted and
+explicitly empty filters are returned as `[]`. The field is read-only and is
+absent from Create and Update request models.
+
+Deploy this writer everywhere before backfilling historical Channels. V4 routing
+must treat an empty filter as no forwarding. Svix continues to use Rule IDs until
+the routing cutover.
 
 Channel `provider_data` is nullable JSONB reserved for V4 provider-owned data,
 separate from metadata and annotations. Current operations leave it unset on
@@ -126,8 +135,12 @@ update store `usage_value` and `usage_percentage`, respectively. Reads return
 those same spellings, including for Rules written before the backfill.
 Historical Event payloads retain the threshold recorded when the Event fired.
 
-Rule revisions start at 1, including for existing Rules. Each committed Rule update
-increments the revision atomically. Soft deletion preserves the last revision.
+Rule `revision` starts at `1` for new and migrated Rules. It uses Go `int` /
+PostgreSQL `integer` within `1..MaxInt32`. Each successful adapter update
+increments it atomically, including updates that supply unchanged values.
+Rollback and soft deletion preserve it. Existing rows start at a migration
+baseline; previous revisions cannot be reconstructed. All Rule writers must be
+upgraded before V4 relies on this value. The V1/V3 HTTP representation is unchanged.
 
 ## Event storage compatibility
 
@@ -162,6 +175,12 @@ The adapter reads either stored spelling as uppercase.
 Event and delivery filters match both spellings, including the poller's check
 for an active destination whose next attempt is due.
 
+The reconciler uses the V1 service for all Notification resource operations,
+including Event discovery, delivery-status updates, and disabling Channels.
+Channel-disable updates also synchronize the provider through the service; if
+that synchronization fails, the Channel update rolls back while the delivery
+can still be marked failed.
+
 Delivery attempts are raw JSON in Ent and typed at the adapter boundary. Stored
 arrays retain uppercase states and legacy response fields, including durations
 in nanoseconds. Reads do not rewrite SQL NULL, JSON null, or empty arrays; an
@@ -184,6 +203,18 @@ generation. Phase 1 creation leaves it unset and delivery updates preserve it.
 After activation, queueing a delivery or accepting an explicit resend starts its
 timeout, including time spent waiting for the Channel to reach `in_sync`.
 `next_attempt_at` continues to schedule the next delivery attempt.
+
+Delivery statuses have one unique `(namespace, event_id, channel_id)` pair.
+The Event and Channel IDs remain scalar columns; the legacy Event–delivery join
+remains in use. There are no direct delivery foreign keys or Event-delete cascades.
+Adapters must validate namespace ownership and maintain the join when creating
+statuses.
+
+Before creating the unique index, run
+[`notification_delivery_duplicate_preflight.sql`](../../tools/migrate/notification_delivery_duplicate_preflight.sql)
+and resolve any duplicates without discarding delivery history. The replacement
+index is built concurrently before the old nonunique index is dropped, so delivery
+writes can continue during the index build.
 
 ## Ownership and runtime boundaries
 
@@ -229,11 +260,23 @@ annotation and re-enables the endpoint at the provider.
 | `invoice.created` | billing standard-invoice created event | every active rule of the type |
 | `invoice.updated` | billing standard-invoice updated event | every active rule of the type |
 
-No active matching rule means no notification event is persisted. Invoice and
-balance-threshold rules are evaluated independently, so matching rules can
-produce separate events from the same source fact. Reset-event deduplication
-currently uses a broader usage-period lookup and does not provide that per-rule
-guarantee.
+No active matching rule means no notification event is persisted. Matching
+rules are evaluated independently and can produce separate events from the
+same source fact.
+
+For reset snapshots, the consumer attempts both balance-threshold and reset
+notification generation even if one fails. It returns their errors together
+so the source message can be retried. The handlers share that retry lifecycle;
+each handler's deduplication suppresses events already created by a successful
+attempt.
+
+Reset notifications deduplicate by namespace, rule, entitlement, feature, usage
+period, and measurement start. The entitlement ID already identifies its owner.
+Subject attribution can change when a reset snapshot is regenerated, so it
+remains in the payload and annotations but is not part of reset identity.
+The lookup uses the reset type, rule ID, and hash;
+unrelated events and event creation time do not affect it. See the
+[reset consumer tests](../../test/notification/consumer_reset.go).
 
 Balance-threshold notifications are evaluated only for active metered
 entitlements with a complete balance and usage snapshot. Within each threshold
@@ -243,9 +286,12 @@ threshold kind. It suppresses repeated snapshots at the same active threshold,
 not events from another rule. Legacy and canonical threshold names compare as
 equivalent types without changing historical Event payloads.
 
-This deduplication belongs to the balance-threshold handler; `CreateEvent` has
-no generic source-event idempotency contract. Its hashes are persisted with the
-event and legacy hash forms remain part of lookup compatibility.
+Deduplication belongs to these handlers; `CreateEvent` has no generic
+source-event idempotency contract. Reset hashes use `event.dedupe.hash`, while
+balance hashes retain `event.balance.dedupe.hash` and their legacy hash forms.
+Lookup and creation are not atomic, so concurrent handlers can create duplicate
+events. A historical reset event without a hash cannot suppress a replay;
+once an event with the hash exists, subsequent sequential replays are skipped.
 
 Invoice notifications ignore invoices still in `gathering`: that state is an
 incomplete billing aggregate, not a deliverable invoice snapshot.

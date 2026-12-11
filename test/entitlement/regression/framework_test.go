@@ -32,6 +32,7 @@ import (
 	meteradapter "github.com/openmeterio/openmeter/openmeter/meter/mockadapter"
 	productcatalogrepo "github.com/openmeterio/openmeter/openmeter/productcatalog/adapter"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/feature"
+	cachetestutils "github.com/openmeterio/openmeter/openmeter/streaming/cache/testutils"
 	streamingtestutils "github.com/openmeterio/openmeter/openmeter/streaming/testutils"
 	"github.com/openmeterio/openmeter/openmeter/subject"
 	subjectadapter "github.com/openmeterio/openmeter/openmeter/subject/adapter"
@@ -46,9 +47,10 @@ import (
 )
 
 type Dependencies struct {
-	DBClient  *db.Client
-	PGDriver  *pgdriver.Driver
-	EntDriver *entdriver.EntPostgresDriver
+	UsageCache *cachetestutils.Service
+	DBClient   *db.Client
+	PGDriver   *pgdriver.Driver
+	EntDriver  *entdriver.EntPostgresDriver
 
 	GrantRepo              grant.Repo
 	BalanceSnapshotService balance.SnapshotService
@@ -75,6 +77,7 @@ type Dependencies struct {
 }
 
 func (d *Dependencies) Close() {
+	d.UsageCache.Close()
 	d.DBClient.Close()
 	d.EntDriver.Close()
 	d.PGDriver.Close()
@@ -104,9 +107,10 @@ func setupDependencies(t *testing.T) Dependencies {
 				},
 				Name: "Meter 1",
 			},
-			Key:         "meter-1",
-			Aggregation: meter.MeterAggregationCount,
-			EventType:   "test",
+			Key:           "meter-1",
+			Aggregation:   meter.MeterAggregationSum,
+			ValueProperty: lo.ToPtr("$.value"),
+			EventType:     "test",
 		},
 	}
 
@@ -164,6 +168,7 @@ func setupDependencies(t *testing.T) Dependencies {
 	})
 
 	transactionManager := enttx.NewCreator(dbClient)
+	usageCache := cachetestutils.NewService(t, cachetestutils.ServiceConfig{Client: dbClient, Querier: streaming, Logger: log})
 
 	creditConnector := credit.NewCreditConnector(
 		credit.CreditConnectorConfig{
@@ -171,6 +176,7 @@ func setupDependencies(t *testing.T) Dependencies {
 			BalanceSnapshotService: balanceSnapshotService,
 			OwnerConnector:         owner,
 			StreamingConnector:     streaming,
+			UsageCache:             usageCache,
 			Logger:                 log,
 			Tracer:                 tracer,
 			Granularity:            time.Minute,
@@ -226,9 +232,10 @@ func setupDependencies(t *testing.T) Dependencies {
 	)
 
 	return Dependencies{
-		DBClient:  dbClient,
-		PGDriver:  driver.PGDriver,
-		EntDriver: driver.EntDriver,
+		UsageCache: usageCache,
+		DBClient:   dbClient,
+		PGDriver:   driver.PGDriver,
+		EntDriver:  driver.EntDriver,
 
 		GrantRepo:      grantRepo,
 		GrantConnector: creditConnector,

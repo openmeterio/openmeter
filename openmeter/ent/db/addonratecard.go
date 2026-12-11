@@ -54,8 +54,6 @@ type AddonRateCard struct {
 	Annotations models.Annotations `json:"annotations,omitempty"`
 	// EntitlementTemplate holds the value of the "entitlement_template" field.
 	EntitlementTemplate *productcatalog.EntitlementTemplate `json:"entitlement_template,omitempty"`
-	// TaxConfig holds the value of the "tax_config" field.
-	TaxConfig *productcatalog.TaxConfig `json:"tax_config,omitempty"`
 	// BillingCadence holds the value of the "billing_cadence" field.
 	BillingCadence *datetime.ISODurationString `json:"billing_cadence,omitempty"`
 	// Price holds the value of the "price" field.
@@ -150,8 +148,6 @@ func (*AddonRateCard) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullTime)
 		case addonratecard.FieldEntitlementTemplate:
 			values[i] = addonratecard.ValueScanner.EntitlementTemplate.ScanValue()
-		case addonratecard.FieldTaxConfig:
-			values[i] = addonratecard.ValueScanner.TaxConfig.ScanValue()
 		case addonratecard.FieldPrice:
 			values[i] = addonratecard.ValueScanner.Price.ScanValue()
 		case addonratecard.FieldDiscounts:
@@ -271,12 +267,6 @@ func (_m *AddonRateCard) assignValues(columns []string, values []any) error {
 				return err
 			} else {
 				_m.EntitlementTemplate = value
-			}
-		case addonratecard.FieldTaxConfig:
-			if value, err := addonratecard.ValueScanner.TaxConfig.FromValue(values[i]); err != nil {
-				return err
-			} else {
-				_m.TaxConfig = value
 			}
 		case addonratecard.FieldBillingCadence:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -437,11 +427,6 @@ func (_m *AddonRateCard) String() string {
 	builder.WriteString(", ")
 	if v := _m.EntitlementTemplate; v != nil {
 		builder.WriteString("entitlement_template=")
-		builder.WriteString(fmt.Sprintf("%v", *v))
-	}
-	builder.WriteString(", ")
-	if v := _m.TaxConfig; v != nil {
-		builder.WriteString("tax_config=")
 		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
 	builder.WriteString(", ")

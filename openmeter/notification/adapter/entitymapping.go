@@ -22,6 +22,14 @@ func ChannelFromDBEntity(e db.NotificationChannel) (*notification.Channel, error
 		return nil, fmt.Errorf("invalid notification channel config [namespace=%s channel.id=%s]: %w", e.Namespace, e.ID, err)
 	}
 
+	var eventTypeFilter []notification.EventType
+	if e.EventTypeFilter != nil {
+		eventTypeFilter = make([]notification.EventType, len(e.EventTypeFilter))
+		for i, eventType := range e.EventTypeFilter {
+			eventTypeFilter[i] = fromDBEventType(eventType)
+		}
+	}
+
 	return &notification.Channel{
 		NamespacedID: models.NamespacedID{
 			Namespace: e.Namespace,
@@ -40,10 +48,11 @@ func ChannelFromDBEntity(e db.NotificationChannel) (*notification.Channel, error
 				return &deletedAt
 			}(),
 		},
-		Type:     e.Type,
-		Name:     e.Name,
-		Disabled: e.Disabled,
-		Config:   config,
+		Type:            e.Type,
+		Name:            e.Name,
+		Disabled:        e.Disabled,
+		Config:          config,
+		EventTypeFilter: eventTypeFilter,
 
 		Annotations: e.Annotations,
 		Metadata:    e.Metadata,

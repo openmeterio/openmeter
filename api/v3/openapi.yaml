@@ -3807,8 +3807,8 @@ paths:
       operationId: list-billing-notification-event-types
       summary: List notification event types
       description: |-
-        List the notification event types, without their JSON Schemas. Event types are
-        the same in every namespace. Deprecated event types stay listed.
+        List the notification event types, without their payload JSON Schema. Event
+        types are the same in every namespace. Deprecated event types stay listed.
       parameters:
         - $ref: '#/components/parameters/CursorPaginationQuery'
         - name: filter
@@ -3847,9 +3847,7 @@ paths:
     get:
       operationId: get-billing-notification-event-type
       summary: Get notification event type
-      description: |-
-        Get a notification event type with the JSON Schemas of its payload and rule
-        configuration.
+      description: Get a notification event type with the JSON Schema of its payload.
       parameters:
         - name: notificationEventType
           in: path
@@ -10758,6 +10756,12 @@ components:
         An invoice was created. The payload is the invoice as it was created.
 
         Legacy name: `invoice.created`.
+    BillingInvoiceCreatedV1RuleConfig:
+      type: object
+      additionalProperties: false
+      description: |-
+        Rule configuration of `v1.billing.invoice.created`. Invoice Rules have no
+        type-specific settings.
     BillingInvoiceCustomer:
       type: object
       required:
@@ -11699,6 +11703,12 @@ components:
         An invoice was updated. The payload is the invoice after the update.
 
         Legacy name: `invoice.updated`.
+    BillingInvoiceUpdatedV1RuleConfig:
+      type: object
+      additionalProperties: false
+      description: |-
+        Rule configuration of `v1.billing.invoice.updated`. Invoice Rules have no
+        type-specific settings.
     BillingInvoiceUsageQuantityDetail:
       type: object
       required:
@@ -12262,6 +12272,7 @@ components:
       required:
         - type
         - description
+        - rule_based
         - payload_json_schema
       properties:
         type:
@@ -12280,25 +12291,25 @@ components:
             The event type that replaces this one. Deprecated event types stay usable.
             Absent when the event type is not deprecated.
           readOnly: true
+        rule_based:
+          type: boolean
+          description: |-
+            Whether a notification rule can produce this event type. False for event types
+            that only the system emits.
+          readOnly: true
         payload_json_schema:
           type: object
           additionalProperties: {}
           description: The JSON Schema (draft 2020-12) of the event payload.
           readOnly: true
-        rule_config_json_schema:
-          type: object
-          additionalProperties: {}
-          description: |-
-            The JSON Schema (draft 2020-12) of the rule configuration. Absent when no rule
-            can produce the event type.
-          readOnly: true
       additionalProperties: false
-      description: A notification event type with the JSON Schemas of its contract.
+      description: A notification event type with the JSON Schema of its payload.
     BillingNotificationEventTypeSummary:
       type: object
       required:
         - type
         - description
+        - rule_based
       properties:
         type:
           type: string
@@ -12315,6 +12326,12 @@ components:
           description: |-
             The event type that replaces this one. Deprecated event types stay usable.
             Absent when the event type is not deprecated.
+          readOnly: true
+        rule_based:
+          type: boolean
+          description: |-
+            Whether a notification rule can produce this event type. False for event types
+            that only the system emits.
           readOnly: true
       additionalProperties: false
       description: |-
@@ -20875,6 +20892,27 @@ components:
         value, and the threshold that was crossed.
 
         Legacy name: `entitlements.balance.threshold`.
+    EntitlementBalanceThresholdTriggeredV1RuleConfig:
+      type: object
+      required:
+        - thresholds
+      properties:
+        thresholds:
+          type: array
+          items:
+            $ref: '#/components/schemas/BillingNotificationBalanceThreshold'
+          minItems: 1
+          maxItems: 10
+          description: The thresholds that generate an event when crossed.
+        features:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeatureReference'
+          description: |-
+            The features the rule applies to. When omitted, the rule applies to every
+            feature.
+      additionalProperties: false
+      description: Rule configuration of `v1.entitlement.balance_threshold.triggered`.
     EntitlementFeatureAccess:
       type: object
       required:
@@ -21007,6 +21045,18 @@ components:
         entitlement, its feature, subject, customer and value.
 
         Legacy name: `entitlements.reset`.
+    EntitlementUsagePeriodResetV1RuleConfig:
+      type: object
+      properties:
+        features:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeatureReference'
+          description: |-
+            The features the rule applies to. When omitted, the rule applies to every
+            feature.
+      additionalProperties: false
+      description: Rule configuration of `v1.entitlement.usage_period.reset`.
     ExternalResourceKey:
       type: string
       minLength: 1

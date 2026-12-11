@@ -27,10 +27,17 @@ model NotificationEventTypeSummary {
    */
   @visibility(Lifecycle.Read)
   deprecated_by?: string;
+
+  /**
+   * Whether a notification rule can produce this event type. False for event types
+   * that only the system emits.
+   */
+  @visibility(Lifecycle.Read)
+  rule_based: boolean;
 }
 
 /**
- * A notification event type with the JSON Schemas of its contract.
+ * A notification event type with the JSON Schema of its payload.
  */
 @friendlyName("BillingNotificationEventTypeDefinition")
 model NotificationEventTypeDefinition {
@@ -41,11 +48,4 @@ model NotificationEventTypeDefinition {
    */
   @visibility(Lifecycle.Read)
   payload_json_schema: Record<unknown>;
-
-  /**
-   * The JSON Schema (draft 2020-12) of the rule configuration. Absent when no rule
-   * can produce the event type.
-   */
-  @visibility(Lifecycle.Read)
-  rule_config_json_schema?: Record<unknown>;
 }

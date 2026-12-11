@@ -75,6 +75,27 @@ func (_u *AppStripeUpdate) ClearAPIKey() *AppStripeUpdate {
 	return _u
 }
 
+// SetAPIKeyGeneration sets the "api_key_generation" field.
+func (_u *AppStripeUpdate) SetAPIKeyGeneration(v int) *AppStripeUpdate {
+	_u.mutation.ResetAPIKeyGeneration()
+	_u.mutation.SetAPIKeyGeneration(v)
+	return _u
+}
+
+// SetNillableAPIKeyGeneration sets the "api_key_generation" field if the given value is not nil.
+func (_u *AppStripeUpdate) SetNillableAPIKeyGeneration(v *int) *AppStripeUpdate {
+	if v != nil {
+		_u.SetAPIKeyGeneration(*v)
+	}
+	return _u
+}
+
+// AddAPIKeyGeneration adds value to the "api_key_generation" field.
+func (_u *AppStripeUpdate) AddAPIKeyGeneration(v int) *AppStripeUpdate {
+	_u.mutation.AddAPIKeyGeneration(v)
+	return _u
+}
+
 // SetMaskedAPIKey sets the "masked_api_key" field.
 func (_u *AppStripeUpdate) SetMaskedAPIKey(v string) *AppStripeUpdate {
 	_u.mutation.SetMaskedAPIKey(v)
@@ -228,6 +249,11 @@ func (_u *AppStripeUpdate) check() error {
 			return &ValidationError{Name: "api_key", err: fmt.Errorf(`db: validator failed for field "AppStripe.api_key": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.APIKeyGeneration(); ok {
+		if err := appstripe.APIKeyGenerationValidator(v); err != nil {
+			return &ValidationError{Name: "api_key_generation", err: fmt.Errorf(`db: validator failed for field "AppStripe.api_key_generation": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.MaskedAPIKey(); ok {
 		if err := appstripe.MaskedAPIKeyValidator(v); err != nil {
 			return &ValidationError{Name: "masked_api_key", err: fmt.Errorf(`db: validator failed for field "AppStripe.masked_api_key": %w`, err)}
@@ -277,6 +303,12 @@ func (_u *AppStripeUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.APIKeyCleared() {
 		_spec.ClearField(appstripe.FieldAPIKey, field.TypeString)
+	}
+	if value, ok := _u.mutation.APIKeyGeneration(); ok {
+		_spec.SetField(appstripe.FieldAPIKeyGeneration, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedAPIKeyGeneration(); ok {
+		_spec.AddField(appstripe.FieldAPIKeyGeneration, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.MaskedAPIKey(); ok {
 		_spec.SetField(appstripe.FieldMaskedAPIKey, field.TypeString, value)
@@ -404,6 +436,27 @@ func (_u *AppStripeUpdateOne) SetNillableAPIKey(v *string) *AppStripeUpdateOne {
 // ClearAPIKey clears the value of the "api_key" field.
 func (_u *AppStripeUpdateOne) ClearAPIKey() *AppStripeUpdateOne {
 	_u.mutation.ClearAPIKey()
+	return _u
+}
+
+// SetAPIKeyGeneration sets the "api_key_generation" field.
+func (_u *AppStripeUpdateOne) SetAPIKeyGeneration(v int) *AppStripeUpdateOne {
+	_u.mutation.ResetAPIKeyGeneration()
+	_u.mutation.SetAPIKeyGeneration(v)
+	return _u
+}
+
+// SetNillableAPIKeyGeneration sets the "api_key_generation" field if the given value is not nil.
+func (_u *AppStripeUpdateOne) SetNillableAPIKeyGeneration(v *int) *AppStripeUpdateOne {
+	if v != nil {
+		_u.SetAPIKeyGeneration(*v)
+	}
+	return _u
+}
+
+// AddAPIKeyGeneration adds value to the "api_key_generation" field.
+func (_u *AppStripeUpdateOne) AddAPIKeyGeneration(v int) *AppStripeUpdateOne {
+	_u.mutation.AddAPIKeyGeneration(v)
 	return _u
 }
 
@@ -573,6 +626,11 @@ func (_u *AppStripeUpdateOne) check() error {
 			return &ValidationError{Name: "api_key", err: fmt.Errorf(`db: validator failed for field "AppStripe.api_key": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.APIKeyGeneration(); ok {
+		if err := appstripe.APIKeyGenerationValidator(v); err != nil {
+			return &ValidationError{Name: "api_key_generation", err: fmt.Errorf(`db: validator failed for field "AppStripe.api_key_generation": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.MaskedAPIKey(); ok {
 		if err := appstripe.MaskedAPIKeyValidator(v); err != nil {
 			return &ValidationError{Name: "masked_api_key", err: fmt.Errorf(`db: validator failed for field "AppStripe.masked_api_key": %w`, err)}
@@ -639,6 +697,12 @@ func (_u *AppStripeUpdateOne) sqlSave(ctx context.Context) (_node *AppStripe, er
 	}
 	if _u.mutation.APIKeyCleared() {
 		_spec.ClearField(appstripe.FieldAPIKey, field.TypeString)
+	}
+	if value, ok := _u.mutation.APIKeyGeneration(); ok {
+		_spec.SetField(appstripe.FieldAPIKeyGeneration, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedAPIKeyGeneration(); ok {
+		_spec.AddField(appstripe.FieldAPIKeyGeneration, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.MaskedAPIKey(); ok {
 		_spec.SetField(appstripe.FieldMaskedAPIKey, field.TypeString, value)

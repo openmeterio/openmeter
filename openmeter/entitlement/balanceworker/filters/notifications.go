@@ -3,10 +3,12 @@ package filters
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/samber/lo"
 
+	"github.com/openmeterio/openmeter/openmeter/entitlement/snapshot"
 	"github.com/openmeterio/openmeter/openmeter/notification"
 	"github.com/openmeterio/openmeter/pkg/filter"
 	"github.com/openmeterio/openmeter/pkg/lrux"
@@ -88,20 +90,27 @@ func (f *NotificationsFilter) IsEntitlementInScope(ctx context.Context, req Enti
 	}
 
 	for _, rule := range rules {
-		if rule.Config.BalanceThreshold == nil {
+		var features []string
+		switch {
+		case rule.Config.BalanceThreshold != nil:
+			features = rule.Config.BalanceThreshold.Features
+		case rule.Config.EntitlementReset != nil && req.Operation == snapshot.ValueOperationReset:
+			// Reset-only rules need snapshots even when no balance-threshold rule matches.
+			features = rule.Config.EntitlementReset.Features
+		default:
 			continue
 		}
 
-		if len(rule.Config.BalanceThreshold.Features) == 0 {
+		if len(features) == 0 {
 			// Active for all features => entitlement is in scope
 			return true, nil
 		}
 
-		if lo.Contains(rule.Config.BalanceThreshold.Features, req.Entitlement.FeatureKey) {
+		if slices.Contains(features, req.Entitlement.FeatureKey) {
 			return true, nil
 		}
 
-		if lo.Contains(rule.Config.BalanceThreshold.Features, req.Entitlement.FeatureID) {
+		if slices.Contains(features, req.Entitlement.FeatureID) {
 			return true, nil
 		}
 	}
@@ -112,8 +121,11 @@ func (f *NotificationsFilter) IsEntitlementInScope(ctx context.Context, req Enti
 func (f *NotificationsFilter) fetchRulesForNamespace(ctx context.Context, namespace string) ([]notification.Rule, error) {
 	rulesPage, err := f.notificationService.ListRules(ctx, notification.ListRulesInput{
 		Namespace: namespace,
-		Type:      &filter.FilterString{Eq: lo.ToPtr(string(notification.EventTypeBalanceThreshold))},
-		Disabled:  &filter.FilterBoolean{Eq: lo.ToPtr(false)},
+		Type: &filter.FilterString{In: lo.ToPtr([]string{
+			string(notification.EventTypeBalanceThreshold),
+			string(notification.EventTypeEntitlementReset),
+		})},
+		Disabled: &filter.FilterBoolean{Eq: lo.ToPtr(false)},
 	})
 	if err != nil {
 		return nil, err

@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,34 @@ import (
 	"github.com/openmeterio/openmeter/pkg/currencyx"
 	"github.com/openmeterio/openmeter/pkg/timeutil"
 )
+
+func TestBalanceBucketsQuery_BookedMovementSQLTemplate(t *testing.T) {
+	opening := time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC)
+	asOf := opening.Add(time.Hour)
+	q := balanceBucketsQuery{query: ledger.BalanceBucketQuery{
+		Namespace:   "ns-test",
+		Filters:     ledger.Filters{AsOf: &asOf},
+		BookedAfter: &opening,
+		GroupBy:     []string{ledger.BalanceBucketGroupBySourceChargeID},
+	}}
+
+	buckets, err := q.bucketSelector()
+	require.NoError(t, err)
+	query, args := buckets.Query()
+	expected := `
+SELECT "ledger_entries"."sub_account_id", "ledger_entries"."source_charge_id",
+       NULL AS "spend_charge_id", NULL AS "collection_origin_id",
+       SUM("ledger_entries"."amount") AS "sum_amount",
+       MIN("ledger_entries"."created_at") AS "oldest_matching_entry_created_at"
+FROM "ledger_entries"
+WHERE "ledger_entries"."namespace" = $1 AND EXISTS (SELECT "ledger_transactions"."id"
+    FROM "ledger_transactions"
+    WHERE ("ledger_entries"."transaction_id" = "ledger_transactions"."id"
+        AND "ledger_transactions"."booked_at" <= $2) AND "ledger_transactions"."booked_at" > $3)
+GROUP BY "ledger_entries"."sub_account_id", "ledger_entries"."source_charge_id"`
+	require.Equal(t, strings.Join(strings.Fields(expected), " "), query)
+	require.Equal(t, []any{"ns-test", asOf, opening}, args)
+}
 
 func TestBalanceBucketsQuery_SQL(t *testing.T) {
 	bookedFrom := time.Now().UTC().Add(-1 * time.Hour)

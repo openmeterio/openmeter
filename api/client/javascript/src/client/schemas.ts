@@ -8520,6 +8520,11 @@ export interface components {
        */
       disabled?: boolean
       /**
+       * @description Event types subscribed to by this channel, using legacy names.
+       *     An empty list means no events are forwarded.
+       */
+      readonly eventTypeFilter?: components['schemas']['NotificationEventType'][]
+      /**
        * Annotations
        * @description Set of key-value pairs managed by the system. Cannot be modified by user.
        */

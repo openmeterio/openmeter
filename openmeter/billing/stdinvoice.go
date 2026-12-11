@@ -13,6 +13,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/models/externalid"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
 	"github.com/openmeterio/openmeter/openmeter/customer"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/openmeter/streaming"
 	"github.com/openmeterio/openmeter/pkg/currencyx"
 	"github.com/openmeterio/openmeter/pkg/expand"
@@ -540,22 +541,24 @@ func (i *StandardInvoice) getLeafLines() DetailedLines {
 
 type DetailedLineWithResolvedTaxConfig struct {
 	DetailedLine
-	TaxConfig *TaxConfig
+	TaxConfig *productcatalog.TaxCodeConfig
+
+	// BilledTaxCode is the provider tax code of the parent standard line (see
+	// StandardLineBase.BilledTaxCode). Empty means the provider default applies.
+	BilledTaxCode string
 }
 
 // GetLeafLinesWithResolvedTaxConfig returns invoice leaf lines together with the effective tax
 // config inherited from the parent standard line.
 //
-// The invoice default carries no Stripe code. That's fine here: invoice calculation already merged
-// the default, Stripe code included, into every line (SnapshotTaxConfigIntoLines), so merging it
-// again only matters for lines that never went through calculation.
+// Calculation already merged the invoice default (TaxCodeID included) into every line
+// (SnapshotTaxConfigIntoLines), so merging it again only matters for lines that never went
+// through calculation. The provider tax code each leaf line is billed with is the one its
+// parent standard line carries.
 func (i *StandardInvoice) GetLeafLinesWithResolvedTaxConfig() []DetailedLineWithResolvedTaxConfig {
 	out := make([]DetailedLineWithResolvedTaxConfig, 0)
 
-	var defaultTaxConfig *TaxConfig
-	if cfg := i.Workflow.Config.Invoicing.DefaultTaxConfig; cfg != nil {
-		defaultTaxConfig = FromProductCatalog(lo.ToPtr(cfg.ToTaxConfig()))
-	}
+	defaultTaxConfig := i.Workflow.Config.Invoicing.DefaultTaxConfig
 
 	for _, parentLine := range i.Lines.OrEmpty() {
 		taxConfig := MergeTaxConfigs(defaultTaxConfig, parentLine.TaxConfig)
@@ -563,6 +566,8 @@ func (i *StandardInvoice) GetLeafLinesWithResolvedTaxConfig() []DetailedLineWith
 			out = append(out, DetailedLineWithResolvedTaxConfig{
 				DetailedLine: line,
 				TaxConfig:    taxConfig,
+
+				BilledTaxCode: parentLine.BilledTaxCode(),
 			})
 		}
 	}

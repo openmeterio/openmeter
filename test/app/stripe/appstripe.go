@@ -79,6 +79,8 @@ func (s *AppHandlerTestSuite) TestCreate(ctx context.Context, t *testing.T) {
 	stripeApp, ok := createApp.App.(appstripe.App)
 	require.True(t, ok, "Create stripe app must return a stripe app")
 	require.Equal(t, appstripe.LatestWebhookSchemaVersion, stripeApp.WebhookSchemaVersion)
+	require.Equal(t, secretentity.InitialSecretGeneration, stripeApp.APIKey.Generation, "a new app's API key must start at the initial generation")
+	require.Equal(t, secretentity.InitialSecretGeneration, stripeApp.WebhookSecret.Generation)
 
 	// Create with same Stripe account ID should return conflict
 	_, err = s.Env.App().InstallApp(ctx, app.InstallAppV3Input{
@@ -203,9 +205,15 @@ func (s *AppHandlerTestSuite) TestUpdateAPIKeyThroughAppUpdate(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	// And the plaintext store hands out a new secret ID, which is saved with the next generation.
+	require.NotEqual(t, stripeAppData.APIKey.ID, updatedStripeAppData.APIKey.ID)
+	require.Equal(t, stripeAppData.APIKey.Generation+1, updatedStripeAppData.APIKey.Generation)
+	require.Equal(t, "sk_live_***key", updatedStripeAppData.MaskedAPIKey)
+
 	updatedSecret, err := s.Env.Secret().GetAppSecret(ctx, updatedStripeAppData.APIKey)
 	require.NoError(t, err)
 	require.Equal(t, newAPIKey, updatedSecret.Value)
+	require.Equal(t, updatedStripeAppData.APIKey, updatedSecret.SecretID)
 }
 
 // TestUninstall tests uninstalling a stripe app
@@ -970,7 +978,7 @@ func (s *AppHandlerTestSuite) TestGetWebhookSecret(ctx context.Context, t *testi
 	testApp, err := s.Env.Fixture().setupApp(ctx, s.namespace)
 	require.NoError(t, err, "setup fixture must not return error")
 
-	secretID := secretentity.NewSecretID(testApp.GetID(), "whsec_123", appstripe.WebhookSecretKey)
+	secretID := secretentity.NewSecretID(testApp.GetID(), "whsec_123", appstripe.WebhookSecretKey, secretentity.InitialSecretGeneration)
 	expected := secretentity.Secret{
 		SecretID: secretID,
 		Value:    "whsec_cached",
@@ -1064,6 +1072,16 @@ func (s *AppHandlerTestSuite) TestUpdateAPIKey(ctx context.Context, t *testing.T
 
 	require.NoError(t, err, "Get app must not return error")
 	require.Equal(t, testApp.GetStatus(), app.AppStatusReady, "App status must be ready")
+
+	// The mocked store keeps the secret ID, like a store that overwrites the secret in place.
+	// The generation is then the only part of the reference that tells the key was rotated.
+	updatedStripeApp, err := s.Env.AppStripe().GetStripeAppData(ctx, appstripe.GetStripeAppDataInput{AppID: testApp.GetID()})
+	require.NoError(t, err, "Get stripe app data must not return error")
+	require.Equal(t, stripeApp.APIKey.ID, updatedStripeApp.APIKey.ID)
+	require.Equal(t, secretentity.InitialSecretGeneration, stripeApp.APIKey.Generation)
+	require.Equal(t, secretentity.InitialSecretGeneration+1, updatedStripeApp.APIKey.Generation)
+	require.Equal(t, "sk_live_***cde", updatedStripeApp.MaskedAPIKey, "masked API key must follow the rotation even when the secret ID is unchanged")
+	require.Equal(t, updatedStripeApp.APIKey.Generation, updatedStripeApp.WebhookSecret.Generation, "webhook secret shares the API key generation")
 }
 
 // TestExecuteAction tests the reconcile_webhook_events action lifecycle on a stripe app

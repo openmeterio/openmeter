@@ -61,6 +61,14 @@ Flat fees billed in advance use the billing-period start as `InvoiceAt`.
 Everything else is invoiced no earlier than both the service-period and
 billing-period end.
 
+Periods are truncated to meter resolution (whole seconds). Usage whose service
+period is empty after that is dropped. So is a recurring flat fee version that
+started and ended within the same second, for example when its price was
+changed right after it was added: it served none of its period, and an empty
+service period would otherwise bill the full price. Dropped versions keep their
+index, so the first artifact of an item can be `v[1]`. One-time fees keep an
+empty service period, because they are charged for the moment the item starts.
+
 A subscription with `BillingStartsAt` is not billed for service before that
 time; see [Subscription](../../../subscription/README.md#cadence-and-effective-time).
 The builder applies it in two steps.

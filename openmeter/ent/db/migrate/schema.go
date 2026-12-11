@@ -103,7 +103,6 @@ var (
 		{Name: "feature_key", Type: field.TypeString, Nullable: true},
 		{Name: "annotations", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "entitlement_template", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
-		{Name: "tax_config", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "billing_cadence", Type: field.TypeString, Nullable: true},
 		{Name: "price", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "currency", Type: field.TypeString, Nullable: true, Size: 24},
@@ -122,25 +121,25 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "addon_rate_cards_addons_ratecards",
-				Columns:    []*schema.Column{AddonRateCardsColumns[20]},
+				Columns:    []*schema.Column{AddonRateCardsColumns[19]},
 				RefColumns: []*schema.Column{AddonsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
 			{
 				Symbol:     "addon_rate_cards_custom_currencies_addon_rate_cards",
-				Columns:    []*schema.Column{AddonRateCardsColumns[21]},
+				Columns:    []*schema.Column{AddonRateCardsColumns[20]},
 				RefColumns: []*schema.Column{CustomCurrenciesColumns[0]},
 				OnDelete:   schema.Restrict,
 			},
 			{
 				Symbol:     "addon_rate_cards_features_addon_ratecard",
-				Columns:    []*schema.Column{AddonRateCardsColumns[22]},
+				Columns:    []*schema.Column{AddonRateCardsColumns[21]},
 				RefColumns: []*schema.Column{FeaturesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 			{
 				Symbol:     "addon_rate_cards_tax_codes_addon_rate_cards",
-				Columns:    []*schema.Column{AddonRateCardsColumns[23]},
+				Columns:    []*schema.Column{AddonRateCardsColumns[22]},
 				RefColumns: []*schema.Column{TaxCodesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -169,12 +168,12 @@ var (
 			{
 				Name:    "addonratecard_tax_code_id",
 				Unique:  false,
-				Columns: []*schema.Column{AddonRateCardsColumns[23]},
+				Columns: []*schema.Column{AddonRateCardsColumns[22]},
 			},
 			{
 				Name:    "addonratecard_addon_id_key",
 				Unique:  true,
-				Columns: []*schema.Column{AddonRateCardsColumns[20], AddonRateCardsColumns[8]},
+				Columns: []*schema.Column{AddonRateCardsColumns[19], AddonRateCardsColumns[8]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "deleted_at IS NULL",
 				},
@@ -182,7 +181,7 @@ var (
 			{
 				Name:    "addonratecard_addon_id_feature_key",
 				Unique:  true,
-				Columns: []*schema.Column{AddonRateCardsColumns[20], AddonRateCardsColumns[11]},
+				Columns: []*schema.Column{AddonRateCardsColumns[19], AddonRateCardsColumns[11]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "deleted_at IS NULL",
 				},
@@ -190,7 +189,7 @@ var (
 			{
 				Name:    "addonratecard_custom_currency_id",
 				Unique:  false,
-				Columns: []*schema.Column{AddonRateCardsColumns[21]},
+				Columns: []*schema.Column{AddonRateCardsColumns[20]},
 			},
 		},
 	}
@@ -377,6 +376,7 @@ var (
 		{Name: "stripe_account_id", Type: field.TypeString},
 		{Name: "stripe_livemode", Type: field.TypeBool},
 		{Name: "api_key", Type: field.TypeString, Nullable: true},
+		{Name: "api_key_generation", Type: field.TypeInt, Default: 1},
 		{Name: "masked_api_key", Type: field.TypeString},
 		{Name: "stripe_webhook_id", Type: field.TypeString},
 		{Name: "webhook_secret", Type: field.TypeString, Nullable: true},
@@ -593,7 +593,6 @@ var (
 		{Name: "invoice_due_after", Type: field.TypeString, Nullable: true},
 		{Name: "invoice_collection_method", Type: field.TypeEnum, Nullable: true, Enums: []string{"charge_automatically", "send_invoice"}},
 		{Name: "invoice_progressive_billing", Type: field.TypeBool, Nullable: true},
-		{Name: "invoice_default_tax_config", Type: field.TypeJSON, Nullable: true},
 		{Name: "tax_behavior", Type: field.TypeEnum, Nullable: true, Enums: []string{"inclusive", "exclusive"}},
 		{Name: "billing_profile_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "char(26)"}},
 		{Name: "customer_id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "char(26)"}},
@@ -607,19 +606,19 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "billing_customer_overrides_billing_profiles_billing_customer_override",
-				Columns:    []*schema.Column{BillingCustomerOverridesColumns[15]},
+				Columns:    []*schema.Column{BillingCustomerOverridesColumns[14]},
 				RefColumns: []*schema.Column{BillingProfilesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 			{
 				Symbol:     "billing_customer_overrides_customers_billing_customer_override",
-				Columns:    []*schema.Column{BillingCustomerOverridesColumns[16]},
+				Columns:    []*schema.Column{BillingCustomerOverridesColumns[15]},
 				RefColumns: []*schema.Column{CustomersColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
 			{
 				Symbol:     "billing_customer_overrides_tax_codes_billing_customer_overrides",
-				Columns:    []*schema.Column{BillingCustomerOverridesColumns[17]},
+				Columns:    []*schema.Column{BillingCustomerOverridesColumns[16]},
 				RefColumns: []*schema.Column{TaxCodesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -638,7 +637,7 @@ var (
 			{
 				Name:    "billingcustomeroverride_tax_code_id",
 				Unique:  false,
-				Columns: []*schema.Column{BillingCustomerOverridesColumns[17]},
+				Columns: []*schema.Column{BillingCustomerOverridesColumns[16]},
 			},
 			{
 				Name:    "billingcustomeroverride_namespace_id",
@@ -648,7 +647,7 @@ var (
 			{
 				Name:    "billingcustomeroverride_namespace_customer_id",
 				Unique:  true,
-				Columns: []*schema.Column{BillingCustomerOverridesColumns[1], BillingCustomerOverridesColumns[16]},
+				Columns: []*schema.Column{BillingCustomerOverridesColumns[1], BillingCustomerOverridesColumns[15]},
 			},
 		},
 	}
@@ -666,7 +665,6 @@ var (
 		{Name: "currency", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(3)"}},
 		{Name: "service_period_start", Type: field.TypeTime},
 		{Name: "service_period_end", Type: field.TypeTime},
-		{Name: "tax_config", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "price_type", Type: field.TypeEnum, Enums: []string{"flat", "unit", "tiered", "dynamic", "package"}},
 		{Name: "feature_key", Type: field.TypeString, Nullable: true},
 		{Name: "price", Type: field.TypeString, SchemaType: map[string]string{"postgres": "jsonb"}},
@@ -695,43 +693,43 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "billing_gathering_line_invoice_fk",
-				Columns:    []*schema.Column{BillingGatheringInvoiceLinesColumns[25]},
+				Columns:    []*schema.Column{BillingGatheringInvoiceLinesColumns[24]},
 				RefColumns: []*schema.Column{BillingInvoicesColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
 			{
 				Symbol:     "billing_gathering_line_split_group_fk",
-				Columns:    []*schema.Column{BillingGatheringInvoiceLinesColumns[26]},
+				Columns:    []*schema.Column{BillingGatheringInvoiceLinesColumns[25]},
 				RefColumns: []*schema.Column{BillingInvoiceSplitLineGroupsColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 			{
 				Symbol:     "billing_gathering_line_charge_fk",
-				Columns:    []*schema.Column{BillingGatheringInvoiceLinesColumns[27]},
+				Columns:    []*schema.Column{BillingGatheringInvoiceLinesColumns[26]},
 				RefColumns: []*schema.Column{ChargesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 			{
 				Symbol:     "billing_gathering_line_subscription_fk",
-				Columns:    []*schema.Column{BillingGatheringInvoiceLinesColumns[28]},
+				Columns:    []*schema.Column{BillingGatheringInvoiceLinesColumns[27]},
 				RefColumns: []*schema.Column{SubscriptionsColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 			{
 				Symbol:     "billing_gathering_line_subscription_item_fk",
-				Columns:    []*schema.Column{BillingGatheringInvoiceLinesColumns[29]},
+				Columns:    []*schema.Column{BillingGatheringInvoiceLinesColumns[28]},
 				RefColumns: []*schema.Column{SubscriptionItemsColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 			{
 				Symbol:     "billing_gathering_line_subscription_phase_fk",
-				Columns:    []*schema.Column{BillingGatheringInvoiceLinesColumns[30]},
+				Columns:    []*schema.Column{BillingGatheringInvoiceLinesColumns[29]},
 				RefColumns: []*schema.Column{SubscriptionPhasesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 			{
 				Symbol:     "billing_gathering_line_tax_code_fk",
-				Columns:    []*schema.Column{BillingGatheringInvoiceLinesColumns[31]},
+				Columns:    []*schema.Column{BillingGatheringInvoiceLinesColumns[30]},
 				RefColumns: []*schema.Column{TaxCodesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -765,27 +763,27 @@ var (
 			{
 				Name:    "billinggatheringinvoiceline_tax_code_id",
 				Unique:  false,
-				Columns: []*schema.Column{BillingGatheringInvoiceLinesColumns[31]},
+				Columns: []*schema.Column{BillingGatheringInvoiceLinesColumns[30]},
 			},
 			{
 				Name:    "billinggatheringinvoiceline_namespace_invoice_id",
 				Unique:  false,
-				Columns: []*schema.Column{BillingGatheringInvoiceLinesColumns[2], BillingGatheringInvoiceLinesColumns[25]},
+				Columns: []*schema.Column{BillingGatheringInvoiceLinesColumns[2], BillingGatheringInvoiceLinesColumns[24]},
 			},
 			{
 				Name:    "billinggatheringinvoiceline_namespace_split_line_group_id",
 				Unique:  false,
-				Columns: []*schema.Column{BillingGatheringInvoiceLinesColumns[2], BillingGatheringInvoiceLinesColumns[26]},
+				Columns: []*schema.Column{BillingGatheringInvoiceLinesColumns[2], BillingGatheringInvoiceLinesColumns[25]},
 			},
 			{
 				Name:    "billinggatheringinvoiceline_namespace_charge_id",
 				Unique:  false,
-				Columns: []*schema.Column{BillingGatheringInvoiceLinesColumns[2], BillingGatheringInvoiceLinesColumns[27]},
+				Columns: []*schema.Column{BillingGatheringInvoiceLinesColumns[2], BillingGatheringInvoiceLinesColumns[26]},
 			},
 			{
 				Name:    "billinggatheringline_ns_invoice_child_id",
 				Unique:  true,
-				Columns: []*schema.Column{BillingGatheringInvoiceLinesColumns[2], BillingGatheringInvoiceLinesColumns[25], BillingGatheringInvoiceLinesColumns[18]},
+				Columns: []*schema.Column{BillingGatheringInvoiceLinesColumns[2], BillingGatheringInvoiceLinesColumns[24], BillingGatheringInvoiceLinesColumns[17]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "child_unique_reference_id IS NOT NULL AND deleted_at IS NULL",
 				},
@@ -793,7 +791,7 @@ var (
 			{
 				Name:    "billinggatheringline_ns_subscription_ref",
 				Unique:  false,
-				Columns: []*schema.Column{BillingGatheringInvoiceLinesColumns[2], BillingGatheringInvoiceLinesColumns[28], BillingGatheringInvoiceLinesColumns[30], BillingGatheringInvoiceLinesColumns[29]},
+				Columns: []*schema.Column{BillingGatheringInvoiceLinesColumns[2], BillingGatheringInvoiceLinesColumns[27], BillingGatheringInvoiceLinesColumns[29], BillingGatheringInvoiceLinesColumns[28]},
 			},
 		},
 	}
@@ -983,7 +981,6 @@ var (
 		{Name: "name", Type: field.TypeString},
 		{Name: "description", Type: field.TypeString, Nullable: true},
 		{Name: "currency", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(3)"}},
-		{Name: "tax_config", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "tax_behavior", Type: field.TypeEnum, Nullable: true, Enums: []string{"inclusive", "exclusive"}},
 		{Name: "amount", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric"}},
 		{Name: "taxes_total", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric"}},
@@ -999,6 +996,7 @@ var (
 		{Name: "managed_by", Type: field.TypeEnum, Enums: []string{"subscription", "system", "manual"}},
 		{Name: "invoice_at", Type: field.TypeTime},
 		{Name: "override_collection_period_end", Type: field.TypeTime, Nullable: true},
+		{Name: "invoicing_app_tax_code", Type: field.TypeString, Nullable: true},
 		{Name: "type", Type: field.TypeEnum, Enums: []string{"flat_fee", "usage_based"}},
 		{Name: "status", Type: field.TypeEnum, Enums: []string{"valid", "detailed"}},
 		{Name: "quantity", Type: field.TypeOther, Nullable: true, SchemaType: map[string]string{"postgres": "numeric"}},
@@ -1674,7 +1672,6 @@ var (
 		{Name: "invoice_progressive_billing", Type: field.TypeBool},
 		{Name: "subscription_end_proration_mode", Type: field.TypeEnum, Enums: []string{"bill_full_period", "bill_actual_period"}, Default: "bill_actual_period"},
 		{Name: "empty_invoice_mode", Type: field.TypeEnum, Enums: []string{"create", "omit"}, Default: "create"},
-		{Name: "invoice_default_tax_settings", Type: field.TypeJSON, Nullable: true},
 		{Name: "tax_enabled", Type: field.TypeBool, Default: true},
 		{Name: "tax_enforced", Type: field.TypeBool, Default: false},
 		{Name: "tax_code_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "char(26)"}},
@@ -1687,7 +1684,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "billing_workflow_configs_tax_codes_billing_workflow_configs",
-				Columns:    []*schema.Column{BillingWorkflowConfigsColumns[19]},
+				Columns:    []*schema.Column{BillingWorkflowConfigsColumns[18]},
 				RefColumns: []*schema.Column{TaxCodesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -1706,7 +1703,7 @@ var (
 			{
 				Name:    "billingworkflowconfig_tax_code_id",
 				Unique:  false,
-				Columns: []*schema.Column{BillingWorkflowConfigsColumns[19]},
+				Columns: []*schema.Column{BillingWorkflowConfigsColumns[18]},
 			},
 			{
 				Name:    "billingworkflowconfig_namespace_id",
@@ -1721,6 +1718,7 @@ var (
 		{Name: "namespace", Type: field.TypeString},
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "deleted_at", Type: field.TypeTime, Nullable: true},
+		{Name: "customer_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "char(26)"}},
 		{Name: "unique_reference_id", Type: field.TypeString, Nullable: true},
 		{Name: "type", Type: field.TypeString},
 		{Name: "charge_credit_purchase_id", Type: field.TypeString, Unique: true, Nullable: true, SchemaType: map[string]string{"postgres": "char(26)"}},
@@ -1735,19 +1733,19 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "charges_charge_credit_purchases_charge",
-				Columns:    []*schema.Column{ChargesColumns[6]},
+				Columns:    []*schema.Column{ChargesColumns[7]},
 				RefColumns: []*schema.Column{ChargeCreditPurchasesColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
 			{
 				Symbol:     "charges_charge_flat_fees_charge",
-				Columns:    []*schema.Column{ChargesColumns[7]},
+				Columns:    []*schema.Column{ChargesColumns[8]},
 				RefColumns: []*schema.Column{ChargeFlatFeesColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
 			{
 				Symbol:     "charges_charge_usage_based_charge",
-				Columns:    []*schema.Column{ChargesColumns[8]},
+				Columns:    []*schema.Column{ChargesColumns[9]},
 				RefColumns: []*schema.Column{ChargeUsageBasedColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
@@ -1764,9 +1762,9 @@ var (
 				Columns: []*schema.Column{ChargesColumns[0]},
 			},
 			{
-				Name:    "charge_namespace_unique_reference_id",
+				Name:    "charge_namespace_customer_id_unique_reference_id",
 				Unique:  true,
-				Columns: []*schema.Column{ChargesColumns[1], ChargesColumns[4]},
+				Columns: []*schema.Column{ChargesColumns[1], ChargesColumns[4], ChargesColumns[5]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "unique_reference_id IS NOT NULL AND deleted_at IS NULL",
 				},
@@ -5126,8 +5124,8 @@ var (
 				Columns: []*schema.Column{NotificationEventDeliveryStatusColumns[1], NotificationEventDeliveryStatusColumns[0]},
 			},
 			{
-				Name:    "notificationeventdeliverystatus_namespace_event_id_channel_id",
-				Unique:  false,
+				Name:    "notification_delivery_destination_unique",
+				Unique:  true,
 				Columns: []*schema.Column{NotificationEventDeliveryStatusColumns[1], NotificationEventDeliveryStatusColumns[5], NotificationEventDeliveryStatusColumns[6]},
 			},
 			{
@@ -5461,7 +5459,6 @@ var (
 		{Name: "feature_key", Type: field.TypeString, Nullable: true},
 		{Name: "annotations", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "entitlement_template", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
-		{Name: "tax_config", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "billing_cadence", Type: field.TypeString, Nullable: true},
 		{Name: "price", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "currency", Type: field.TypeString, Nullable: true, Size: 24},
@@ -5480,25 +5477,25 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "plan_rate_cards_custom_currencies_plan_rate_cards",
-				Columns:    []*schema.Column{PlanRateCardsColumns[20]},
+				Columns:    []*schema.Column{PlanRateCardsColumns[19]},
 				RefColumns: []*schema.Column{CustomCurrenciesColumns[0]},
 				OnDelete:   schema.Restrict,
 			},
 			{
 				Symbol:     "plan_rate_cards_features_ratecard",
-				Columns:    []*schema.Column{PlanRateCardsColumns[21]},
+				Columns:    []*schema.Column{PlanRateCardsColumns[20]},
 				RefColumns: []*schema.Column{FeaturesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 			{
 				Symbol:     "plan_rate_cards_plan_phases_ratecards",
-				Columns:    []*schema.Column{PlanRateCardsColumns[22]},
+				Columns:    []*schema.Column{PlanRateCardsColumns[21]},
 				RefColumns: []*schema.Column{PlanPhasesColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
 			{
 				Symbol:     "plan_rate_cards_tax_codes_plan_rate_cards",
-				Columns:    []*schema.Column{PlanRateCardsColumns[23]},
+				Columns:    []*schema.Column{PlanRateCardsColumns[22]},
 				RefColumns: []*schema.Column{TaxCodesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -5527,12 +5524,12 @@ var (
 			{
 				Name:    "planratecard_tax_code_id",
 				Unique:  false,
-				Columns: []*schema.Column{PlanRateCardsColumns[23]},
+				Columns: []*schema.Column{PlanRateCardsColumns[22]},
 			},
 			{
 				Name:    "planratecard_phase_id_key",
 				Unique:  true,
-				Columns: []*schema.Column{PlanRateCardsColumns[22], PlanRateCardsColumns[8]},
+				Columns: []*schema.Column{PlanRateCardsColumns[21], PlanRateCardsColumns[8]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "deleted_at IS NULL",
 				},
@@ -5540,7 +5537,7 @@ var (
 			{
 				Name:    "planratecard_phase_id_feature_key",
 				Unique:  true,
-				Columns: []*schema.Column{PlanRateCardsColumns[22], PlanRateCardsColumns[11]},
+				Columns: []*schema.Column{PlanRateCardsColumns[21], PlanRateCardsColumns[11]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "deleted_at IS NULL",
 				},
@@ -5548,7 +5545,7 @@ var (
 			{
 				Name:    "planratecard_custom_currency_id",
 				Unique:  false,
-				Columns: []*schema.Column{PlanRateCardsColumns[20]},
+				Columns: []*schema.Column{PlanRateCardsColumns[19]},
 			},
 		},
 	}
@@ -5563,6 +5560,7 @@ var (
 		{Name: "currency_key", Type: field.TypeString},
 		{Name: "feature_scope", Type: field.TypeString},
 		{Name: "calculated_at", Type: field.TypeTime},
+		{Name: "checkpoints", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "booked", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric"}},
 		{Name: "spendable", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric"}},
 		{Name: "live", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric"}},
@@ -5687,6 +5685,47 @@ var (
 				Name:    "rte_metered_balance_scope",
 				Unique:  true,
 				Columns: []*schema.Column{RteMeteredEntitlementBalancesColumns[1], RteMeteredEntitlementBalancesColumns[5]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "deleted_at IS NULL",
+				},
+			},
+		},
+	}
+	// StreamingCacheColumns holds the columns for the "streaming_cache" table.
+	StreamingCacheColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "char(26)"}},
+		{Name: "namespace", Type: field.TypeString},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "deleted_at", Type: field.TypeTime, Nullable: true},
+		{Name: "identifier", Type: field.TypeString},
+		{Name: "query_hash", Type: field.TypeString, Size: 64},
+		{Name: "from", Type: field.TypeTime},
+		{Name: "cached_event_time_to", Type: field.TypeTime},
+		{Name: "stored_at_cutoff", Type: field.TypeTime},
+		{Name: "value", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric"}},
+		{Name: "version", Type: field.TypeInt64, Default: 1},
+	}
+	// StreamingCacheTable holds the schema information for the "streaming_cache" table.
+	StreamingCacheTable = &schema.Table{
+		Name:       "streaming_cache",
+		Columns:    StreamingCacheColumns,
+		PrimaryKey: []*schema.Column{StreamingCacheColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "streamingcache_id",
+				Unique:  true,
+				Columns: []*schema.Column{StreamingCacheColumns[0]},
+			},
+			{
+				Name:    "streamingcache_namespace",
+				Unique:  false,
+				Columns: []*schema.Column{StreamingCacheColumns[1]},
+			},
+			{
+				Name:    "streaming_cache_identity",
+				Unique:  true,
+				Columns: []*schema.Column{StreamingCacheColumns[1], StreamingCacheColumns[5], StreamingCacheColumns[6], StreamingCacheColumns[7]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "deleted_at IS NULL",
 				},
@@ -6025,7 +6064,6 @@ var (
 		{Name: "description", Type: field.TypeString, Nullable: true},
 		{Name: "feature_key", Type: field.TypeString, Nullable: true},
 		{Name: "entitlement_template", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
-		{Name: "tax_config", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "billing_cadence", Type: field.TypeString, Nullable: true},
 		{Name: "price", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "currency", Type: field.TypeString, Nullable: true, Size: 24},
@@ -6044,25 +6082,25 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "subscription_items_custom_currencies_subscription_items",
-				Columns:    []*schema.Column{SubscriptionItemsColumns[24]},
+				Columns:    []*schema.Column{SubscriptionItemsColumns[23]},
 				RefColumns: []*schema.Column{CustomCurrenciesColumns[0]},
 				OnDelete:   schema.Restrict,
 			},
 			{
 				Symbol:     "subscription_items_entitlements_subscription_item",
-				Columns:    []*schema.Column{SubscriptionItemsColumns[25]},
+				Columns:    []*schema.Column{SubscriptionItemsColumns[24]},
 				RefColumns: []*schema.Column{EntitlementsColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 			{
 				Symbol:     "subscription_items_subscription_phases_items",
-				Columns:    []*schema.Column{SubscriptionItemsColumns[26]},
+				Columns:    []*schema.Column{SubscriptionItemsColumns[25]},
 				RefColumns: []*schema.Column{SubscriptionPhasesColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
 			{
 				Symbol:     "subscription_items_tax_codes_subscription_items",
-				Columns:    []*schema.Column{SubscriptionItemsColumns[27]},
+				Columns:    []*schema.Column{SubscriptionItemsColumns[26]},
 				RefColumns: []*schema.Column{TaxCodesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -6081,7 +6119,7 @@ var (
 			{
 				Name:    "subscriptionitem_tax_code_id",
 				Unique:  false,
-				Columns: []*schema.Column{SubscriptionItemsColumns[27]},
+				Columns: []*schema.Column{SubscriptionItemsColumns[26]},
 			},
 			{
 				Name:    "subscriptionitem_namespace_id",
@@ -6091,12 +6129,12 @@ var (
 			{
 				Name:    "subscriptionitem_namespace_phase_id_key",
 				Unique:  false,
-				Columns: []*schema.Column{SubscriptionItemsColumns[1], SubscriptionItemsColumns[26], SubscriptionItemsColumns[10]},
+				Columns: []*schema.Column{SubscriptionItemsColumns[1], SubscriptionItemsColumns[25], SubscriptionItemsColumns[10]},
 			},
 			{
 				Name:    "subscriptionitem_custom_currency_id",
 				Unique:  false,
-				Columns: []*schema.Column{SubscriptionItemsColumns[24]},
+				Columns: []*schema.Column{SubscriptionItemsColumns[23]},
 			},
 		},
 	}
@@ -6460,6 +6498,7 @@ var (
 		RteDemandsTable,
 		RteDemandLocksTable,
 		RteMeteredEntitlementBalancesTable,
+		StreamingCacheTable,
 		SubjectsTable,
 		SubscriptionsTable,
 		SubscriptionAddonsTable,
@@ -6488,12 +6527,10 @@ func init() {
 	AddonRateCardsTable.ForeignKeys[3].RefTable = TaxCodesTable
 	AddonRateCardsTable.Annotation = &entsql.Annotation{}
 	AddonRateCardsTable.Annotation.Checks = map[string]string{
-		"addon_rate_card_currency_code_length":     "currency IS NULL OR char_length(currency) BETWEEN 3 AND 24",
-		"addon_rate_card_currency_has_price":       "price IS NOT NULL OR currency IS NULL",
-		"addon_rate_card_currency_reference":       "(currency IS NULL AND custom_currency_id IS NULL) OR (currency IS NOT NULL AND char_length(currency) = 3 AND custom_currency_id IS NULL) OR (currency IS NOT NULL AND char_length(currency) > 3 AND custom_currency_id IS NOT NULL)",
-		"addon_rate_card_feature_reference":        "(feature_key IS NULL AND feature_id IS NULL) OR (feature_key IS NOT NULL AND feature_key <> '' AND feature_id IS NOT NULL AND feature_id <> '')",
-		"addon_rate_card_tax_behavior_consistency": "tax_behavior IS NOT DISTINCT FROM tax_config ->> 'behavior'",
-		"addon_rate_card_tax_code_consistency":     "(tax_code_id::text IS NOT DISTINCT FROM tax_config ->> 'tax_code_id') AND (NULLIF(btrim(tax_config -> 'stripe' ->> 'code'), '') IS NULL OR tax_code_id IS NOT NULL)",
+		"addon_rate_card_currency_code_length": "currency IS NULL OR char_length(currency) BETWEEN 3 AND 24",
+		"addon_rate_card_currency_has_price":   "price IS NOT NULL OR currency IS NULL",
+		"addon_rate_card_currency_reference":   "(currency IS NULL AND custom_currency_id IS NULL) OR (currency IS NOT NULL AND char_length(currency) = 3 AND custom_currency_id IS NULL) OR (currency IS NOT NULL AND char_length(currency) > 3 AND custom_currency_id IS NOT NULL)",
+		"addon_rate_card_feature_reference":    "(feature_key IS NULL AND feature_id IS NULL) OR (feature_key IS NOT NULL AND feature_key <> '' AND feature_id IS NOT NULL AND feature_id <> '')",
 	}
 	AppCustomInvoicingsTable.ForeignKeys[0].RefTable = AppsTable
 	AppCustomInvoicingCustomersTable.ForeignKeys[0].RefTable = AppCustomInvoicingsTable
@@ -6537,11 +6574,6 @@ func init() {
 	BillingInvoiceLinesTable.ForeignKeys[6].RefTable = SubscriptionItemsTable
 	BillingInvoiceLinesTable.ForeignKeys[7].RefTable = SubscriptionPhasesTable
 	BillingInvoiceLinesTable.ForeignKeys[8].RefTable = TaxCodesTable
-	BillingInvoiceLinesTable.Annotation = &entsql.Annotation{}
-	BillingInvoiceLinesTable.Annotation.Checks = map[string]string{
-		"billing_invoice_line_tax_behavior_consistency": "tax_behavior IS NOT DISTINCT FROM tax_config ->> 'behavior'",
-		"billing_invoice_line_tax_code_consistency":     "(tax_code_id::text IS NOT DISTINCT FROM tax_config ->> 'tax_code_id') AND (NULLIF(btrim(tax_config -> 'stripe' ->> 'code'), '') IS NULL OR tax_code_id IS NOT NULL)",
-	}
 	BillingInvoiceLineUsageDiscountsTable.ForeignKeys[0].RefTable = BillingInvoiceLinesTable
 	BillingInvoiceSplitLineGroupsTable.ForeignKeys[0].RefTable = ChargesTable
 	BillingInvoiceSplitLineGroupsTable.ForeignKeys[1].RefTable = SubscriptionsTable
@@ -6560,11 +6592,6 @@ func init() {
 	}
 	BillingStandardInvoiceDetailedLineAmountDiscountsTable.ForeignKeys[0].RefTable = BillingStandardInvoiceDetailedLinesTable
 	BillingWorkflowConfigsTable.ForeignKeys[0].RefTable = TaxCodesTable
-	BillingWorkflowConfigsTable.Annotation = &entsql.Annotation{}
-	BillingWorkflowConfigsTable.Annotation.Checks = map[string]string{
-		"billing_workflow_config_tax_behavior_consistency": "tax_behavior IS NOT DISTINCT FROM invoice_default_tax_settings ->> 'behavior'",
-		"billing_workflow_config_tax_code_consistency":     "(tax_code_id::text IS NOT DISTINCT FROM invoice_default_tax_settings ->> 'tax_code_id') AND (NULLIF(btrim(invoice_default_tax_settings -> 'stripe' ->> 'code'), '') IS NULL OR tax_code_id IS NOT NULL)",
-	}
 	ChargesTable.ForeignKeys[0].RefTable = ChargeCreditPurchasesTable
 	ChargesTable.ForeignKeys[1].RefTable = ChargeFlatFeesTable
 	ChargesTable.ForeignKeys[2].RefTable = ChargeUsageBasedTable
@@ -6741,14 +6768,15 @@ func init() {
 	PlanRateCardsTable.ForeignKeys[3].RefTable = TaxCodesTable
 	PlanRateCardsTable.Annotation = &entsql.Annotation{}
 	PlanRateCardsTable.Annotation.Checks = map[string]string{
-		"plan_rate_card_currency_code_length":     "currency IS NULL OR char_length(currency) BETWEEN 3 AND 24",
-		"plan_rate_card_currency_has_price":       "price IS NOT NULL OR currency IS NULL",
-		"plan_rate_card_currency_reference":       "(currency IS NULL AND custom_currency_id IS NULL) OR (currency IS NOT NULL AND char_length(currency) = 3 AND custom_currency_id IS NULL) OR (currency IS NOT NULL AND char_length(currency) > 3 AND custom_currency_id IS NOT NULL)",
-		"plan_rate_card_feature_reference":        "(feature_key IS NULL AND feature_id IS NULL) OR (feature_key IS NOT NULL AND feature_key <> '' AND feature_id IS NOT NULL AND feature_id <> '')",
-		"plan_rate_card_tax_behavior_consistency": "tax_behavior IS NOT DISTINCT FROM tax_config ->> 'behavior'",
-		"plan_rate_card_tax_code_consistency":     "(tax_code_id::text IS NOT DISTINCT FROM tax_config ->> 'tax_code_id') AND (NULLIF(btrim(tax_config -> 'stripe' ->> 'code'), '') IS NULL OR tax_code_id IS NOT NULL)",
+		"plan_rate_card_currency_code_length": "currency IS NULL OR char_length(currency) BETWEEN 3 AND 24",
+		"plan_rate_card_currency_has_price":   "price IS NOT NULL OR currency IS NULL",
+		"plan_rate_card_currency_reference":   "(currency IS NULL AND custom_currency_id IS NULL) OR (currency IS NOT NULL AND char_length(currency) = 3 AND custom_currency_id IS NULL) OR (currency IS NOT NULL AND char_length(currency) > 3 AND custom_currency_id IS NOT NULL)",
+		"plan_rate_card_feature_reference":    "(feature_key IS NULL AND feature_id IS NULL) OR (feature_key IS NOT NULL AND feature_key <> '' AND feature_id IS NOT NULL AND feature_id <> '')",
 	}
 	RteDemandLocksTable.ForeignKeys[0].RefTable = RteDemandsTable
+	StreamingCacheTable.Annotation = &entsql.Annotation{
+		Table: "streaming_cache",
+	}
 	SubscriptionsTable.ForeignKeys[0].RefTable = CustomersTable
 	SubscriptionsTable.ForeignKeys[1].RefTable = PlansTable
 	SubscriptionAddonsTable.ForeignKeys[0].RefTable = AddonsTable
@@ -6763,11 +6791,9 @@ func init() {
 	SubscriptionItemsTable.ForeignKeys[3].RefTable = TaxCodesTable
 	SubscriptionItemsTable.Annotation = &entsql.Annotation{}
 	SubscriptionItemsTable.Annotation.Checks = map[string]string{
-		"subscription_item_currency_code_length":     "currency IS NULL OR char_length(currency) BETWEEN 3 AND 24",
-		"subscription_item_currency_has_price":       "((price IS NULL) AND (currency IS NULL) AND (custom_currency_id IS NULL)) OR ((price IS NOT NULL) AND (currency IS NOT NULL))",
-		"subscription_item_currency_reference":       "(currency IS NULL AND custom_currency_id IS NULL) OR (currency IS NOT NULL AND char_length(currency) = 3 AND custom_currency_id IS NULL) OR (currency IS NOT NULL AND char_length(currency) > 3 AND custom_currency_id IS NOT NULL)",
-		"subscription_item_tax_behavior_consistency": "tax_behavior IS NOT DISTINCT FROM tax_config ->> 'behavior'",
-		"subscription_item_tax_code_consistency":     "(tax_code_id::text IS NOT DISTINCT FROM tax_config ->> 'tax_code_id') AND (NULLIF(btrim(tax_config -> 'stripe' ->> 'code'), '') IS NULL OR tax_code_id IS NOT NULL)",
+		"subscription_item_currency_code_length": "currency IS NULL OR char_length(currency) BETWEEN 3 AND 24",
+		"subscription_item_currency_has_price":   "((price IS NULL) AND (currency IS NULL) AND (custom_currency_id IS NULL)) OR ((price IS NOT NULL) AND (currency IS NOT NULL))",
+		"subscription_item_currency_reference":   "(currency IS NULL AND custom_currency_id IS NULL) OR (currency IS NOT NULL AND char_length(currency) = 3 AND custom_currency_id IS NULL) OR (currency IS NOT NULL AND char_length(currency) > 3 AND custom_currency_id IS NOT NULL)",
 	}
 	SubscriptionPhasesTable.ForeignKeys[0].RefTable = SubscriptionsTable
 	SubscriptionSyncStatesV2Table.ForeignKeys[0].RefTable = SubscriptionsTable

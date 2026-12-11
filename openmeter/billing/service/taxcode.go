@@ -2,110 +2,115 @@ package billingservice
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
-	"github.com/openmeterio/openmeter/openmeter/app"
+	"github.com/samber/lo"
+
 	"github.com/openmeterio/openmeter/openmeter/billing"
 	"github.com/openmeterio/openmeter/openmeter/billing/service/invoicecalc"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/openmeter/taxcode"
+	"github.com/openmeterio/openmeter/pkg/models"
 )
 
 type resolveTaxCodesInput struct {
 	Namespace string
 	Invoice   *billing.StandardInvoice
-	// ReadOnly switches between a read-only lookup (GetTaxCodeByAppMapping, for
-	// preview/simulate flows that must not write) and GetOrCreateByAppMapping
-	// (for real write flows in the invoice state machine).
-	ReadOnly bool
 }
 
-// resolveTaxCodes prepares the tax inputs of invoice calculation: the invoice's default tax config
-// in the legacy line shape, the default's Tax Code by ID, and the Tax Codes of the other Stripe codes
-// the lines reference, keyed by Stripe code.
-//
-// The default is loaded by ID only, deleted included: the invoice inherited it from the profile.
-// Resolving it by Stripe mapping would skip the deleted code and create or pick another one.
-func (s *Service) resolveTaxCodes(ctx context.Context, in resolveTaxCodesInput) (invoicecalc.StandardInvoiceCalculatorDependencies, error) {
-	namespace := in.Namespace
-	invoice := in.Invoice
-	readOnly := in.ReadOnly
+func (i resolveTaxCodesInput) Validate() error {
+	var errs []error
 
+	if i.Namespace == "" {
+		errs = append(errs, errors.New("namespace is required"))
+	}
+
+	if i.Invoice == nil {
+		errs = append(errs, errors.New("invoice is required"))
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+// resolveTaxCodes prepares the tax inputs of invoice calculation: the invoice's default tax
+// config (which the calculator merges into every line), the Tax Codes of the default and of
+// every line (soft-deleted included) and the type of the invoicing app, whose provider code the
+// calculator stamps on the lines.
+func (s *Service) resolveTaxCodes(ctx context.Context, in resolveTaxCodesInput) (invoicecalc.StandardInvoiceCalculatorDependencies, error) {
 	var deps invoicecalc.StandardInvoiceCalculatorDependencies
 
-	result := make(invoicecalc.TaxCodes)
-	// Unique Stripe codes to resolve by mapping.
-	seen := make(map[string]struct{})
-
-	if cfg := invoice.Workflow.Config.Invoicing.DefaultTaxConfig; cfg != nil {
-		var defaultTaxCodes map[string]*taxcode.TaxCode
-
-		if cfg.TaxCodeID != "" {
-			var err error
-
-			defaultTaxCodes, err = s.taxCodeResolver.BatchResolve(ctx, namespace, cfg.TaxCodeID)
-			if err != nil {
-				return deps, fmt.Errorf("resolving default tax code %q: %w", cfg.TaxCodeID, err)
-			}
-
-			// A row pointing at a Tax Code outside the namespace (or a missing one) is corrupt.
-			if defaultTaxCodes[cfg.TaxCodeID] == nil {
-				return deps, taxcode.NewTaxCodeNotFoundError(cfg.TaxCodeID)
-			}
-
-			deps.DefaultTaxCode = defaultTaxCodes[cfg.TaxCodeID]
-		}
-
-		legacyDefault := cfg.ToLegacyTaxConfig(defaultTaxCodes)
-		deps.DefaultTaxConfig = billing.FromProductCatalog(&legacyDefault)
+	if err := in.Validate(); err != nil {
+		return deps, err
 	}
 
-	for _, line := range invoice.Lines.OrEmpty() {
-		cfg := line.TaxConfig
-		if cfg == nil || cfg.Stripe == nil || cfg.Stripe.Code == "" {
-			continue
-		}
-
-		// Lines that already inherited the default get its Tax Code by ID.
-		if deps.DefaultTaxCode != nil && cfg.TaxCodeID != nil && *cfg.TaxCodeID == deps.DefaultTaxCode.ID {
-			continue
-		}
-
-		seen[cfg.Stripe.Code] = struct{}{}
+	apps := in.Invoice.Workflow.Apps
+	if apps == nil || apps.Invoicing == nil {
+		return deps, fmt.Errorf("resolving the invoicing app type of invoice [%s]: apps are not expanded", in.Invoice.ID)
 	}
 
-	for stripeCode := range seen {
-		if readOnly {
-			tc, err := s.taxCodeService.GetTaxCodeByAppMapping(ctx, taxcode.GetTaxCodeByAppMappingInput{
-				Namespace: namespace,
-				AppType:   app.AppTypeStripe,
-				TaxCode:   stripeCode,
-			})
-			if err != nil {
-				if taxcode.IsTaxCodeNotFoundError(err) {
-					continue
-				}
+	deps.InvoicingAppType = apps.Invoicing.GetType()
 
-				return deps, fmt.Errorf("resolving tax code %q: %w", stripeCode, err)
-			}
+	cfg := in.Invoice.Workflow.Config.Invoicing.DefaultTaxConfig
 
-			result[stripeCode] = tc
-		} else {
-			tc, err := s.taxCodeService.GetOrCreateByAppMapping(ctx, taxcode.GetOrCreateByAppMappingInput{
-				Namespace: namespace,
-				AppType:   app.AppTypeStripe,
-				TaxCode:   stripeCode,
-			})
-			if err != nil {
-				return deps, fmt.Errorf("resolving tax code %q: %w", stripeCode, err)
-			}
+	var ids []string
 
-			result[stripeCode] = tc
+	if cfg != nil && cfg.TaxCodeID != "" {
+		ids = append(ids, cfg.TaxCodeID)
+	}
+
+	for _, line := range in.Invoice.Lines.OrEmpty() {
+		if line.TaxConfig != nil && line.TaxConfig.TaxCodeID != "" {
+			ids = append(ids, line.TaxConfig.TaxCodeID)
 		}
 	}
 
-	if len(result) > 0 {
-		deps.TaxCodes = result
+	ids = lo.Uniq(ids)
+
+	if len(ids) > 0 {
+		taxCodes, err := s.taxCodeResolver.BatchResolve(ctx, in.Namespace, ids...)
+		if err != nil {
+			return deps, fmt.Errorf("resolving invoice tax codes: %w", err)
+		}
+
+		// A default pointing at a Tax Code outside the namespace (or a missing one) is corrupt.
+		if cfg != nil && cfg.TaxCodeID != "" {
+			if _, ok := taxCodes.Get(cfg.TaxCodeID); !ok {
+				return deps, fmt.Errorf("resolving the invoice default tax code: %w", taxcode.NewTaxCodeNotFoundError(cfg.TaxCodeID))
+			}
+		}
+
+		deps.TaxCodes = taxCodes
 	}
+
+	deps.DefaultTaxConfig = cfg
 
 	return deps, nil
+}
+
+// lineTaxCodes loads the Tax Codes (soft-deleted included) referenced by the given line configs,
+// so system events can render the legacy taxOverrides payload.
+func (s *Service) lineTaxCodes(ctx context.Context, namespace string, configs ...*productcatalog.TaxCodeConfig) (productcatalog.TaxCodesByID, error) {
+	seen := make(map[string]struct{}, len(configs))
+
+	for _, cfg := range configs {
+		if cfg != nil && cfg.TaxCodeID != "" {
+			seen[cfg.TaxCodeID] = struct{}{}
+		}
+	}
+
+	if len(seen) == 0 {
+		return nil, nil
+	}
+
+	ids := slices.Collect(maps.Keys(seen))
+
+	taxCodes, err := s.taxCodeResolver.BatchResolve(ctx, namespace, ids...)
+	if err != nil {
+		return nil, fmt.Errorf("resolving line tax codes: %w", err)
+	}
+
+	return taxCodes, nil
 }

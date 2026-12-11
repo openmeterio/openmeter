@@ -5,7 +5,7 @@ import (
 	"errors"
 	"log/slog"
 
-	customerbalance "github.com/openmeterio/openmeter/openmeter/ledger/customerbalance"
+	"github.com/openmeterio/openmeter/openmeter/ledger/customerbalance"
 	"github.com/openmeterio/openmeter/openmeter/rte"
 	"github.com/openmeterio/openmeter/openmeter/rte/creditbalance"
 	"github.com/openmeterio/openmeter/pkg/models"
@@ -16,8 +16,9 @@ type Source interface {
 }
 
 type Config struct {
-	Source Source
-	Logger *slog.Logger
+	Source      Source
+	Logger      *slog.Logger
+	Incremental *IncrementalConfig
 }
 
 func (c Config) Validate() error {
@@ -31,6 +32,10 @@ func (c Config) Validate() error {
 		errs = append(errs, errors.New("logger is required"))
 	}
 
+	if c.Incremental != nil {
+		errs = append(errs, c.Incremental.Validate())
+	}
+
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
@@ -39,15 +44,16 @@ func New(config Config) (rte.Calculator[creditbalance.Key, creditbalance.Balance
 		return nil, err
 	}
 
-	return &calculator{
-		source: config.Source,
-		logger: config.Logger,
-	}, nil
+	full := &calculator{source: config.Source}
+	if config.Incremental == nil {
+		return full, nil
+	}
+
+	return &incrementalCalculator{calculator: full, config: *config.Incremental}, nil
 }
 
 type calculator struct {
 	source Source
-	logger *slog.Logger
 }
 
 func (c *calculator) Calculate(ctx context.Context, input rte.CalculateInput[creditbalance.Key]) (creditbalance.Balance, error) {
@@ -65,10 +71,14 @@ func (c *calculator) Calculate(ctx context.Context, input rte.CalculateInput[cre
 		return creditbalance.Balance{}, err
 	}
 
+	return mapBalance(balance), nil
+}
+
+func mapBalance(balance customerbalance.Balance) creditbalance.Balance {
 	return creditbalance.Balance{
 		Booked:    balance.Booked(),
 		Spendable: balance.Spendable(),
 		Live:      balance.Live(),
 		Pending:   balance.Pending(),
-	}, nil
+	}
 }

@@ -190,8 +190,11 @@ func TestWebhookConfigUpdateValidate(t *testing.T) {
 			wantErrors: []string{"invalid signing secret"},
 		},
 		{
-			name:       "multiple invalid fields",
-			config:     v4.WebhookConfigUpdate{URL: new(""), SigningSecret: new("invalid")},
+			name: "multiple invalid fields",
+			config: v4.WebhookConfigUpdate{
+				URL:           new(""),
+				SigningSecret: new("invalid"),
+			},
 			wantErrors: []string{"invalid endpoint URL", "invalid signing secret"},
 		},
 	}
@@ -240,7 +243,10 @@ func TestWebhookChannel(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Given a directly initialized channel.
 			channel := &v4.WebhookChannel{
-				Name:   tt.name,
+				ChannelMeta: v4.ChannelMeta{
+					Type: v4.ChannelTypeWebhook,
+					Name: tt.name,
+				},
 				Config: tt.config,
 			}
 
@@ -257,13 +263,13 @@ func TestWebhookChannel(t *testing.T) {
 
 			var typedChannel v4.Channel = channel
 
-			require.Equal(t, v4.ChannelTypeWebhook, typedChannel.ChannelType())
+			require.Equal(t, v4.ChannelTypeWebhook, typedChannel.AsMeta().Type)
 
 			// Configuration changes cannot change the channel's identity.
 			channel.Config = v4.WebhookConfig{}
 			channel.Disabled = true
 
-			require.Equal(t, v4.ChannelTypeWebhook, typedChannel.ChannelType())
+			require.Equal(t, v4.ChannelTypeWebhook, typedChannel.AsMeta().Type)
 		})
 	}
 }
@@ -401,6 +407,137 @@ func TestWebhookConfigJSON(t *testing.T) {
 
 			require.NoError(t, json.Unmarshal(encoded, &decoded))
 			require.Equal(t, tt.config, decoded)
+		})
+	}
+}
+
+func TestWebhookConfigWithUpdate(t *testing.T) {
+	original := v4.WebhookConfig{
+		URL:           "https://example.com/original",
+		SigningSecret: "original",
+		CustomHeaders: map[string]string{"X-Original": "value"},
+	}
+
+	tests := []struct {
+		name   string
+		update v4.WebhookConfigUpdate
+		want   v4.WebhookConfig
+	}{
+		{
+			name: "omitted fields",
+			want: original,
+		},
+		{
+			name:   "replace URL",
+			update: v4.WebhookConfigUpdate{URL: new("https://example.com/new")},
+			want: v4.WebhookConfig{
+				URL:           "https://example.com/new",
+				SigningSecret: original.SigningSecret,
+				CustomHeaders: original.CustomHeaders,
+			},
+		},
+		{
+			name:   "replace secret",
+			update: v4.WebhookConfigUpdate{SigningSecret: new("replacement")},
+			want: v4.WebhookConfig{
+				URL:           original.URL,
+				SigningSecret: "replacement",
+				CustomHeaders: original.CustomHeaders,
+			},
+		},
+		{
+			name:   "replace headers",
+			update: v4.WebhookConfigUpdate{CustomHeaders: new(map[string]string{"X-New": "value"})},
+			want: v4.WebhookConfig{
+				URL:           original.URL,
+				SigningSecret: original.SigningSecret,
+				CustomHeaders: map[string]string{"X-New": "value"},
+			},
+		},
+		{
+			name:   "clear headers with nil map",
+			update: v4.WebhookConfigUpdate{CustomHeaders: new(map[string]string(nil))},
+			want: v4.WebhookConfig{
+				URL:           original.URL,
+				SigningSecret: original.SigningSecret,
+			},
+		},
+		{
+			name:   "clear headers with empty map",
+			update: v4.WebhookConfigUpdate{CustomHeaders: new(map[string]string{})},
+			want: v4.WebhookConfig{
+				URL:           original.URL,
+				SigningSecret: original.SigningSecret,
+				CustomHeaders: map[string]string{},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given existing configuration, when only supplied attributes are merged.
+			actual := original.WithUpdate(tt.update)
+
+			// Then omitted values are retained and supplied values replace them.
+			require.Equal(t, tt.want, actual)
+
+			if actual.CustomHeaders != nil {
+				actual.CustomHeaders["X-Mutation"] = "new"
+			}
+
+			// Mutating the result must not alter either input's headers.
+			require.Equal(t, map[string]string{"X-Original": "value"}, original.CustomHeaders)
+
+			if tt.update.CustomHeaders != nil {
+				require.NotContains(t, *tt.update.CustomHeaders, "X-Mutation")
+			}
+		})
+	}
+}
+
+func TestWebhookConfigUpdateIsEmpty(t *testing.T) {
+	tests := []struct {
+		name   string
+		update v4.WebhookConfigUpdate
+		empty  bool
+	}{
+		{
+			name:  "omitted fields",
+			empty: true,
+		},
+		{
+			name:   "URL provided",
+			update: v4.WebhookConfigUpdate{URL: new("https://example.com/webhooks")},
+		},
+		{
+			name:   "empty URL is still provided",
+			update: v4.WebhookConfigUpdate{URL: new("")},
+		},
+		{
+			name:   "secret provided",
+			update: v4.WebhookConfigUpdate{SigningSecret: new("replacement")},
+		},
+		{
+			name:   "empty secret is still provided",
+			update: v4.WebhookConfigUpdate{SigningSecret: new("")},
+		},
+		{
+			name:   "headers provided",
+			update: v4.WebhookConfigUpdate{CustomHeaders: new(map[string]string{"X-Test": "value"})},
+		},
+		{
+			name:   "nil headers request clearing",
+			update: v4.WebhookConfigUpdate{CustomHeaders: new(map[string]string(nil))},
+		},
+		{
+			name:   "empty headers request clearing",
+			update: v4.WebhookConfigUpdate{CustomHeaders: new(map[string]string{})},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.empty, tt.update.IsEmpty())
 		})
 	}
 }

@@ -98,6 +98,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/ent/db/rtedemand"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/rtedemandlock"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/rtemeteredentitlementbalance"
+	"github.com/openmeterio/openmeter/openmeter/ent/db/streamingcache"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subject"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subscription"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/subscriptionaddon"
@@ -285,6 +286,8 @@ type Client struct {
 	RTEDemandLock *RTEDemandLockClient
 	// RTEMeteredEntitlementBalance is the client for interacting with the RTEMeteredEntitlementBalance builders.
 	RTEMeteredEntitlementBalance *RTEMeteredEntitlementBalanceClient
+	// StreamingCache is the client for interacting with the StreamingCache builders.
+	StreamingCache *StreamingCacheClient
 	// Subject is the client for interacting with the Subject builders.
 	Subject *SubjectClient
 	// Subscription is the client for interacting with the Subscription builders.
@@ -400,6 +403,7 @@ func (c *Client) init() {
 	c.RTEDemand = NewRTEDemandClient(c.config)
 	c.RTEDemandLock = NewRTEDemandLockClient(c.config)
 	c.RTEMeteredEntitlementBalance = NewRTEMeteredEntitlementBalanceClient(c.config)
+	c.StreamingCache = NewStreamingCacheClient(c.config)
 	c.Subject = NewSubjectClient(c.config)
 	c.Subscription = NewSubscriptionClient(c.config)
 	c.SubscriptionAddon = NewSubscriptionAddonClient(c.config)
@@ -586,6 +590,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		RTEDemand:                                        NewRTEDemandClient(cfg),
 		RTEDemandLock:                                    NewRTEDemandLockClient(cfg),
 		RTEMeteredEntitlementBalance:                     NewRTEMeteredEntitlementBalanceClient(cfg),
+		StreamingCache:                                   NewStreamingCacheClient(cfg),
 		Subject:                                          NewSubjectClient(cfg),
 		Subscription:                                     NewSubscriptionClient(cfg),
 		SubscriptionAddon:                                NewSubscriptionAddonClient(cfg),
@@ -699,6 +704,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		RTEDemand:                                        NewRTEDemandClient(cfg),
 		RTEDemandLock:                                    NewRTEDemandLockClient(cfg),
 		RTEMeteredEntitlementBalance:                     NewRTEMeteredEntitlementBalanceClient(cfg),
+		StreamingCache:                                   NewStreamingCacheClient(cfg),
 		Subject:                                          NewSubjectClient(cfg),
 		Subscription:                                     NewSubscriptionClient(cfg),
 		SubscriptionAddon:                                NewSubscriptionAddonClient(cfg),
@@ -768,9 +774,10 @@ func (c *Client) Use(hooks ...Hook) {
 		c.NotificationEventDeliveryStatus, c.NotificationRule,
 		c.OrganizationDefaultTaxCodes, c.Plan, c.PlanAddon, c.PlanPhase,
 		c.PlanRateCard, c.RTECreditBalance, c.RTEDemand, c.RTEDemandLock,
-		c.RTEMeteredEntitlementBalance, c.Subject, c.Subscription, c.SubscriptionAddon,
-		c.SubscriptionAddonQuantity, c.SubscriptionCostBasisPin, c.SubscriptionItem,
-		c.SubscriptionPhase, c.SubscriptionSyncState, c.TaxCode, c.UsageReset,
+		c.RTEMeteredEntitlementBalance, c.StreamingCache, c.Subject, c.Subscription,
+		c.SubscriptionAddon, c.SubscriptionAddonQuantity, c.SubscriptionCostBasisPin,
+		c.SubscriptionItem, c.SubscriptionPhase, c.SubscriptionSyncState, c.TaxCode,
+		c.UsageReset,
 	} {
 		n.Use(hooks...)
 	}
@@ -810,9 +817,10 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.NotificationEventDeliveryStatus, c.NotificationRule,
 		c.OrganizationDefaultTaxCodes, c.Plan, c.PlanAddon, c.PlanPhase,
 		c.PlanRateCard, c.RTECreditBalance, c.RTEDemand, c.RTEDemandLock,
-		c.RTEMeteredEntitlementBalance, c.Subject, c.Subscription, c.SubscriptionAddon,
-		c.SubscriptionAddonQuantity, c.SubscriptionCostBasisPin, c.SubscriptionItem,
-		c.SubscriptionPhase, c.SubscriptionSyncState, c.TaxCode, c.UsageReset,
+		c.RTEMeteredEntitlementBalance, c.StreamingCache, c.Subject, c.Subscription,
+		c.SubscriptionAddon, c.SubscriptionAddonQuantity, c.SubscriptionCostBasisPin,
+		c.SubscriptionItem, c.SubscriptionPhase, c.SubscriptionSyncState, c.TaxCode,
+		c.UsageReset,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -987,6 +995,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.RTEDemandLock.mutate(ctx, m)
 	case *RTEMeteredEntitlementBalanceMutation:
 		return c.RTEMeteredEntitlementBalance.mutate(ctx, m)
+	case *StreamingCacheMutation:
+		return c.StreamingCache.mutate(ctx, m)
 	case *SubjectMutation:
 		return c.Subject.mutate(ctx, m)
 	case *SubscriptionMutation:
@@ -16609,6 +16619,139 @@ func (c *RTEMeteredEntitlementBalanceClient) mutate(ctx context.Context, m *RTEM
 	}
 }
 
+// StreamingCacheClient is a client for the StreamingCache schema.
+type StreamingCacheClient struct {
+	config
+}
+
+// NewStreamingCacheClient returns a client for the StreamingCache from the given config.
+func NewStreamingCacheClient(c config) *StreamingCacheClient {
+	return &StreamingCacheClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `streamingcache.Hooks(f(g(h())))`.
+func (c *StreamingCacheClient) Use(hooks ...Hook) {
+	c.hooks.StreamingCache = append(c.hooks.StreamingCache, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `streamingcache.Intercept(f(g(h())))`.
+func (c *StreamingCacheClient) Intercept(interceptors ...Interceptor) {
+	c.inters.StreamingCache = append(c.inters.StreamingCache, interceptors...)
+}
+
+// Create returns a builder for creating a StreamingCache entity.
+func (c *StreamingCacheClient) Create() *StreamingCacheCreate {
+	mutation := newStreamingCacheMutation(c.config, OpCreate)
+	return &StreamingCacheCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of StreamingCache entities.
+func (c *StreamingCacheClient) CreateBulk(builders ...*StreamingCacheCreate) *StreamingCacheCreateBulk {
+	return &StreamingCacheCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *StreamingCacheClient) MapCreateBulk(slice any, setFunc func(*StreamingCacheCreate, int)) *StreamingCacheCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &StreamingCacheCreateBulk{err: fmt.Errorf("calling to StreamingCacheClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*StreamingCacheCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &StreamingCacheCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for StreamingCache.
+func (c *StreamingCacheClient) Update() *StreamingCacheUpdate {
+	mutation := newStreamingCacheMutation(c.config, OpUpdate)
+	return &StreamingCacheUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *StreamingCacheClient) UpdateOne(_m *StreamingCache) *StreamingCacheUpdateOne {
+	mutation := newStreamingCacheMutation(c.config, OpUpdateOne, withStreamingCache(_m))
+	return &StreamingCacheUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *StreamingCacheClient) UpdateOneID(id string) *StreamingCacheUpdateOne {
+	mutation := newStreamingCacheMutation(c.config, OpUpdateOne, withStreamingCacheID(id))
+	return &StreamingCacheUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for StreamingCache.
+func (c *StreamingCacheClient) Delete() *StreamingCacheDelete {
+	mutation := newStreamingCacheMutation(c.config, OpDelete)
+	return &StreamingCacheDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *StreamingCacheClient) DeleteOne(_m *StreamingCache) *StreamingCacheDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *StreamingCacheClient) DeleteOneID(id string) *StreamingCacheDeleteOne {
+	builder := c.Delete().Where(streamingcache.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &StreamingCacheDeleteOne{builder}
+}
+
+// Query returns a query builder for StreamingCache.
+func (c *StreamingCacheClient) Query() *StreamingCacheQuery {
+	return &StreamingCacheQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeStreamingCache},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a StreamingCache entity by its id.
+func (c *StreamingCacheClient) Get(ctx context.Context, id string) (*StreamingCache, error) {
+	return c.Query().Where(streamingcache.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *StreamingCacheClient) GetX(ctx context.Context, id string) *StreamingCache {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *StreamingCacheClient) Hooks() []Hook {
+	return c.hooks.StreamingCache
+}
+
+// Interceptors returns the client interceptors.
+func (c *StreamingCacheClient) Interceptors() []Interceptor {
+	return c.inters.StreamingCache
+}
+
+func (c *StreamingCacheClient) mutate(ctx context.Context, m *StreamingCacheMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&StreamingCacheCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&StreamingCacheUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&StreamingCacheUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&StreamingCacheDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("db: unknown StreamingCache mutation op: %q", m.Op())
+	}
+}
+
 // SubjectClient is a client for the Subject schema.
 type SubjectClient struct {
 	config
@@ -18817,9 +18960,9 @@ type (
 		NotificationEvent, NotificationEventDeliveryStatus, NotificationRule,
 		OrganizationDefaultTaxCodes, Plan, PlanAddon, PlanPhase, PlanRateCard,
 		RTECreditBalance, RTEDemand, RTEDemandLock, RTEMeteredEntitlementBalance,
-		Subject, Subscription, SubscriptionAddon, SubscriptionAddonQuantity,
-		SubscriptionCostBasisPin, SubscriptionItem, SubscriptionPhase,
-		SubscriptionSyncState, TaxCode, UsageReset []ent.Hook
+		StreamingCache, Subject, Subscription, SubscriptionAddon,
+		SubscriptionAddonQuantity, SubscriptionCostBasisPin, SubscriptionItem,
+		SubscriptionPhase, SubscriptionSyncState, TaxCode, UsageReset []ent.Hook
 	}
 	inters struct {
 		Addon, AddonRateCard, App, AppCustomInvoicing, AppCustomInvoicingCustomer,
@@ -18849,9 +18992,10 @@ type (
 		NotificationChannel, NotificationEvent, NotificationEventDeliveryStatus,
 		NotificationRule, OrganizationDefaultTaxCodes, Plan, PlanAddon, PlanPhase,
 		PlanRateCard, RTECreditBalance, RTEDemand, RTEDemandLock,
-		RTEMeteredEntitlementBalance, Subject, Subscription, SubscriptionAddon,
-		SubscriptionAddonQuantity, SubscriptionCostBasisPin, SubscriptionItem,
-		SubscriptionPhase, SubscriptionSyncState, TaxCode, UsageReset []ent.Interceptor
+		RTEMeteredEntitlementBalance, StreamingCache, Subject, Subscription,
+		SubscriptionAddon, SubscriptionAddonQuantity, SubscriptionCostBasisPin,
+		SubscriptionItem, SubscriptionPhase, SubscriptionSyncState, TaxCode,
+		UsageReset []ent.Interceptor
 	}
 )
 

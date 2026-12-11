@@ -432,7 +432,7 @@ func (h *Handler) reconcileWebhookEvent(ctx context.Context, event *notification
 			span.AddEvent("updating delivery status", trace.WithAttributes(spanAttrs...))
 			h.logger.DebugContext(ctx, "updating delivery status", "update", input)
 
-			_, err = h.repo.UpdateEventDeliveryStatus(ctx, *input)
+			_, err = h.service.UpdateEventDeliveryStatus(ctx, *input)
 			if err != nil {
 				errs = append(errs, fmt.Errorf("failed to update event delivery [namespace=%s notification.delivery_status.id=%s]: %w", status.Namespace, status.ID, err))
 			}
@@ -620,17 +620,13 @@ func eventAsPayload(event *notification.Event) (webhook.Payload, error) {
 // user, who re-enables the channel through the regular update path once the endpoint is healthy
 // again; that update also re-enables the endpoint at the provider.
 //
-// The channel is updated through the repository rather than the service on purpose: the service
-// would push the state we just read back to the provider.
+// The service also writes the disabled state back to the provider. If that fails, the Channel
+// update rolls back, while reconciliation can still mark the delivery as failed.
 //
-// The read and the write are not atomic: a channel update landing between them is reverted, and a
-// user re-enabling the channel in that window ends up with the channel disabled while the provider
-// endpoint stays enabled, until the channel is updated once more. Ordering the two writers would
-// take a row lock shared with the channel service, or a channel revision carried from the provider
-// observation through to this write. Neither is worth its cost while channel updates stay as rare
-// as they are in practice; revisit if that changes.
+// The read and subsequent update are not atomic: a concurrent user edit can be overwritten by
+// this observation. Ordering those writes would require a shared lock or revision check.
 func (h *Handler) disableChannelForProvider(ctx context.Context, channelID models.NamespacedID) error {
-	channel, err := h.repo.GetChannel(ctx, notification.GetChannelInput(channelID))
+	channel, err := h.service.GetChannel(ctx, notification.GetChannelInput(channelID))
 	if err != nil {
 		return fmt.Errorf("failed to get channel: %w", err)
 	}
@@ -643,7 +639,7 @@ func (h *Handler) disableChannelForProvider(ctx context.Context, channelID model
 		notification.AnnotationChannelProviderDisabledTimestamp: clock.Now().UTC().Format(time.RFC3339),
 	})
 
-	if _, err = h.repo.UpdateChannel(ctx, notification.UpdateChannelInput{
+	if _, err = h.service.UpdateChannel(ctx, notification.UpdateChannelInput{
 		NamespacedID: channel.NamespacedID,
 		Type:         channel.Type,
 		Name:         channel.Name,

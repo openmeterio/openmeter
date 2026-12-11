@@ -18,7 +18,6 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/ent/db/billingprofile"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/billingworkflowconfig"
 	dbcustomer "github.com/openmeterio/openmeter/openmeter/ent/db/customer"
-	taxcodedb "github.com/openmeterio/openmeter/openmeter/ent/db/taxcode"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/convert"
@@ -36,12 +35,6 @@ const appUsageReferenceLimit = 10
 func workflowConfigInNamespace(namespace string) func(*db.BillingWorkflowConfigQuery) {
 	return func(q *db.BillingWorkflowConfigQuery) {
 		q.Where(billingworkflowconfig.Namespace(namespace))
-	}
-}
-
-func taxCodeInNamespace(namespace string) func(*db.TaxCodeQuery) {
-	return func(q *db.TaxCodeQuery) {
-		q.Where(taxcodedb.Namespace(namespace))
 	}
 }
 
@@ -108,7 +101,6 @@ func (a *adapter) createWorkflowConfig(ctx context.Context, ns string, input bil
 		SetInvoiceProgressiveBilling(input.Invoicing.ProgressiveBilling).
 		SetSubscriptionEndProrationMode(input.Invoicing.SubscriptionEndProrationMode).
 		SetEmptyInvoiceMode(input.Invoicing.EmptyInvoiceMode).
-		SetNillableInvoiceDefaultTaxSettings(defaultTaxSettingsJSONCopy(input.Invoicing.DefaultTaxConfig)).
 		SetTaxEnabled(input.Tax.Enabled).
 		SetTaxEnforced(input.Tax.Enforced)
 
@@ -121,17 +113,6 @@ func (a *adapter) createWorkflowConfig(ctx context.Context, ns string, input bil
 	}
 
 	return cmd.Save(ctx)
-}
-
-// defaultTaxSettingsJSONCopy is what invoice_default_tax_settings gets while the column is being
-// retired: just the tax code ID and behavior, so the CHECK constraints against the tax_code_id and
-// tax_behavior columns hold and older binaries reading the JSON still see the same default.
-func defaultTaxSettingsJSONCopy(cfg *productcatalog.TaxCodeConfig) *productcatalog.TaxConfig {
-	if cfg == nil {
-		return nil
-	}
-
-	return lo.ToPtr(cfg.ToTaxConfig())
 }
 
 func (a *adapter) GetProfile(ctx context.Context, input billing.GetProfileInput) (*billing.AdapterGetProfileResponse, error) {
@@ -432,7 +413,6 @@ func (a *adapter) updateWorkflowConfig(ctx context.Context, ns string, id string
 		SetInvoiceProgressiveBilling(input.Invoicing.ProgressiveBilling).
 		SetSubscriptionEndProrationMode(input.Invoicing.SubscriptionEndProrationMode).
 		SetEmptyInvoiceMode(input.Invoicing.EmptyInvoiceMode).
-		SetOrClearInvoiceDefaultTaxSettings(defaultTaxSettingsJSONCopy(input.Invoicing.DefaultTaxConfig)).
 		SetTaxEnabled(input.Tax.Enabled).
 		SetTaxEnforced(input.Tax.Enforced)
 

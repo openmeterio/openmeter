@@ -1,0 +1,27 @@
+[
+  {
+    "label": "Test package $ZED_CUSTOM_GO_PACKAGE",
+    "tags": ["go-package-test"],
+    "cwd": "$ZED_DIRNAME",
+    "command": "go",
+    "args": ["test", "-tags=dynamic", "-count=1", "."],
+    "env": {
+      "TZ": "UTC",
+      "POSTGRES_HOST": "127.0.0.1",
+      "OPENMETER_ADDRESS": "http://127.0.0.1:38888"
+    }
+  },
+  {
+    "label": "Test $ZED_SYMBOL",
+    "tags": ["go-test"],
+    "cwd": "$ZED_DIRNAME",
+    "command": "go",
+    "args": ["test", "-tags=dynamic", "-count=1", "-v", "-run", "\"$GO_TEST_FILTER\"", "."],
+    "env": {
+      "GO_TEST_FILTER": "^${ZED_SYMBOL}$",
+      "TZ": "UTC",
+      "POSTGRES_HOST": "127.0.0.1",
+      "OPENMETER_ADDRESS": "http://127.0.0.1:38888"
+    }
+  }
+]

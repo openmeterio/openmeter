@@ -18,11 +18,12 @@ func (a *adapter) RegisterCharges(ctx context.Context, in meta.RegisterChargesIn
 	}
 
 	return entutils.TransactingRepoWithNoValue(ctx, a, func(ctx context.Context, tx *adapter) error {
-		creates, err := slicesx.MapWithErr(in.Charges, func(charge meta.IDWithUniqueReferenceID) (*db.ChargeCreate, error) {
+		creates, err := slicesx.MapWithErr(in.Charges, func(charge meta.RegisteredCharge) (*db.ChargeCreate, error) {
 			create := tx.db.Charge.Create().
 				SetNamespace(in.Namespace).
 				SetType(in.Type).
 				SetID(charge.ID).
+				SetCustomerID(charge.CustomerID).
 				SetNillableUniqueReferenceID(charge.UniqueReferenceID).
 				SetCreatedAt(clock.Now())
 
@@ -45,7 +46,7 @@ func (a *adapter) RegisterCharges(ctx context.Context, in meta.RegisterChargesIn
 
 		_, err = tx.db.Charge.CreateBulk(creates...).Save(ctx)
 
-		return err
+		return MapChargeConstraintError(err)
 	})
 }
 

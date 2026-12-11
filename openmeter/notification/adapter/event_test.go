@@ -413,6 +413,50 @@ func TestListEvents_BalanceEventDeduplicationHashes(t *testing.T) {
 	}
 }
 
+func TestListEvents_DeduplicationHashKeys(t *testing.T) {
+	env := newEventTestEnv(t)
+	ns := ulid.Make().String()
+	rule := seedRule(t, env, ns, notification.EventTypeEntitlementReset, seedChannel(t, env, ns).ID)
+
+	// Given one Event per dedupe annotation key, and Events with the hashes under keys
+	// their prefix does not belong to.
+	now := clock.Now().UTC().Truncate(time.Second)
+	generic := seedEvent(t, env, ns, rule, now, models.Annotations{notification.AnnotationEventDedupeHash: "ereset_v1_hash"})
+	legacy := seedEvent(t, env, ns, rule, now, models.Annotations{notification.AnnotationBalanceEventDedupeHash: "bsnap_v2_hash"})
+	seedEvent(t, env, ns, rule, now, models.Annotations{"other.key": "ereset_v1_hash"})
+	seedEvent(t, env, ns, rule, now, models.Annotations{notification.AnnotationBalanceEventDedupeHash: "ereset_v1_hash"})
+	seedEvent(t, env, ns, rule, now, models.Annotations{notification.AnnotationEventDedupeHash: "bsnap_v2_hash"})
+
+	tests := []struct {
+		name    string
+		hashes  []string
+		wantIDs []string
+	}{
+		{name: "generic key", hashes: []string{"ereset_v1_hash"}, wantIDs: []string{generic.ID}},
+		{name: "legacy balance key", hashes: []string{"bsnap_v2_hash"}, wantIDs: []string{legacy.ID}},
+		{name: "both keys", hashes: []string{"ereset_v1_hash", "bsnap_v2_hash"}, wantIDs: []string{generic.ID, legacy.ID}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// When the handler looks up Events by hash
+			result, err := env.adapter.ListEvents(t.Context(), notification.ListEventsInput{
+				Namespaces:          []string{ns},
+				DeduplicationHashes: tt.hashes,
+			})
+			require.NoError(t, err)
+
+			// Then only Events with the hash under the key its prefix belongs to match
+			gotIDs := make([]string, 0, len(result.Items))
+			for _, item := range result.Items {
+				gotIDs = append(gotIDs, item.ID)
+			}
+
+			assert.ElementsMatch(t, tt.wantIDs, gotIDs)
+		})
+	}
+}
+
 func TestEventReads_ExpandDeliveryStatus(t *testing.T) {
 	env := newEventTestEnv(t)
 	ns := ulid.Make().String()
@@ -1082,7 +1126,7 @@ func TestRuleEventTypeNormalizationMigration(t *testing.T) {
 
 				_, err = env.sqlDB.ExecContext(t.Context(), `
 					UPDATE notification_events SET type = $1, annotations = '{"preserve":9007199254740993}',
-						rule_snapshot = '{"preserve":9007199254740993}', provider_data = '{"svix.message_id":"msg_preserve"}'
+						rule_snapshot = '{"preserve":9007199254740993}', provider_data = '{"svix":{"message_id":"msg_preserve"}}'
 					WHERE id = $2`, storedEventType, event.ID)
 				require.NoError(t, err)
 
@@ -1090,7 +1134,7 @@ func TestRuleEventTypeNormalizationMigration(t *testing.T) {
 					UPDATE notification_event_delivery_status SET state = 'sending',
 						next_attempt_at = '2026-01-03T00:00:00Z', dispatch_generation = 3,
 						dispatch_queued_at = '2026-01-01T00:00:00Z', attempts = '[]',
-						provider_data = '{"svix.message_id":"msg_preserve"}', annotations = '{"preserve":9007199254740993}'
+						provider_data = '{"svix":{"message_id":"msg_preserve"}}', annotations = '{"preserve":9007199254740993}'
 					WHERE event_id = $1`, event.ID)
 				require.NoError(t, err)
 
@@ -1654,17 +1698,25 @@ func TestEventProviderDataPreservation(t *testing.T) {
 		{name: "Ent schema", state: testutils.PostgresDBStateEntMigrated},
 		{name: "SQL migrations", state: testutils.PostgresDBStateAtlasMigrated},
 	}
-	tests := []struct {
+	type test struct {
 		name         string
-		providerData map[string]string
-	}{
-		{name: "unset provider data"},
-		{name: "empty provider data", providerData: map[string]string{}},
+		providerData map[string]map[string]string
+	}
+
+	tests := []test{
+		{
+			name:         "unset provider data",
+			providerData: nil,
+		},
+		{
+			name:         "empty provider data",
+			providerData: map[string]map[string]string{},
+		},
 		{
 			name: "populated provider data",
-			providerData: map[string]string{
-				"svix.message_id": "msg_existing",
-				"other.entity_id": "other_existing",
+			providerData: map[string]map[string]string{
+				"svix":  {"message_id": "msg_existing"},
+				"other": {"entity_id": "other_existing"},
 			},
 		},
 	}

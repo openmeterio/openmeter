@@ -65,11 +65,58 @@ entitlement balances.
 See [Credit](../credit/README.md) for grant consumption, reset, history, and
 snapshot semantics.
 
+## Usage cache
+
+`entitlements.usageCache.enabled` opts metered balance reads into the
+[streaming cache](../streaming/cache/README.md). It defaults to `false`;
+`minimumCachePeriod` defaults to `4h`: shorter cached event-time prefixes pass
+through, excluding the visibility delay from that duration.
+`minRefreshInterval` defaults to `24h`, `maxRefreshInterval` to `72h`, and
+`visibilityDelay` to `5m`. They must satisfy `0 < visibilityDelay < minRefreshInterval <= maxRefreshInterval`.
+The CRC32 of the cache identifier picks a stable interval within those bounds,
+shared by all segments of the entitlement. Equal bounds disable jitter.
+Freshness is measured from the stored-at cutoff, so the visibility delay
+consumes part of the interval. Missing entries build synchronously;
+old entries remain usable while a background worker rebuilds them. The defaults
+are `refreshWorkers: 16`, `refreshQueueSize: 8192` and `refreshTimeout: 60s`, all
+positive. Queue capacity and worker count apply per process. The queue suppresses
+duplicate keys, and workers re-read each record before deciding whether to rebuild.
+
+Supported SUM/COUNT usage is cached across all phases of balance and history
+reads, including checkpoint calculations. Resets bypass the usage cache entirely
+and query source usage after the existing credit snapshot. Grant creation and
+voiding invalidate snapshots without querying usage. Shadow reads reuse compatible cache
+entries, including old ones, but never create, refresh or enqueue them; missing
+entries query the source. Entries use `entitlements/<id>` as the entity
+scope; resolved customer attribution is part of the query fingerprint, and the
+phase start is part of the key. Unit conversion is applied after reading raw usage.
+Enabling this cache assumes writes older than the stored-at cutoff are visible
+to the prefix query. The sink timestamps flush batches, so ordinary late events
+remain covered by live tails. Violating that assumption can affect access
+decisions and persisted balances; see the
+[visibility contract](../streaming/cache/README.md#visibility-and-expiry).
+
 ## Value events
+
+Notification Rule validators for balance thresholds and usage-period resets
+validate their Feature filters through product catalog after the Event Registry
+checks the JSON schema. V3 filters contain Feature IDs; validation does not
+rewrite configuration. Domain validation requires active Features; schema-only
+validation of historical Rule snapshots does not consult current Feature state.
+Live Rule validation also decodes the generated configuration type: threshold
+numbers outside the `float64` range are rejected before Feature lookups, even
+though the released JSON schema accepts them.
 
 Entitlement value reads calculate the value at the requested time. Separately,
 the balance worker recalculates values when usage or entitlement state changes
 and publishes value events for notifications and downstream consumers.
+
+The balance worker filters recalculations by enabled notification rules and
+their feature scopes, matching both feature IDs and historical keys.
+Balance-threshold rules select ordinary recalculations and resets. Reset rules
+independently select reset operations; they do not require a balance-threshold
+rule or select ordinary usage updates. Rule changes take effect after the
+worker's rule cache refreshes.
 
 Those event payloads are sometimes called snapshots, but they are not the
 durable credit balance snapshots used to resume calculations. Event handlers
