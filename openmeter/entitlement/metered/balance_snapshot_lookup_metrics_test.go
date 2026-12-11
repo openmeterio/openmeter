@@ -1,7 +1,6 @@
 package meteredentitlement_test
 
 import (
-	"context"
 	"errors"
 	"testing"
 	"time"
@@ -16,7 +15,6 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
 	creditmetrics "github.com/openmeterio/openmeter/openmeter/credit/metrics"
-	"github.com/openmeterio/openmeter/openmeter/ent/db"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/unitconfig"
 	"github.com/openmeterio/openmeter/pkg/timeutil"
 )
@@ -29,7 +27,8 @@ func TestBalanceSnapshotLookupAndReplayMetrics(t *testing.T) {
 
 	snapshotMetrics, err := creditmetrics.NewSnapshots(provider.Meter("test"))
 	require.NoError(t, err)
-	connector, deps := setupConnectorWithTelemetry(t, noop.NewTracerProvider().Tracer("test"), snapshotMetrics)
+	probe := &balanceReadProbe{}
+	connector, deps := setupConnectorWithReadProbes(t, noop.NewTracerProvider().Tracer("test"), snapshotMetrics, probe)
 	defer deps.Teardown()
 
 	// Given one grant with two usage events, one on each side of the future opening.
@@ -47,9 +46,6 @@ func TestBalanceSnapshotLookupAndReplayMetrics(t *testing.T) {
 	require.NoError(t, err)
 	deps.streamingConnector.AddSimpleEvent(meterSlug, 2, start.Add(time.Minute))
 	deps.streamingConnector.AddSimpleEvent(meterSlug, 3, snapshotAt.Add(time.Minute))
-
-	var snapshotReads balanceQueryCounter
-	deps.dbClient.BalanceSnapshot.Intercept(&snapshotReads)
 
 	// A cold read replays 13 days. An opening one day after measurement began cuts that to 12.
 	cold, err := connector.GetEntitlementBalance(ctx, owner, queryAt)
@@ -85,13 +81,11 @@ func TestBalanceSnapshotLookupAndReplayMetrics(t *testing.T) {
 	recomputed, err := connector.GetEntitlementBalance(ctx, owner, queryAt)
 	require.NoError(t, err)
 	require.Equal(t, cold, recomputed)
-	require.Equal(t, 5, snapshotReads.count, "each calculation or standalone lookup reads snapshot storage once")
+	require.Equal(t, 5, probe.snapshots, "each calculation or standalone lookup reads snapshot storage once")
 
 	// A storage error counts as a failed selection and starts no replay.
 	lookupErr := errors.New("snapshot lookup failed")
-	deps.dbClient.BalanceSnapshot.Intercept(db.InterceptFunc(func(db.Querier) db.Querier {
-		return db.QuerierFunc(func(context.Context, db.Query) (db.Value, error) { return nil, lookupErr })
-	}))
+	probe.snapshotErr = lookupErr
 	_, err = connector.GetEntitlementBalance(ctx, owner, queryAt)
 	require.ErrorIs(t, err, lookupErr)
 

@@ -2,6 +2,7 @@ package credit
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -252,6 +253,7 @@ func (m *connector) buildEngineForOwner(ctx context.Context, params buildEngineF
 }
 
 type snapshotParams struct {
+	resetCount int
 	// All grants used at engine.Run
 	grants []grant.Grant
 	// Owner of the snapshot
@@ -266,7 +268,8 @@ type snapshotParams struct {
 	unitConfig *unitconfig.UnitConfig
 }
 
-// It is assumed that there are no snapshots persisted during the length of the history (as engine.Run starts with a snapshot that should be the last valid snapshot)
+var errCheckpointLock = errors.New("could not lock owner for checkpoint")
+
 func (m *connector) snapshotEngineResult(ctx context.Context, snapParams snapshotParams, runRes engine.RunResult) (creditmetrics.WriteOutcome, error) {
 	ctx, span := m.Tracer.Start(ctx, "credit.snapshotEngineResult")
 	defer span.End()
@@ -290,25 +293,42 @@ func (m *connector) snapshotEngineResult(ctx context.Context, snapParams snapsho
 			continue
 		}
 
-		// Acquire the owner lock only when there is a new eligible checkpoint;
-		// balance reads without one need no snapshot transaction or locking read.
-		if err := transaction.RunWithNoValue(ctx, m.GrantRepo, func(ctx context.Context) error {
-			return m.OwnerConnector.LockOwnerForTx(ctx, snapParams.owner, false)
-		}); err != nil {
-			// If we failed to acquire the lock we simply don't save the snapshot.
+		// A reset may have committed while replay was reading usage. Check under
+		// the same lock used by resets and hold it through the checkpoint insert.
+		outcome, err := transaction.Run(ctx, m.GrantRepo, func(ctx context.Context) (creditmetrics.WriteOutcome, error) {
+			if err := m.OwnerConnector.LockOwnerForTx(ctx, snapParams.owner, false); err != nil {
+				return creditmetrics.WriteOutcomeLockSkipped, fmt.Errorf("%w: %w", errCheckpointLock, err)
+			}
+
+			count, err := m.OwnerConnector.CountResets(ctx, snapParams.owner)
+			if err != nil {
+				return creditmetrics.WriteOutcomeError, err
+			}
+
+			if count != snapParams.resetCount {
+				return creditmetrics.WriteOutcomeResetChanged, nil
+			}
+
+			snap, err := runRes.History.GetSnapshotAtStartOfSegment(i)
+			if err != nil {
+				return creditmetrics.WriteOutcomeError, fmt.Errorf("get snapshot at start of segment: %w", err)
+			}
+
+			if _, err := m.saveSnapshot(ctx, snapParams, snap); err != nil {
+				return creditmetrics.WriteOutcomeError, fmt.Errorf("save balance snapshot: %w", err)
+			}
+
+			return creditmetrics.WriteOutcomeSaved, nil
+		})
+		if errors.Is(err, errCheckpointLock) {
 			return creditmetrics.WriteOutcomeLockSkipped, nil
 		}
 
-		snap, err := runRes.History.GetSnapshotAtStartOfSegment(i)
 		if err != nil {
-			return creditmetrics.WriteOutcomeError, fmt.Errorf("failed to get snapshot at start of segment: %w", err)
+			return creditmetrics.WriteOutcomeError, err
 		}
 
-		if _, err := m.saveSnapshot(ctx, snapParams, snap); err != nil {
-			return creditmetrics.WriteOutcomeError, fmt.Errorf("failed to save snapshot: %w", err)
-		}
-
-		return creditmetrics.WriteOutcomeSaved, nil
+		return outcome, nil
 	}
 
 	return skipped, nil

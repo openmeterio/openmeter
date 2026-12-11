@@ -21,6 +21,12 @@ type Creator interface {
 	Tx(ctx context.Context) (context.Context, Driver, error)
 }
 
+// ConfigurableCreator can select isolation and access mode when starting a transaction.
+type ConfigurableCreator interface {
+	Creator
+	WithOptions(sql.TxOptions) Creator
+}
+
 // RunWithNoValue the callback inside a transaction with no return value
 func RunWithNoValue(ctx context.Context, creator Creator, cb func(ctx context.Context) error) error {
 	_, err := Run(ctx, creator, func(ctx context.Context) (interface{}, error) {

@@ -52,6 +52,10 @@ func NewEntitlementGrantOwnerAdapter(
 	}
 }
 
+func (e *entitlementGrantOwner) CountResets(ctx context.Context, owner models.NamespacedID) (int, error) {
+	return e.usageResetRepo.CountResets(ctx, owner)
+}
+
 func (e *entitlementGrantOwner) DescribeOwner(ctx context.Context, id models.NamespacedID) (grant.Owner, error) {
 	ctx, span := e.tracer.Start(ctx, "meteredentitlement.DescribeOwner")
 	defer span.End()
@@ -194,11 +198,11 @@ func (e *entitlementGrantOwner) GetUsagePeriodStartAt(ctx context.Context, owner
 }
 
 type ownerPeriods struct {
-	usagePeriod entitlement.UsagePeriod
+	entitlement.UsagePeriod
 }
 
 func (p ownerPeriods) GetUsagePeriodStartAt(at time.Time) (time.Time, error) {
-	per, err := p.usagePeriod.GetCurrentPeriodAt(at)
+	per, err := p.UsagePeriod.GetCurrentPeriodAt(at)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -226,13 +230,13 @@ func (e *entitlementGrantOwner) GetResetTimelineInclusive(ctx context.Context, o
 }
 
 func (p ownerPeriods) GetResetTimelineInclusive(period timeutil.ClosedPeriod) (timeutil.SimpleTimeline, error) {
-	times, err := p.usagePeriod.GetResetTimelineInclusive(period)
+	times, err := p.UsagePeriod.GetResetTimelineInclusive(period)
 	if err != nil {
 		return timeutil.SimpleTimeline{}, err
 	}
 
 	// Credit expects the original period start even when it falls outside the requested interval.
-	start := p.usagePeriod.GetOriginalValueAsUsagePeriodInput().GetTime()
+	start := p.UsagePeriod.GetOriginalValueAsUsagePeriodInput().GetTime()
 
 	return timeutil.NewSimpleTimeline(lo.Uniq(append([]time.Time{start}, times.GetTimes()...))), nil
 }

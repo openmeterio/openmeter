@@ -88,6 +88,11 @@ func setupConnector(t *testing.T) (meteredentitlement.Connector, *dependencies) 
 
 func setupConnectorWithTelemetry(t *testing.T, tracer trace.Tracer, snapshotMetrics *creditmetrics.Snapshots) (meteredentitlement.Connector, *dependencies) {
 	t.Helper()
+	return setupConnectorWithReadProbes(t, tracer, snapshotMetrics, nil)
+}
+
+func setupConnectorWithReadProbes(t *testing.T, tracer trace.Tracer, snapshotMetrics *creditmetrics.Snapshots, probe *balanceReadProbe) (meteredentitlement.Connector, *dependencies) {
+	t.Helper()
 	testLogger := testutils.NewLogger(t)
 	streamingConnector := streamingtestutils.NewMockStreamingConnector(t)
 	testMeterID := ulid.Make().String()
@@ -121,7 +126,7 @@ func setupConnectorWithTelemetry(t *testing.T, tracer trace.Tracer, snapshotMetr
 	entDriver := testdb.EntDriver
 
 	featureRepo := productcatalog_postgresadapter.NewPostgresFeatureRepo(dbClient, testLogger)
-	entitlementRepo := entitlement_postgresadapter.NewPostgresEntitlementRepo(dbClient)
+	var entitlementRepo entitlement.EntitlementRepo = entitlement_postgresadapter.NewPostgresEntitlementRepo(dbClient)
 	usageResetRepo := entitlement_postgresadapter.NewPostgresUsageResetRepo(dbClient)
 	grantRepo := credit_postgres_adapter.NewPostgresGrantRepo(dbClient)
 	balanceSnapshotRepo := credit_postgres_adapter.NewPostgresBalanceSnapshotRepo(dbClient)
@@ -152,6 +157,11 @@ func setupConnectorWithTelemetry(t *testing.T, tracer trace.Tracer, snapshotMetr
 	})
 	require.NoError(t, err)
 
+	if probe != nil {
+		entitlementRepo = &observedEntitlementRepo{entitlementRepo, probe}
+		grantRepo = &observedGrantRepo{grantRepo, probe}
+	}
+
 	// build adapters
 	ownerConnector := meteredentitlement.NewEntitlementGrantOwnerAdapter(
 		featureRepo,
@@ -168,6 +178,10 @@ func setupConnectorWithTelemetry(t *testing.T, tracer trace.Tracer, snapshotMetr
 	snapshotService := balance.NewSnapshotService(balance.SnapshotServiceConfig{
 		Repo: balanceSnapshotRepo,
 	})
+
+	if probe != nil {
+		snapshotService = &observedSnapshots{snapshotService, probe}
+	}
 
 	usageCache := cachetestutils.NewService(t, cachetestutils.ServiceConfig{Client: dbClient, Querier: streamingConnector, Logger: testLogger})
 

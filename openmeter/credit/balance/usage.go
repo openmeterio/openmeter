@@ -3,6 +3,7 @@ package balance
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
@@ -148,7 +149,8 @@ func (u *usageQuerier) QueryUsage(ctx context.Context, period timeutil.ClosedPer
 }
 
 func (u *usageQuerier) periodStartAt(at time.Time) (time.Time, error) {
-	for _, period := range u.UsagePeriods {
+	// At a shared boundary, the new period owns the timestamp.
+	for _, period := range slices.Backward(u.UsagePeriods) {
 		if period.ContainsInclusive(at) {
 			return period.From, nil
 		}
