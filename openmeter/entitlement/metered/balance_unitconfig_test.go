@@ -403,7 +403,7 @@ type trackingCreditOwnerConnector struct {
 	descriptions  int
 	locks         int
 	describeErr   error
-	periodLookups []time.Time
+	periodLookups int
 }
 
 func (c *trackingCreditOwnerConnector) DescribeOwner(ctx context.Context, id models.NamespacedID) (grant.Owner, error) {
@@ -421,7 +421,7 @@ func (c *trackingCreditOwnerConnector) LockOwnerForTx(ctx context.Context, id mo
 }
 
 func (c *trackingCreditOwnerConnector) GetUsagePeriodStartAt(ctx context.Context, id models.NamespacedID, at time.Time) (time.Time, error) {
-	c.periodLookups = append(c.periodLookups, at)
+	c.periodLookups++
 	return c.OwnerConnector.GetUsagePeriodStartAt(ctx, id, at)
 }
 

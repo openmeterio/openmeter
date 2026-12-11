@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/openmeterio/openmeter/app/config"
+	creditmetrics "github.com/openmeterio/openmeter/openmeter/credit/metrics"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
 	meteredentitlement "github.com/openmeterio/openmeter/openmeter/entitlement/metered"
@@ -58,7 +59,13 @@ func NewEntitlementRegistryWithRTEReplay(
 	metricMeter metric.Meter,
 	recorder *shadow.Recorder,
 ) (*registry.Entitlement, func(), error) {
+	snapshotMetrics, err := creditmetrics.NewSnapshots(metricMeter)
+	if err != nil {
+		return nil, nil, fmt.Errorf("initialize entitlement snapshot metrics: %w", err)
+	}
+
 	opts := registrybuilder.EntitlementOptions{
+		SnapshotMetrics:           snapshotMetrics,
 		DatabaseClient:            db,
 		StreamingConnector:        streamingConnector,
 		MeterService:              meterService,

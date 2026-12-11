@@ -53,7 +53,7 @@ func NewEntitlementGrantOwnerAdapter(
 }
 
 func (e *entitlementGrantOwner) DescribeOwner(ctx context.Context, id models.NamespacedID) (grant.Owner, error) {
-	ctx, span := e.tracer.Start(ctx, "meteredentitlement.DescribeOwner", mTrace.WithOwner(id))
+	ctx, span := e.tracer.Start(ctx, "meteredentitlement.DescribeOwner")
 	defer span.End()
 
 	var def grant.Owner
@@ -82,7 +82,6 @@ func (e *entitlementGrantOwner) DescribeOwner(ctx context.Context, id models.Nam
 		return def, fmt.Errorf("feature does not have a meter")
 	}
 
-	// meterrepo is not transactional
 	met, err := e.meterService.GetMeterByIDOrSlug(ctx, meter.GetMeterInput{
 		Namespace: id.Namespace,
 		IDOrSlug:  *feature.MeterID,
@@ -127,6 +126,8 @@ func (e *entitlementGrantOwner) DescribeOwner(ctx context.Context, id models.Nam
 		NamespacedID:       id,
 		Meter:              met,
 		DefaultQueryParams: queryParams,
+		MeasureUsageFrom:   mEnt.MeasureUsageFrom,
+		Periods:            ownerPeriods{mEnt.UsagePeriod},
 		ResetBehavior: grant.ResetBehavior{
 			PreserveOverage: mEnt.PreserveOverageAtReset,
 		},
@@ -154,7 +155,7 @@ func (e *entitlementGrantOwner) DescribeOwner(ctx context.Context, id models.Nam
 }
 
 func (e *entitlementGrantOwner) GetStartOfMeasurement(ctx context.Context, owner models.NamespacedID) (time.Time, error) {
-	ctx, span := e.tracer.Start(ctx, "meteredentitlement.GetStartOfMeasurement", mTrace.WithOwner(owner))
+	ctx, span := e.tracer.Start(ctx, "meteredentitlement.GetStartOfMeasurement")
 	defer span.End()
 
 	owningEntitlement, err := e.entitlementRepo.GetEntitlement(ctx, owner)
@@ -176,7 +177,7 @@ func (e *entitlementGrantOwner) GetStartOfMeasurement(ctx context.Context, owner
 
 // The current usage period start time is either the current period start time, or if this is the first period then the start of measurement
 func (e *entitlementGrantOwner) GetUsagePeriodStartAt(ctx context.Context, owner models.NamespacedID, at time.Time) (time.Time, error) {
-	ctx, span := e.tracer.Start(ctx, "meteredentitlement.GetUsagePeriodStartAt", mTrace.WithOwner(owner), trace.WithAttributes(attribute.String("at", at.String())))
+	ctx, span := e.tracer.Start(ctx, "meteredentitlement.GetUsagePeriodStartAt")
 	defer span.End()
 
 	ent, err := e.entitlementRepo.GetEntitlement(ctx, owner)
@@ -189,8 +190,15 @@ func (e *entitlementGrantOwner) GetUsagePeriodStartAt(ctx context.Context, owner
 		return time.Time{}, err
 	}
 
-	// UsagePeriod handles all calculations correctly
-	per, err := metered.UsagePeriod.GetCurrentPeriodAt(at)
+	return ownerPeriods{metered.UsagePeriod}.GetUsagePeriodStartAt(at)
+}
+
+type ownerPeriods struct {
+	usagePeriod entitlement.UsagePeriod
+}
+
+func (p ownerPeriods) GetUsagePeriodStartAt(at time.Time) (time.Time, error) {
+	per, err := p.usagePeriod.GetCurrentPeriodAt(at)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -199,7 +207,7 @@ func (e *entitlementGrantOwner) GetUsagePeriodStartAt(ctx context.Context, owner
 }
 
 func (e *entitlementGrantOwner) GetResetTimelineInclusive(ctx context.Context, owner models.NamespacedID, period timeutil.ClosedPeriod) (timeutil.SimpleTimeline, error) {
-	ctx, span := e.tracer.Start(ctx, "meteredentitlement.GetResetTimelineInclusive", mTrace.WithOwner(owner), mTrace.WithPeriod(period))
+	ctx, span := e.tracer.Start(ctx, "meteredentitlement.GetResetTimelineInclusive", trace.WithAttributes(attribute.Float64("query.range_seconds", period.To.Sub(period.From).Seconds())))
 	defer span.End()
 
 	var def timeutil.SimpleTimeline
@@ -214,20 +222,23 @@ func (e *entitlementGrantOwner) GetResetTimelineInclusive(ctx context.Context, o
 		return def, fmt.Errorf("entitlement does not have a usage period")
 	}
 
-	initialResetOrStartOfMeasurement := ent.UsagePeriod.GetOriginalValueAsUsagePeriodInput().GetTime()
+	return ownerPeriods{*ent.UsagePeriod}.GetResetTimelineInclusive(period)
+}
 
-	// UsagePeriod handles all calculations correctly
-	times, err := ent.UsagePeriod.GetResetTimelineInclusive(period)
+func (p ownerPeriods) GetResetTimelineInclusive(period timeutil.ClosedPeriod) (timeutil.SimpleTimeline, error) {
+	times, err := p.usagePeriod.GetResetTimelineInclusive(period)
 	if err != nil {
-		return def, err
+		return timeutil.SimpleTimeline{}, err
 	}
 
-	// For backwards compatibility
-	return timeutil.NewSimpleTimeline(lo.Uniq(append([]time.Time{initialResetOrStartOfMeasurement}, times.GetTimes()...))), nil
+	// Credit expects the original period start even when it falls outside the requested interval.
+	start := p.usagePeriod.GetOriginalValueAsUsagePeriodInput().GetTime()
+
+	return timeutil.NewSimpleTimeline(lo.Uniq(append([]time.Time{start}, times.GetTimes()...))), nil
 }
 
 func (e *entitlementGrantOwner) EndCurrentUsagePeriod(ctx context.Context, owner models.NamespacedID, params grant.EndCurrentUsagePeriodParams) error {
-	ctx, span := e.tracer.Start(ctx, "meteredentitlement.EndCurrentUsagePeriod", mTrace.WithOwner(owner), trace.WithAttributes(attribute.String("at", params.At.String())))
+	ctx, span := e.tracer.Start(ctx, "meteredentitlement.EndCurrentUsagePeriod")
 	defer span.End()
 
 	// If we're not in a transaction this method should fail
@@ -305,7 +316,7 @@ func (e *entitlementGrantOwner) EndCurrentUsagePeriod(ctx context.Context, owner
 }
 
 func (e *entitlementGrantOwner) LockOwnerForTx(ctx context.Context, owner models.NamespacedID, wait bool) error {
-	ctx, span := e.tracer.Start(ctx, "meteredentitlement.LockOwnerForTx", mTrace.WithOwner(owner))
+	ctx, span := e.tracer.Start(ctx, "meteredentitlement.LockOwnerForTx", trace.WithAttributes(attribute.Bool("query.wait_for_lock", wait)))
 	defer span.End()
 
 	// If we're not in a transaction this method has to fail

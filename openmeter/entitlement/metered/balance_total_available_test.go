@@ -1,16 +1,20 @@
 package meteredentitlement_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/openmeterio/openmeter/openmeter/credit"
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
+	"github.com/openmeterio/openmeter/openmeter/ent/db"
 	db_balancesnapshot "github.com/openmeterio/openmeter/openmeter/ent/db/balancesnapshot"
 	"github.com/openmeterio/openmeter/openmeter/entitlement"
+	meteredentitlement "github.com/openmeterio/openmeter/openmeter/entitlement/metered"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/feature"
 	"github.com/openmeterio/openmeter/openmeter/testutils"
 	"github.com/openmeterio/openmeter/pkg/convert"
@@ -71,42 +75,105 @@ func TestGetEntitlementBalanceTotalAvailableGrantAmountAfterSnapshot(t *testing.
 	})
 	require.NoError(t, err)
 
-	// given:
-	// - 200 usage already consumed from a 1000-unit grant in the current period
-	// - a persisted mid-period snapshot carrying the cumulative usage and remaining balance
+	// Given 200 units of usage before the mid-period snapshot.
 	deps.streamingConnector.AddSimpleEvent(meterSlug, 200, periodStart.Add(time.Minute))
-	err = deps.balanceSnapshotService.Save(ctx, models.NamespacedID{
-		Namespace: namespace,
-		ID:        ent.ID,
-	}, []balance.Snapshot{
-		{
-			At:       snapshotAt,
-			Balances: balance.Map{g.ID: 800},
-			Usage: balance.SnapshottedUsage{
-				Since: periodStart,
-				Usage: 200,
-			},
-			UsageSnapshot: &balance.UsageSnapshot{
-				Usage:           200,
-				TotalGrantUsage: 200,
-			},
+
+	owner := models.NamespacedID{Namespace: namespace, ID: ent.ID}
+	var entitlementReads, grantReads balanceQueryCounter
+	deps.dbClient.Entitlement.Intercept(&entitlementReads)
+	deps.dbClient.Grant.Intercept(&grantReads)
+
+	readBalance := func(at time.Time) *meteredentitlement.EntitlementBalance {
+		t.Helper()
+		entitlementReadsBefore, grantReadsBefore := entitlementReads.count, grantReads.count
+		result, err := connector.GetEntitlementBalance(ctx, owner, at)
+		require.NoError(t, err)
+		require.Equal(t, 1, entitlementReads.count-entitlementReadsBefore, "fetch the entitlement definition once")
+		require.Equal(t, 1, grantReads.count-grantReadsBefore, "fetch the grants for the chosen opening once")
+
+		return result
+	}
+
+	// Calculate the same balance before and after saving the snapshot.
+	afterOpening := snapshotAt.Add(time.Minute)
+	cold := readBalance(afterOpening)
+	require.Equal(t, 200.0, cold.UsageInPeriod)
+	require.Equal(t, 800.0, cold.Balance)
+
+	require.NoError(t, deps.balanceSnapshotService.Save(ctx, owner, []balance.Snapshot{{
+		At:       snapshotAt,
+		Balances: balance.Map{g.ID: 800},
+		Usage: balance.SnapshottedUsage{
+			Since: periodStart,
+			Usage: 200,
 		},
+		UsageSnapshot: &balance.UsageSnapshot{
+			Usage:           200,
+			TotalGrantUsage: 200,
+		},
+	}}))
+	require.Equal(t, cold, readBalance(afterOpening))
+
+	// Usage arriving after the snapshot must reduce its remaining grant balance.
+	deps.streamingConnector.AddSimpleEvent(meterSlug, 100, afterOpening)
+	queriesBefore := len(deps.streamingConnector.MeterQueries())
+	resumed := readBalance(queryAt.Add(-time.Second))
+	require.Equal(t, 300.0, resumed.UsageInPeriod)
+	require.Equal(t, 700.0, resumed.Balance)
+	require.Equal(t, map[string]float64{g.ID: 700}, resumed.GrantBalances)
+	require.Zero(t, resumed.Overage)
+	require.Equal(t, 1000.0, resumed.TotalAvailableGrantAmount)
+	require.True(t, resumed.StartOfPeriod.Equal(periodStart))
+
+	// The resumed read starts at the snapshot and rounds its end up to the minute.
+	queries := deps.streamingConnector.MeterQueries()[queriesBefore:]
+	require.NotEmpty(t, queries)
+	require.True(t, queries[0].From.Equal(snapshotAt))
+	require.True(t, queries[len(queries)-1].To.Equal(queryAt))
+
+	t.Run("reset commits after the entitlement is read", func(t *testing.T) {
+		// Given a reset that commits its new schedule and opening immediately
+		// after the reader has loaded the old schedule from PostgreSQL.
+		resetAt := queryAt.Add(-time.Minute)
+		resetStarted := false
+		deps.dbClient.Entitlement.Intercept(db.InterceptFunc(func(next db.Querier) db.Querier {
+			return db.QuerierFunc(func(readCtx context.Context, q db.Query) (db.Value, error) {
+				value, err := next.Query(readCtx, q)
+				if err != nil || resetStarted {
+					return value, err
+				}
+
+				resetStarted = true
+				_, err = deps.creditConnector.ResetUsageForOwner(t.Context(), owner, credit.ResetUsageForOwnerParams{At: resetAt})
+
+				return value, err
+			})
+		}))
+
+		// When the in-flight calculation finishes, its opening and period still
+		// describe the pre-reset balance (700 remaining, 300 used).
+		inFlight, err := connector.GetEntitlementBalance(ctx, owner, queryAt)
+		require.NoError(t, err)
+		require.True(t, resetStarted)
+		require.Equal(t, resumed, inFlight)
+
+		// Then a subsequent read observes both the committed reset and the new opening.
+		afterReset, err := connector.GetEntitlementBalance(ctx, owner, queryAt)
+		require.NoError(t, err)
+		require.True(t, afterReset.StartOfPeriod.Equal(resetAt))
+		require.Zero(t, afterReset.UsageInPeriod)
 	})
-	require.NoError(t, err)
+}
 
-	// when: another 100 usage is consumed after the snapshot
-	deps.streamingConnector.AddSimpleEvent(meterSlug, 100, snapshotAt.Add(time.Minute))
-	entBalance, err := connector.GetEntitlementBalance(ctx, models.NamespacedID{
-		Namespace: namespace,
-		ID:        ent.ID,
-	}, queryAt)
-	require.NoError(t, err)
+type balanceQueryCounter struct {
+	count int
+}
 
-	// then: the period values must remain internally consistent regardless of snapshotting
-	require.Equal(t, 300.0, entBalance.UsageInPeriod)
-	require.Equal(t, 700.0, entBalance.Balance)
-	require.Equal(t, 0.0, entBalance.Overage)
-	require.Equal(t, 1000.0, entBalance.TotalAvailableGrantAmount)
+func (c *balanceQueryCounter) Intercept(next db.Querier) db.Querier {
+	return db.QuerierFunc(func(ctx context.Context, query db.Query) (db.Value, error) {
+		c.count++
+		return next.Query(ctx, query)
+	})
 }
 
 func TestBalanceSnapshotPersistenceRequiresUsageSnapshot(t *testing.T) {
