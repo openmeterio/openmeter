@@ -137,6 +137,8 @@ See [Testing](docs/development/testing.md) for harness patterns and examples.
 
 ## Further guidance
 
+- For a maintainer review of an open-source contribution, use
+  [`review-contrib`](.agents/skills/review-contrib/SKILL.md).
 - TypeSpec and SDK generator work follows [api/spec/AGENTS.md](api/spec/AGENTS.md).
 - Focused developer guides cover [service packages](docs/development/service-patterns.md),
   [testing](docs/development/testing.md),
