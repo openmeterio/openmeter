@@ -122,9 +122,9 @@ func (a *adapter) FetchDetailedLines(ctx context.Context, charge usagebased.Char
 	})
 }
 
-// withCreditThenInvoiceDetailedLines returns the run with its stored detailed
-// lines, and with the credit allocations applied to them when the stored lines
-// do not include them yet.
+// populateRunDetailedLines returns the run with its stored detailed lines, and
+// with the credit allocations applied to them when the stored lines do not
+// include them yet.
 func populateRunDetailedLines(
 	charge usagebased.ChargeAccessor,
 	run usagebased.MutableRealizationRun,
@@ -149,7 +149,7 @@ func populateRunDetailedLines(
 	ctiRunAccessor, ok := run.(usagebased.CreditThenInvoiceRealizationRunMutator)
 	if !ok {
 		return nil, fmt.Errorf(
-			"run is not a CreditThenInvoiceRealizationRunAccessor [run_id=%s]",
+			"run is not a CreditThenInvoiceRealizationRunMutator [run_id=%s]",
 			run.GetID(),
 		)
 	}
