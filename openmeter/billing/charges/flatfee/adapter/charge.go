@@ -327,6 +327,90 @@ func (a *adapter) GetByIDs(ctx context.Context, input flatfee.GetByIDsInput) ([]
 	})
 }
 
+// listByCustomerBatchSize bounds each ListByCustomer page so eager-loaded
+// relations stay within PostgreSQL's query parameter limit.
+const listByCustomerBatchSize = 100
+
+func (a *adapter) ListByCustomer(ctx context.Context, input flatfee.ListByCustomerInput) ([]flatfee.Charge, error) {
+	if err := input.Validate(); err != nil {
+		return nil, err
+	}
+
+	return entutils.TransactingRepo(ctx, a, func(ctx context.Context, tx *adapter) ([]flatfee.Charge, error) {
+		query := tx.db.ChargeFlatFee.Query().
+			Where(dbchargeflatfee.Namespace(input.Namespace)).
+			Where(dbchargeflatfee.CustomerID(input.CustomerID)).
+			Where(dbchargeflatfee.DeletedAtIsNil()).
+			WithIntentOverride().
+			WithCustomCurrency().
+			WithCostBasis().
+			Order(dbchargeflatfee.ByCreatedAt(), dbchargeflatfee.ByID())
+
+		if len(input.StatusNotIn) > 0 {
+			query = query.Where(dbchargeflatfee.StatusNotIn(input.StatusNotIn...))
+		}
+
+		if input.Expands.Has(meta.ExpandRealizations) {
+			query = expandRealizations(query)
+		}
+
+		// Load charges in bounded batches. Ent eager-loads related rows
+		// (runs, realizations) with one IN list over all loaded charge IDs,
+		// so an unbounded read can exceed PostgreSQL's parameter limit for
+		// customers with many charges. The previous search-view path paged
+		// at 100 charges; keep the same bound here.
+		//
+		// Batches advance by a (created_at, id) keyset cursor, not an offset:
+		// if a charge in an earlier batch leaves the filter (for example by
+		// being finalized) between statements, offset paging would shift the
+		// remaining rows and silently skip one live charge.
+		entities := []*db.ChargeFlatFee{}
+		var cursorCreatedAt time.Time
+		var cursorID string
+		for {
+			batchQuery := query.Clone().Limit(listByCustomerBatchSize)
+			if cursorID != "" {
+				batchQuery = batchQuery.Where(dbchargeflatfee.Or(
+					dbchargeflatfee.CreatedAtGT(cursorCreatedAt),
+					dbchargeflatfee.And(
+						dbchargeflatfee.CreatedAtEQ(cursorCreatedAt),
+						dbchargeflatfee.IDGT(cursorID),
+					),
+				))
+			}
+
+			batch, err := batchQuery.All(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			entities = append(entities, batch...)
+			if len(batch) < listByCustomerBatchSize {
+				break
+			}
+
+			last := batch[len(batch)-1]
+			cursorCreatedAt = last.CreatedAt
+			cursorID = last.ID
+		}
+
+		out, err := slicesx.MapWithErr(entities, func(entity *db.ChargeFlatFee) (flatfee.Charge, error) {
+			return FromDB(entity, input.Expands)
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		if input.Expands.Has(meta.ExpandDetailedLines) {
+			return slicesx.MapWithErr(out, func(charge flatfee.Charge) (flatfee.Charge, error) {
+				return tx.FetchDetailedLines(ctx, charge)
+			})
+		}
+
+		return out, nil
+	})
+}
+
 func (a *adapter) GetByID(ctx context.Context, input flatfee.GetByIDInput) (flatfee.Charge, error) {
 	if err := input.Validate(); err != nil {
 		return flatfee.Charge{}, err

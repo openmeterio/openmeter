@@ -218,6 +218,7 @@ func (s *BaseSuite) SetupSuite() {
 		AccountResolver:   deps.ResolversService,
 		FBO:               s.FBOService,
 		ChargesService:    stack.ChargesService,
+		FlatFeeService:    stack.FlatFeeService,
 		UsageBasedService: stack.UsageBasedService,
 		Currencies:        stack.CurrencyService,
 		Ledger:            deps.HistoricalLedger,

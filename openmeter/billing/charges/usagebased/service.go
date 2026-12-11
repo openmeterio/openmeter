@@ -29,6 +29,12 @@ type UsageBasedService interface {
 	// GetByIDs loads usage-based charges. Request realization expansions when
 	// callers need run, detailed-line, or credit-allocation state.
 	GetByIDs(ctx context.Context, input GetByIDsInput) ([]Charge, error)
+	// ListByCustomer loads non-deleted usage-based charges for one customer in
+	// creation order. It reads the charge table directly so balance hot paths
+	// do not have to scan the charges search view. Request realization
+	// expansions when callers need run, detailed-line, or credit-allocation
+	// state.
+	ListByCustomer(ctx context.Context, input ListByCustomerInput) ([]Charge, error)
 	// AdvanceCharge drives one charge until invoice patches are emitted or its
 	// lifecycle becomes stable. Callers must apply returned invoice patches
 	// before resuming when CanAdvance is true.
@@ -146,6 +152,32 @@ func (i AdvanceChargeInput) Validate() error {
 
 	if featureMeters, ok := i.FeatureMeters.Get(); ok && featureMeters == nil {
 		errs = append(errs, errors.New("feature meters cannot be nil when provided"))
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+type ListByCustomerInput struct {
+	Namespace   string
+	CustomerID  string
+	StatusNotIn []meta.ChargeStatus
+
+	Expands meta.Expands
+}
+
+func (i ListByCustomerInput) Validate() error {
+	var errs []error
+
+	if i.Namespace == "" {
+		errs = append(errs, errors.New("namespace is required"))
+	}
+
+	if i.CustomerID == "" {
+		errs = append(errs, errors.New("customer ID is required"))
+	}
+
+	if err := validateExpands(i.Expands); err != nil {
+		errs = append(errs, fmt.Errorf("expands: %w", err))
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
