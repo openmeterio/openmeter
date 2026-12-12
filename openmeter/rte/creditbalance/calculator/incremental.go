@@ -171,13 +171,16 @@ func (c *incrementalCalculator) readFBO(ctx context.Context, request customerbal
 		return ledgerRead{}, fmt.Errorf("get booked entry counts: %w", err)
 	}
 
-	future, err := c.config.Bookings.ListFutureBookings(ctx, checkpoint.FutureBookingsInput{
-		AccountID: scope.Account,
-		Route:     route,
-		AsOf:      at,
-	})
-	if err != nil {
-		return ledgerRead{}, fmt.Errorf("get future bookings: %w", err)
+	var future map[ledger.SourceKey]checkpoint.FutureBookings
+	if !coverage.AllEffective {
+		future, err = c.config.Bookings.ListFutureBookings(ctx, checkpoint.FutureBookingsInput{
+			AccountID: scope.Account,
+			Route:     route,
+			AsOf:      at,
+		})
+		if err != nil {
+			return ledgerRead{}, fmt.Errorf("get future bookings: %w", err)
+		}
 	}
 
 	// The opening is the newest checkpoint whose booked amounts still hold. If

@@ -63,6 +63,7 @@ func TestRepoCheckpointReads(t *testing.T) {
 	before, err := env.repo.GetAccountBookingCoverage(ctx, input)
 	require.NoError(t, err)
 	require.Equal(t, 2, before.EffectiveAtAsOf)
+	require.False(t, before.AllEffective)
 	require.Equal(t, []int{1, 0}, before.EffectiveEarlier)
 
 	// When two later writes book at and before the opening, the saved opening
@@ -83,6 +84,7 @@ func TestRepoCheckpointReads(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Equal(t, 7, coverage.EffectiveAtAsOf)
+		require.True(t, coverage.AllEffective)
 	})
 
 	t.Run("a posting in another currency leaves the USD opening valid", func(t *testing.T) {

@@ -30,7 +30,9 @@ refresh. A caller reading a previously stored result gets the existing freshness
 RTE saves the signed booked amount for each funding source on the requested FBO account
 and route. To see whether it can start from an opening, it compares the number of postings
 booked through that opening with the count it saved. A backdated write on that route changes
-the count. A posting in another currency leaves it alone.
+the count. A posting in another currency leaves it alone. When the count through the
+current cutoff equals the total on that route, RTE skips the per-source query for
+future bookings.
 
 Suppose a source has 100 booked and a future debit of 40. It contributes 60 spendable.
 Funding of 20 effective now raises the booked amount to 120. RTE can carry forward the
