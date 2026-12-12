@@ -399,6 +399,16 @@ func (s *countingUsageBasedTotalsService) GetTotalsForUsage(ctx context.Context,
 	return s.delegate.GetTotalsForUsage(ctx, input)
 }
 
+type countingAccountResolver struct {
+	ledger.AccountResolver
+	calls int
+}
+
+func (r *countingAccountResolver) GetCustomerAccounts(ctx context.Context, id customer.CustomerID) (ledger.CustomerAccounts, error) {
+	r.calls++
+	return r.AccountResolver.GetCustomerAccounts(ctx, id)
+}
+
 func TestFacadeGetBalancesKeepsCustomCurrencyIdentitiesSeparate(t *testing.T) {
 	env := newTestEnv(t)
 	alpha := currenciestestutils.NewCustomCurrency(t, "CUSTOM", 2)
@@ -423,6 +433,9 @@ func TestFacadeGetBalancesKeepsCustomCurrencyIdentitiesSeparate(t *testing.T) {
 	facade, err := NewFacade(env.Service)
 	require.NoError(t, err)
 
+	resolver := &countingAccountResolver{AccountResolver: env.Service.AccountResolver}
+	env.Service.AccountResolver = resolver
+
 	// when:
 	// - balances are filtered by their shared code
 	balances, err := facade.GetBalances(t.Context(), GetBalancesInput{
@@ -433,6 +446,7 @@ func TestFacadeGetBalancesKeepsCustomCurrencyIdentitiesSeparate(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Len(t, balances, 3)
+	require.Equal(t, 1, resolver.calls)
 
 	// then:
 	// - each immutable custom-currency ID has an independent balance row
