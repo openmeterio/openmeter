@@ -268,8 +268,23 @@ func (a *adapter) completeDemand(ctx context.Context, pending *pendingDemand, ca
 	}
 
 	// Acknowledge only the claimed version. A concurrent invalidation gets another turn.
-	return a.db.RTEDemand.UpdateOneID(row.ID).SetCompletedVersion(row.DirtyVersion).SetAttempts(0).
-		SetLastCalculatedAt(calculatedAt).SetNextAttemptAt(nextAttempt).SetOrClearSourceDeleteAt(pending.sourceDeletesAt).Exec(ctx)
+	// UpdateOne fetches the whole row again. We only need the affected row count.
+	count, err := a.db.RTEDemand.Update().Where(demanddb.IDEQ(row.ID)).
+		SetCompletedVersion(row.DirtyVersion).
+		SetAttempts(0).
+		SetLastCalculatedAt(calculatedAt).
+		SetNextAttemptAt(nextAttempt).
+		SetOrClearSourceDeleteAt(pending.sourceDeletesAt).
+		Save(ctx)
+	if err != nil {
+		return err
+	}
+
+	if count != 1 {
+		return fmt.Errorf("complete demand %d: expected one row, updated %d", row.ID, count)
+	}
+
+	return nil
 }
 
 type demandRetry struct {
