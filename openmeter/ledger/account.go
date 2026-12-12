@@ -98,7 +98,9 @@ type AccountLocker interface {
 }
 
 type ListAccountsInput struct {
-	Namespace    string
+	Namespace string
+	// A nil filter includes all accounts. An empty slice matches none.
+	AccountIDs   []string
 	AccountTypes []AccountType
 }
 

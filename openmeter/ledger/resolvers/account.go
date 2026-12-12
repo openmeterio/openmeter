@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/samber/lo"
+
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
 	ledgeraccount "github.com/openmeterio/openmeter/openmeter/ledger/account"
@@ -92,7 +94,7 @@ func (s *AccountResolver) CreateCustomerAccounts(ctx context.Context, customerID
 	})
 }
 
-// GetCustomerAccounts retrieves the FBO and Receivable accounts for a customer.
+// GetCustomerAccounts resolves the FBO, receivable and accrued accounts for a customer.
 func (s *AccountResolver) GetCustomerAccounts(ctx context.Context, customerID customer.CustomerID) (ledger.CustomerAccounts, error) {
 	ns := customerID.Namespace
 
@@ -128,34 +130,36 @@ func (s *AccountResolver) GetCustomerAccounts(ctx context.Context, customerID cu
 		})
 	}
 
-	fboAcc, err := s.AccountService.GetAccountByID(ctx, models.NamespacedID{Namespace: ns, ID: fboID})
+	ids := []string{fboID, receivableID, accruedID}
+	accounts, err := s.AccountService.ListAccounts(ctx, ledger.ListAccountsInput{
+		Namespace:  ns,
+		AccountIDs: ids,
+	})
 	if err != nil {
-		return ledger.CustomerAccounts{}, fmt.Errorf("failed to get FBO account: %w", err)
+		return ledger.CustomerAccounts{}, fmt.Errorf("failed to list customer accounts: %w", err)
 	}
 
-	fboAccount, ok := fboAcc.(ledger.CustomerFBOAccount)
+	// Match each role by its mapping, independent of the database's result order.
+	byID := lo.KeyBy(accounts, func(a ledger.Account) string { return a.ID().ID })
+	for _, id := range ids {
+		if _, ok := byID[id]; !ok {
+			return ledger.CustomerAccounts{}, fmt.Errorf("customer account %s/%s not found", ns, id)
+		}
+	}
+
+	fboAccount, ok := byID[fboID].(ledger.CustomerFBOAccount)
 	if !ok {
-		return ledger.CustomerAccounts{}, fmt.Errorf("account %s/%s has type %s, expected %s", fboAcc.ID().Namespace, fboAcc.ID().ID, fboAcc.Type(), ledger.AccountTypeCustomerFBO)
+		return ledger.CustomerAccounts{}, fmt.Errorf("account %s/%s has type %s, expected %s", ns, fboID, byID[fboID].Type(), ledger.AccountTypeCustomerFBO)
 	}
 
-	receivableAcc, err := s.AccountService.GetAccountByID(ctx, models.NamespacedID{Namespace: ns, ID: receivableID})
-	if err != nil {
-		return ledger.CustomerAccounts{}, fmt.Errorf("failed to get Receivable account: %w", err)
-	}
-
-	receivableAccount, ok := receivableAcc.(ledger.CustomerReceivableAccount)
+	receivableAccount, ok := byID[receivableID].(ledger.CustomerReceivableAccount)
 	if !ok {
-		return ledger.CustomerAccounts{}, fmt.Errorf("account %s/%s has type %s, expected %s", receivableAcc.ID().Namespace, receivableAcc.ID().ID, receivableAcc.Type(), ledger.AccountTypeCustomerReceivable)
+		return ledger.CustomerAccounts{}, fmt.Errorf("account %s/%s has type %s, expected %s", ns, receivableID, byID[receivableID].Type(), ledger.AccountTypeCustomerReceivable)
 	}
 
-	accruedAcc, err := s.AccountService.GetAccountByID(ctx, models.NamespacedID{Namespace: ns, ID: accruedID})
-	if err != nil {
-		return ledger.CustomerAccounts{}, fmt.Errorf("failed to get Accrued account: %w", err)
-	}
-
-	accruedAccount, ok := accruedAcc.(ledger.CustomerAccruedAccount)
+	accruedAccount, ok := byID[accruedID].(ledger.CustomerAccruedAccount)
 	if !ok {
-		return ledger.CustomerAccounts{}, fmt.Errorf("account %s/%s has type %s, expected %s", accruedAcc.ID().Namespace, accruedAcc.ID().ID, accruedAcc.Type(), ledger.AccountTypeCustomerAccrued)
+		return ledger.CustomerAccounts{}, fmt.Errorf("account %s/%s has type %s, expected %s", ns, accruedID, byID[accruedID].Type(), ledger.AccountTypeCustomerAccrued)
 	}
 
 	return ledger.CustomerAccounts{
