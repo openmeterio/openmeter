@@ -12,6 +12,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/creditpurchase"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
 	usagerating "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/service/rating"
+	"github.com/openmeterio/openmeter/openmeter/currencies"
 	currenciestestutils "github.com/openmeterio/openmeter/openmeter/currencies/testutils"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
@@ -308,12 +309,37 @@ func TestFacadeGetBalancesSharesChargeReadsAcrossCurrencies(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, -billed.DueTotals.Total.InexactFloat64(), live["EUR"])
 
-		require.Equal(t, 2*n, rater.calls)
+		require.Equal(t, n, rater.calls)
+		require.Equal(t, n, rater.reused)
 		require.False(t, rater.heldTransaction, "usage queries must run after releasing the ledger snapshot")
 		require.Equal(t, n, store.liveCalls)
 		require.Equal(t, n, store.grantCalls)
-		require.Equal(t, rater.cutoffs[2*n-2], rater.cutoffs[2*n-1])
 	}
+}
+
+func TestBalanceMeasuresDifferentServicePeriodsSeparately(t *testing.T) {
+	// Given two prices for the same feature but different start times.
+	env := newTestEnv(t)
+	period := env.sp()
+	shorter := period
+	shorter.From = period.From.Add(30 * time.Minute)
+	env.createUsageBasedCharge(t, alpacadecimal.NewFromInt(1), productcatalog.CreditOnlySettlementMode, period)
+	env.createUsageBasedCharge(t, alpacadecimal.NewFromInt(2), productcatalog.CreditOnlySettlementMode, shorter)
+	env.addUsage(10, period.From.Add(15*time.Minute))
+	env.addUsage(5, shorter.From.Add(15*time.Minute))
+
+	rater := &countingUsageBasedTotalsService{delegate: env.Service.UsageRater}
+	env.Service.UsageRater = rater
+
+	// Both quantities use the same cutoff, but only the later events are in both periods.
+	balance, err := env.Service.GetBalance(t.Context(), GetBalanceServiceInput{
+		CustomerID: env.CustomerID,
+		Currency:   currencies.NewCurrencyReference(env.Currency),
+	})
+	require.NoError(t, err)
+	require.Equal(t, -25.0, balance.Live().InexactFloat64())
+	require.Len(t, rater.cutoffs, 2)
+	require.Equal(t, rater.cutoffs[0], rater.cutoffs[1])
 }
 
 type countingChargeLists struct {
@@ -352,9 +378,15 @@ func TestFacadeGetBalancesNoopPreservesExplicitFiatZeroRows(t *testing.T) {
 
 type countingUsageBasedTotalsService struct {
 	delegate        usageRater
+	reused          int
 	cutoffs         []time.Time
 	heldTransaction bool
 	calls           int
+}
+
+func (s *countingUsageBasedTotalsService) GetTotalsForQuantity(input usagerating.GetTotalsForQuantityInput) (usagerating.GetTotalsForUsageResult, error) {
+	s.reused++
+	return s.delegate.GetTotalsForQuantity(input)
 }
 
 func (s *countingUsageBasedTotalsService) GetTotalsForUsage(ctx context.Context, input usagerating.GetTotalsForUsageInput) (usagerating.GetTotalsForUsageResult, error) {

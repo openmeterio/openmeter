@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
+	"github.com/samber/lo"
 
 	"github.com/openmeterio/openmeter/openmeter/billing"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges"
@@ -18,6 +19,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/currencies"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/pkg/clock"
+	"github.com/openmeterio/openmeter/pkg/timeutil"
 )
 
 // The database read fixes the outstanding amounts and their matching ledger
@@ -62,7 +64,14 @@ func (r *balanceChargeRead) load(ctx context.Context, s *service, input GetBalan
 		return nil
 	}
 
-	items, err := s.listChargeLiveBalanceCandidates(ctx, input.CustomerID)
+	// A code-only custom scope can match several currency IDs. Leave those
+	// and multi-currency reads to selectCharges, which checks the resolved values.
+	var currency *currencies.CurrencyReference
+	if len(r.currencies) == 1 && (r.currencies[0].IsFiat() || lo.FromPtr(r.currencies[0].CustomCurrencyID) != "") {
+		currency = &r.currencies[0]
+	}
+
+	items, err := s.listChargeLiveBalanceCandidates(ctx, input.CustomerID, currency)
 	if err != nil {
 		return err
 	}
@@ -144,6 +153,7 @@ func (r *balanceChargeRead) rate(ctx context.Context, s *service, input GetBalan
 		}
 	}
 
+	quantities := make(measuredQuantities)
 	impacts := make([]currencyImpact, 0, len(r.eligible))
 	for _, c := range r.eligible {
 		if charge := c.usage; charge != nil {
@@ -152,7 +162,7 @@ func (r *balanceChargeRead) rate(ctx context.Context, s *service, input GetBalan
 				return fmt.Errorf("resolve meter for charge %s: %w", charge.ID, err)
 			}
 
-			totals, err := s.UsageRater.GetTotalsForUsage(ctx, usagerating.GetTotalsForUsageInput{
+			totals, err := quantities.rate(ctx, s.UsageRater, usagerating.GetTotalsForUsageInput{
 				Charge:                  *charge,
 				Customer:                billing.CustomerBillingProfile{Customer: cust},
 				FeatureMeter:            featureMeter,
@@ -179,4 +189,36 @@ func (r *balanceChargeRead) rate(ctx context.Context, s *service, input GetBalan
 	r.live = impacts
 
 	return nil
+}
+
+// A balance read has one customer, one cutoff and one resolved definition per
+// feature ID (including its meter filters). Keep quantities local to that read.
+type measuredQuantities map[usageWindow]alpacadecimal.Decimal
+
+type usageWindow struct {
+	featureID string
+	period    timeutil.ClosedPeriod
+}
+
+func (q measuredQuantities) rate(ctx context.Context, rater usageRater, in usagerating.GetTotalsForUsageInput) (usagerating.GetTotalsForUsageResult, error) {
+	window := usageWindow{
+		featureID: in.FeatureMeter.Feature.ID,
+		period:    in.Charge.Intent.GetEffectiveServicePeriod(),
+	}
+
+	// Prices, units and minimum commitments can differ even for identical usage.
+	if quantity, ok := q[window]; ok {
+		return rater.GetTotalsForQuantity(usagerating.GetTotalsForQuantityInput{
+			Charge:                  in.Charge,
+			MeteredQuantity:         quantity,
+			IgnoreMinimumCommitment: in.IgnoreMinimumCommitment,
+		})
+	}
+
+	totals, err := rater.GetTotalsForUsage(ctx, in)
+	if err == nil && window.featureID != "" {
+		q[window] = totals.MeteredQuantity
+	}
+
+	return totals, err
 }

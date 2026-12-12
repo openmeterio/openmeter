@@ -65,6 +65,7 @@ type creditPurchaseLister interface {
 }
 
 type usageRater interface {
+	GetTotalsForQuantity(usagerating.GetTotalsForQuantityInput) (usagerating.GetTotalsForUsageResult, error)
 	GetTotalsForUsage(context.Context, usagerating.GetTotalsForUsageInput) (usagerating.GetTotalsForUsageResult, error)
 }
 
@@ -647,14 +648,15 @@ func featureFilterMatchesCreditPurchase(featureFilter mo.Option[creditpurchase.F
 	return len(filterFeatures) == 1 && slices.Contains(grantFeatures, filterFeatures[0])
 }
 
-func (s *service) listChargeLiveBalanceCandidates(ctx context.Context, customerID customer.CustomerID) ([]charges.Charge, error) {
+func (s *service) listChargeLiveBalanceCandidates(ctx context.Context, customerID customer.CustomerID, currency *currencies.CurrencyReference) ([]charges.Charge, error) {
 	items, err := pagination.CollectAll(
 		ctx,
 		pagination.NewPaginator(func(ctx context.Context, page pagination.Page) (pagination.Result[charges.Charge], error) {
 			return s.ChargesService.ListCharges(ctx, charges.ListChargesInput{
-				Page:        page,
-				Namespace:   customerID.Namespace,
-				CustomerIDs: []string{customerID.ID},
+				Page:           page,
+				Namespace:      customerID.Namespace,
+				CustomerIDs:    []string{customerID.ID},
+				ChargeCurrency: currency,
 				ChargeTypes: []meta.ChargeType{
 					meta.ChargeTypeFlatFee,
 					meta.ChargeTypeUsageBased,

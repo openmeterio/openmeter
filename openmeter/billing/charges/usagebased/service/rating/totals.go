@@ -66,6 +66,34 @@ func (s *TotalsRater) GetTotalsForUsage(ctx context.Context, in GetTotalsForUsag
 		return GetTotalsForUsageResult{}, fmt.Errorf("get snapshot quantity: %w", err)
 	}
 
+	return s.rateQuantity(GetTotalsForQuantityInput{
+		Charge:                  in.Charge,
+		MeteredQuantity:         snapshotQuantity,
+		IgnoreMinimumCommitment: in.IgnoreMinimumCommitment,
+	})
+}
+
+type GetTotalsForQuantityInput struct {
+	Charge                  usagebased.Charge
+	MeteredQuantity         alpacadecimal.Decimal
+	IgnoreMinimumCommitment bool
+}
+
+func (i GetTotalsForQuantityInput) Validate() error {
+	return i.Charge.Validate()
+}
+
+// GetTotalsForQuantity prices an already measured quantity in the meter's units.
+// The caller must use the same customer, feature, service period and storage cutoff.
+func (s *TotalsRater) GetTotalsForQuantity(in GetTotalsForQuantityInput) (GetTotalsForUsageResult, error) {
+	if err := in.Validate(); err != nil {
+		return GetTotalsForUsageResult{}, err
+	}
+
+	return s.rateQuantity(in)
+}
+
+func (s *TotalsRater) rateQuantity(in GetTotalsForQuantityInput) (GetTotalsForUsageResult, error) {
 	var opts []billingrating.GenerateDetailedLinesOption
 	if in.IgnoreMinimumCommitment {
 		opts = append(opts, billingrating.WithMinimumCommitmentIgnored())
@@ -73,7 +101,7 @@ func (s *TotalsRater) GetTotalsForUsage(ctx context.Context, in GetTotalsForUsag
 
 	ratingResult, err := s.ratingService.GenerateDetailedLines(usagebased.RateableIntent{
 		Intent:        in.Charge.Intent.GetEffectiveIntent(),
-		MeterValue:    snapshotQuantity,
+		MeterValue:    in.MeteredQuantity,
 		ServicePeriod: in.Charge.Intent.GetEffectiveServicePeriod(),
 	}, opts...)
 	recorder := billing.ValidationIssueRecorder{}
@@ -83,6 +111,6 @@ func (s *TotalsRater) GetTotalsForUsage(ctx context.Context, in GetTotalsForUsag
 
 	return GetTotalsForUsageResult{
 		Totals:          ratingResult.Totals,
-		MeteredQuantity: snapshotQuantity,
+		MeteredQuantity: in.MeteredQuantity,
 	}, recorder.ErrorsOrNil()
 }
