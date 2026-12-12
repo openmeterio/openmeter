@@ -12,6 +12,10 @@ func (s *service) GetByIDs(ctx context.Context, input flatfee.GetByIDsInput) ([]
 		return nil, err
 	}
 
+	if len(input.IDs) == 0 {
+		return []flatfee.Charge{}, nil
+	}
+
 	return transaction.Run(ctx, s.adapter, func(ctx context.Context) ([]flatfee.Charge, error) {
 		return s.adapter.GetByIDs(ctx, input)
 	})

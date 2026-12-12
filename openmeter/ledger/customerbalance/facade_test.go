@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/openmeterio/openmeter/openmeter/billing/charges"
+	"github.com/openmeterio/openmeter/openmeter/billing/charges/creditpurchase"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
 	usagerating "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/service/rating"
 	currenciestestutils "github.com/openmeterio/openmeter/openmeter/currencies/testutils"
@@ -280,7 +281,8 @@ func TestFacadeGetBalancesSharesChargeReadsAcrossCurrencies(t *testing.T) {
 	eur := env.createUsageBasedChargeInCurrency(t, alpacadecimal.NewFromInt(1), productcatalog.CreditOnlySettlementMode, period, "EUR")
 	env.createUsageBasedChargeInCurrency(t, alpacadecimal.NewFromInt(2), productcatalog.CreditOnlySettlementMode, period, "GBP")
 	rater := &countingUsageBasedTotalsService{delegate: env.Service.UsageRater}
-	store := &countingChargeLists{chargesService: env.Service.ChargesService}
+	store := &countingChargeLists{chargesService: env.Service.ChargesService, creditPurchaseLister: env.Service.CreditPurchases}
+	env.Service.CreditPurchases = store
 	env.Service.UsageRater = rater
 	env.Service.ChargesService = store
 	facade, err := NewFacade(env.Service)
@@ -308,18 +310,27 @@ func TestFacadeGetBalancesSharesChargeReadsAcrossCurrencies(t *testing.T) {
 
 		require.Equal(t, 2*n, rater.calls)
 		require.False(t, rater.heldTransaction, "usage queries must run after releasing the ledger snapshot")
-		require.Equal(t, 2*n, store.calls, "one live charge list and one pending grant list per read")
+		require.Equal(t, n, store.liveCalls)
+		require.Equal(t, n, store.grantCalls)
 		require.Equal(t, rater.cutoffs[2*n-2], rater.cutoffs[2*n-1])
 	}
 }
 
 type countingChargeLists struct {
 	chargesService
-	calls int
+	creditPurchaseLister
+	liveCalls  int
+	grantCalls int
+}
+
+func (s *countingChargeLists) List(ctx context.Context, input creditpurchase.ListChargesInput) (pagination.Result[creditpurchase.Charge], error) {
+	s.grantCalls++
+
+	return s.creditPurchaseLister.List(ctx, input)
 }
 
 func (s *countingChargeLists) ListCharges(ctx context.Context, input charges.ListChargesInput) (pagination.Result[charges.Charge], error) {
-	s.calls++
+	s.liveCalls++
 
 	return s.chargesService.ListCharges(ctx, input)
 }

@@ -13,6 +13,10 @@ func (s *service) GetByIDs(ctx context.Context, input creditpurchase.GetByIDsInp
 		return nil, err
 	}
 
+	if len(input.IDs) == 0 {
+		return []creditpurchase.Charge{}, nil
+	}
+
 	return transaction.Run(ctx, s.adapter, func(ctx context.Context) ([]creditpurchase.Charge, error) {
 		return s.adapter.GetByIDs(ctx, input)
 	})

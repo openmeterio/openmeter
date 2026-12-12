@@ -391,6 +391,10 @@ func (s noListChargesService) GetByIDs(ctx context.Context, input charges.GetByI
 	return s.ChargesService.GetByIDs(ctx, input)
 }
 
+func (s noListChargesService) List(context.Context, creditpurchase.ListChargesInput) (pagination.Result[creditpurchase.Charge], error) {
+	return pagination.Result[creditpurchase.Charge]{}, errors.New("credit purchases must not be listed")
+}
+
 func (s noListChargesService) ListCharges(context.Context, charges.ListChargesInput) (pagination.Result[charges.Charge], error) {
 	return pagination.Result[charges.Charge]{}, errors.New("ListCharges must not be called")
 }

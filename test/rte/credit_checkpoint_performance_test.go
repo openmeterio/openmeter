@@ -49,6 +49,14 @@ func (s *RTEIntegrationSuite) TestCreditCheckpointPerformance() {
 				clock.FreezeTime(at)
 				defer clock.UnFreeze()
 				accounts := s.fundBenchmarkAccounts(grants, at)
+
+				// Fresh test databases can still have empty-table statistics after
+				// funding. Don't let an auto-analyze mid-run change the query plans.
+				_, err := s.TestDB.PGDriver.DB().ExecContext(t.Context(), `ANALYZE
+					ledger_entries, ledger_transactions, ledger_sub_accounts, ledger_sub_account_routes,
+					ledger_accounts, ledger_transaction_groups, charge_credit_purchases`)
+				require.NoError(t, err)
+
 				before := creditCalculationMethods(t, reader)
 
 				// Alternate execution order within each pair and swap accounts between blocks.
