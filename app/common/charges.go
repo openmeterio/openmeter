@@ -630,6 +630,7 @@ func newChargesRegistry(
 	}
 
 	return &ChargesRegistry{
+		BalanceSnapshot:       enttx.NewReadOnlySnapshotCreator(db),
 		UsageRater:            usagerating.NewTotalsRater(streamingConnector, ratingService),
 		FeatureMeters:         featureMeterResolver,
 		Customers:             customerService,

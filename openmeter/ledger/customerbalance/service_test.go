@@ -1,7 +1,6 @@
 package customerbalance
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -27,7 +26,6 @@ import (
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/currencyx"
 	"github.com/openmeterio/openmeter/pkg/models"
-	"github.com/openmeterio/openmeter/pkg/pagination"
 	"github.com/openmeterio/openmeter/pkg/timeutil"
 )
 
@@ -574,7 +572,7 @@ func TestFlatFeeCustomCurrencyLiveImpactUsesManagedIdentity(t *testing.T) {
 		},
 	})
 
-	svc := service{ChargesService: listedCharges{items: []charges.Charge{charge}}}
+	svc := service{}
 	for _, tc := range []struct {
 		name     string
 		currency currencies.CurrencyReference
@@ -586,23 +584,16 @@ func TestFlatFeeCustomCurrencyLiveImpactUsesManagedIdentity(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			read := newBalanceChargeRead(nil, []currencies.CurrencyReference{tc.currency})
-			impacts, err := read.liveImpacts(t.Context(), &svc, customer.CustomerID{}, AllFeatureFilter())
+			input := GetBalancesInput{FeatureFilter: AllFeatureFilter()}
+			require.NoError(t, read.selectCharges([]charges.Charge{charge}, input))
+			err := read.rate(t.Context(), &svc, input)
 			require.NoError(t, err)
-			require.Len(t, impacts, tc.want)
+			require.Len(t, read.live, tc.want)
 			if tc.want == 1 {
-				require.Equal(t, float64(30), impacts[0].impact.UnboundedAmount().InexactFloat64())
+				require.Equal(t, float64(30), read.live[0].impact.UnboundedAmount().InexactFloat64())
 			}
 		})
 	}
-}
-
-type listedCharges struct {
-	chargesService
-	items []charges.Charge
-}
-
-func (s listedCharges) ListCharges(context.Context, charges.ListChargesInput) (pagination.Result[charges.Charge], error) {
-	return pagination.Result[charges.Charge]{Items: s.items}, nil
 }
 
 func TestGetBalanceFeatureFilter(t *testing.T) {

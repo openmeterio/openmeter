@@ -82,11 +82,12 @@ accepted update. The worker discards the value after timing the operation.
   delayed background updates, compare `rte.demand.queue_wait.duration` with
   `rte.demand.processing.duration`. Only claimed work contributes to the latter two histograms,
   so an idle or stopped worker produces no evidence about outstanding queue age.
-- Product HTTP handling, entitlement or currency lookup, Kafka lag and asynchronous update
-  delivery fall outside the paired timings. Credit reads time each currency separately. Charge
-  ratings already computed during currency discovery or for a sibling currency are reused,
-  so the direct sample does not include that earlier work. Check API latency and database and ClickHouse load
-  separately. The trial runs both paths and they share infrastructure.
+- Product HTTP handling, entitlement lookup, Kafka lag and asynchronous update
+  delivery fall outside the paired timings. Credit portfolio reads include discovery and
+  rating. A single currency gets the full elapsed time. Multi-currency reads divide elapsed
+  time equally across returned keys, so these samples measure amortized cost per balance.
+  Check API latency, database load and ClickHouse load separately. The trial runs both
+  paths and they share infrastructure.
 
 This query gives the percentage reduction in timed work for each kind, weighted by the mix
 of successfully replayed operations in the last hour. Negative values mean RTE took longer.

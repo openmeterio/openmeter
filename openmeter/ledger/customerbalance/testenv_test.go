@@ -384,14 +384,15 @@ func newTestEnv(t *testing.T) *testEnv {
 			flatFeeService:        flatFeeService,
 			usageBasedService:     usageService,
 		},
-		UsageRater:     usagerating.NewTotalsRater(streaming, ratingService),
-		FeatureMeters:  featureMeterResolver,
-		Customers:      billingService,
-		Currencies:     currencyService,
-		Ledger:         base.Deps.HistoricalLedger,
-		BalanceQuerier: base.Deps.HistoricalLedger,
-		Breakage:       breakageService,
-		CreditVoid:     creditVoidService,
+		BalanceSnapshot: enttx.NewReadOnlySnapshotCreator(base.DB),
+		UsageRater:      usagerating.NewTotalsRater(streaming, ratingService),
+		FeatureMeters:   featureMeterResolver,
+		Customers:       billingService,
+		Currencies:      currencyService,
+		Ledger:          base.Deps.HistoricalLedger,
+		BalanceQuerier:  base.Deps.HistoricalLedger,
+		Breakage:        breakageService,
+		CreditVoid:      creditVoidService,
 	})
 	require.NoError(t, err)
 

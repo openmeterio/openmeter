@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
-	"github.com/samber/mo"
 
 	"github.com/openmeterio/openmeter/openmeter/billing"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges"
@@ -21,14 +20,15 @@ import (
 	"github.com/openmeterio/openmeter/pkg/clock"
 )
 
-// A balance request visits the same customer and feature scope during currency
-// discovery and again for each currency. Keep the results of those charge reads
-// until the request finishes. A nil slice means the read hasn't happened yet.
+// The database read fixes the outstanding amounts and their matching ledger
+// entries. Usage is queried separately, with the same cutoff for every charge.
 type balanceChargeRead struct {
-	at         time.Time
-	currencies []currencies.CurrencyReference
-	live       []currencyImpact
-	pending    []creditpurchase.Charge
+	at           time.Time
+	currencies   []currencies.CurrencyReference
+	eligible     []balanceChargeCandidate
+	usageCharges usagebased.Charges
+	pending      []creditpurchase.Charge
+	live         []currencyImpact
 }
 
 type currencyImpact struct {
@@ -45,56 +45,50 @@ func newBalanceChargeRead(asOf *time.Time, scopes []currencies.CurrencyReference
 	return &balanceChargeRead{at: at, currencies: scopes}
 }
 
-func (r *balanceChargeRead) pendingGrants(ctx context.Context, s *service, id customer.CustomerID, filter mo.Option[creditpurchase.FeatureFilters]) ([]creditpurchase.Charge, error) {
-	if r.pending != nil {
-		return r.pending, nil
-	}
-
-	items, err := s.listPendingGrantCandidateCharges(ctx, id)
+func (r *balanceChargeRead) load(ctx context.Context, s *service, input GetBalancesInput) error {
+	items, err := s.listPendingGrantCandidateCharges(ctx, input.CustomerID)
 	if err != nil {
-		return nil, err
+		return fmt.Errorf("list pending grants: %w", err)
 	}
 
-	grants := make([]creditpurchase.Charge, 0, len(items))
+	filter := normalizeFeatureFilter(input.FeatureFilter)
 	for _, item := range items {
 		grant, err := item.AsCreditPurchaseCharge()
 		if err != nil {
-			return nil, err
+			return err
 		}
 
 		if isPendingCreditGrantAt(grant, r.at) && featureFilterMatchesCreditPurchase(filter, grant.Intent.Filters.Features) {
-			grants = append(grants, grant)
+			r.pending = append(r.pending, grant)
 		}
 	}
 
-	r.pending = grants
+	if input.AsOf != nil {
+		return nil
+	}
 
-	return grants, nil
+	items, err = s.listChargeLiveBalanceCandidates(ctx, input.CustomerID)
+	if err != nil {
+		return err
+	}
+
+	return r.selectCharges(items, input)
 }
 
-func (r *balanceChargeRead) liveImpacts(ctx context.Context, s *service, id customer.CustomerID, filter mo.Option[creditpurchase.FeatureFilters]) ([]currencyImpact, error) {
-	if r.live != nil {
-		return r.live, nil
-	}
+// Keep the charge list order because charges can consume the same funding source.
+type balanceChargeCandidate struct {
+	charge   charges.Charge
+	currency currencies.CurrencyReference
+	amount   alpacadecimal.Decimal
+	usage    *usagebased.Charge
+}
 
-	items, err := s.listChargeLiveBalanceCandidates(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-
-	// Keep the charge list order because charges can consume the same funding source.
-	type candidate struct {
-		charge   charges.Charge
-		currency currencies.CurrencyReference
-		amount   alpacadecimal.Decimal
-		usage    *usagebased.Charge
-	}
-	var eligible []candidate
-	var usageCharges usagebased.Charges
+func (r *balanceChargeRead) selectCharges(items []charges.Charge, input GetBalancesInput) error {
+	filter := normalizeFeatureFilter(input.FeatureFilter)
 	for _, item := range items {
 		currency, err := item.GetCurrency()
 		if err != nil {
-			return nil, err
+			return err
 		}
 
 		ref := currency.Reference()
@@ -104,12 +98,12 @@ func (r *balanceChargeRead) liveImpacts(ctx context.Context, s *service, id cust
 			continue
 		}
 
-		c := candidate{charge: item, currency: ref}
+		c := balanceChargeCandidate{charge: item, currency: ref}
 		switch item.Type() {
 		case meta.ChargeTypeFlatFee:
 			charge, err := item.AsFlatFeeCharge()
 			if err != nil {
-				return nil, err
+				return err
 			}
 
 			if r.at.Before(charge.Intent.GetEffectiveInvoiceAt()) || !featureFilterMatchesChargeFeatureKey(filter, charge.Intent.GetFeatureKey()) {
@@ -120,7 +114,7 @@ func (r *balanceChargeRead) liveImpacts(ctx context.Context, s *service, id cust
 		case meta.ChargeTypeUsageBased:
 			charge, err := item.AsUsageBasedCharge()
 			if err != nil {
-				return nil, err
+				return err
 			}
 
 			if r.at.Before(charge.Intent.GetEffectiveServicePeriod().From) || !featureFilterMatchesChargeFeatureKey(filter, charge.Intent.GetFeatureKey()) {
@@ -128,34 +122,39 @@ func (r *balanceChargeRead) liveImpacts(ctx context.Context, s *service, id cust
 			}
 
 			c.usage = &charge
-			usageCharges = append(usageCharges, charge)
+			r.usageCharges = append(r.usageCharges, charge)
 		default:
 			continue
 		}
 
-		eligible = append(eligible, c)
+		r.eligible = append(r.eligible, c)
 	}
 
+	return nil
+}
+
+func (r *balanceChargeRead) rate(ctx context.Context, s *service, input GetBalancesInput) error {
+	var err error
 	var cust *customer.Customer
 	var meters featuremeter.FeatureMeters
-	if len(usageCharges) > 0 {
-		cust, err = s.Customers.GetCustomer(ctx, customer.GetCustomerInput{CustomerID: &id})
+	if len(r.usageCharges) > 0 {
+		cust, err = s.Customers.GetCustomer(ctx, customer.GetCustomerInput{CustomerID: &input.CustomerID})
 		if err != nil {
-			return nil, fmt.Errorf("get usage customer: %w", err)
+			return fmt.Errorf("get usage customer: %w", err)
 		}
 
-		meters, err = s.FeatureMeters.Resolve(ctx, id.Namespace, usageCharges...)
+		meters, err = s.FeatureMeters.Resolve(ctx, input.CustomerID.Namespace, r.usageCharges...)
 		if err != nil {
-			return nil, fmt.Errorf("resolve charge meters: %w", err)
+			return fmt.Errorf("resolve charge meters: %w", err)
 		}
 	}
 
-	impacts := make([]currencyImpact, 0, len(eligible))
-	for _, c := range eligible {
+	impacts := make([]currencyImpact, 0, len(r.eligible))
+	for _, c := range r.eligible {
 		if charge := c.usage; charge != nil {
 			featureMeter, err := meters.Get(*charge)
 			if err != nil {
-				return nil, fmt.Errorf("resolve meter for charge %s: %w", charge.ID, err)
+				return fmt.Errorf("resolve meter for charge %s: %w", charge.ID, err)
 			}
 
 			totals, err := s.UsageRater.GetTotalsForUsage(ctx, usagerating.GetTotalsForUsageInput{
@@ -166,7 +165,7 @@ func (r *balanceChargeRead) liveImpacts(ctx context.Context, s *service, id cust
 				IgnoreMinimumCommitment: r.at.Before(charge.Intent.GetEffectiveServicePeriod().To),
 			})
 			if _, err := billing.ToValidationIssues(err, billing.RequireWarningsOnly()); err != nil {
-				return nil, fmt.Errorf("rate charge %s: %w", charge.ID, err)
+				return fmt.Errorf("rate charge %s: %w", charge.ID, err)
 			}
 
 			c.amount = totals.Totals.Total
@@ -174,7 +173,7 @@ func (r *balanceChargeRead) liveImpacts(ctx context.Context, s *service, id cust
 
 		impact, err := newImpactOrNil(c.charge, c.amount)
 		if err != nil {
-			return nil, err
+			return err
 		}
 
 		if impact != nil {
@@ -184,5 +183,5 @@ func (r *balanceChargeRead) liveImpacts(ctx context.Context, s *service, id cust
 
 	r.live = impacts
 
-	return impacts, nil
+	return nil
 }

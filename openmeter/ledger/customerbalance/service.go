@@ -26,11 +26,13 @@ import (
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/currencyx"
 	"github.com/openmeterio/openmeter/pkg/filter"
+	"github.com/openmeterio/openmeter/pkg/framework/transaction"
 	"github.com/openmeterio/openmeter/pkg/models"
 	"github.com/openmeterio/openmeter/pkg/pagination"
 )
 
 type Service interface {
+	GetBalances(context.Context, GetBalancesInput) ([]BalanceByCurrency, error)
 	GetBalance(ctx context.Context, input GetBalanceServiceInput) (Balance, error)
 	CalculateBalanceFromLedger(ctx context.Context, input CalculateBalanceFromLedgerInput) (Balance, error)
 	GetBookedBalance(ctx context.Context, input GetBalanceServiceInput) (alpacadecimal.Decimal, error)
@@ -80,6 +82,7 @@ const chargeListPageSize = 100
 // - it is a simple service to bridge the gap until we get to implementing the RTE
 // - this should be used for balance queries until the RTE is implemented
 type service struct {
+	BalanceSnapshot transaction.Creator
 	AccountResolver ledger.AccountResolver
 	FBO             spendableBalanceQuerier
 	ChargesService  chargesService
@@ -98,6 +101,7 @@ type service struct {
 var _ Service = (*service)(nil)
 
 type Config struct {
+	BalanceSnapshot transaction.Creator
 	AccountResolver ledger.AccountResolver
 	FBO             spendableBalanceQuerier
 	ChargesService  chargesService
@@ -112,20 +116,13 @@ type Config struct {
 }
 
 type GetBalanceServiceInput struct {
-	charges       *balanceChargeRead
 	CustomerID    customer.CustomerID
 	Currency      currencies.CurrencyReference
 	FeatureFilter mo.Option[creditpurchase.FeatureFilters]
 	BalanceQuery  ledger.BalanceQuery
 }
 
-type GetBalanceCurrenciesInput struct {
-	charges       *balanceChargeRead
-	CustomerID    customer.CustomerID
-	Currencies    CurrencyFilter
-	FeatureFilter mo.Option[creditpurchase.FeatureFilters]
-	AsOf          *time.Time
-}
+type GetBalanceCurrenciesInput = GetBalancesInput
 
 func (i GetBalanceServiceInput) Validate() error {
 	var errs []error
@@ -163,6 +160,14 @@ func (i GetBalanceServiceInput) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
+func (i GetBalanceServiceInput) chargeScope() GetBalancesInput {
+	return GetBalancesInput{
+		CustomerID:    i.CustomerID,
+		FeatureFilter: i.FeatureFilter,
+		AsOf:          i.BalanceQuery.AsOf,
+	}
+}
+
 func (i GetBalanceServiceInput) balanceQuery() ledger.BalanceQuery {
 	query := i.BalanceQuery
 	if query.After != nil || query.AsOf != nil {
@@ -173,34 +178,6 @@ func (i GetBalanceServiceInput) balanceQuery() ledger.BalanceQuery {
 	query.AsOf = &asOf
 
 	return query
-}
-
-func (i GetBalanceCurrenciesInput) Validate() error {
-	var errs []error
-
-	if err := i.CustomerID.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("customer ID: %w", err))
-	}
-
-	if err := i.Currencies.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("currencies: %w", err))
-	}
-
-	for _, code := range i.Currencies.Codes {
-		if err := ledger.ValidateCurrency(code); err != nil {
-			errs = append(errs, fmt.Errorf("currency %q is not supported by ledger: %w", code, err))
-		}
-	}
-
-	if err := ValidateFeatureFilter(i.FeatureFilter); err != nil {
-		errs = append(errs, fmt.Errorf("feature filter: %w", err))
-	}
-
-	if i.AsOf != nil && i.AsOf.IsZero() {
-		errs = append(errs, errors.New("asOf must not be zero"))
-	}
-
-	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
 // BookedRoute selects FBO credit for the requested currency and feature scope.
@@ -237,6 +214,10 @@ func (c Config) Validate() error {
 
 	if c.ChargesService == nil {
 		errs = append(errs, errors.New("charges service is required"))
+	}
+
+	if c.BalanceSnapshot == nil {
+		errs = append(errs, errors.New("balance snapshot is required"))
 	}
 
 	if c.UsageRater == nil {
@@ -282,6 +263,7 @@ func New(config Config) (*service, error) {
 	}
 
 	return &service{
+		BalanceSnapshot:   config.BalanceSnapshot,
 		AccountResolver:   config.AccountResolver,
 		FBO:               config.FBO,
 		ChargesService:    config.ChargesService,
@@ -306,12 +288,32 @@ func (s *service) GetBalance(ctx context.Context, input GetBalanceServiceInput) 
 		return nil, models.NewGenericValidationError(errors.New("transaction cursors are only supported for booked balance queries"))
 	}
 
-	query := input.balanceQuery()
-	accounts, err := s.AccountResolver.GetCustomerAccounts(ctx, input.CustomerID)
+	read := newBalanceChargeRead(input.BalanceQuery.AsOf, []currencies.CurrencyReference{input.Currency})
+	loaded, err := transaction.Run(ctx, s.BalanceSnapshot, func(ctx context.Context) (CalculateBalanceFromLedgerInput, error) {
+		accounts, err := s.AccountResolver.GetCustomerAccounts(ctx, input.CustomerID)
+		if err != nil {
+			return CalculateBalanceFromLedgerInput{}, fmt.Errorf("get customer accounts: %w", err)
+		}
+
+		if err := read.load(ctx, s, input.chargeScope()); err != nil {
+			return CalculateBalanceFromLedgerInput{}, err
+		}
+
+		return s.readLedger(ctx, input, accounts, read.at)
+	})
 	if err != nil {
-		return nil, fmt.Errorf("get customer accounts: %w", err)
+		return nil, err
 	}
 
+	if err := read.rate(ctx, s, input.chargeScope()); err != nil {
+		return nil, err
+	}
+
+	return s.calculateBalanceFromLedger(loaded, read), nil
+}
+
+func (s *service) readLedger(ctx context.Context, input GetBalanceServiceInput, accounts ledger.CustomerAccounts, at time.Time) (CalculateBalanceFromLedgerInput, error) {
+	query := ledger.BalanceQuery{AsOf: &at}
 	buckets, err := s.FBO.GetSpendableBalanceBuckets(ctx, fbo.SpendableBalanceBucketQuery{
 		Namespace: input.CustomerID.Namespace,
 		Filters: ledger.Filters{
@@ -321,17 +323,17 @@ func (s *service) GetBalance(ctx context.Context, input GetBalanceServiceInput) 
 		},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("get spendable balance: %w", err)
+		return CalculateBalanceFromLedgerInput{}, fmt.Errorf("get spendable balance: %w", err)
 	}
 
 	advance, err := s.BalanceQuerier.GetAccountBalance(ctx, accounts.ReceivableAccount, input.AdvanceRoute(), query)
 	if err != nil {
-		return nil, fmt.Errorf("get advance balance: %w", err)
+		return CalculateBalanceFromLedgerInput{}, fmt.Errorf("get advance balance: %w", err)
 	}
 
 	bookedFBO, err := s.BalanceQuerier.GetAccountBalance(ctx, accounts.FBOAccount, input.BookedRoute(), query)
 	if err != nil {
-		return nil, fmt.Errorf("get booked balance: %w", err)
+		return CalculateBalanceFromLedgerInput{}, fmt.Errorf("get booked balance: %w", err)
 	}
 
 	sources := make([]SpendableSource, 0, len(buckets))
@@ -345,12 +347,12 @@ func (s *service) GetBalance(ctx context.Context, input GetBalanceServiceInput) 
 		})
 	}
 
-	return s.calculateBalanceFromLedger(ctx, CalculateBalanceFromLedgerInput{
+	return CalculateBalanceFromLedgerInput{
 		GetBalanceServiceInput: input,
 		BookedFBO:              bookedFBO,
 		Advance:                advance,
 		SpendableSources:       sources,
-	})
+	}, nil
 }
 
 func (s *service) GetBookedBalance(ctx context.Context, input GetBalanceServiceInput) (alpacadecimal.Decimal, error) {
@@ -387,10 +389,7 @@ func (s *service) GetBalanceCurrencies(ctx context.Context, input GetBalanceCurr
 		return nil, err
 	}
 
-	read := input.charges
-	if read == nil {
-		read = newBalanceChargeRead(input.AsOf, nil)
-	}
+	read := newBalanceChargeRead(input.AsOf, nil)
 
 	asOf := read.at
 	if len(input.Currencies.Codes) > 0 {
@@ -402,33 +401,15 @@ func (s *service) GetBalanceCurrencies(ctx context.Context, input GetBalanceCurr
 		return nil, err
 	}
 
-	grants, err := read.pendingGrants(ctx, s, input.CustomerID, normalizeFeatureFilter(input.FeatureFilter))
-	if err != nil {
+	if err := read.load(ctx, s, input); err != nil {
 		return nil, err
 	}
 
-	references := ledgerCurrencies
-	for _, grant := range grants {
-		references = append(references, grant.Intent.Currency.Reference())
+	if err := read.rate(ctx, s, input); err != nil {
+		return nil, err
 	}
 
-	if input.AsOf == nil {
-		impacts, err := read.liveImpacts(ctx, s, input.CustomerID, normalizeFeatureFilter(input.FeatureFilter))
-		if err != nil {
-			return nil, err
-		}
-
-		// Only credit-only exposure can introduce a currency without ledger funds.
-		for _, item := range impacts {
-			if item.impact.UnboundedAmount().IsPositive() {
-				references = append(references, item.currency)
-			}
-		}
-	}
-
-	return lo.UniqBy(references, func(reference currencies.CurrencyReference) string {
-		return reference.IdentityKey()
-	}), nil
+	return read.visibleCurrencies(ledgerCurrencies), nil
 }
 
 func (s *service) getRequestedBalanceCurrencies(ctx context.Context, customerID customer.CustomerID, codes []currencyx.Code, asOf time.Time) ([]currencies.CurrencyReference, error) {
@@ -510,6 +491,10 @@ func (s *service) getLedgerBalanceCurrencies(ctx context.Context, customerID cus
 		return nil, fmt.Errorf("get customer accounts: %w", err)
 	}
 
+	return s.ledgerCurrenciesForAccounts(ctx, customerAccounts, currencyCodes, asOf)
+}
+
+func (s *service) ledgerCurrenciesForAccounts(ctx context.Context, customerAccounts ledger.CustomerAccounts, currencyCodes []currencyx.Code, asOf time.Time) ([]currencies.CurrencyReference, error) {
 	references := make([]currencies.CurrencyReference, 0)
 	for _, query := range []struct {
 		account          ledger.Account

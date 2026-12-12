@@ -38,6 +38,7 @@ func NewCustomerBalanceService(
 		AccountResolver: accountResolver,
 		FBO:             fboService,
 		ChargesService:  billingRegistry.Charges.Service,
+		BalanceSnapshot: billingRegistry.Charges.BalanceSnapshot,
 		UsageRater:      billingRegistry.Charges.UsageRater,
 		FeatureMeters:   billingRegistry.Charges.FeatureMeters,
 		Customers:       billingRegistry.Charges.Customers,

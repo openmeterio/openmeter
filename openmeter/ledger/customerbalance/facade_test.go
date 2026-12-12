@@ -18,6 +18,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/currencyx"
+	"github.com/openmeterio/openmeter/pkg/framework/transaction"
 	"github.com/openmeterio/openmeter/pkg/models"
 	"github.com/openmeterio/openmeter/pkg/pagination"
 )
@@ -299,12 +300,14 @@ func TestFacadeGetBalancesSharesChargeReadsAcrossCurrencies(t *testing.T) {
 		}
 
 		require.Equal(t, map[currencyx.Code]float64{"EUR": -30 * float64(n), "GBP": -60 * float64(n)}, live)
+
 		// Compare the projected exposure to billing's charge-by-ID calculation.
 		billed, err := env.usageBasedService.GetCurrentTotals(t.Context(), usagebased.GetCurrentTotalsInput{ChargeID: eur.GetChargeID()})
 		require.NoError(t, err)
 		require.Equal(t, -billed.DueTotals.Total.InexactFloat64(), live["EUR"])
 
 		require.Equal(t, 2*n, rater.calls)
+		require.False(t, rater.heldTransaction, "usage queries must run after releasing the ledger snapshot")
 		require.Equal(t, 2*n, store.calls, "one live charge list and one pending grant list per read")
 		require.Equal(t, rater.cutoffs[2*n-2], rater.cutoffs[2*n-1])
 	}
@@ -337,14 +340,18 @@ func TestFacadeGetBalancesNoopPreservesExplicitFiatZeroRows(t *testing.T) {
 }
 
 type countingUsageBasedTotalsService struct {
-	delegate usageRater
-	cutoffs  []time.Time
-	calls    int
+	delegate        usageRater
+	cutoffs         []time.Time
+	heldTransaction bool
+	calls           int
 }
 
 func (s *countingUsageBasedTotalsService) GetTotalsForUsage(ctx context.Context, input usagerating.GetTotalsForUsageInput) (usagerating.GetTotalsForUsageResult, error) {
 	s.calls++
 	s.cutoffs = append(s.cutoffs, input.StoredAtLT)
+	if _, err := transaction.GetDriverFromContext(ctx); err == nil {
+		s.heldTransaction = true
+	}
 
 	return s.delegate.GetTotalsForUsage(ctx, input)
 }

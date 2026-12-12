@@ -11,7 +11,8 @@ import (
 )
 
 type txCreator struct {
-	db *db.Client
+	db      *db.Client
+	options sql.TxOptions
 }
 
 // Implements transaction.Creator via ent
@@ -19,10 +20,14 @@ func NewCreator(db *db.Client) transaction.Creator {
 	return &txCreator{db: db}
 }
 
+// NewReadOnlySnapshotCreator makes all reads in a transaction see the same
+// committed versions, even when a writer commits between statements.
+func NewReadOnlySnapshotCreator(db *db.Client) transaction.Creator {
+	return &txCreator{db: db, options: sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}}
+}
+
 func (t *txCreator) Tx(ctx context.Context) (context.Context, transaction.Driver, error) {
-	txCtx, rawConfig, eDriver, err := t.db.HijackTx(ctx, &sql.TxOptions{
-		ReadOnly: false,
-	})
+	txCtx, rawConfig, eDriver, err := t.db.HijackTx(ctx, &t.options)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to hijack transaction: %w", err)
 	}

@@ -57,12 +57,18 @@ func (i GetBalancesInput) Validate() error {
 		errs = append(errs, fmt.Errorf("currencies: %w", err))
 	}
 
+	for _, code := range i.Currencies.Codes {
+		if err := ledger.ValidateCurrency(code); err != nil {
+			errs = append(errs, fmt.Errorf("currency %q is not supported by ledger: %w", code, err))
+		}
+	}
+
 	if err := ValidateFeatureFilter(i.FeatureFilter); err != nil {
 		errs = append(errs, fmt.Errorf("feature filter: %w", err))
 	}
 
 	if i.AsOf != nil && i.AsOf.IsZero() {
-		errs = append(errs, fmt.Errorf("asOf must not be zero"))
+		errs = append(errs, errors.New("asOf must not be zero"))
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
@@ -138,50 +144,7 @@ func (f *Facade) GetBalances(ctx context.Context, input GetBalancesInput) ([]Bal
 		return nil, err
 	}
 
-	codes := dedupeCurrencies(input.Currencies.Codes)
-	for _, code := range codes {
-		if err := ledger.ValidateCurrency(code); err != nil {
-			return nil, fmt.Errorf("currency %q is not supported by ledger: %w", code, err)
-		}
-	}
-
-	// Discovery and the per-currency reads share charge inputs for this request.
-	read := newBalanceChargeRead(input.AsOf, nil)
-	references, err := f.service.GetBalanceCurrencies(ctx, GetBalanceCurrenciesInput{
-		charges:       read,
-		CustomerID:    input.CustomerID,
-		Currencies:    CurrencyFilter{Codes: codes},
-		FeatureFilter: input.FeatureFilter,
-		AsOf:          input.AsOf,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("get balance currencies: %w", err)
-	}
-
-	read.currencies = references
-	balances := make([]BalanceByCurrency, 0, len(references))
-	for _, reference := range references {
-		balance, err := f.service.GetBalance(ctx, GetBalanceServiceInput{
-			charges:       read,
-			CustomerID:    input.CustomerID,
-			Currency:      reference,
-			FeatureFilter: normalizeFeatureFilter(input.FeatureFilter),
-			BalanceQuery: ledger.BalanceQuery{
-				AsOf: input.AsOf,
-			},
-		})
-		if err != nil {
-			return nil, err
-		}
-
-		balances = append(balances, BalanceByCurrency{
-			Currency:         reference.GetCode(),
-			CustomCurrencyID: reference.CustomCurrencyID,
-			Balance:          balance,
-		})
-	}
-
-	return balances, nil
+	return f.service.GetBalances(ctx, input)
 }
 
 func (f *Facade) GetBalance(ctx context.Context, input GetBalanceInput) (alpacadecimal.Decimal, error) {

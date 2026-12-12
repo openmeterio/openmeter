@@ -22,12 +22,14 @@ import (
 )
 
 type sourceObservations struct {
-	creditReads  []customerbalance.GetBalanceServiceInput
-	meteredReads []models.NamespacedID
-	calculations []models.NamespacedID
+	creditReads     []customerbalance.GetBalanceServiceInput
+	creditDurations []time.Duration
+	meteredReads    []models.NamespacedID
+	calculations    []models.NamespacedID
 }
 
-func (r *sourceObservations) ObserveCreditRead(_ context.Context, input customerbalance.GetBalanceServiceInput, _ time.Duration) {
+func (r *sourceObservations) ObserveCreditRead(_ context.Context, input customerbalance.GetBalanceServiceInput, elapsed time.Duration) {
+	r.creditDurations = append(r.creditDurations, elapsed)
 	r.creditReads = append(r.creditReads, input)
 }
 
@@ -45,16 +47,17 @@ type creditSource struct {
 	failure    error
 }
 
-func (s *creditSource) GetBalanceCurrencies(context.Context, customerbalance.GetBalanceCurrenciesInput) ([]currencies.CurrencyReference, error) {
-	return s.currencies, nil
-}
-
-func (s *creditSource) GetBalance(ctx context.Context, input customerbalance.GetBalanceServiceInput) (customerbalance.Balance, error) {
+func (s *creditSource) GetBalances(context.Context, customerbalance.GetBalancesInput) ([]customerbalance.BalanceByCurrency, error) {
 	if s.failure != nil {
 		return nil, s.failure
 	}
 
-	return s.NoopService.GetBalance(ctx, input)
+	var rows []customerbalance.BalanceByCurrency
+	for _, ref := range s.currencies {
+		rows = append(rows, customerbalance.BalanceByCurrency{Currency: ref.GetCode(), CustomCurrencyID: ref.CustomCurrencyID})
+	}
+
+	return rows, nil
 }
 
 func TestCurrentCreditReads(t *testing.T) {
@@ -77,6 +80,7 @@ func TestCurrentCreditReads(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, values, 2)
 	require.Len(t, observed.creditReads, 2)
+	require.Equal(t, observed.creditDurations[0], observed.creditDurations[1])
 	for i, read := range observed.creditReads {
 		require.Equal(t, source.currencies[i], read.Currency)
 		require.Equal(t, input.CustomerID, read.CustomerID)

@@ -24,6 +24,7 @@ import (
 	billingratingservice "github.com/openmeterio/openmeter/openmeter/billing/rating/service"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
 	"github.com/openmeterio/openmeter/openmeter/customer"
+	enttx "github.com/openmeterio/openmeter/openmeter/ent/tx"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
 	ledgerbreakage "github.com/openmeterio/openmeter/openmeter/ledger/breakage"
 	"github.com/openmeterio/openmeter/openmeter/ledger/customerbalance"
@@ -879,6 +880,7 @@ func (s *CustomCurrencyLedgerIntegrationTestSuite) requireCustomCurrencyLedgerOu
 		AccountResolver: s.LedgerDeps.ResolversService,
 		FBO:             fbotestutils.NewService(s.T(), s.LedgerDeps, ledgerbreakage.NewNoopService()),
 		ChargesService:  s.Charges,
+		BalanceSnapshot: enttx.NewReadOnlySnapshotCreator(s.DBClient),
 		UsageRater:      usagerating.NewTotalsRater(s.MockStreamingConnector, billingratingservice.New(billingratingservice.Config{UnitConfigEnabled: s.UnitConfigEnabled})),
 		FeatureMeters:   s.FeatureMeterResolver,
 		Customers:       s.CustomerService,

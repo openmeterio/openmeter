@@ -55,6 +55,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/watermill/eventbus"
 	"github.com/openmeterio/openmeter/pkg/featuregate"
 	"github.com/openmeterio/openmeter/pkg/framework/lockr"
+	"github.com/openmeterio/openmeter/pkg/framework/transaction"
 )
 
 // BillingRegistry bundles the billing and charges services. External callers that need
@@ -77,6 +78,7 @@ func (r BillingRegistry) ChargesServiceOrNil() charges.Service {
 
 // ChargesRegistry groups all charge-type services.
 type ChargesRegistry struct {
+	BalanceSnapshot       transaction.Creator
 	UsageRater            *usagerating.TotalsRater
 	FeatureMeters         *billingfeaturemeterservice.Resolver
 	Customers             customer.Service
