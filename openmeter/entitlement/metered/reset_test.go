@@ -9,8 +9,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/openmeterio/openmeter/openmeter/credit"
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
+	cachedb "github.com/openmeterio/openmeter/openmeter/ent/db/streamingcache"
 	"github.com/openmeterio/openmeter/openmeter/entitlement"
 	meteredentitlement "github.com/openmeterio/openmeter/openmeter/entitlement/metered"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/feature"
@@ -70,6 +72,60 @@ func TestResetEntitlementUsage(t *testing.T) {
 		name string
 		run  func(t *testing.T, connector meteredentitlement.Connector, deps *dependencies)
 	}{
+		{
+			name: "bypasses missing usage cache during reset with one database connection",
+			run: func(t *testing.T, connector meteredentitlement.Connector, deps *dependencies) {
+				// Given two days of usage, no cache entry, and only one database connection.
+				ctx := t.Context()
+				start := getAnchor(t)
+				resetAt := start.Add(48 * time.Hour)
+				name := testutils.NameGenerator.Generate()
+				cust := createCustomerAndSubject(t, deps.subjectService, deps.customerService, namespace, name.Key, name.Name)
+				input := getEntitlement(t, feat, cust.GetUsageAttribution())
+				input.MeasureUsageFrom = &start
+				ent, err := deps.entitlementRepo.CreateEntitlement(ctx, input)
+				require.NoError(t, err)
+				owner := models.NamespacedID{Namespace: namespace, ID: ent.ID}
+				_, err = deps.creditConnector.CreateGrant(ctx, owner, credit.CreateGrantInput{
+					Amount:           10,
+					EffectiveAt:      start,
+					ResetMaxRollover: 10,
+				})
+				require.NoError(t, err)
+				deps.streamingConnector.AddSimpleEvent(meterSlug, 3, start.Add(time.Hour))
+				cacheKey := cachedb.IdentifierEQ("entitlements/" + ent.ID)
+				count, err := deps.dbClient.StreamingCache.Query().Where(cacheKey).Count(ctx)
+				require.NoError(t, err)
+				require.Zero(t, count)
+				pool := deps.pgDriver.DB()
+				previousMax := pool.Stats().MaxOpenConnections
+				pool.SetMaxOpenConns(1)
+				defer pool.SetMaxOpenConns(previousMax)
+				waitsBefore := pool.Stats().WaitCount
+				resetCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				defer cancel()
+
+				// When reset opens a transaction, it must query usage without building a cache entry.
+				result, err := connector.ResetEntitlementUsage(resetCtx, owner, meteredentitlement.ResetEntitlementUsageParams{
+					At: resetAt,
+				})
+				require.NoError(t, err)
+
+				// Then reset commits the balance without a cache row or waiting for another connection.
+				require.Equal(t, waitsBefore, pool.Stats().WaitCount)
+				require.Equal(t, 7.0, result.Balance)
+				require.Zero(t, result.Overage)
+				require.Zero(t, result.UsageInPeriod)
+				require.Equal(t, resetAt, result.StartOfPeriod)
+				count, err = deps.dbClient.StreamingCache.Query().Where(cacheKey).Count(ctx)
+				require.NoError(t, err)
+				require.Zero(t, count)
+				snapshot, err := deps.creditConnector.GetLastValidSnapshotAt(ctx, owner, resetAt)
+				require.NoError(t, err)
+				require.Equal(t, resetAt, snapshot.At.UTC())
+				require.Equal(t, 7.0, snapshot.Balance())
+			},
+		},
 		{
 			name: "Should allow resetting usage for the first time with no grants",
 			run: func(t *testing.T, connector meteredentitlement.Connector, deps *dependencies) {

@@ -19,7 +19,7 @@ import (
 )
 
 type Config struct {
-	Repository        notification.Repository
+	Service           notification.Service
 	Webhook           webhook.Handler
 	Logger            *slog.Logger
 	Tracer            trace.Tracer
@@ -33,8 +33,8 @@ type Config struct {
 func (c *Config) Validate() error {
 	var errs []error
 
-	if c.Repository == nil {
-		errs = append(errs, fmt.Errorf("repository is required"))
+	if c.Service == nil {
+		errs = append(errs, fmt.Errorf("notification service is required"))
 	}
 
 	if c.Webhook == nil {
@@ -59,7 +59,7 @@ func (c *Config) Validate() error {
 var _ notification.EventHandler = (*Handler)(nil)
 
 type Handler struct {
-	repo    notification.Repository
+	service notification.Service
 	webhook webhook.Handler
 
 	logger *slog.Logger
@@ -172,7 +172,7 @@ func New(config Config) (*Handler, error) {
 	})
 
 	return &Handler{
-		repo:              config.Repository,
+		service:           config.Service,
 		webhook:           config.Webhook,
 		reconcileInterval: config.ReconcileInterval,
 		logger:            config.Logger,

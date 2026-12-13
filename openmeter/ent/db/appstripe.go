@@ -32,6 +32,8 @@ type AppStripe struct {
 	StripeLivemode bool `json:"stripe_livemode,omitempty"`
 	// APIKey holds the value of the "api_key" field.
 	APIKey *string `json:"-"`
+	// APIKeyGeneration holds the value of the "api_key_generation" field.
+	APIKeyGeneration int `json:"api_key_generation,omitempty"`
 	// MaskedAPIKey holds the value of the "masked_api_key" field.
 	MaskedAPIKey string `json:"masked_api_key,omitempty"`
 	// StripeWebhookID holds the value of the "stripe_webhook_id" field.
@@ -84,7 +86,7 @@ func (*AppStripe) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case appstripe.FieldStripeLivemode:
 			values[i] = new(sql.NullBool)
-		case appstripe.FieldWebhookSchemaVersion:
+		case appstripe.FieldAPIKeyGeneration, appstripe.FieldWebhookSchemaVersion:
 			values[i] = new(sql.NullInt64)
 		case appstripe.FieldID, appstripe.FieldNamespace, appstripe.FieldStripeAccountID, appstripe.FieldAPIKey, appstripe.FieldMaskedAPIKey, appstripe.FieldStripeWebhookID, appstripe.FieldWebhookSecret:
 			values[i] = new(sql.NullString)
@@ -154,6 +156,12 @@ func (_m *AppStripe) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.APIKey = new(string)
 				*_m.APIKey = value.String
+			}
+		case appstripe.FieldAPIKeyGeneration:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field api_key_generation", values[i])
+			} else if value.Valid {
+				_m.APIKeyGeneration = int(value.Int64)
 			}
 		case appstripe.FieldMaskedAPIKey:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -247,6 +255,9 @@ func (_m *AppStripe) String() string {
 	builder.WriteString(fmt.Sprintf("%v", _m.StripeLivemode))
 	builder.WriteString(", ")
 	builder.WriteString("api_key=<sensitive>")
+	builder.WriteString(", ")
+	builder.WriteString("api_key_generation=")
+	builder.WriteString(fmt.Sprintf("%v", _m.APIKeyGeneration))
 	builder.WriteString(", ")
 	builder.WriteString("masked_api_key=")
 	builder.WriteString(_m.MaskedAPIKey)

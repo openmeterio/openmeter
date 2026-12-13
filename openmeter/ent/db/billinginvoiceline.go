@@ -54,8 +54,6 @@ type BillingInvoiceLine struct {
 	Description *string `json:"description,omitempty"`
 	// Currency holds the value of the "currency" field.
 	Currency currencyx.FiatCode `json:"currency,omitempty"`
-	// TaxConfig holds the value of the "tax_config" field.
-	TaxConfig billing.TaxConfig `json:"tax_config,omitempty"`
 	// TaxCodeID holds the value of the "tax_code_id" field.
 	TaxCodeID *string `json:"tax_code_id,omitempty"`
 	// TaxBehavior holds the value of the "tax_behavior" field.
@@ -92,6 +90,8 @@ type BillingInvoiceLine struct {
 	InvoiceAt time.Time `json:"invoice_at,omitempty"`
 	// OverrideCollectionPeriodEnd holds the value of the "override_collection_period_end" field.
 	OverrideCollectionPeriodEnd *time.Time `json:"override_collection_period_end,omitempty"`
+	// InvoicingAppTaxCode holds the value of the "invoicing_app_tax_code" field.
+	InvoicingAppTaxCode *string `json:"invoicing_app_tax_code,omitempty"`
 	// Type holds the value of the "type" field.
 	Type billing.InvoiceLineAdapterType `json:"type,omitempty"`
 	// Status holds the value of the "status" field.
@@ -365,11 +365,11 @@ func (*BillingInvoiceLine) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case billinginvoiceline.FieldQuantity:
 			values[i] = &sql.NullScanner{S: new(alpacadecimal.Decimal)}
-		case billinginvoiceline.FieldAnnotations, billinginvoiceline.FieldMetadata, billinginvoiceline.FieldTaxConfig:
+		case billinginvoiceline.FieldAnnotations, billinginvoiceline.FieldMetadata:
 			values[i] = new([]byte)
 		case billinginvoiceline.FieldAmount, billinginvoiceline.FieldTaxesTotal, billinginvoiceline.FieldTaxesInclusiveTotal, billinginvoiceline.FieldTaxesExclusiveTotal, billinginvoiceline.FieldChargesTotal, billinginvoiceline.FieldDiscountsTotal, billinginvoiceline.FieldCreditsTotal, billinginvoiceline.FieldTotal:
 			values[i] = new(alpacadecimal.Decimal)
-		case billinginvoiceline.FieldID, billinginvoiceline.FieldNamespace, billinginvoiceline.FieldName, billinginvoiceline.FieldDescription, billinginvoiceline.FieldCurrency, billinginvoiceline.FieldTaxCodeID, billinginvoiceline.FieldTaxBehavior, billinginvoiceline.FieldInvoicingAppExternalID, billinginvoiceline.FieldInvoiceID, billinginvoiceline.FieldManagedBy, billinginvoiceline.FieldParentLineID, billinginvoiceline.FieldType, billinginvoiceline.FieldStatus, billinginvoiceline.FieldChildUniqueReferenceID, billinginvoiceline.FieldSubscriptionID, billinginvoiceline.FieldSubscriptionPhaseID, billinginvoiceline.FieldSubscriptionItemID, billinginvoiceline.FieldSplitLineGroupID, billinginvoiceline.FieldChargeID, billinginvoiceline.FieldEngine:
+		case billinginvoiceline.FieldID, billinginvoiceline.FieldNamespace, billinginvoiceline.FieldName, billinginvoiceline.FieldDescription, billinginvoiceline.FieldCurrency, billinginvoiceline.FieldTaxCodeID, billinginvoiceline.FieldTaxBehavior, billinginvoiceline.FieldInvoicingAppExternalID, billinginvoiceline.FieldInvoiceID, billinginvoiceline.FieldManagedBy, billinginvoiceline.FieldParentLineID, billinginvoiceline.FieldInvoicingAppTaxCode, billinginvoiceline.FieldType, billinginvoiceline.FieldStatus, billinginvoiceline.FieldChildUniqueReferenceID, billinginvoiceline.FieldSubscriptionID, billinginvoiceline.FieldSubscriptionPhaseID, billinginvoiceline.FieldSubscriptionItemID, billinginvoiceline.FieldSplitLineGroupID, billinginvoiceline.FieldChargeID, billinginvoiceline.FieldEngine:
 			values[i] = new(sql.NullString)
 		case billinginvoiceline.FieldCreatedAt, billinginvoiceline.FieldUpdatedAt, billinginvoiceline.FieldDeletedAt, billinginvoiceline.FieldPeriodStart, billinginvoiceline.FieldPeriodEnd, billinginvoiceline.FieldInvoiceAt, billinginvoiceline.FieldOverrideCollectionPeriodEnd, billinginvoiceline.FieldSubscriptionBillingPeriodFrom, billinginvoiceline.FieldSubscriptionBillingPeriodTo:
 			values[i] = new(sql.NullTime)
@@ -459,14 +459,6 @@ func (_m *BillingInvoiceLine) assignValues(columns []string, values []any) error
 				return fmt.Errorf("unexpected type %T for field currency", values[i])
 			} else if value.Valid {
 				_m.Currency = currencyx.FiatCode(value.String)
-			}
-		case billinginvoiceline.FieldTaxConfig:
-			if value, ok := values[i].(*[]byte); !ok {
-				return fmt.Errorf("unexpected type %T for field tax_config", values[i])
-			} else if value != nil && len(*value) > 0 {
-				if err := json.Unmarshal(*value, &_m.TaxConfig); err != nil {
-					return fmt.Errorf("unmarshal field tax_config: %w", err)
-				}
 			}
 		case billinginvoiceline.FieldTaxCodeID:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -580,6 +572,13 @@ func (_m *BillingInvoiceLine) assignValues(columns []string, values []any) error
 			} else if value.Valid {
 				_m.OverrideCollectionPeriodEnd = new(time.Time)
 				*_m.OverrideCollectionPeriodEnd = value.Time
+			}
+		case billinginvoiceline.FieldInvoicingAppTaxCode:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field invoicing_app_tax_code", values[i])
+			} else if value.Valid {
+				_m.InvoicingAppTaxCode = new(string)
+				*_m.InvoicingAppTaxCode = value.String
 			}
 		case billinginvoiceline.FieldType:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -838,9 +837,6 @@ func (_m *BillingInvoiceLine) String() string {
 	builder.WriteString("currency=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Currency))
 	builder.WriteString(", ")
-	builder.WriteString("tax_config=")
-	builder.WriteString(fmt.Sprintf("%v", _m.TaxConfig))
-	builder.WriteString(", ")
 	if v := _m.TaxCodeID; v != nil {
 		builder.WriteString("tax_code_id=")
 		builder.WriteString(*v)
@@ -903,6 +899,11 @@ func (_m *BillingInvoiceLine) String() string {
 	if v := _m.OverrideCollectionPeriodEnd; v != nil {
 		builder.WriteString("override_collection_period_end=")
 		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.InvoicingAppTaxCode; v != nil {
+		builder.WriteString("invoicing_app_tax_code=")
+		builder.WriteString(*v)
 	}
 	builder.WriteString(", ")
 	builder.WriteString("type=")

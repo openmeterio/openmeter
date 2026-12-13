@@ -29,6 +29,7 @@ import (
 	meteradapter "github.com/openmeterio/openmeter/openmeter/meter/mockadapter"
 	productcatalog_postgresadapter "github.com/openmeterio/openmeter/openmeter/productcatalog/adapter"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/feature"
+	cachetestutils "github.com/openmeterio/openmeter/openmeter/streaming/cache/testutils"
 	streamingtestutils "github.com/openmeterio/openmeter/openmeter/streaming/testutils"
 	"github.com/openmeterio/openmeter/openmeter/subject"
 	subjectadapter "github.com/openmeterio/openmeter/openmeter/subject/adapter"
@@ -42,6 +43,7 @@ import (
 )
 
 type dependencies struct {
+	usageCache             *cachetestutils.Service
 	dbClient               *db.Client
 	pgDriver               *pgdriver.Driver
 	entDriver              *entdriver.EntPostgresDriver
@@ -62,6 +64,7 @@ type dependencies struct {
 
 // Teardown cleans up the dependencies
 func (d *dependencies) Teardown() {
+	d.usageCache.Close()
 	d.dbClient.Close()
 	d.entDriver.Close()
 	d.pgDriver.Close()
@@ -159,12 +162,15 @@ func setupConnector(t *testing.T) (meteredentitlement.Connector, *dependencies) 
 		Repo: balanceSnapshotRepo,
 	})
 
+	usageCache := cachetestutils.NewService(t, cachetestutils.ServiceConfig{Client: dbClient, Querier: streamingConnector, Logger: testLogger})
+
 	creditConnector := credit.NewCreditConnector(
 		credit.CreditConnectorConfig{
 			GrantRepo:              grantRepo,
 			BalanceSnapshotService: snapshotService,
 			OwnerConnector:         ownerConnector,
 			StreamingConnector:     streamingConnector,
+			UsageCache:             usageCache,
 			Logger:                 testLogger,
 			Tracer:                 tracer,
 			Granularity:            time.Minute,
@@ -191,6 +197,7 @@ func setupConnector(t *testing.T) (meteredentitlement.Connector, *dependencies) 
 	)
 
 	return connector, &dependencies{
+		usageCache:             usageCache,
 		dbClient:               dbClient,
 		pgDriver:               pgDriver,
 		entDriver:              entDriver,

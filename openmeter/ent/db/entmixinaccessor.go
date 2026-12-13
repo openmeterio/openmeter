@@ -336,10 +336,6 @@ func (e *BillingGatheringInvoiceLine) GetServicePeriodEnd() time.Time {
 	return e.ServicePeriodEnd
 }
 
-func (e *BillingGatheringInvoiceLine) GetTaxConfig() billing.TaxConfig {
-	return e.TaxConfig
-}
-
 func (e *BillingGatheringInvoiceLine) GetPriceType() productcatalog.PriceType {
 	return e.PriceType
 }
@@ -554,10 +550,6 @@ func (e *BillingInvoiceLine) GetDescription() *string {
 
 func (e *BillingInvoiceLine) GetCurrency() currencyx.FiatCode {
 	return e.Currency
-}
-
-func (e *BillingInvoiceLine) GetTaxConfig() billing.TaxConfig {
-	return e.TaxConfig
 }
 
 func (e *BillingInvoiceLine) GetTaxCodeID() *string {
@@ -3134,6 +3126,74 @@ func (e *PlanRateCard) GetTaxCodeID() *string {
 
 func (e *PlanRateCard) GetTaxBehavior() *productcatalog.TaxBehavior {
 	return e.TaxBehavior
+}
+
+func (e *RTECreditBalance) GetNamespace() string {
+	return e.Namespace
+}
+
+func (e *RTECreditBalance) GetCreatedAt() time.Time {
+	return e.CreatedAt
+}
+
+func (e *RTECreditBalance) GetUpdatedAt() time.Time {
+	return e.UpdatedAt
+}
+
+func (e *RTECreditBalance) GetDeletedAt() *time.Time {
+	return e.DeletedAt
+}
+
+func (e *RTEDemand) GetNamespace() string {
+	return e.Namespace
+}
+
+func (e *RTEDemand) GetCreatedAt() time.Time {
+	return e.CreatedAt
+}
+
+func (e *RTEDemand) GetUpdatedAt() time.Time {
+	return e.UpdatedAt
+}
+
+func (e *RTEDemand) GetDeletedAt() *time.Time {
+	return e.DeletedAt
+}
+
+func (e *RTEMeteredEntitlementBalance) GetNamespace() string {
+	return e.Namespace
+}
+
+func (e *RTEMeteredEntitlementBalance) GetCreatedAt() time.Time {
+	return e.CreatedAt
+}
+
+func (e *RTEMeteredEntitlementBalance) GetUpdatedAt() time.Time {
+	return e.UpdatedAt
+}
+
+func (e *RTEMeteredEntitlementBalance) GetDeletedAt() *time.Time {
+	return e.DeletedAt
+}
+
+func (e *StreamingCache) GetID() string {
+	return e.ID
+}
+
+func (e *StreamingCache) GetNamespace() string {
+	return e.Namespace
+}
+
+func (e *StreamingCache) GetCreatedAt() time.Time {
+	return e.CreatedAt
+}
+
+func (e *StreamingCache) GetUpdatedAt() time.Time {
+	return e.UpdatedAt
+}
+
+func (e *StreamingCache) GetDeletedAt() *time.Time {
+	return e.DeletedAt
 }
 
 func (e *Subject) GetID() string {

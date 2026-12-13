@@ -99,6 +99,20 @@ func (_c *AppStripeCreate) SetNillableAPIKey(v *string) *AppStripeCreate {
 	return _c
 }
 
+// SetAPIKeyGeneration sets the "api_key_generation" field.
+func (_c *AppStripeCreate) SetAPIKeyGeneration(v int) *AppStripeCreate {
+	_c.mutation.SetAPIKeyGeneration(v)
+	return _c
+}
+
+// SetNillableAPIKeyGeneration sets the "api_key_generation" field if the given value is not nil.
+func (_c *AppStripeCreate) SetNillableAPIKeyGeneration(v *int) *AppStripeCreate {
+	if v != nil {
+		_c.SetAPIKeyGeneration(*v)
+	}
+	return _c
+}
+
 // SetMaskedAPIKey sets the "masked_api_key" field.
 func (_c *AppStripeCreate) SetMaskedAPIKey(v string) *AppStripeCreate {
 	_c.mutation.SetMaskedAPIKey(v)
@@ -230,6 +244,10 @@ func (_c *AppStripeCreate) defaults() {
 		v := appstripe.DefaultUpdatedAt()
 		_c.mutation.SetUpdatedAt(v)
 	}
+	if _, ok := _c.mutation.APIKeyGeneration(); !ok {
+		v := appstripe.DefaultAPIKeyGeneration
+		_c.mutation.SetAPIKeyGeneration(v)
+	}
 	if _, ok := _c.mutation.WebhookSchemaVersion(); !ok {
 		v := appstripe.DefaultWebhookSchemaVersion
 		_c.mutation.SetWebhookSchemaVersion(v)
@@ -265,6 +283,14 @@ func (_c *AppStripeCreate) check() error {
 	if v, ok := _c.mutation.APIKey(); ok {
 		if err := appstripe.APIKeyValidator(v); err != nil {
 			return &ValidationError{Name: "api_key", err: fmt.Errorf(`db: validator failed for field "AppStripe.api_key": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.APIKeyGeneration(); !ok {
+		return &ValidationError{Name: "api_key_generation", err: errors.New(`db: missing required field "AppStripe.api_key_generation"`)}
+	}
+	if v, ok := _c.mutation.APIKeyGeneration(); ok {
+		if err := appstripe.APIKeyGenerationValidator(v); err != nil {
+			return &ValidationError{Name: "api_key_generation", err: fmt.Errorf(`db: validator failed for field "AppStripe.api_key_generation": %w`, err)}
 		}
 	}
 	if _, ok := _c.mutation.MaskedAPIKey(); !ok {
@@ -359,6 +385,10 @@ func (_c *AppStripeCreate) createSpec() (*AppStripe, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.APIKey(); ok {
 		_spec.SetField(appstripe.FieldAPIKey, field.TypeString, value)
 		_node.APIKey = &value
+	}
+	if value, ok := _c.mutation.APIKeyGeneration(); ok {
+		_spec.SetField(appstripe.FieldAPIKeyGeneration, field.TypeInt, value)
+		_node.APIKeyGeneration = value
 	}
 	if value, ok := _c.mutation.MaskedAPIKey(); ok {
 		_spec.SetField(appstripe.FieldMaskedAPIKey, field.TypeString, value)
@@ -506,6 +536,24 @@ func (u *AppStripeUpsert) UpdateAPIKey() *AppStripeUpsert {
 // ClearAPIKey clears the value of the "api_key" field.
 func (u *AppStripeUpsert) ClearAPIKey() *AppStripeUpsert {
 	u.SetNull(appstripe.FieldAPIKey)
+	return u
+}
+
+// SetAPIKeyGeneration sets the "api_key_generation" field.
+func (u *AppStripeUpsert) SetAPIKeyGeneration(v int) *AppStripeUpsert {
+	u.Set(appstripe.FieldAPIKeyGeneration, v)
+	return u
+}
+
+// UpdateAPIKeyGeneration sets the "api_key_generation" field to the value that was provided on create.
+func (u *AppStripeUpsert) UpdateAPIKeyGeneration() *AppStripeUpsert {
+	u.SetExcluded(appstripe.FieldAPIKeyGeneration)
+	return u
+}
+
+// AddAPIKeyGeneration adds v to the "api_key_generation" field.
+func (u *AppStripeUpsert) AddAPIKeyGeneration(v int) *AppStripeUpsert {
+	u.Add(appstripe.FieldAPIKeyGeneration, v)
 	return u
 }
 
@@ -682,6 +730,27 @@ func (u *AppStripeUpsertOne) UpdateAPIKey() *AppStripeUpsertOne {
 func (u *AppStripeUpsertOne) ClearAPIKey() *AppStripeUpsertOne {
 	return u.Update(func(s *AppStripeUpsert) {
 		s.ClearAPIKey()
+	})
+}
+
+// SetAPIKeyGeneration sets the "api_key_generation" field.
+func (u *AppStripeUpsertOne) SetAPIKeyGeneration(v int) *AppStripeUpsertOne {
+	return u.Update(func(s *AppStripeUpsert) {
+		s.SetAPIKeyGeneration(v)
+	})
+}
+
+// AddAPIKeyGeneration adds v to the "api_key_generation" field.
+func (u *AppStripeUpsertOne) AddAPIKeyGeneration(v int) *AppStripeUpsertOne {
+	return u.Update(func(s *AppStripeUpsert) {
+		s.AddAPIKeyGeneration(v)
+	})
+}
+
+// UpdateAPIKeyGeneration sets the "api_key_generation" field to the value that was provided on create.
+func (u *AppStripeUpsertOne) UpdateAPIKeyGeneration() *AppStripeUpsertOne {
+	return u.Update(func(s *AppStripeUpsert) {
+		s.UpdateAPIKeyGeneration()
 	})
 }
 
@@ -1035,6 +1104,27 @@ func (u *AppStripeUpsertBulk) UpdateAPIKey() *AppStripeUpsertBulk {
 func (u *AppStripeUpsertBulk) ClearAPIKey() *AppStripeUpsertBulk {
 	return u.Update(func(s *AppStripeUpsert) {
 		s.ClearAPIKey()
+	})
+}
+
+// SetAPIKeyGeneration sets the "api_key_generation" field.
+func (u *AppStripeUpsertBulk) SetAPIKeyGeneration(v int) *AppStripeUpsertBulk {
+	return u.Update(func(s *AppStripeUpsert) {
+		s.SetAPIKeyGeneration(v)
+	})
+}
+
+// AddAPIKeyGeneration adds v to the "api_key_generation" field.
+func (u *AppStripeUpsertBulk) AddAPIKeyGeneration(v int) *AppStripeUpsertBulk {
+	return u.Update(func(s *AppStripeUpsert) {
+		s.AddAPIKeyGeneration(v)
+	})
+}
+
+// UpdateAPIKeyGeneration sets the "api_key_generation" field to the value that was provided on create.
+func (u *AppStripeUpsertBulk) UpdateAPIKeyGeneration() *AppStripeUpsertBulk {
+	return u.Update(func(s *AppStripeUpsert) {
+		s.UpdateAPIKeyGeneration()
 	})
 }
 

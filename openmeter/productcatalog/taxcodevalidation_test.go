@@ -17,7 +17,7 @@ import (
 
 // stubTaxCodeResolver serves BatchResolve from an in-memory map and records each call.
 type stubTaxCodeResolver struct {
-	taxCodes map[string]*taxcode.TaxCode
+	taxCodes productcatalog.TaxCodesByID
 	err      error
 	calls    [][]string
 }
@@ -28,7 +28,7 @@ func (s *stubTaxCodeResolver) Resolve(context.Context, string, string) (*taxcode
 	return nil, errors.New("not implemented")
 }
 
-func (s *stubTaxCodeResolver) BatchResolve(_ context.Context, _ string, ids ...string) (map[string]*taxcode.TaxCode, error) {
+func (s *stubTaxCodeResolver) BatchResolve(_ context.Context, _ string, ids ...string) (productcatalog.TaxCodesByID, error) {
 	s.calls = append(s.calls, ids)
 
 	if s.err != nil {
@@ -59,7 +59,7 @@ func TestValidateRateCardTaxCodes(t *testing.T) {
 		missingID = "01JTAXC0DE0000000000000002"
 	)
 
-	taxCodes := map[string]*taxcode.TaxCode{
+	taxCodes := productcatalog.TaxCodesByID{
 		liveID: {NamespacedID: models.NamespacedID{Namespace: namespace, ID: liveID}},
 		deletedID: {
 			NamespacedID: models.NamespacedID{Namespace: namespace, ID: deletedID},
@@ -184,7 +184,7 @@ func TestValidatePlanWithTaxCodes(t *testing.T) {
 		untouchedLive = "01JTAXC0DE0000000000000003"
 	)
 
-	taxCodes := map[string]*taxcode.TaxCode{
+	taxCodes := productcatalog.TaxCodesByID{
 		liveID:        {NamespacedID: models.NamespacedID{Namespace: namespace, ID: liveID}},
 		untouchedLive: {NamespacedID: models.NamespacedID{Namespace: namespace, ID: untouchedLive}},
 		deletedID: {
@@ -287,7 +287,7 @@ func TestValidateAddonWithTaxCodes(t *testing.T) {
 		missingID = "01JTAXC0DE0000000000000002"
 	)
 
-	taxCodes := map[string]*taxcode.TaxCode{
+	taxCodes := productcatalog.TaxCodesByID{
 		liveID: {NamespacedID: models.NamespacedID{Namespace: namespace, ID: liveID}},
 		deletedID: {
 			NamespacedID: models.NamespacedID{Namespace: namespace, ID: deletedID},

@@ -92,6 +92,13 @@ persist the returned group reference with its own lifecycle state. Ledger
 annotations and entry identity preserve accounting meaning and provenance; they
 are not operation idempotency keys.
 
+With `rte.enabled`, `CommitGroup` reports `TransactionGroupCommittedEvent` after
+the outer posting transaction commits. The shadow publisher can drop the event
+if its queue is full or delivery fails. Journal writes do not wait for delivery.
+The event identifies changed journal facts, including historical and future-dated
+postings. A future-dated posting emits this event at commit. Reaching its booked time
+later does not emit another event.
+
 ## Error diagnostics
 
 Accounting guards use fixed diagnostic reasons, such as
@@ -223,3 +230,10 @@ balance result is not necessarily the set of sources allocable to every charge.
 - `historical.Ledger` enforces transaction invariance, not post-transaction
   account-balance constraints. Product-specific bounds, including when a
   balance may go negative, belong to higher-level flows and collectors.
+
+The [checkpoint reader](checkpoint/reader.go) counts entries on an account and
+route through a given booking time. Since postings are append-only, a higher
+count at the same cutoff means a later write added to that history. To read the
+movement since a verified balance, use `BookedAfter` and `AsOf`. The opening is
+excluded and the end is included. Minimum-balance queries can select individual
+funding sources and always use their complete posting histories.

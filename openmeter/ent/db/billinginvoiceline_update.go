@@ -133,26 +133,6 @@ func (_u *BillingInvoiceLineUpdate) ClearDescription() *BillingInvoiceLineUpdate
 	return _u
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (_u *BillingInvoiceLineUpdate) SetTaxConfig(v billing.TaxConfig) *BillingInvoiceLineUpdate {
-	_u.mutation.SetTaxConfig(v)
-	return _u
-}
-
-// SetNillableTaxConfig sets the "tax_config" field if the given value is not nil.
-func (_u *BillingInvoiceLineUpdate) SetNillableTaxConfig(v *billing.TaxConfig) *BillingInvoiceLineUpdate {
-	if v != nil {
-		_u.SetTaxConfig(*v)
-	}
-	return _u
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (_u *BillingInvoiceLineUpdate) ClearTaxConfig() *BillingInvoiceLineUpdate {
-	_u.mutation.ClearTaxConfig()
-	return _u
-}
-
 // SetTaxCodeID sets the "tax_code_id" field.
 func (_u *BillingInvoiceLineUpdate) SetTaxCodeID(v string) *BillingInvoiceLineUpdate {
 	_u.mutation.SetTaxCodeID(v)
@@ -432,6 +412,26 @@ func (_u *BillingInvoiceLineUpdate) SetNillableOverrideCollectionPeriodEnd(v *ti
 // ClearOverrideCollectionPeriodEnd clears the value of the "override_collection_period_end" field.
 func (_u *BillingInvoiceLineUpdate) ClearOverrideCollectionPeriodEnd() *BillingInvoiceLineUpdate {
 	_u.mutation.ClearOverrideCollectionPeriodEnd()
+	return _u
+}
+
+// SetInvoicingAppTaxCode sets the "invoicing_app_tax_code" field.
+func (_u *BillingInvoiceLineUpdate) SetInvoicingAppTaxCode(v string) *BillingInvoiceLineUpdate {
+	_u.mutation.SetInvoicingAppTaxCode(v)
+	return _u
+}
+
+// SetNillableInvoicingAppTaxCode sets the "invoicing_app_tax_code" field if the given value is not nil.
+func (_u *BillingInvoiceLineUpdate) SetNillableInvoicingAppTaxCode(v *string) *BillingInvoiceLineUpdate {
+	if v != nil {
+		_u.SetInvoicingAppTaxCode(*v)
+	}
+	return _u
+}
+
+// ClearInvoicingAppTaxCode clears the value of the "invoicing_app_tax_code" field.
+func (_u *BillingInvoiceLineUpdate) ClearInvoicingAppTaxCode() *BillingInvoiceLineUpdate {
+	_u.mutation.ClearInvoicingAppTaxCode()
 	return _u
 }
 
@@ -1109,11 +1109,6 @@ func (_u *BillingInvoiceLineUpdate) defaults() {
 
 // check runs all checks and user-defined validators on the builder.
 func (_u *BillingInvoiceLineUpdate) check() error {
-	if v, ok := _u.mutation.TaxConfig(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "tax_config", err: fmt.Errorf(`db: validator failed for field "BillingInvoiceLine.tax_config": %w`, err)}
-		}
-	}
 	if v, ok := _u.mutation.TaxBehavior(); ok {
 		if err := billinginvoiceline.TaxBehaviorValidator(v); err != nil {
 			return &ValidationError{Name: "tax_behavior", err: fmt.Errorf(`db: validator failed for field "BillingInvoiceLine.tax_behavior": %w`, err)}
@@ -1192,12 +1187,6 @@ func (_u *BillingInvoiceLineUpdate) sqlSave(ctx context.Context) (_node int, err
 	if _u.mutation.DescriptionCleared() {
 		_spec.ClearField(billinginvoiceline.FieldDescription, field.TypeString)
 	}
-	if value, ok := _u.mutation.TaxConfig(); ok {
-		_spec.SetField(billinginvoiceline.FieldTaxConfig, field.TypeJSON, value)
-	}
-	if _u.mutation.TaxConfigCleared() {
-		_spec.ClearField(billinginvoiceline.FieldTaxConfig, field.TypeJSON)
-	}
 	if value, ok := _u.mutation.TaxBehavior(); ok {
 		_spec.SetField(billinginvoiceline.FieldTaxBehavior, field.TypeEnum, value)
 	}
@@ -1251,6 +1240,12 @@ func (_u *BillingInvoiceLineUpdate) sqlSave(ctx context.Context) (_node int, err
 	}
 	if _u.mutation.OverrideCollectionPeriodEndCleared() {
 		_spec.ClearField(billinginvoiceline.FieldOverrideCollectionPeriodEnd, field.TypeTime)
+	}
+	if value, ok := _u.mutation.InvoicingAppTaxCode(); ok {
+		_spec.SetField(billinginvoiceline.FieldInvoicingAppTaxCode, field.TypeString, value)
+	}
+	if _u.mutation.InvoicingAppTaxCodeCleared() {
+		_spec.ClearField(billinginvoiceline.FieldInvoicingAppTaxCode, field.TypeString)
 	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(billinginvoiceline.FieldStatus, field.TypeEnum, value)
@@ -2008,26 +2003,6 @@ func (_u *BillingInvoiceLineUpdateOne) ClearDescription() *BillingInvoiceLineUpd
 	return _u
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (_u *BillingInvoiceLineUpdateOne) SetTaxConfig(v billing.TaxConfig) *BillingInvoiceLineUpdateOne {
-	_u.mutation.SetTaxConfig(v)
-	return _u
-}
-
-// SetNillableTaxConfig sets the "tax_config" field if the given value is not nil.
-func (_u *BillingInvoiceLineUpdateOne) SetNillableTaxConfig(v *billing.TaxConfig) *BillingInvoiceLineUpdateOne {
-	if v != nil {
-		_u.SetTaxConfig(*v)
-	}
-	return _u
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (_u *BillingInvoiceLineUpdateOne) ClearTaxConfig() *BillingInvoiceLineUpdateOne {
-	_u.mutation.ClearTaxConfig()
-	return _u
-}
-
 // SetTaxCodeID sets the "tax_code_id" field.
 func (_u *BillingInvoiceLineUpdateOne) SetTaxCodeID(v string) *BillingInvoiceLineUpdateOne {
 	_u.mutation.SetTaxCodeID(v)
@@ -2307,6 +2282,26 @@ func (_u *BillingInvoiceLineUpdateOne) SetNillableOverrideCollectionPeriodEnd(v 
 // ClearOverrideCollectionPeriodEnd clears the value of the "override_collection_period_end" field.
 func (_u *BillingInvoiceLineUpdateOne) ClearOverrideCollectionPeriodEnd() *BillingInvoiceLineUpdateOne {
 	_u.mutation.ClearOverrideCollectionPeriodEnd()
+	return _u
+}
+
+// SetInvoicingAppTaxCode sets the "invoicing_app_tax_code" field.
+func (_u *BillingInvoiceLineUpdateOne) SetInvoicingAppTaxCode(v string) *BillingInvoiceLineUpdateOne {
+	_u.mutation.SetInvoicingAppTaxCode(v)
+	return _u
+}
+
+// SetNillableInvoicingAppTaxCode sets the "invoicing_app_tax_code" field if the given value is not nil.
+func (_u *BillingInvoiceLineUpdateOne) SetNillableInvoicingAppTaxCode(v *string) *BillingInvoiceLineUpdateOne {
+	if v != nil {
+		_u.SetInvoicingAppTaxCode(*v)
+	}
+	return _u
+}
+
+// ClearInvoicingAppTaxCode clears the value of the "invoicing_app_tax_code" field.
+func (_u *BillingInvoiceLineUpdateOne) ClearInvoicingAppTaxCode() *BillingInvoiceLineUpdateOne {
+	_u.mutation.ClearInvoicingAppTaxCode()
 	return _u
 }
 
@@ -2997,11 +2992,6 @@ func (_u *BillingInvoiceLineUpdateOne) defaults() {
 
 // check runs all checks and user-defined validators on the builder.
 func (_u *BillingInvoiceLineUpdateOne) check() error {
-	if v, ok := _u.mutation.TaxConfig(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "tax_config", err: fmt.Errorf(`db: validator failed for field "BillingInvoiceLine.tax_config": %w`, err)}
-		}
-	}
 	if v, ok := _u.mutation.TaxBehavior(); ok {
 		if err := billinginvoiceline.TaxBehaviorValidator(v); err != nil {
 			return &ValidationError{Name: "tax_behavior", err: fmt.Errorf(`db: validator failed for field "BillingInvoiceLine.tax_behavior": %w`, err)}
@@ -3097,12 +3087,6 @@ func (_u *BillingInvoiceLineUpdateOne) sqlSave(ctx context.Context) (_node *Bill
 	if _u.mutation.DescriptionCleared() {
 		_spec.ClearField(billinginvoiceline.FieldDescription, field.TypeString)
 	}
-	if value, ok := _u.mutation.TaxConfig(); ok {
-		_spec.SetField(billinginvoiceline.FieldTaxConfig, field.TypeJSON, value)
-	}
-	if _u.mutation.TaxConfigCleared() {
-		_spec.ClearField(billinginvoiceline.FieldTaxConfig, field.TypeJSON)
-	}
 	if value, ok := _u.mutation.TaxBehavior(); ok {
 		_spec.SetField(billinginvoiceline.FieldTaxBehavior, field.TypeEnum, value)
 	}
@@ -3156,6 +3140,12 @@ func (_u *BillingInvoiceLineUpdateOne) sqlSave(ctx context.Context) (_node *Bill
 	}
 	if _u.mutation.OverrideCollectionPeriodEndCleared() {
 		_spec.ClearField(billinginvoiceline.FieldOverrideCollectionPeriodEnd, field.TypeTime)
+	}
+	if value, ok := _u.mutation.InvoicingAppTaxCode(); ok {
+		_spec.SetField(billinginvoiceline.FieldInvoicingAppTaxCode, field.TypeString, value)
+	}
+	if _u.mutation.InvoicingAppTaxCodeCleared() {
+		_spec.ClearField(billinginvoiceline.FieldInvoicingAppTaxCode, field.TypeString)
 	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(billinginvoiceline.FieldStatus, field.TypeEnum, value)

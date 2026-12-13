@@ -21,6 +21,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/feature"
 	"github.com/openmeterio/openmeter/openmeter/registry"
 	registrybuilder "github.com/openmeterio/openmeter/openmeter/registry/builder"
+	cachetestutils "github.com/openmeterio/openmeter/openmeter/streaming/cache/testutils"
 	streamingtestutils "github.com/openmeterio/openmeter/openmeter/streaming/testutils"
 	"github.com/openmeterio/openmeter/openmeter/subject"
 	subjectadapter "github.com/openmeterio/openmeter/openmeter/subject/adapter"
@@ -66,6 +67,7 @@ func (m *mockTypeConnector) AfterCreate(ctx context.Context, entitlement *entitl
 }
 
 type dependencies struct {
+	usageCache         *cachetestutils.Service
 	dbClient           *db.Client
 	pgDriver           *pgdriver.Driver
 	entDriver          *entdriver.EntPostgresDriver
@@ -79,6 +81,7 @@ type dependencies struct {
 
 // Teardown cleans up the dependencies
 func (d *dependencies) Teardown() {
+	d.usageCache.Close()
 	d.dbClient.Close()
 	d.entDriver.Close()
 	d.pgDriver.Close()
@@ -139,9 +142,12 @@ func setupDependecies(t *testing.T) (entitlement.Service, *dependencies) {
 		t.Fatalf("failed to create customer service: %v", err)
 	}
 
+	usageCache := cachetestutils.NewService(t, cachetestutils.ServiceConfig{Client: dbClient, Querier: streamingConnector, Logger: testLogger})
+
 	entitlementRegistry := registrybuilder.GetEntitlementRegistry(registrybuilder.EntitlementOptions{
 		DatabaseClient:     dbClient,
 		StreamingConnector: streamingConnector,
+		UsageCache:         usageCache,
 		Logger:             testLogger,
 		Tracer:             noop.NewTracerProvider().Tracer("test"),
 		MeterService:       meterService,
@@ -154,6 +160,7 @@ func setupDependecies(t *testing.T) (entitlement.Service, *dependencies) {
 	})
 
 	deps := &dependencies{
+		usageCache:         usageCache,
 		dbClient:           dbClient,
 		pgDriver:           pgDriver,
 		entDriver:          entDriver,

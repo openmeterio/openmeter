@@ -2,9 +2,9 @@ package adapter
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
@@ -17,6 +17,7 @@ import (
 	ruledb "github.com/openmeterio/openmeter/openmeter/ent/db/notificationrule"
 	"github.com/openmeterio/openmeter/openmeter/ent/db/predicate"
 	"github.com/openmeterio/openmeter/openmeter/notification"
+	"github.com/openmeterio/openmeter/openmeter/notification/internal/eventpayload"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/filter"
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
@@ -89,10 +90,17 @@ func (a *adapter) ListEvents(ctx context.Context, params notification.ListEvents
 		if len(params.DeduplicationHashes) > 0 {
 			query = query.Where(func(s *sql.Selector) {
 				// Match whole JSON objects so PostgreSQL can use the annotations GIN index.
+				// Balance threshold hashes (bsnap_) live only under the legacy key. Checking
+				// one key per hash keeps the balance lookup on the same query plan as before.
 				matches := make([]*sql.Predicate, 0, len(params.DeduplicationHashes))
 				for _, hash := range params.DeduplicationHashes {
+					key := notification.AnnotationEventDedupeHash
+					if strings.HasPrefix(hash, "bsnap_") {
+						key = notification.AnnotationBalanceEventDedupeHash
+					}
+
 					matches = append(matches, sqljson.ValueContains(s.C(eventdb.FieldAnnotations), map[string]string{
-						notification.AnnotationBalanceEventDedupeHash: hash,
+						key: hash,
 					}))
 				}
 
@@ -121,7 +129,7 @@ func (a *adapter) ListEvents(ctx context.Context, params notification.ListEvents
 
 		switch params.OrderBy {
 		case notification.OrderByCreatedAt:
-			query = query.Order(eventdb.ByCreatedAt(order...))
+			query = query.Order(eventdb.ByCreatedAt(order...), eventdb.ByID(order...))
 		case notification.OrderByType:
 			query = query.Order(byLegacyEventType(eventdb.FieldType, sortOrder), eventdb.ByID(order...))
 		case notification.OrderByID:
@@ -197,8 +205,12 @@ func (a *adapter) GetEvent(ctx context.Context, params notification.GetEventInpu
 }
 
 func (a *adapter) CreateEvent(ctx context.Context, params notification.CreateEventInput) (*notification.Event, error) {
+	if err := params.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid create event input: %w", err)
+	}
+
 	fn := func(ctx context.Context, a *adapter) (*notification.Event, error) {
-		payloadJSON, err := json.Marshal(params.Payload)
+		payloadJSON, err := eventpayload.ToDBRawMessage(params.Payload)
 		if err != nil {
 			return nil, fmt.Errorf("failed to serialize notification event payload: %w", err)
 		}

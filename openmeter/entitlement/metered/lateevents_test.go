@@ -2,6 +2,7 @@ package meteredentitlement_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 	productcatalog_postgresadapter "github.com/openmeterio/openmeter/openmeter/productcatalog/adapter"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/feature"
 	"github.com/openmeterio/openmeter/openmeter/streaming"
+	cachetestutils "github.com/openmeterio/openmeter/openmeter/streaming/cache/testutils"
 	streamingtestutils "github.com/openmeterio/openmeter/openmeter/streaming/testutils"
 	subjectadapter "github.com/openmeterio/openmeter/openmeter/subject/adapter"
 	subjectservice "github.com/openmeterio/openmeter/openmeter/subject/service"
@@ -179,12 +181,15 @@ func TestGetEntitlementBalanceConsistency(t *testing.T) {
 
 		transactionManager := enttx.NewCreator(dbClient)
 
+		usageCache := cachetestutils.NewService(t, cachetestutils.ServiceConfig{Client: dbClient, Querier: streamingConnector, Logger: testLogger})
+
 		creditConnector := credit.NewCreditConnector(
 			credit.CreditConnectorConfig{
 				GrantRepo:              grantRepo,
 				BalanceSnapshotService: balanceSnapshotService,
 				OwnerConnector:         ownerConnector,
 				StreamingConnector:     streamingConnector,
+				UsageCache:             usageCache,
 				Logger:                 testLogger,
 				Tracer:                 tracer,
 				Granularity:            time.Minute,
@@ -216,6 +221,7 @@ func TestGetEntitlementBalanceConsistency(t *testing.T) {
 		)
 
 		return connector, &dependencies{
+			usageCache:             usageCache,
 			dbClient:               dbClient,
 			pgDriver:               pgDriver,
 			entDriver:              entDriver,
@@ -299,5 +305,29 @@ func TestGetEntitlementBalanceConsistency(t *testing.T) {
 
 		// Let's validate that balance usage and overage adds up to the grant amount
 		assert.Equal(t, g1.Amount, entBalance.UsageInPeriod+entBalance.Balance-entBalance.Overage)
+
+		// This balance check must create a cache entry in PostgreSQL.
+		entries, err := deps.dbClient.StreamingCache.Query().All(ctx)
+		require.NoError(t, err)
+		require.NotEmpty(t, entries)
+		beforeWarmRead := len(deps.streamingConnector.MeterQueries())
+
+		// A second balance check reuses the entries and queries newly arriving events.
+		// The fixture compares each result with an uncached query.
+		warmBalance, err := connector.GetEntitlementBalance(ctx, models.NamespacedID{Namespace: namespace, ID: entitlement.ID}, queryTime)
+		require.NoError(t, err)
+		require.Equal(t, g1.Amount, warmBalance.UsageInPeriod+warmBalance.Balance-warmBalance.Overage)
+		warmQueries := deps.streamingConnector.MeterQueries()[beforeWarmRead:]
+		require.True(t, slices.ContainsFunc(warmQueries, func(params streaming.QueryParams) bool {
+			return params.FilterStoredAt != nil && params.FilterStoredAt.Gte != nil
+		}))
+		require.False(t, slices.ContainsFunc(warmQueries, func(params streaming.QueryParams) bool {
+			return params.FilterStoredAt != nil && params.FilterStoredAt.Lt != nil
+		}))
+		for _, entry := range entries {
+			unchanged, err := deps.dbClient.StreamingCache.Get(ctx, entry.ID)
+			require.NoError(t, err)
+			require.Equal(t, entry.Version, unchanged.Version)
+		}
 	})
 }

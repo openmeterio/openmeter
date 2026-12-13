@@ -192,18 +192,6 @@ func (_u *PlanRateCardUpdate) ClearEntitlementTemplate() *PlanRateCardUpdate {
 	return _u
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (_u *PlanRateCardUpdate) SetTaxConfig(v *productcatalog.TaxConfig) *PlanRateCardUpdate {
-	_u.mutation.SetTaxConfig(v)
-	return _u
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (_u *PlanRateCardUpdate) ClearTaxConfig() *PlanRateCardUpdate {
-	_u.mutation.ClearTaxConfig()
-	return _u
-}
-
 // SetBillingCadence sets the "billing_cadence" field.
 func (_u *PlanRateCardUpdate) SetBillingCadence(v datetime.ISODurationString) *PlanRateCardUpdate {
 	_u.mutation.SetBillingCadence(v)
@@ -450,11 +438,6 @@ func (_u *PlanRateCardUpdate) check() error {
 			return &ValidationError{Name: "entitlement_template", err: fmt.Errorf(`db: validator failed for field "PlanRateCard.entitlement_template": %w`, err)}
 		}
 	}
-	if v, ok := _u.mutation.TaxConfig(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "tax_config", err: fmt.Errorf(`db: validator failed for field "PlanRateCard.tax_config": %w`, err)}
-		}
-	}
 	if v, ok := _u.mutation.Price(); ok {
 		if err := v.Validate(); err != nil {
 			return &ValidationError{Name: "price", err: fmt.Errorf(`db: validator failed for field "PlanRateCard.price": %w`, err)}
@@ -559,16 +542,6 @@ func (_u *PlanRateCardUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if _u.mutation.EntitlementTemplateCleared() {
 		_spec.ClearField(planratecard.FieldEntitlementTemplate, field.TypeString)
-	}
-	if value, ok := _u.mutation.TaxConfig(); ok {
-		vv, err := planratecard.ValueScanner.TaxConfig.Value(value)
-		if err != nil {
-			return 0, err
-		}
-		_spec.SetField(planratecard.FieldTaxConfig, field.TypeString, vv)
-	}
-	if _u.mutation.TaxConfigCleared() {
-		_spec.ClearField(planratecard.FieldTaxConfig, field.TypeString)
 	}
 	if value, ok := _u.mutation.BillingCadence(); ok {
 		_spec.SetField(planratecard.FieldBillingCadence, field.TypeString, value)
@@ -904,18 +877,6 @@ func (_u *PlanRateCardUpdateOne) ClearEntitlementTemplate() *PlanRateCardUpdateO
 	return _u
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (_u *PlanRateCardUpdateOne) SetTaxConfig(v *productcatalog.TaxConfig) *PlanRateCardUpdateOne {
-	_u.mutation.SetTaxConfig(v)
-	return _u
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (_u *PlanRateCardUpdateOne) ClearTaxConfig() *PlanRateCardUpdateOne {
-	_u.mutation.ClearTaxConfig()
-	return _u
-}
-
 // SetBillingCadence sets the "billing_cadence" field.
 func (_u *PlanRateCardUpdateOne) SetBillingCadence(v datetime.ISODurationString) *PlanRateCardUpdateOne {
 	_u.mutation.SetBillingCadence(v)
@@ -1175,11 +1136,6 @@ func (_u *PlanRateCardUpdateOne) check() error {
 			return &ValidationError{Name: "entitlement_template", err: fmt.Errorf(`db: validator failed for field "PlanRateCard.entitlement_template": %w`, err)}
 		}
 	}
-	if v, ok := _u.mutation.TaxConfig(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "tax_config", err: fmt.Errorf(`db: validator failed for field "PlanRateCard.tax_config": %w`, err)}
-		}
-	}
 	if v, ok := _u.mutation.Price(); ok {
 		if err := v.Validate(); err != nil {
 			return &ValidationError{Name: "price", err: fmt.Errorf(`db: validator failed for field "PlanRateCard.price": %w`, err)}
@@ -1301,16 +1257,6 @@ func (_u *PlanRateCardUpdateOne) sqlSave(ctx context.Context) (_node *PlanRateCa
 	}
 	if _u.mutation.EntitlementTemplateCleared() {
 		_spec.ClearField(planratecard.FieldEntitlementTemplate, field.TypeString)
-	}
-	if value, ok := _u.mutation.TaxConfig(); ok {
-		vv, err := planratecard.ValueScanner.TaxConfig.Value(value)
-		if err != nil {
-			return nil, err
-		}
-		_spec.SetField(planratecard.FieldTaxConfig, field.TypeString, vv)
-	}
-	if _u.mutation.TaxConfigCleared() {
-		_spec.ClearField(planratecard.FieldTaxConfig, field.TypeString)
 	}
 	if value, ok := _u.mutation.BillingCadence(); ok {
 		_spec.SetField(planratecard.FieldBillingCadence, field.TypeString, value)

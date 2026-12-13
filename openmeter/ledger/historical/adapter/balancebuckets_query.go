@@ -101,6 +101,7 @@ func (q balanceBucketsQuery) bucketSelector() (*sql.Selector, error) {
 			Namespace: q.query.Namespace,
 			Filters:   q.query.Filters,
 		},
+		bookedAfter: q.query.BookedAfter,
 	}).entryPredicates()
 	if err != nil {
 		return nil, err

@@ -7,13 +7,13 @@ import (
 	"github.com/samber/lo"
 
 	apiv1models "github.com/openmeterio/openmeter/api/models"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	productcataloghttp "github.com/openmeterio/openmeter/openmeter/productcatalog/http"
 	subscriptionhttp "github.com/openmeterio/openmeter/openmeter/productcatalog/subscription/http"
 	"github.com/openmeterio/openmeter/openmeter/subscription"
 	subscriptionaddon "github.com/openmeterio/openmeter/openmeter/subscription/addon"
 	addondiff "github.com/openmeterio/openmeter/openmeter/subscription/addon/diff"
 	subscriptionworkflow "github.com/openmeterio/openmeter/openmeter/subscription/workflow"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/slicesx"
 	"github.com/openmeterio/openmeter/pkg/timeutil"
@@ -40,7 +40,7 @@ func MapCreateSubscriptionAddonRequestToInput(req apiv1models.SubscriptionAddonC
 
 // MapSubscriptionAddonToResponse maps a subscription add-on to its v1 shape. taxCodes must hold
 // every Tax Code the add-on's rate cards reference: a missing entry is an error.
-func MapSubscriptionAddonToResponse(view subscription.SubscriptionView, addon subscriptionaddon.SubscriptionAddon, taxCodes map[string]*taxcode.TaxCode) (apiv1models.SubscriptionAddon, error) {
+func MapSubscriptionAddonToResponse(view subscription.SubscriptionView, addon subscriptionaddon.SubscriptionAddon, taxCodes productcatalog.TaxCodesByID) (apiv1models.SubscriptionAddon, error) {
 	now := clock.Now()
 
 	// If instance is not found, quantity will be 0

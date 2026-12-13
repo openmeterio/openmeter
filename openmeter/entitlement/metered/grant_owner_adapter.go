@@ -130,7 +130,8 @@ func (e *entitlementGrantOwner) DescribeOwner(ctx context.Context, id models.Nam
 		ResetBehavior: grant.ResetBehavior{
 			PreserveOverage: mEnt.PreserveOverageAtReset,
 		},
-		StreamingCustomer: streamingCustomer,
+		StreamingCustomer:    streamingCustomer,
+		UsageCacheIdentifier: "entitlements/" + id.ID,
 	}
 
 	// Convert usage into the rate card's billing units for balance checks whenever the

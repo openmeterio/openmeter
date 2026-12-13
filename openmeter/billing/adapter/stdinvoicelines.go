@@ -82,6 +82,7 @@ func (a *adapter) UpsertInvoiceLines(ctx context.Context, inputIn billing.Upsert
 					SetNillableDeletedAt(line.DeletedAt).
 					SetInvoiceAt(line.InvoiceAt.In(time.UTC)).
 					SetNillableOverrideCollectionPeriodEnd(line.OverrideCollectionPeriodEnd).
+					SetNillableInvoicingAppTaxCode(line.InvoicingAppTaxCode).
 					SetStatus(billing.InvoiceLineStatusValid).
 					SetManagedBy(line.ManagedBy).
 					SetEngine(line.Engine).
@@ -109,8 +110,8 @@ func (a *adapter) UpsertInvoiceLines(ctx context.Context, inputIn billing.Upsert
 				}
 
 				if line.TaxConfig != nil {
-					create = create.SetTaxConfig(*line.TaxConfig).
-						SetNillableTaxCodeID(line.TaxConfig.TaxCodeID).
+					create = create.
+						SetNillableTaxCodeID(lo.EmptyableToPtr(line.TaxConfig.TaxCodeID)).
 						SetNillableTaxBehavior(line.TaxConfig.Behavior)
 				}
 
@@ -137,7 +138,7 @@ func (a *adapter) UpsertInvoiceLines(ctx context.Context, inputIn billing.Upsert
 					UpdateCreditsApplied().
 					UpdateChargeID().
 					UpdateOverrideCollectionPeriodEnd().
-					UpdateTaxConfig().
+					UpdateInvoicingAppTaxCode().
 					UpdateTaxCodeID().
 					UpdateTaxBehavior().
 					UpdateDescription().
@@ -469,7 +470,6 @@ func (a *adapter) expandLineItems(q *db.BillingInvoiceLineQuery, namespace strin
 	return q.WithUsageBasedLine(func(q *db.BillingInvoiceUsageBasedLineConfigQuery) {
 		q.Where(billinginvoiceusagebasedlineconfig.Namespace(namespace))
 	}).
-		WithTaxCode(taxCodeInNamespace(namespace)).
 		WithLineUsageDiscounts(func(q *db.BillingInvoiceLineUsageDiscountQuery) {
 			q.Where(
 				billinginvoicelineusagediscount.Namespace(namespace),

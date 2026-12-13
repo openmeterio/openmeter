@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/samber/lo"
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/openmeterio/openmeter/openmeter/ledger"
@@ -119,6 +120,28 @@ WHERE "ledger_entries"."namespace" = $1 AND EXISTS (SELECT "ledger_sub_accounts"
 `
 	require.Equal(t, strings.Join(strings.Fields(expectedSQL), " "), query)
 	require.Equal(t, []any{"ns-test", "account", "ns-test"}, args)
+}
+
+func TestMinimumBalanceBucketsQuery_SourcesSQLTemplate(t *testing.T) {
+	q := newMinimumBalanceBucketsTestQuery()
+	q.query.Sources = []ledger.SourceKey{
+		{SubAccountID: "sub"},
+		{SubAccountID: "sub", SourceChargeID: mo.Some("purchase")},
+	}
+
+	scope, err := q.scopedEntries()
+	require.NoError(t, err)
+	query, args := scope.Query()
+	expected := `
+SELECT * FROM "ledger_entries"
+JOIN "ledger_transactions" AS "transactions" ON "ledger_entries"."transaction_id" = "transactions"."id"
+WHERE ("ledger_entries"."namespace" = $1 AND EXISTS (SELECT "ledger_sub_accounts"."id" FROM "ledger_sub_accounts"
+    WHERE ("ledger_entries"."sub_account_id" = "ledger_sub_accounts"."id"
+        AND "ledger_sub_accounts"."account_id" = $2) AND "ledger_sub_accounts"."namespace" = $3))
+    AND (("ledger_entries"."sub_account_id" = $4 AND "ledger_entries"."source_charge_id" IS NULL)
+        OR ("ledger_entries"."sub_account_id" = $5 AND "ledger_entries"."source_charge_id" = $6))`
+	require.Equal(t, strings.Join(strings.Fields(expected), " "), query)
+	require.Equal(t, []any{"ns-test", "account", "ns-test", "sub", "sub", "purchase"}, args)
 }
 
 func TestMinimumBalanceBucketsQuery_OpeningBalancesSQLTemplate(t *testing.T) {

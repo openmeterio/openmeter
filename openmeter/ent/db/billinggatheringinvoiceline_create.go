@@ -133,20 +133,6 @@ func (_c *BillingGatheringInvoiceLineCreate) SetServicePeriodEnd(v time.Time) *B
 	return _c
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (_c *BillingGatheringInvoiceLineCreate) SetTaxConfig(v billing.TaxConfig) *BillingGatheringInvoiceLineCreate {
-	_c.mutation.SetTaxConfig(v)
-	return _c
-}
-
-// SetNillableTaxConfig sets the "tax_config" field if the given value is not nil.
-func (_c *BillingGatheringInvoiceLineCreate) SetNillableTaxConfig(v *billing.TaxConfig) *BillingGatheringInvoiceLineCreate {
-	if v != nil {
-		_c.SetTaxConfig(*v)
-	}
-	return _c
-}
-
 // SetPriceType sets the "price_type" field.
 func (_c *BillingGatheringInvoiceLineCreate) SetPriceType(v productcatalog.PriceType) *BillingGatheringInvoiceLineCreate {
 	_c.mutation.SetPriceType(v)
@@ -498,11 +484,6 @@ func (_c *BillingGatheringInvoiceLineCreate) check() error {
 	if _, ok := _c.mutation.ServicePeriodEnd(); !ok {
 		return &ValidationError{Name: "service_period_end", err: errors.New(`db: missing required field "BillingGatheringInvoiceLine.service_period_end"`)}
 	}
-	if v, ok := _c.mutation.TaxConfig(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "tax_config", err: fmt.Errorf(`db: validator failed for field "BillingGatheringInvoiceLine.tax_config": %w`, err)}
-		}
-	}
 	if _, ok := _c.mutation.PriceType(); !ok {
 		return &ValidationError{Name: "price_type", err: errors.New(`db: missing required field "BillingGatheringInvoiceLine.price_type"`)}
 	}
@@ -641,10 +622,6 @@ func (_c *BillingGatheringInvoiceLineCreate) createSpec() (*BillingGatheringInvo
 	if value, ok := _c.mutation.ServicePeriodEnd(); ok {
 		_spec.SetField(billinggatheringinvoiceline.FieldServicePeriodEnd, field.TypeTime, value)
 		_node.ServicePeriodEnd = value
-	}
-	if value, ok := _c.mutation.TaxConfig(); ok {
-		_spec.SetField(billinggatheringinvoiceline.FieldTaxConfig, field.TypeJSON, value)
-		_node.TaxConfig = value
 	}
 	if value, ok := _c.mutation.PriceType(); ok {
 		_spec.SetField(billinggatheringinvoiceline.FieldPriceType, field.TypeEnum, value)
@@ -994,24 +971,6 @@ func (u *BillingGatheringInvoiceLineUpsert) SetServicePeriodEnd(v time.Time) *Bi
 // UpdateServicePeriodEnd sets the "service_period_end" field to the value that was provided on create.
 func (u *BillingGatheringInvoiceLineUpsert) UpdateServicePeriodEnd() *BillingGatheringInvoiceLineUpsert {
 	u.SetExcluded(billinggatheringinvoiceline.FieldServicePeriodEnd)
-	return u
-}
-
-// SetTaxConfig sets the "tax_config" field.
-func (u *BillingGatheringInvoiceLineUpsert) SetTaxConfig(v billing.TaxConfig) *BillingGatheringInvoiceLineUpsert {
-	u.Set(billinggatheringinvoiceline.FieldTaxConfig, v)
-	return u
-}
-
-// UpdateTaxConfig sets the "tax_config" field to the value that was provided on create.
-func (u *BillingGatheringInvoiceLineUpsert) UpdateTaxConfig() *BillingGatheringInvoiceLineUpsert {
-	u.SetExcluded(billinggatheringinvoiceline.FieldTaxConfig)
-	return u
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (u *BillingGatheringInvoiceLineUpsert) ClearTaxConfig() *BillingGatheringInvoiceLineUpsert {
-	u.SetNull(billinggatheringinvoiceline.FieldTaxConfig)
 	return u
 }
 
@@ -1515,27 +1474,6 @@ func (u *BillingGatheringInvoiceLineUpsertOne) SetServicePeriodEnd(v time.Time) 
 func (u *BillingGatheringInvoiceLineUpsertOne) UpdateServicePeriodEnd() *BillingGatheringInvoiceLineUpsertOne {
 	return u.Update(func(s *BillingGatheringInvoiceLineUpsert) {
 		s.UpdateServicePeriodEnd()
-	})
-}
-
-// SetTaxConfig sets the "tax_config" field.
-func (u *BillingGatheringInvoiceLineUpsertOne) SetTaxConfig(v billing.TaxConfig) *BillingGatheringInvoiceLineUpsertOne {
-	return u.Update(func(s *BillingGatheringInvoiceLineUpsert) {
-		s.SetTaxConfig(v)
-	})
-}
-
-// UpdateTaxConfig sets the "tax_config" field to the value that was provided on create.
-func (u *BillingGatheringInvoiceLineUpsertOne) UpdateTaxConfig() *BillingGatheringInvoiceLineUpsertOne {
-	return u.Update(func(s *BillingGatheringInvoiceLineUpsert) {
-		s.UpdateTaxConfig()
-	})
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (u *BillingGatheringInvoiceLineUpsertOne) ClearTaxConfig() *BillingGatheringInvoiceLineUpsertOne {
-	return u.Update(func(s *BillingGatheringInvoiceLineUpsert) {
-		s.ClearTaxConfig()
 	})
 }
 
@@ -2260,27 +2198,6 @@ func (u *BillingGatheringInvoiceLineUpsertBulk) SetServicePeriodEnd(v time.Time)
 func (u *BillingGatheringInvoiceLineUpsertBulk) UpdateServicePeriodEnd() *BillingGatheringInvoiceLineUpsertBulk {
 	return u.Update(func(s *BillingGatheringInvoiceLineUpsert) {
 		s.UpdateServicePeriodEnd()
-	})
-}
-
-// SetTaxConfig sets the "tax_config" field.
-func (u *BillingGatheringInvoiceLineUpsertBulk) SetTaxConfig(v billing.TaxConfig) *BillingGatheringInvoiceLineUpsertBulk {
-	return u.Update(func(s *BillingGatheringInvoiceLineUpsert) {
-		s.SetTaxConfig(v)
-	})
-}
-
-// UpdateTaxConfig sets the "tax_config" field to the value that was provided on create.
-func (u *BillingGatheringInvoiceLineUpsertBulk) UpdateTaxConfig() *BillingGatheringInvoiceLineUpsertBulk {
-	return u.Update(func(s *BillingGatheringInvoiceLineUpsert) {
-		s.UpdateTaxConfig()
-	})
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (u *BillingGatheringInvoiceLineUpsertBulk) ClearTaxConfig() *BillingGatheringInvoiceLineUpsertBulk {
-	return u.Update(func(s *BillingGatheringInvoiceLineUpsert) {
-		s.ClearTaxConfig()
 	})
 }
 

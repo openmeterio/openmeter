@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -91,13 +92,16 @@ func (s *TaxCodePersistenceTestSuite) TestCustomerChargeCreatePreservesExplicitT
 
 			handler := chargehandlers.New(func(context.Context) (string, error) {
 				return ns, nil
-			}, s.Charges, false)
+			}, s.Charges, s.TaxCodeResolver, false)
 
 			for _, testCase := range []struct {
 				name       string
 				taxConfig  apiv3models.BillingTaxConfig
 				wantCodeID string
-				wantStatus int
+				// wantStripeCode resolves wantCodeID when the request backfills a Tax Code
+				// that doesn't exist yet, so its ID is only known after the create.
+				wantStripeCode string
+				wantStatus     int
 			}{
 				{
 					name: "tax code reference",
@@ -141,6 +145,17 @@ func (s *TaxCodePersistenceTestSuite) TestCustomerChargeCreatePreservesExplicitT
 					},
 					wantCodeID: requestedTaxCode.ID,
 					wantStatus: http.StatusCreated,
+				},
+				{
+					// The namespace has no Tax Code mapped to this Stripe code yet, so the
+					// handler resolves one before the create.
+					name: "unknown Stripe code is backfilled",
+					taxConfig: apiv3models.BillingTaxConfig{
+						Behavior: lo.ToPtr(apiv3models.BillingTaxBehaviorExclusive),
+						Stripe:   &apiv3models.BillingTaxConfigStripe{Code: "txcd_50000000"},
+					},
+					wantStripeCode: "txcd_50000000",
+					wantStatus:     http.StatusCreated,
 				},
 				{
 					name:       "empty tax config uses organization default",
@@ -207,6 +222,18 @@ func (s *TaxCodePersistenceTestSuite) TestCustomerChargeCreatePreservesExplicitT
 						return
 					}
 
+					wantCodeID := testCase.wantCodeID
+					if testCase.wantStripeCode != "" {
+						// then: the backfilled Tax Code maps the Stripe code the request sent
+						backfilled, err := s.TaxCodeEnv.Service.GetTaxCodeByAppMapping(ctx, taxcode.GetTaxCodeByAppMappingInput{
+							Namespace: ns,
+							AppType:   app.AppTypeStripe,
+							TaxCode:   testCase.wantStripeCode,
+						})
+						s.Require().NoError(err)
+						wantCodeID = backfilled.ID
+					}
+
 					var created struct {
 						ID        string                        `json:"id"`
 						TaxConfig *apiv3models.BillingTaxConfig `json:"tax_config"`
@@ -217,15 +244,101 @@ func (s *TaxCodePersistenceTestSuite) TestCustomerChargeCreatePreservesExplicitT
 					s.Require().NotNil(created.TaxConfig)
 					s.Require().NotNil(created.TaxConfig.TaxCode)
 					s.Equal(testCase.taxConfig.Behavior, created.TaxConfig.Behavior)
-					s.Equal(testCase.wantCodeID, created.TaxConfig.TaxCode.Id, "organization default: %s", defaults.InvoicingTaxCodeID)
+					s.Equal(wantCodeID, created.TaxConfig.TaxCode.Id, "organization default: %s", defaults.InvoicingTaxCodeID)
 					s.requirePersistedChargeTaxCodeConfig(meta.ChargeID{Namespace: ns, ID: created.ID}, productcatalog.TaxCodeConfig{
 						Behavior:  (*productcatalog.TaxBehavior)(testCase.taxConfig.Behavior),
-						TaxCodeID: testCase.wantCodeID,
+						TaxCodeID: wantCodeID,
 					})
 				})
 			}
 		})
 	}
+}
+
+// A deprecated stripe.code is resolved in its own transaction before the charge create, so the
+// create keeps its own transaction boundaries. The trade-off: a create that fails after the
+// resolution leaves the Tax Code behind, and the next request with the same code reuses it.
+func (s *TaxCodePersistenceTestSuite) TestCustomerChargeAPIFailedCreateKeepsResolvedTaxCodeAndRetryReusesIt() {
+	// given: a namespace without a Tax Code mapped to the Stripe code, and a customer ID that
+	// doesn't exist. The decoder doesn't look customers up, so the request only fails when the
+	// charge row is inserted, after the Stripe code was resolved.
+	ctx := s.T().Context()
+	ns := s.GetUniqueNamespace("customer-charge-api-tax-retry")
+	s.TaxCodeEnv.ProvisionDefaultTaxCodes(s.T(), ns)
+	sandboxApp := s.InstallSandboxApp(s.T(), ns)
+	_ = s.ProvisionBillingProfile(ctx, ns, sandboxApp.GetID())
+	cust := s.CreateTestCustomer(ns, "test-subject")
+	missingCustomerID := ulid.Make().String()
+
+	servicePeriod := apiv3models.ClosedPeriod{
+		From: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+		To:   time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+	}
+	clock.FreezeTime(servicePeriod.From.Add(-time.Hour))
+	defer clock.UnFreeze()
+
+	handler := chargehandlers.New(func(context.Context) (string, error) {
+		return ns, nil
+	}, s.Charges, s.TaxCodeResolver, false)
+
+	body, err := json.Marshal(map[string]any{
+		"type":                    meta.ChargeTypeFlatFee,
+		"name":                    "failed create",
+		"currency":                "USD",
+		"invoice_at":              servicePeriod.To,
+		"service_period":          servicePeriod,
+		"settlement_mode":         "credit_then_invoice",
+		"amount_before_proration": apiv3models.BillingCurrencyAmount{Amount: "10", Currency: "USD"},
+		"payment_term":            "in_arrears",
+		"proration_configuration": apiv3models.BillingRateCardProrationConfiguration{Mode: apiv3models.BillingRateCardProrationModeNoProration},
+		"tax_config":              apiv3models.BillingTaxConfig{Stripe: &apiv3models.BillingTaxConfigStripe{Code: "txcd_30000000"}},
+	})
+	s.Require().NoError(err)
+
+	// when: the handler creates the charge for the missing customer
+	request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/v3/openmeter/customers/"+missingCustomerID+"/charges", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	handler.CreateCustomerCharge().With(chargehandlers.CreateCustomerChargesParams{CustomerID: missingCustomerID}).ServeHTTP(response, request)
+
+	// then: the create fails on the missing customer, but the Tax Code resolved for the Stripe
+	// code was committed before the create and stays
+	s.Require().Equal(http.StatusBadRequest, response.Code, response.Body.String())
+	s.Contains(response.Body.String(), "references a resource that does not exist")
+
+	leftBehind, err := s.TaxCodeEnv.Service.GetTaxCodeByAppMapping(ctx, taxcode.GetTaxCodeByAppMappingInput{
+		Namespace: ns,
+		AppType:   app.AppTypeStripe,
+		TaxCode:   "txcd_30000000",
+	})
+	s.Require().NoError(err)
+
+	// when: the same request is retried for an existing customer
+	request = httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/v3/openmeter/customers/"+cust.ID+"/charges", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	response = httptest.NewRecorder()
+	handler.CreateCustomerCharge().With(chargehandlers.CreateCustomerChargesParams{CustomerID: cust.ID}).ServeHTTP(response, request)
+
+	// then: the charge uses the Tax Code the failed request left behind, and the Stripe code still
+	// maps to that one Tax Code
+	s.Require().Equal(http.StatusCreated, response.Code, response.Body.String())
+
+	var created struct {
+		ID        string                        `json:"id"`
+		TaxConfig *apiv3models.BillingTaxConfig `json:"tax_config"`
+	}
+	s.Require().NoError(json.Unmarshal(response.Body.Bytes(), &created))
+	s.Require().NotNil(created.TaxConfig)
+	s.Require().NotNil(created.TaxConfig.TaxCode)
+	s.Equal(leftBehind.ID, created.TaxConfig.TaxCode.Id)
+
+	afterRetry, err := s.TaxCodeEnv.Service.GetTaxCodeByAppMapping(ctx, taxcode.GetTaxCodeByAppMappingInput{
+		Namespace: ns,
+		AppType:   app.AppTypeStripe,
+		TaxCode:   "txcd_30000000",
+	})
+	s.Require().NoError(err)
+	s.Equal(leftBehind.ID, afterRetry.ID)
 }
 
 // TestFlatFeeChargePersistsTaxConfig verifies that TaxCodeID and TaxBehavior set on a flat fee
@@ -249,7 +362,8 @@ func (s *TaxCodePersistenceTestSuite) TestFlatFeeChargePersistsTaxConfig() {
 
 	s.Run("persists both behavior and tax code id", func() {
 		res, err := s.Charges.Create(ctx, charges.CreateInput{
-			Namespace: ns,
+			ChangeSource: billing.ChangeSourceSystem,
+			Namespace:    ns,
 			Intents: charges.NewCreateChargeIntents(
 				s.createMockChargeIntent(createMockChargeIntentInput{
 					customer:       cust.GetID(),
@@ -288,7 +402,8 @@ func (s *TaxCodePersistenceTestSuite) TestFlatFeeChargePersistsTaxConfig() {
 
 	s.Run("nil tax config gets default invoicing tax code stamped", func() {
 		res, err := s.Charges.Create(ctx, charges.CreateInput{
-			Namespace: ns,
+			ChangeSource: billing.ChangeSourceSystem,
+			Namespace:    ns,
 			Intents: charges.NewCreateChargeIntents(
 				s.createMockChargeIntent(createMockChargeIntentInput{
 					customer:       cust.GetID(),
@@ -345,7 +460,8 @@ func (s *TaxCodePersistenceTestSuite) TestUsageBasedChargePersistsTaxConfig() {
 
 	s.Run("persists both behavior and tax code id", func() {
 		res, err := s.Charges.Create(ctx, charges.CreateInput{
-			Namespace: ns,
+			ChangeSource: billing.ChangeSourceSystem,
+			Namespace:    ns,
 			Intents: charges.NewCreateChargeIntents(
 				s.createMockChargeIntent(createMockChargeIntentInput{
 					customer:       cust.GetID(),
@@ -384,7 +500,8 @@ func (s *TaxCodePersistenceTestSuite) TestUsageBasedChargePersistsTaxConfig() {
 
 	s.Run("nil tax config gets default invoicing tax code stamped", func() {
 		res, err := s.Charges.Create(ctx, charges.CreateInput{
-			Namespace: ns,
+			ChangeSource: billing.ChangeSourceSystem,
+			Namespace:    ns,
 			Intents: charges.NewCreateChargeIntents(
 				s.createMockChargeIntent(createMockChargeIntentInput{
 					customer:       cust.GetID(),
@@ -440,7 +557,8 @@ func (s *TaxCodePersistenceTestSuite) TestCreditPurchaseChargePersistsTaxConfig(
 		s.CreditPurchaseTestHandler.onPromotionalCreditPurchase = callback.Handler(s.T())
 
 		res, err := s.Charges.Create(ctx, charges.CreateInput{
-			Namespace: ns,
+			ChangeSource: billing.ChangeSourceSystem,
+			Namespace:    ns,
 			Intents: charges.NewCreateChargeIntents(creditpurchase.Intent{
 				Intent: meta.Intent{
 					ManagedBy:  billing.ManuallyManagedLine,
@@ -484,7 +602,8 @@ func (s *TaxCodePersistenceTestSuite) TestCreditPurchaseChargePersistsTaxConfig(
 		s.CreditPurchaseTestHandler.onPromotionalCreditPurchase = callback.Handler(s.T())
 
 		res, err := s.Charges.Create(ctx, charges.CreateInput{
-			Namespace: ns,
+			ChangeSource: billing.ChangeSourceSystem,
+			Namespace:    ns,
 			Intents: charges.NewCreateChargeIntents(creditpurchase.Intent{
 				Intent: meta.Intent{
 					ManagedBy:  billing.ManuallyManagedLine,
@@ -558,7 +677,8 @@ func (s *TaxCodePersistenceTestSuite) TestCreditPurchaseInvoiceSettlementPropaga
 	}
 
 	res, err := s.Charges.Create(ctx, charges.CreateInput{
-		Namespace: ns,
+		ChangeSource: billing.ChangeSourceSystem,
+		Namespace:    ns,
 		Intents: charges.NewCreateChargeIntents(creditpurchase.Intent{
 			Intent: meta.Intent{
 				ManagedBy:  billing.ManuallyManagedLine,
@@ -600,11 +720,7 @@ func (s *TaxCodePersistenceTestSuite) TestCreditPurchaseInvoiceSettlementPropaga
 	s.Require().NotNil(gatheringLine.TaxConfig, "gathering line TaxConfig must be set from intent")
 	s.Require().NotNil(gatheringLine.TaxConfig.Behavior, "TaxBehavior must propagate to gathering line")
 	s.Equal(productcatalog.ExclusiveTaxBehavior, *gatheringLine.TaxConfig.Behavior)
-	s.Require().NotNil(gatheringLine.TaxConfig.TaxCodeID, "TaxCodeID must propagate to gathering line")
-	s.Equal(tc.ID, *gatheringLine.TaxConfig.TaxCodeID)
-	// Stripe.Code is backfilled on read via BackfillTaxConfig + TaxCode edge (dual-write invariant).
-	s.Require().NotNil(gatheringLine.TaxConfig.Stripe, "Stripe.Code must be backfilled on gathering line via TaxCode edge")
-	s.Equal(stripeCode, gatheringLine.TaxConfig.Stripe.Code)
+	s.Equal(tc.ID, gatheringLine.TaxConfig.TaxCodeID)
 
 	// Advance to service period start, invoice, approve, and settle — then verify that the
 	// standard invoice line carries Stripe.Code resolved from the TaxCode entity's app mapping.
@@ -649,10 +765,7 @@ func (s *TaxCodePersistenceTestSuite) TestCreditPurchaseInvoiceSettlementPropaga
 	line := stdLines[0]
 
 	s.Require().NotNil(line.TaxConfig, "standard invoice line must have TaxConfig")
-	s.Require().NotNil(line.TaxConfig.TaxCodeID, "TaxCodeID must be on standard invoice line")
-	s.Equal(tc.ID, *line.TaxConfig.TaxCodeID)
-	s.Require().NotNil(line.TaxConfig.Stripe, "Stripe.Code must be backfilled on standard invoice line via TaxCode edge")
-	s.Equal(stripeCode, line.TaxConfig.Stripe.Code)
+	s.Equal(tc.ID, line.TaxConfig.TaxCodeID)
 }
 
 // TestCreditPurchaseInvoiceSettlementNilTaxConfigGetsDefaultCreditGrantTaxCodeStamped verifies that
@@ -674,7 +787,8 @@ func (s *TaxCodePersistenceTestSuite) TestCreditPurchaseInvoiceSettlementNilTaxC
 	clock.SetTime(time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC))
 
 	res, err := s.Charges.Create(ctx, charges.CreateInput{
-		Namespace: ns,
+		ChangeSource: billing.ChangeSourceSystem,
+		Namespace:    ns,
 		Intents: charges.NewCreateChargeIntents(creditpurchase.Intent{
 			Intent: meta.Intent{
 				ManagedBy:  billing.ManuallyManagedLine,
@@ -714,8 +828,7 @@ func (s *TaxCodePersistenceTestSuite) TestCreditPurchaseInvoiceSettlementNilTaxC
 	// nil TaxConfig credit-purchase intents get the default credit-grant TaxCodeID stamped,
 	// which propagates to the gathering line.
 	s.Require().NotNil(lines[0].TaxConfig, "gathering line TaxConfig must be set from the default credit-grant tax code")
-	s.Require().NotNil(lines[0].TaxConfig.TaxCodeID, "default credit-grant TaxCodeID must be on gathering line")
-	s.Equal(defaults.CreditGrantTaxCodeID, *lines[0].TaxConfig.TaxCodeID)
+	s.Equal(defaults.CreditGrantTaxCodeID, lines[0].TaxConfig.TaxCodeID)
 	s.Nil(lines[0].TaxConfig.Behavior, "Behavior must remain nil when only default TaxCodeID is stamped")
 }
 
@@ -740,7 +853,8 @@ func (s *TaxCodePersistenceTestSuite) TestFlatFeeCreditOnlyHandlerReceivesTaxCon
 	defer clock.UnFreeze()
 
 	res, err := s.Charges.Create(ctx, charges.CreateInput{
-		Namespace: ns,
+		ChangeSource: billing.ChangeSourceSystem,
+		Namespace:    ns,
 		Intents: charges.NewCreateChargeIntents(
 			s.createMockChargeIntent(createMockChargeIntentInput{
 				customer:       cust.GetID(),
@@ -816,7 +930,8 @@ func (s *TaxCodePersistenceTestSuite) TestUsageBasedCreditOnlyHandlerReceivesTax
 	defer clock.UnFreeze()
 
 	res, err := s.Charges.Create(ctx, charges.CreateInput{
-		Namespace: ns,
+		ChangeSource: billing.ChangeSourceSystem,
+		Namespace:    ns,
 		Intents: charges.NewCreateChargeIntents(
 			s.createMockChargeIntent(createMockChargeIntentInput{
 				customer:       cust.GetID(),
@@ -874,9 +989,10 @@ func (s *TaxCodePersistenceTestSuite) TestUsageBasedCreditOnlyHandlerReceivesTax
 	s.Equal(tc.ID, capturedInput.Charge.Intent.GetTaxConfig().TaxCodeID)
 }
 
-// TestFlatFeeInvoiceSettlementPopulatesStripeCodeOnStandardInvoice verifies the dual-write
-// invariant for flat-fee credit_then_invoice charges: after payment is settled, the standard
-// invoice line carries both TaxCodeID (FK) and Stripe.Code resolved from the TaxCode entity.
+// TestFlatFeeInvoiceSettlementPopulatesStripeCodeOnStandardInvoice verifies that for
+// flat-fee credit_then_invoice charges, after payment is settled, the standard invoice line
+// still references the Tax Code and is stamped with that Tax Code's mapping for the profile's
+// invoicing app.
 func (s *TaxCodePersistenceTestSuite) TestFlatFeeInvoiceSettlementPopulatesStripeCodeOnStandardInvoice() {
 	ctx := s.T().Context()
 	ns := s.GetUniqueNamespace("charges-taxcode-flatfee-invoice-settled")
@@ -888,11 +1004,15 @@ func (s *TaxCodePersistenceTestSuite) TestFlatFeeInvoiceSettlementPopulatesStrip
 	)
 	cust := s.CreateTestCustomer(ns, "test-subject")
 
-	const stripeCode = "txcd_20000005"
+	const (
+		stripeCode          = "txcd_20000005"
+		customInvoicingCode = "custom-20000005"
+	)
 	tc := s.TaxCodeEnv.CreateTaxCode(s.T(), ns, taxcode.CreateTaxCodeInput{
 		Key: "txcd-20000005",
 		AppMappings: taxcode.TaxCodeAppMappings{
 			{AppType: app.AppTypeStripe, TaxCode: stripeCode},
+			{AppType: app.AppTypeCustomInvoicing, TaxCode: customInvoicingCode},
 		},
 	})
 
@@ -903,7 +1023,8 @@ func (s *TaxCodePersistenceTestSuite) TestFlatFeeInvoiceSettlementPopulatesStrip
 	clock.SetTime(time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC))
 
 	_, err := s.Charges.Create(ctx, charges.CreateInput{
-		Namespace: ns,
+		ChangeSource: billing.ChangeSourceSystem,
+		Namespace:    ns,
 		Intents: charges.NewCreateChargeIntents(
 			s.createMockChargeIntent(createMockChargeIntentInput{
 				customer:       cust.GetID(),
@@ -969,12 +1090,12 @@ func (s *TaxCodePersistenceTestSuite) TestFlatFeeInvoiceSettlementPopulatesStrip
 	s.Require().Len(lines, 1)
 	line := lines[0]
 
-	// Stripe.Code must be backfilled from the TaxCode entity's app mapping at invoice snapshot time.
 	s.Require().NotNil(line.TaxConfig, "standard invoice line must have TaxConfig")
-	s.Require().NotNil(line.TaxConfig.TaxCodeID, "TaxCodeID must be on standard invoice line")
-	s.Equal(tc.ID, *line.TaxConfig.TaxCodeID)
-	s.Require().NotNil(line.TaxConfig.Stripe, "Stripe.Code must be backfilled on standard invoice line via TaxCode edge")
-	s.Equal(stripeCode, line.TaxConfig.Stripe.Code)
+	s.Equal(tc.ID, line.TaxConfig.TaxCodeID)
+
+	// then: the charge-backed line goes through the same draft calculation, so it also carries the
+	// stamp of the custom invoicing app's mapping.
+	s.Equal(lo.ToPtr(customInvoicingCode), line.InvoicingAppTaxCode)
 }
 
 // TestTaxConfigInListCharges verifies that ListCharges returns charges with tax_config populated
@@ -1010,7 +1131,8 @@ func (s *TaxCodePersistenceTestSuite) TestTaxConfigInListCharges() {
 	}
 
 	_, err := s.Charges.Create(ctx, charges.CreateInput{
-		Namespace: ns,
+		ChangeSource: billing.ChangeSourceSystem,
+		Namespace:    ns,
 		Intents: charges.NewCreateChargeIntents(
 			s.createMockChargeIntent(createMockChargeIntentInput{
 				customer:       cust.GetID(),
@@ -1046,7 +1168,8 @@ func (s *TaxCodePersistenceTestSuite) TestTaxConfigInListCharges() {
 
 	// Also seed a flat-fee charge without tax config to verify nil round-trips correctly.
 	_, err = s.Charges.Create(ctx, charges.CreateInput{
-		Namespace: ns,
+		ChangeSource: billing.ChangeSourceSystem,
+		Namespace:    ns,
 		Intents: charges.NewCreateChargeIntents(
 			s.createMockChargeIntent(createMockChargeIntentInput{
 				customer:       cust.GetID(),
@@ -1110,7 +1233,7 @@ func (s *TaxCodePersistenceTestSuite) TestTaxConfigInListCharges() {
 // TestFlatFeeInvoiceSettlementPropagatesTaxConfigToGatheringLine verifies that TaxConfig set on a
 // flat-fee CreditThenInvoice intent is propagated to the gathering invoice line built by
 // gatheringLineFromFlatFeeCharge. Guards the single-source-of-truth contract: gathering line reads
-// TaxConfig from intent.TaxConfig, and Stripe.Code is backfilled via the TaxCode entity edge.
+// TaxConfig from intent.TaxConfig, so it carries the intent's Tax Code ID and behavior.
 func (s *TaxCodePersistenceTestSuite) TestFlatFeeInvoiceSettlementPropagatesTaxConfigToGatheringLine() {
 	ctx := s.T().Context()
 	ns := s.GetUniqueNamespace("charges-taxcode-flatfee-gathering")
@@ -1139,7 +1262,8 @@ func (s *TaxCodePersistenceTestSuite) TestFlatFeeInvoiceSettlementPropagatesTaxC
 	clock.SetTime(time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC))
 
 	_, err := s.Charges.Create(ctx, charges.CreateInput{
-		Namespace: ns,
+		ChangeSource: billing.ChangeSourceSystem,
+		Namespace:    ns,
 		Intents: charges.NewCreateChargeIntents(
 			s.createMockChargeIntent(createMockChargeIntentInput{
 				customer:       cust.GetID(),
@@ -1178,10 +1302,7 @@ func (s *TaxCodePersistenceTestSuite) TestFlatFeeInvoiceSettlementPropagatesTaxC
 	s.Require().NotNil(gatheringLine.TaxConfig, "gathering line TaxConfig must be set from intent")
 	s.Require().NotNil(gatheringLine.TaxConfig.Behavior, "TaxBehavior must propagate to gathering line")
 	s.Equal(productcatalog.ExclusiveTaxBehavior, *gatheringLine.TaxConfig.Behavior)
-	s.Require().NotNil(gatheringLine.TaxConfig.TaxCodeID, "TaxCodeID must propagate to gathering line")
-	s.Equal(tc.ID, *gatheringLine.TaxConfig.TaxCodeID)
-	s.Require().NotNil(gatheringLine.TaxConfig.Stripe, "Stripe.Code must be backfilled on gathering line via TaxCode edge")
-	s.Equal(stripeCode, gatheringLine.TaxConfig.Stripe.Code)
+	s.Equal(tc.ID, gatheringLine.TaxConfig.TaxCodeID)
 }
 
 // TestFlatFeeInvoiceSettlementNilTaxConfigGetsDefaultInvoicingTaxCodeStampedOnGatheringLine verifies
@@ -1203,7 +1324,8 @@ func (s *TaxCodePersistenceTestSuite) TestFlatFeeInvoiceSettlementNilTaxConfigGe
 	clock.SetTime(time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC))
 
 	_, err := s.Charges.Create(ctx, charges.CreateInput{
-		Namespace: ns,
+		ChangeSource: billing.ChangeSourceSystem,
+		Namespace:    ns,
 		Intents: charges.NewCreateChargeIntents(
 			s.createMockChargeIntent(createMockChargeIntentInput{
 				customer:       cust.GetID(),
@@ -1237,8 +1359,7 @@ func (s *TaxCodePersistenceTestSuite) TestFlatFeeInvoiceSettlementNilTaxConfigGe
 	// nil TaxConfig flat-fee intents get the default invoicing TaxCodeID stamped,
 	// which propagates to the gathering line.
 	s.Require().NotNil(lines[0].TaxConfig, "gathering line TaxConfig must be set from the default invoicing tax code")
-	s.Require().NotNil(lines[0].TaxConfig.TaxCodeID, "default invoicing TaxCodeID must be on gathering line")
-	s.Equal(defaults.InvoicingTaxCodeID, *lines[0].TaxConfig.TaxCodeID)
+	s.Equal(defaults.InvoicingTaxCodeID, lines[0].TaxConfig.TaxCodeID)
 	s.Nil(lines[0].TaxConfig.Behavior, "Behavior must remain nil when only default TaxCodeID is stamped")
 }
 
@@ -1275,7 +1396,8 @@ func (s *TaxCodePersistenceTestSuite) TestUsageBasedCreditThenInvoicePropagatesT
 	clock.SetTime(time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC))
 
 	_, err := s.Charges.Create(ctx, charges.CreateInput{
-		Namespace: ns,
+		ChangeSource: billing.ChangeSourceSystem,
+		Namespace:    ns,
 		Intents: charges.NewCreateChargeIntents(
 			s.createMockChargeIntent(createMockChargeIntentInput{
 				customer:       cust.GetID(),
@@ -1314,15 +1436,12 @@ func (s *TaxCodePersistenceTestSuite) TestUsageBasedCreditThenInvoicePropagatesT
 	s.Require().NotNil(gatheringLine.TaxConfig, "gathering line TaxConfig must be set from intent")
 	s.Require().NotNil(gatheringLine.TaxConfig.Behavior, "TaxBehavior must propagate to gathering line")
 	s.Equal(productcatalog.InclusiveTaxBehavior, *gatheringLine.TaxConfig.Behavior)
-	s.Require().NotNil(gatheringLine.TaxConfig.TaxCodeID, "TaxCodeID must propagate to gathering line")
-	s.Equal(tc.ID, *gatheringLine.TaxConfig.TaxCodeID)
-	s.Require().NotNil(gatheringLine.TaxConfig.Stripe, "Stripe.Code must be backfilled on gathering line via TaxCode edge")
-	s.Equal(stripeCode, gatheringLine.TaxConfig.Stripe.Code)
+	s.Equal(tc.ID, gatheringLine.TaxConfig.TaxCodeID)
 }
 
-// TestUsageBasedInvoiceSettlementPopulatesStripeCodeOnStandardInvoice verifies the dual-write
-// invariant for usage-based credit_then_invoice charges: after payment is settled, the standard
-// invoice line carries both TaxCodeID (FK) and Stripe.Code resolved from the TaxCode entity.
+// TestUsageBasedInvoiceSettlementPopulatesStripeCodeOnStandardInvoice verifies that for
+// usage-based credit_then_invoice charges, after payment is settled, the standard invoice line
+// still references the Tax Code and keeps the tax behavior.
 // Mirrors TestFlatFeeInvoiceSettlementPopulatesStripeCodeOnStandardInvoice for the usage-based path.
 func (s *TaxCodePersistenceTestSuite) TestUsageBasedInvoiceSettlementPopulatesStripeCodeOnStandardInvoice() {
 	ctx := s.T().Context()
@@ -1354,7 +1473,8 @@ func (s *TaxCodePersistenceTestSuite) TestUsageBasedInvoiceSettlementPopulatesSt
 	clock.SetTime(time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC))
 
 	_, err := s.Charges.Create(ctx, charges.CreateInput{
-		Namespace: ns,
+		ChangeSource: billing.ChangeSourceSystem,
+		Namespace:    ns,
 		Intents: charges.NewCreateChargeIntents(
 			s.createMockChargeIntent(createMockChargeIntentInput{
 				customer:          cust.GetID(),
@@ -1428,16 +1548,13 @@ func (s *TaxCodePersistenceTestSuite) TestUsageBasedInvoiceSettlementPopulatesSt
 	s.Require().NotNil(line.TaxConfig, "standard invoice line must have TaxConfig")
 	s.Require().NotNil(line.TaxConfig.Behavior, "TaxBehavior must be on standard invoice line")
 	s.Equal(productcatalog.ExclusiveTaxBehavior, *line.TaxConfig.Behavior)
-	s.Require().NotNil(line.TaxConfig.TaxCodeID, "TaxCodeID must be on standard invoice line")
-	s.Equal(tc.ID, *line.TaxConfig.TaxCodeID)
-	s.Require().NotNil(line.TaxConfig.Stripe, "Stripe.Code must be backfilled on standard invoice line via TaxCode edge")
-	s.Equal(stripeCode, line.TaxConfig.Stripe.Code)
+	s.Equal(tc.ID, line.TaxConfig.TaxCodeID)
 }
 
 // TestFlatFeeBehaviorOnlyTaxConfigGetsDefaultTaxCodeStamped verifies that a TaxCodeConfig with only
 // Behavior set (no TaxCodeID) has the namespace default invoicing TaxCodeID stamped by
 // applyDefaultTaxCodes before persistence. The gathering line therefore carries both Behavior and
-// the default TaxCodeID, and Stripe.Code is backfilled from the TaxCode entity's app mapping.
+// the default TaxCodeID.
 func (s *TaxCodePersistenceTestSuite) TestFlatFeeBehaviorOnlyTaxConfigGetsDefaultTaxCodeStamped() {
 	ctx := s.T().Context()
 	ns := s.GetUniqueNamespace("charges-taxcode-flatfee-gathering-behavior-only")
@@ -1464,7 +1581,8 @@ func (s *TaxCodePersistenceTestSuite) TestFlatFeeBehaviorOnlyTaxConfigGetsDefaul
 	clock.SetTime(time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC))
 
 	_, err := s.Charges.Create(ctx, charges.CreateInput{
-		Namespace: ns,
+		ChangeSource: billing.ChangeSourceSystem,
+		Namespace:    ns,
 		Intents: charges.NewCreateChargeIntents(
 			s.createMockChargeIntent(createMockChargeIntentInput{
 				customer:       cust.GetID(),
@@ -1501,16 +1619,13 @@ func (s *TaxCodePersistenceTestSuite) TestFlatFeeBehaviorOnlyTaxConfigGetsDefaul
 	s.Require().NotNil(gatheringLine.TaxConfig, "gathering line TaxConfig must be set")
 	s.Require().NotNil(gatheringLine.TaxConfig.Behavior, "TaxBehavior must propagate to gathering line")
 	s.Equal(productcatalog.InclusiveTaxBehavior, *gatheringLine.TaxConfig.Behavior)
-	s.Require().NotNil(gatheringLine.TaxConfig.TaxCodeID, "default invoicing TaxCodeID must be stamped on gathering line")
-	s.Equal(defaultTaxCodes.InvoicingTaxCodeID, *gatheringLine.TaxConfig.TaxCodeID)
-	s.Require().NotNil(gatheringLine.TaxConfig.Stripe, "Stripe.Code must be backfilled from the default invoicing TaxCode entity")
-	s.Equal(invoicingStripeCode, gatheringLine.TaxConfig.Stripe.Code)
+	s.Equal(defaultTaxCodes.InvoicingTaxCodeID, gatheringLine.TaxConfig.TaxCodeID)
 }
 
 // TestUsageBasedBehaviorOnlyTaxConfigGetsDefaultTaxCodeStamped verifies that a TaxCodeConfig with
 // only Behavior set (no TaxCodeID) has the namespace default invoicing TaxCodeID stamped by
 // applyDefaultTaxCodes before persistence. The gathering line therefore carries both Behavior and
-// the default TaxCodeID, and Stripe.Code is backfilled from the TaxCode entity's app mapping.
+// the default TaxCodeID.
 func (s *TaxCodePersistenceTestSuite) TestUsageBasedBehaviorOnlyTaxConfigGetsDefaultTaxCodeStamped() {
 	ctx := s.T().Context()
 	ns := s.GetUniqueNamespace("charges-taxcode-usagebased-gathering-behavior-only")
@@ -1539,7 +1654,8 @@ func (s *TaxCodePersistenceTestSuite) TestUsageBasedBehaviorOnlyTaxConfigGetsDef
 	clock.SetTime(time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC))
 
 	_, err := s.Charges.Create(ctx, charges.CreateInput{
-		Namespace: ns,
+		ChangeSource: billing.ChangeSourceSystem,
+		Namespace:    ns,
 		Intents: charges.NewCreateChargeIntents(
 			s.createMockChargeIntent(createMockChargeIntentInput{
 				customer:          cust.GetID(),
@@ -1574,10 +1690,7 @@ func (s *TaxCodePersistenceTestSuite) TestUsageBasedBehaviorOnlyTaxConfigGetsDef
 	s.Require().NotNil(gatheringLine.TaxConfig, "gathering line TaxConfig must be set")
 	s.Require().NotNil(gatheringLine.TaxConfig.Behavior, "TaxBehavior must propagate to gathering line")
 	s.Equal(productcatalog.ExclusiveTaxBehavior, *gatheringLine.TaxConfig.Behavior)
-	s.Require().NotNil(gatheringLine.TaxConfig.TaxCodeID, "default invoicing TaxCodeID must be stamped on gathering line")
-	s.Equal(defaultTaxCodes.InvoicingTaxCodeID, *gatheringLine.TaxConfig.TaxCodeID)
-	s.Require().NotNil(gatheringLine.TaxConfig.Stripe, "Stripe.Code must be backfilled from the default invoicing TaxCode entity")
-	s.Equal(invoicingStripeCode, gatheringLine.TaxConfig.Stripe.Code)
+	s.Equal(defaultTaxCodes.InvoicingTaxCodeID, gatheringLine.TaxConfig.TaxCodeID)
 }
 
 // TestCreateFlatFeeChargeWithMissingTaxCodeFailsValidation verifies that the type-agnostic
@@ -1599,7 +1712,8 @@ func (s *TaxCodePersistenceTestSuite) TestCreateFlatFeeChargeWithMissingTaxCodeF
 	defer clock.UnFreeze()
 
 	_, err := s.Charges.Create(ctx, charges.CreateInput{
-		Namespace: ns,
+		ChangeSource: billing.ChangeSourceSystem,
+		Namespace:    ns,
 		Intents: charges.NewCreateChargeIntents(
 			s.createMockChargeIntent(createMockChargeIntentInput{
 				customer:       cust.GetID(),
@@ -1662,18 +1776,120 @@ func (s *TaxCodePersistenceTestSuite) TestCreateChargeWithDuplicateReferenceIsCo
 
 	// given: a charge already persisted with a unique_reference_id.
 	_, err := s.Charges.Create(ctx, charges.CreateInput{
-		Namespace: ns,
-		Intents:   charges.NewCreateChargeIntents(newIntent()),
+		ChangeSource: billing.ChangeSourceSystem,
+		Namespace:    ns,
+		Intents:      charges.NewCreateChargeIntents(newIntent()),
 	})
 	s.Require().NoError(err)
 
 	// when: creating a second charge with the same reference for the same customer.
 	_, err = s.Charges.Create(ctx, charges.CreateInput{
-		Namespace: ns,
-		Intents:   charges.NewCreateChargeIntents(newIntent()),
+		ChangeSource: billing.ChangeSourceSystem,
+		Namespace:    ns,
+		Intents:      charges.NewCreateChargeIntents(newIntent()),
 	})
 
 	// then: the uniqueness collision surfaces as a conflict, not a precondition or raw DB error.
 	s.Require().Error(err)
 	s.True(models.IsGenericConflictError(err), "a duplicate charge reference must be a conflict error, got: %v", err)
+}
+
+// TestCreateCustomerChargeWithDeletedTaxCode covers the customer-charge API facade: a deleted
+// Tax Code ID in the request is rejected with the shared deleted-specific validation error
+// (400-class), while a missing ID stays a plain not-found rejection.
+func (s *TaxCodePersistenceTestSuite) TestCreateCustomerChargeWithDeletedTaxCode() {
+	ctx := s.T().Context()
+	ns := s.GetUniqueNamespace("customer-charge-deleted-tax-code")
+	s.TaxCodeEnv.ProvisionDefaultTaxCodes(s.T(), ns)
+
+	sandboxApp := s.InstallSandboxApp(s.T(), ns)
+	_ = s.ProvisionBillingProfile(ctx, ns, sandboxApp.GetID())
+	cust := s.CreateTestCustomer(ns, "test-subject")
+
+	servicePeriod := timeutil.ClosedPeriod{
+		From: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC),
+		To:   time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC),
+	}
+	// The freeze must precede the deletion: IsDeleted compares DeletedAt against clock.Now().
+	clock.FreezeTime(servicePeriod.From.Add(-time.Hour))
+	defer clock.UnFreeze()
+
+	deleted := s.TaxCodeEnv.CreateTaxCode(s.T(), ns, taxcode.CreateTaxCodeInput{
+		Key: "deleted-customer-charge-tax",
+		AppMappings: taxcode.TaxCodeAppMappings{
+			{AppType: app.AppTypeStripe, TaxCode: "txcd_10000000"},
+		},
+	})
+	s.Require().NoError(s.TaxCodeEnv.Service.DeleteTaxCode(ctx, taxcode.DeleteTaxCodeInput{NamespacedID: deleted.NamespacedID}))
+
+	s.Run("when the caller references a deleted tax code", func() {
+		input := charges.CreateCustomerChargeInput{
+			Namespace:    ns,
+			CustomerID:   cust.ID,
+			CurrencyCode: USD,
+			TaxConfig:    productcatalog.TaxCodeConfig{TaxCodeID: deleted.ID},
+			FlatFee:      s.newCustomerChargeFlatFeeInput(servicePeriod),
+		}
+
+		_, err := s.Charges.CreateCustomerCharge(ctx, input)
+
+		// then: the authored deleted reference is rejected with the shared error
+		s.Require().Error(err)
+		s.ErrorIs(err, billing.ErrTaxCodeDeleted)
+		s.True(billing.IsValidationIssueOnly(err), "expected a validation error, got: %v", err)
+		// and: the issue is addressed at the single tax_config the client sent, with no list or index
+		s.True(strings.HasPrefix(err.Error(), "tax_config/tax_code:"), "expected the issue at tax_config/tax_code, got: %v", err)
+		s.NotContains(err.Error(), "intents/")
+	})
+
+	s.Run("when the caller references a missing tax code", func() {
+		input := charges.CreateCustomerChargeInput{
+			Namespace:    ns,
+			CustomerID:   cust.ID,
+			CurrencyCode: USD,
+			TaxConfig:    productcatalog.TaxCodeConfig{TaxCodeID: ulid.Make().String()},
+			FlatFee:      s.newCustomerChargeFlatFeeInput(servicePeriod),
+		}
+
+		_, err := s.Charges.CreateCustomerCharge(ctx, input)
+
+		// then: the missing reference is rejected as not found
+		s.Require().Error(err)
+		s.ErrorIs(err, billing.ErrTaxCodeNotFound)
+		s.True(billing.IsValidationIssueOnly(err), "expected a validation error, got: %v", err)
+	})
+
+	s.Run("when the caller omits the tax config the profile default applies", func() {
+		input := charges.CreateCustomerChargeInput{
+			Namespace:    ns,
+			CustomerID:   cust.ID,
+			CurrencyCode: USD,
+			FlatFee:      s.newCustomerChargeFlatFeeInput(servicePeriod),
+		}
+
+		created, err := s.Charges.CreateCustomerCharge(ctx, input)
+
+		// then: the charge is created with the organization default, untouched by the deleted code
+		s.Require().NoError(err)
+		flatFee, err := created.AsFlatFeeCharge()
+		s.Require().NoError(err)
+		s.NotEqual(deleted.ID, flatFee.Intent.GetTaxConfig().TaxCodeID)
+	})
+}
+
+func (s *TaxCodePersistenceTestSuite) newCustomerChargeFlatFeeInput(servicePeriod timeutil.ClosedPeriod) *charges.CreateCustomerChargeFlatFeeInput {
+	return &charges.CreateCustomerChargeFlatFeeInput{
+		IntentMutableFields: flatfee.IntentMutableFields{
+			IntentMutableFields: meta.IntentMutableFields{
+				Name:              "customer charge deleted tax code",
+				ServicePeriod:     servicePeriod,
+				FullServicePeriod: servicePeriod,
+				BillingPeriod:     servicePeriod,
+			},
+			InvoiceAt:             servicePeriod.From,
+			PaymentTerm:           productcatalog.InAdvancePaymentTerm,
+			AmountBeforeProration: alpacadecimal.NewFromInt(10),
+		},
+		SettlementMode: productcatalog.CreditThenInvoiceSettlementMode,
+	}
 }

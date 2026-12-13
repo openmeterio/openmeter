@@ -60,8 +60,8 @@ func (NotificationChannel) Fields() []ent.Field {
 			Optional().
 			Comment("Unique resolved event types for V4 routing; inactive during migration Phase 1."),
 		field.String("provider_data").
-			GoType(map[string]string{}).
-			ValueScanner(entutils.JSONStringValueScanner[map[string]string]()).
+			GoType(map[string]map[string]string{}).
+			ValueScanner(entutils.JSONStringValueScanner[map[string]map[string]string]()).
 			SchemaType(map[string]string{
 				dialect.Postgres: "jsonb",
 			}).
@@ -123,6 +123,12 @@ func (NotificationRule) Mixin() []ent.Mixin {
 
 func (NotificationRule) Fields() []ent.Field {
 	return []ent.Field{
+		field.Int("revision").
+			Min(1).
+			Max(math.MaxInt32).
+			Default(1).
+			SchemaType(map[string]string{dialect.Postgres: "integer"}).
+			Comment("Rule revision for V4, incremented by all Rule update writers; existing Rules start at 1."),
 		field.String("type").
 			Immutable().
 			Comment("The event type emitted by the Rule."),
@@ -204,8 +210,8 @@ func (NotificationEvent) Fields() []ent.Field {
 				dialect.Postgres: "jsonb",
 			}),
 		field.String("provider_data").
-			GoType(map[string]string{}).
-			ValueScanner(entutils.JSONStringValueScanner[map[string]string]()).
+			GoType(map[string]map[string]string{}).
+			ValueScanner(entutils.JSONStringValueScanner[map[string]map[string]string]()).
 			SchemaType(map[string]string{
 				dialect.Postgres: "jsonb",
 			}).
@@ -230,6 +236,9 @@ func (NotificationEvent) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("namespace", "id"),
 		index.Fields("namespace", "type"),
+		// Event lists are newest first within a namespace; id breaks ties so
+		// cursor pages stay stable when events share a timestamp.
+		index.Fields("namespace", "created_at", "id"),
 	}
 }
 
@@ -284,8 +293,8 @@ func (NotificationEventDeliveryStatus) Fields() []ent.Field {
 			SchemaType(map[string]string{dialect.Postgres: "jsonb"}).
 			Optional(),
 		field.String("provider_data").
-			GoType(map[string]string{}).
-			ValueScanner(entutils.JSONStringValueScanner[map[string]string]()).
+			GoType(map[string]map[string]string{}).
+			ValueScanner(entutils.JSONStringValueScanner[map[string]map[string]string]()).
 			SchemaType(map[string]string{
 				dialect.Postgres: "jsonb",
 			}).
@@ -303,7 +312,7 @@ func (NotificationEventDeliveryStatus) Edges() []ent.Edge {
 func (NotificationEventDeliveryStatus) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("namespace", "id"),
-		index.Fields("namespace", "event_id", "channel_id"),
+		index.Fields("namespace", "event_id", "channel_id").Unique().StorageKey("notification_delivery_destination_unique"),
 		index.Fields("namespace", "state"),
 		index.Fields("namespace", "state", "next_attempt_at"),
 	}

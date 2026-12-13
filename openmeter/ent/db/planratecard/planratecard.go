@@ -46,8 +46,6 @@ const (
 	FieldAnnotations = "annotations"
 	// FieldEntitlementTemplate holds the string denoting the entitlement_template field in the database.
 	FieldEntitlementTemplate = "entitlement_template"
-	// FieldTaxConfig holds the string denoting the tax_config field in the database.
-	FieldTaxConfig = "tax_config"
 	// FieldBillingCadence holds the string denoting the billing_cadence field in the database.
 	FieldBillingCadence = "billing_cadence"
 	// FieldPrice holds the string denoting the price field in the database.
@@ -121,7 +119,6 @@ var Columns = []string{
 	FieldFeatureKey,
 	FieldAnnotations,
 	FieldEntitlementTemplate,
-	FieldTaxConfig,
 	FieldBillingCadence,
 	FieldPrice,
 	FieldCurrencyCode,
@@ -168,7 +165,6 @@ var (
 	// ValueScanner of all PlanRateCard fields.
 	ValueScanner struct {
 		EntitlementTemplate field.TypeValueScanner[*productcatalog.EntitlementTemplate]
-		TaxConfig           field.TypeValueScanner[*productcatalog.TaxConfig]
 		Price               field.TypeValueScanner[*productcatalog.Price]
 		Discounts           field.TypeValueScanner[*productcatalog.Discounts]
 		UnitConfig          field.TypeValueScanner[*unitconfig.UnitConfig]
@@ -261,11 +257,6 @@ func ByFeatureKey(opts ...sql.OrderTermOption) OrderOption {
 // ByEntitlementTemplate orders the results by the entitlement_template field.
 func ByEntitlementTemplate(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldEntitlementTemplate, opts...).ToFunc()
-}
-
-// ByTaxConfig orders the results by the tax_config field.
-func ByTaxConfig(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldTaxConfig, opts...).ToFunc()
 }
 
 // ByBillingCadence orders the results by the billing_cadence field.

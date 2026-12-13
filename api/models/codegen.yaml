@@ -2,7 +2,17 @@ package: models
 generate:
   models: true
 compatibility:
+  # The v1 portal authenticator uses the generated scope constant.
+  enable-auth-scopes-on-context: true
   disable-required-readonly-as-pointer: true
   always-prefix-enum-values: true
 output-options:
   skip-prune: true
+  overlay:
+    path: models/legacy-models.overlay.yaml
+  # Keep the existing Go model types for ISO 8601 durations.
+  type-mapping:
+    string:
+      formats:
+        duration:
+          type: string

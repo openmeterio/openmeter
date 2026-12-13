@@ -2,13 +2,13 @@ package svix
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"math"
 	"net/http"
-	"slices"
 	"strconv"
-	"strings"
+	"time"
 
 	"github.com/samber/lo"
 	svixv2 "github.com/svix/svix-webhooks/v2/go"
@@ -22,12 +22,12 @@ import (
 )
 
 const (
-	providerDataMessageID                 = "svix.message_id"
-	providerDataAttemptID                 = "svix.attempt_id"
-	providerDataDispatchGeneration        = "svix.dispatch_generation"
-	providerDataObservedAttempts          = "svix.observed_attempts"
-	providerDataResendBaseline            = "svix.resend_baseline"
-	eventPageSize                  uint64 = 100
+	providerDataMessageID                    = "message_id"
+	providerDataAttemptID                    = "attempt_id"
+	providerDataDispatchGeneration           = "dispatch_generation"
+	providerDataLastObservedAttemptAt        = "last_observed_attempt_at"
+	providerDataResendBaselineAt             = "resend_baseline_at"
+	eventPageSize                     uint64 = 100
 )
 
 func (p *Provider) SendEvent(ctx context.Context, input notificationprovider.SendEventInput) (*notificationprovider.SendEventResult, error) {
@@ -221,21 +221,6 @@ func (p *Provider) ResendEvent(ctx context.Context, input notificationprovider.R
 					return outcome, outcome.Error
 				}
 
-				baselineJSON, err := json.Marshal(baseline)
-				if err != nil {
-					outcome.Error = fmt.Errorf(
-						"failed to encode resend baseline [svix.message.id=%s svix.message.event_id=%s svix.endpoint.id=%s svix.endpoint.uid=%s svix.application.uid=%s]: %w",
-						message.Id,
-						input.Event.ID,
-						endpointID,
-						destination.ChannelID,
-						input.Event.Namespace,
-						normalizeError(err),
-					)
-
-					return outcome, outcome.Error
-				}
-
 				_, err = p.client.MessageAttempt().Resend(ctx, input.Event.Namespace, message.Id, endpointID,
 					&svixv2.MessageAttemptResendOptions{IdempotencyKey: input.IdempotencyKey},
 				)
@@ -255,8 +240,8 @@ func (p *Provider) ResendEvent(ctx context.Context, input notificationprovider.R
 					)
 				} else {
 					outcome.EventDeliveryStatusProviderData = map[string]string{
-						providerDataDispatchGeneration: strconv.FormatUint(destination.DispatchGeneration, 10),
-						providerDataResendBaseline:     string(baselineJSON),
+						providerDataDispatchGeneration: strconv.Itoa(destination.DispatchGeneration),
+						providerDataResendBaselineAt:   baseline.UTC().Format(time.RFC3339Nano),
 					}
 				}
 
@@ -271,7 +256,7 @@ func (p *Provider) ResendEvent(ctx context.Context, input notificationprovider.R
 					attribute.String("svix.message.event_id", input.Event.ID),
 					attribute.String("svix.message.id", message.Id),
 					attribute.String("svix.endpoint.uid", destination.ChannelID),
-					attribute.String("notification.dispatch_generation", strconv.FormatUint(destination.DispatchGeneration, 10)),
+					attribute.String("notification.dispatch_generation", strconv.Itoa(destination.DispatchGeneration)),
 				),
 			).Do2(ctx, fn)
 
@@ -404,8 +389,8 @@ func (p *Provider) GetEvent(ctx context.Context, input notificationprovider.GetE
 				outcome := notificationprovider.GetEventDestinationResult{
 					ChannelID:                       destination.ChannelID,
 					State:                           v4.EventDeliveryStatusStateSending,
-					EventDeliveryStatusProviderData: svixProviderData(destination.EventDeliveryStatusProviderData),
-					Attempts:                        []v4.EventDeliveryAttempt{},
+					EventDeliveryStatusProviderData: maps.Clone(destination.EventDeliveryStatusProviderData),
+					Attempts:                        []notificationprovider.EventDeliveryAttempt{},
 				}
 
 				endpoint, found := endpoints[destination.ChannelProviderData[providerDataEndpointID]]
@@ -469,7 +454,7 @@ func (p *Provider) GetEvent(ctx context.Context, input notificationprovider.GetE
 					return outcome, outcome.Error
 				}
 
-				var baseline []string
+				var baseline time.Time
 
 				if destination.DispatchGeneration > 1 {
 					var metadataErr error
@@ -515,7 +500,7 @@ func (p *Provider) GetEvent(ctx context.Context, input notificationprovider.GetE
 
 					outcome.Attempts = append(outcome.Attempts, *mapped)
 
-					if !slices.Contains(baseline, attempt.Id) && (latest == nil || attempt.Timestamp.After(latest.Timestamp)) {
+					if attempt.Timestamp.After(baseline) && (latest == nil || attempt.Timestamp.After(latest.Timestamp)) {
 						latest = &attempt
 					}
 				}
@@ -551,50 +536,30 @@ func (p *Provider) GetEvent(ctx context.Context, input notificationprovider.GetE
 				}
 
 				if outcome.Error == nil {
-					observedAttemptIDs := make([]string, 0, len(outcome.Attempts))
-
-					for _, attempt := range outcome.Attempts {
-						observedAttemptIDs = append(observedAttemptIDs, attempt.ProviderData[providerDataAttemptID])
+					data := maps.Clone(destination.EventDeliveryStatusProviderData)
+					if data == nil {
+						data = make(map[string]string)
 					}
 
-					slices.Sort(observedAttemptIDs)
-
-					observedJSON, err := json.Marshal(observedAttemptIDs)
-					if err != nil {
-						outcome.Error = fmt.Errorf(
-							"failed to encode observed attempts [svix.message.id=%s svix.message.event_id=%s svix.endpoint.id=%s svix.endpoint.uid=%s svix.application.uid=%s]: %w",
-							message.Id,
-							input.Event.ID,
-							endpoint.Id,
-							destination.ChannelID,
-							input.Event.Namespace,
-							normalizeError(err),
-						)
-
-						return outcome, outcome.Error
+					// Retention or an empty observation must not move the boundary backwards.
+					lastObserved, _ := time.Parse(time.RFC3339Nano, data[providerDataLastObservedAttemptAt])
+					if baseline.After(lastObserved) {
+						lastObserved = baseline
 					}
 
-					data := svixProviderData(destination.EventDeliveryStatusProviderData)
-					data[providerDataDispatchGeneration] = strconv.FormatUint(destination.DispatchGeneration, 10)
-					data[providerDataObservedAttempts] = string(observedJSON)
+					for _, attempt := range attempts {
+						if attempt.Timestamp.After(lastObserved) {
+							lastObserved = attempt.Timestamp
+						}
+					}
+
+					data[providerDataDispatchGeneration] = strconv.Itoa(destination.DispatchGeneration)
+					if !lastObserved.IsZero() {
+						data[providerDataLastObservedAttemptAt] = lastObserved.UTC().Format(time.RFC3339Nano)
+					}
 
 					if destination.DispatchGeneration > 1 {
-						baselineJSON, err := json.Marshal(baseline)
-						if err != nil {
-							outcome.Error = fmt.Errorf(
-								"failed to encode resend baseline [svix.message.id=%s svix.message.event_id=%s svix.endpoint.id=%s svix.endpoint.uid=%s svix.application.uid=%s]: %w",
-								message.Id,
-								input.Event.ID,
-								endpoint.Id,
-								destination.ChannelID,
-								input.Event.Namespace,
-								normalizeError(err),
-							)
-
-							return outcome, outcome.Error
-						}
-
-						data[providerDataResendBaseline] = string(baselineJSON)
+						data[providerDataResendBaselineAt] = baseline.UTC().Format(time.RFC3339Nano)
 					}
 
 					outcome.EventDeliveryStatusProviderData = data
@@ -615,7 +580,7 @@ func (p *Provider) GetEvent(ctx context.Context, input notificationprovider.GetE
 					attribute.String("svix.message.event_id", input.Event.ID),
 					attribute.String("svix.message.id", message.Id),
 					attribute.String("svix.endpoint.uid", destination.ChannelID),
-					attribute.String("notification.dispatch_generation", strconv.FormatUint(destination.DispatchGeneration, 10)),
+					attribute.String("notification.dispatch_generation", strconv.Itoa(destination.DispatchGeneration)),
 				),
 			).Do2(ctx, fn)
 
@@ -648,10 +613,10 @@ func (p *Provider) GetEvent(ctx context.Context, input notificationprovider.GetE
 // resolveResendBaseline uses the previous generation's persisted observation for
 // a new resend, or preserves the current generation's established baseline.
 // Reading live attempts here would absorb an accepted resend when retrying it.
-func resolveResendBaseline(destination notificationprovider.GetEventDestination) ([]string, error) {
+func resolveResendBaseline(destination notificationprovider.GetEventDestination) (time.Time, error) {
 	generation := destination.DispatchGeneration
-	if generation < 2 {
-		return nil, errors.New("invalid resend generation: must be at least 2")
+	if generation < 2 || generation > math.MaxInt32 {
+		return time.Time{}, errors.New("invalid resend generation: must be at least 2 and at most 2147483647")
 	}
 
 	previousGeneration := generation - 1
@@ -660,47 +625,30 @@ func resolveResendBaseline(destination notificationprovider.GetEventDestination)
 	var encoded string
 
 	switch data[providerDataDispatchGeneration] {
-	case strconv.FormatUint(generation, 10):
-		encoded = data[providerDataResendBaseline]
+	case strconv.Itoa(generation):
+		encoded = data[providerDataResendBaselineAt]
 
-	case strconv.FormatUint(previousGeneration, 10):
-		encoded = data[providerDataObservedAttempts]
+	case strconv.Itoa(previousGeneration):
+		encoded = data[providerDataLastObservedAttemptAt]
 
 	default:
-		return nil, fmt.Errorf("invalid observation generation: expected %d or %d, got %q",
+		return time.Time{}, fmt.Errorf("invalid observation generation: expected %d or %d, got %q",
 			previousGeneration, generation, data[providerDataDispatchGeneration])
 	}
 
-	var baseline []string
-
-	if err := json.Unmarshal([]byte(encoded), &baseline); err != nil {
-		return nil, fmt.Errorf("invalid resend baseline: %w", err)
+	baseline, err := time.Parse(time.RFC3339Nano, encoded)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid resend baseline: %w", err)
 	}
 
-	if baseline == nil {
-		return nil, errors.New("invalid resend baseline: expected a JSON array")
+	if baseline.IsZero() {
+		return time.Time{}, errors.New("invalid resend baseline: timestamp must not be zero")
 	}
 
-	seen := make(map[string]struct{}, len(baseline))
-
-	for _, attemptID := range baseline {
-		if strings.TrimSpace(attemptID) == "" {
-			return nil, errors.New("invalid resend baseline: empty attempt ID")
-		}
-
-		if _, exists := seen[attemptID]; exists {
-			return nil, fmt.Errorf("invalid resend baseline: duplicate attempt ID %q", attemptID)
-		}
-
-		seen[attemptID] = struct{}{}
-	}
-
-	slices.Sort(baseline)
-
-	return baseline, nil
+	return baseline.UTC(), nil
 }
 
-func (p *Provider) getMessage(ctx context.Context, event v4.Event) (*svixv2.MessageOut, error) {
+func (p *Provider) getMessage(ctx context.Context, event notificationprovider.Event) (*svixv2.MessageOut, error) {
 	message, err := p.client.Message().Get(ctx, event.Namespace, event.ID, &svixv2.MessageGetOptions{
 		WithContent: new(false),
 	})

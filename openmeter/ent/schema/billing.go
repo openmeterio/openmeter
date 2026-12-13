@@ -155,11 +155,6 @@ func (BillingWorkflowConfig) Fields() []ent.Field {
 			GoType(billing.EmptyInvoiceMode("")).
 			Default(string(billing.EmptyInvoiceModeCreate)),
 
-		// TODO: remove this legacy JSON field after all workflow-config read and write
-		// paths use the normalized tax columns as the sole representation.
-		field.JSON("invoice_default_tax_settings", productcatalog.TaxConfig{}).
-			Optional(),
-
 		// Enable automatic tax calculation when tax is supported by the app.
 		field.Bool("tax_enabled").Default(true),
 
@@ -171,18 +166,6 @@ func (BillingWorkflowConfig) Fields() []ent.Field {
 func (BillingWorkflowConfig) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("namespace", "id"),
-	}
-}
-
-func (BillingWorkflowConfig) Annotations() []schema.Annotation {
-	return []schema.Annotation{
-		entsql.Checks(map[string]string{
-			// invoice_default_tax_settings remains optional. These checks require
-			// null-safe equality with the normalized columns, and a nonblank Stripe
-			// code additionally requires a resolved tax code reference.
-			"billing_workflow_config_tax_code_consistency":     `(tax_code_id::text IS NOT DISTINCT FROM invoice_default_tax_settings ->> 'tax_code_id') AND (NULLIF(btrim(invoice_default_tax_settings -> 'stripe' ->> 'code'), '') IS NULL OR tax_code_id IS NOT NULL)`,
-			"billing_workflow_config_tax_behavior_consistency": `tax_behavior IS NOT DISTINCT FROM invoice_default_tax_settings ->> 'behavior'`,
-		}),
 	}
 }
 
@@ -275,10 +258,6 @@ func (BillingCustomerOverride) Fields() []ent.Field {
 			Nillable().
 			Deprecated("customer workflow overrides are no longer supported; assign a billing profile instead"),
 
-		field.JSON("invoice_default_tax_config", productcatalog.TaxConfig{}).
-			Optional().
-			Deprecated("customer workflow overrides are no longer supported; assign a billing profile instead"),
-
 		field.String("tax_code_id").
 			Optional().
 			Nillable().
@@ -335,12 +314,6 @@ func (InvoiceLineBaseMixin) Fields() []ent.Field {
 			SchemaType(map[string]string{
 				dialect.Postgres: "varchar(3)",
 			}),
-
-		field.JSON("tax_config", billing.TaxConfig{}).
-			SchemaType(map[string]string{
-				dialect.Postgres: "jsonb",
-			}).
-			Optional(),
 	}
 }
 
@@ -374,12 +347,6 @@ func (StandardInvoiceLineIntentMixin) Fields() []ent.Field {
 
 		field.Time("service_period_start"),
 		field.Time("service_period_end"),
-
-		field.JSON("tax_config", billing.TaxConfig{}).
-			SchemaType(map[string]string{
-				dialect.Postgres: "jsonb",
-			}).
-			Optional(),
 
 		field.Enum("price_type").
 			GoType(productcatalog.PriceType("")),
@@ -472,6 +439,13 @@ func (BillingInvoiceLine) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 
+		// The provider tax code the invoice's invoicing app bills this line with.
+		// NULL means not stamped yet, '' means stamped without a mapping (provider
+		// default). Only standard lines are stamped; gathering lines leave it NULL.
+		field.String("invoicing_app_tax_code").
+			Optional().
+			Nillable(),
+
 		// TODO[dependency]: overrides (as soon as plan override entities are ready)
 
 		field.Enum("type").
@@ -553,18 +527,6 @@ func (BillingInvoiceLine) Fields() []ent.Field {
 			}).
 			Optional().
 			Nillable(),
-	}
-}
-
-func (BillingInvoiceLine) Annotations() []schema.Annotation {
-	return []schema.Annotation{
-		entsql.Checks(map[string]string{
-			// tax_config remains optional. These checks require null-safe equality with
-			// the normalized columns, and a nonblank Stripe code additionally requires a
-			// resolved tax code reference so the snapshot stays aligned with them.
-			"billing_invoice_line_tax_code_consistency":     `(tax_code_id::text IS NOT DISTINCT FROM tax_config ->> 'tax_code_id') AND (NULLIF(btrim(tax_config -> 'stripe' ->> 'code'), '') IS NULL OR tax_code_id IS NOT NULL)`,
-			"billing_invoice_line_tax_behavior_consistency": `tax_behavior IS NOT DISTINCT FROM tax_config ->> 'behavior'`,
-		}),
 	}
 }
 

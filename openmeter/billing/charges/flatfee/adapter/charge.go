@@ -252,9 +252,10 @@ func (a *adapter) CreateCharges(ctx context.Context, in flatfee.CreateChargesInp
 		err = tx.metaAdapter.RegisterCharges(ctx, meta.RegisterChargesInput{
 			Namespace: in.Namespace,
 			Type:      meta.ChargeTypeFlatFee,
-			Charges: lo.Map(entities, func(entity *db.ChargeFlatFee, idx int) meta.IDWithUniqueReferenceID {
-				return meta.IDWithUniqueReferenceID{
+			Charges: lo.Map(entities, func(entity *db.ChargeFlatFee, idx int) meta.RegisteredCharge {
+				return meta.RegisteredCharge{
 					ID:                entity.ID,
+					CustomerID:        entity.CustomerID,
 					UniqueReferenceID: entity.UniqueReferenceID,
 				}
 			}),

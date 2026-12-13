@@ -4,10 +4,59 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	svixmodels "github.com/svix/svix-webhooks/v2/go/models"
+
+	"github.com/openmeterio/openmeter/openmeter/notification"
 )
+
+func TestFromAPIMessageAttemptOutDuration(t *testing.T) {
+	tests := []struct {
+		name       string
+		durationMs int64
+		want       time.Duration
+	}{
+		{
+			name:       "zero",
+			durationMs: 0,
+			want:       0,
+		},
+		{
+			name:       "milliseconds",
+			durationMs: 12,
+			want:       12 * time.Millisecond,
+		},
+		{
+			name:       "over one second",
+			durationMs: 1234,
+			want:       time.Second + 234*time.Millisecond,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mapped, err := fromAPIMessageAttemptOut("test-namespace", svixmodels.MessageAttemptOut{
+				Status:             svixmodels.MESSAGESTATUS_SUCCESS,
+				ResponseDurationMs: tt.durationMs,
+			})
+			require.NoError(t, err)
+			require.NotNil(t, mapped)
+
+			var fields map[string]json.RawMessage
+
+			require.NoError(t, json.Unmarshal(mapped.Response, &fields))
+			require.Contains(t, fields, "duration")
+			require.NotContains(t, fields, "duration_ms")
+
+			var response notification.EventDeliveryAttemptResponse
+
+			require.NoError(t, json.Unmarshal(mapped.Response, &response))
+			require.Equal(t, tt.want, response.Duration)
+		})
+	}
+}
 
 func TestFromAPIMessageAttemptOutResponseLimit(t *testing.T) {
 	const responseLimit = 64 * 1024
@@ -17,7 +66,7 @@ func TestFromAPIMessageAttemptOutResponseLimit(t *testing.T) {
 	emptyResponse, err := json.Marshal(map[string]any{
 		"status_code":        200,
 		"body":               "",
-		"duration_ms":        12,
+		"duration":           12 * time.Millisecond,
 		"url":                endpointURL,
 		"response_truncated": false,
 	})
@@ -105,7 +154,7 @@ func TestFromAPIMessageAttemptOutResponseLimit(t *testing.T) {
 			response := map[string]any{
 				"status_code":        attempt.ResponseStatusCode,
 				"body":               attempt.Response,
-				"duration_ms":        attempt.ResponseDurationMs,
+				"duration":           time.Duration(attempt.ResponseDurationMs) * time.Millisecond,
 				"url":                attempt.Url,
 				"response_truncated": false,
 			}

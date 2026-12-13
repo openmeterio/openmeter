@@ -56,6 +56,11 @@ type EventTypeDefinition struct {
 	EventType         EventType
 	PayloadJSONSchema json.RawMessage
 
+	// Description explains the Event type to API users, including legacy names
+	// it replaces. It is documentation, not contract: Equal and the definition
+	// fingerprint leave it out.
+	Description string
+
 	// Rule is nil when no Rule can produce the Event type, e.g. system Events.
 	Rule *RuleConfigDefinition
 
@@ -104,7 +109,7 @@ func (d EventTypeDefinition) ValidateWith(validators ...models.ValidatorFunc[Eve
 }
 
 // Equal compares the contract: identity, schemas in canonical form, Rule
-// capability, and replacement.
+// capability, and replacement. Description is not part of it.
 func (d EventTypeDefinition) Equal(other EventTypeDefinition) bool {
 	return d.EventType == other.EventType &&
 		jsonSchemaEqual(d.PayloadJSONSchema, other.PayloadJSONSchema) &&
@@ -159,17 +164,27 @@ func ParseEventTypePattern(s string) (EventTypePattern, error) {
 		return EventTypePattern{}, err
 	}
 
-	p := EventTypePattern{Version: version, Name: rest}
+	p := EventTypePattern{
+		Version: version,
+		Name:    rest,
+	}
 
 	if rest == eventTypeWildcard {
-		p = EventTypePattern{Version: version, Wildcard: true}
+		p = EventTypePattern{
+			Version:  version,
+			Wildcard: true,
+		}
 	} else if prefix, ok := strings.CutSuffix(rest, "."+eventTypeWildcard); ok {
 		// An empty prefix here comes from v1..*, which must not widen to v1.*.
 		if prefix == "" {
 			return EventTypePattern{}, models.NewGenericValidationError(fmt.Errorf("invalid event type pattern %q: empty name prefix", s))
 		}
 
-		p = EventTypePattern{Version: version, Name: prefix, Wildcard: true}
+		p = EventTypePattern{
+			Version:  version,
+			Name:     prefix,
+			Wildcard: true,
+		}
 	}
 
 	if err := p.Validate(); err != nil {
@@ -182,7 +197,10 @@ func ParseEventTypePattern(s string) (EventTypePattern, error) {
 // String returns the canonical form accepted by ParseEventTypePattern.
 func (p EventTypePattern) String() string {
 	if !p.Wildcard {
-		return EventType{Name: p.Name, Version: p.Version}.String()
+		return EventType{
+			Name:    p.Name,
+			Version: p.Version,
+		}.String()
 	}
 
 	if p.Name == "" {
@@ -194,7 +212,10 @@ func (p EventTypePattern) String() string {
 
 func (p EventTypePattern) Validate() error {
 	if !p.Wildcard {
-		return EventType{Name: p.Name, Version: p.Version}.Validate()
+		return EventType{
+			Name:    p.Name,
+			Version: p.Version,
+		}.Validate()
 	}
 
 	var errs []error
@@ -553,3 +574,25 @@ func jsonSchemaEqual(a, b json.RawMessage) bool {
 
 	return bytes.Equal(canonicalA, canonicalB)
 }
+
+// EventRegistryService exposes the validators needed by Notification services.
+// Missing definitions must return an error. Payload and Rule snapshot schema
+// validators must be non-nil on success; Rule configuration validators are optional.
+//
+// Registration and listing remain on the concrete EventRegistry.
+type EventRegistryService interface {
+	// PayloadValidator resolves the exact versioned Event type. Deprecated types
+	// remain usable; validation never converts payloads to another version.
+	PayloadValidator(EventType) (PayloadValidatorFunc, error)
+
+	// RuleConfigSchemaValidator validates captured configuration without checking
+	// current domain state. It rejects types that do not support Rules.
+	RuleConfigSchemaValidator(EventType) (RuleConfigValidatorFunc, error)
+
+	// RuleConfigValidator rejects unknown types and types that do not support Rules.
+	// The returned validator receives the caller's context for domain-state lookups.
+	// A nil validator with no error means no additional configuration validation is required.
+	RuleConfigValidator(EventType) (RuleConfigValidatorFunc, error)
+}
+
+var _ EventRegistryService = (*EventRegistry)(nil)

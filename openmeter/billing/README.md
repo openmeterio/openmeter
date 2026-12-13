@@ -112,6 +112,24 @@ table, amount-discount table, and flat-fee reference column. Usage-based
 configurations, usage discounts, and parent-line relationships remain in use by
 standard and split lines.
 
+## Line tax config
+
+Line adapters read the `tax_code_id` and `tax_behavior` columns, plus
+`invoicing_app_tax_code`: the provider tax code the invoice's invoicing app bills
+a standard line with.
+`BilledTaxCode` returns the stamp, so `NULL` and `''` both mean the provider
+default. Gathering rows never get the stamp and keep the column `NULL`.
+
+The old `tax_config` JSON columns no longer exist; the tax identity of a line
+lives only in `tax_code_id` and `tax_behavior`.
+
+The legacy tax config shape (v1 responses and the event `taxOverrides`) is
+rendered in one place: `productcatalog.TaxCodeConfig.ToLegacyTaxConfig` reads the
+Tax Code's live Stripe mapping and fails on a Tax Code missing from the resolved
+set. `StandardLine.LegacyTaxConfig` builds on it and, on Stripe invoices, shows
+the stamp instead of the live mapping. Events rebuild `taxOverrides` from these
+at publish time.
+
 ## Time has distinct meanings
 
 - a line's service period is when the service was provided
@@ -403,6 +421,17 @@ event data is included only when the implementation is already available to
 the lifecycle operation.
 
 ## Consistency invariants
+
+Lock acquisition first locks the customer's existing lock row, so a caller
+waits on the row lock itself and resumes when the holder finishes. Only when the
+row is missing is it created, in the same billing transaction; nested invoice
+operations reuse the caller's connection, and a failed billing transaction also
+rolls back any lock row it created. Concurrent first use waits for the competing
+insert to commit or roll back and then locks with a separate statement under
+READ COMMITTED isolation, which gives the first holder's next transaction more
+room to lock the customer before the waiter does. The customer lock guarantees
+mutual exclusion; it does not guarantee that callers acquire it in arrival
+order.
 
 - invoice manipulation is serialized per customer and runs under the billing
   transaction and customer update lock

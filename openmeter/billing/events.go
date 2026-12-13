@@ -6,6 +6,8 @@ import (
 
 	"github.com/openmeterio/openmeter/openmeter/app"
 	"github.com/openmeterio/openmeter/openmeter/event/metadata"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
+	"github.com/openmeterio/openmeter/pkg/models"
 )
 
 const (
@@ -36,9 +38,16 @@ func (a InvoiceApps) Validate() error {
 	return errors.Join(errs...)
 }
 
+// EventStandardInvoice is the invoice payload of the standard invoice events. The constructors
+// load the lines' Tax Codes once and keep the legacy per-line taxOverrides payload, so encoding
+// never needs a lookup and a decoded event encodes back to the same JSON.
 type EventStandardInvoice struct {
 	Invoice StandardInvoice `json:"invoice"`
 	Apps    InvoiceApps     `json:"apps,omitempty"`
+
+	// taxOverrides is the legacy taxOverrides payload of each line, by line ID. Lines missing
+	// from it encode only their Tax Code ID and behavior.
+	taxOverrides lineTaxOverrides
 }
 
 func (e EventStandardInvoice) Validate() error {
@@ -55,7 +64,16 @@ func (e EventStandardInvoice) Validate() error {
 	return errors.Join(errs...)
 }
 
-func NewEventStandardInvoice(invoice StandardInvoice) (EventStandardInvoice, error) {
+func NewEventStandardInvoice(invoice StandardInvoice, taxCodes productcatalog.TaxCodesByID) (EventStandardInvoice, error) {
+	taxOverrides, err := newStandardLineTaxOverrides(newStandardLineTaxOverridesInput{
+		Lines:            invoice.Lines.OrEmpty(),
+		TaxCodes:         taxCodes,
+		InvoicingAppType: invoice.Workflow.InvoicingAppType(),
+	})
+	if err != nil {
+		return EventStandardInvoice{}, err
+	}
+
 	// This causes a stack overflow
 	payload, err := invoice.RemoveCircularReferences()
 	if err != nil {
@@ -88,8 +106,9 @@ func NewEventStandardInvoice(invoice StandardInvoice) (EventStandardInvoice, err
 	}
 
 	return EventStandardInvoice{
-		Invoice: payload,
-		Apps:    apps,
+		Invoice:      payload,
+		Apps:         apps,
+		taxOverrides: taxOverrides,
 	}, nil
 }
 
@@ -97,8 +116,8 @@ type StandardInvoiceCreatedEvent struct {
 	EventStandardInvoice `json:",inline"`
 }
 
-func NewStandardInvoiceCreatedEvent(invoice StandardInvoice) (StandardInvoiceCreatedEvent, error) {
-	eventInvoice, err := NewEventStandardInvoice(invoice)
+func NewStandardInvoiceCreatedEvent(invoice StandardInvoice, taxCodes productcatalog.TaxCodesByID) (StandardInvoiceCreatedEvent, error) {
+	eventInvoice, err := NewEventStandardInvoice(invoice, taxCodes)
 	if err != nil {
 		return StandardInvoiceCreatedEvent{}, err
 	}
@@ -130,14 +149,39 @@ type StandardInvoiceUpdatedEvent struct {
 	New EventStandardInvoice `json:"new"`
 }
 
-func NewStandardInvoiceUpdatedEvent(new StandardInvoice, old EventStandardInvoice) (StandardInvoiceUpdatedEvent, error) {
-	newEventInvoice, err := NewEventStandardInvoice(new)
+type StandardInvoiceUpdatedEventInput struct {
+	New StandardInvoice
+	Old EventStandardInvoice
+	// TaxCodes must cover the lines of the new invoice.
+	TaxCodes productcatalog.TaxCodesByID
+}
+
+func (i StandardInvoiceUpdatedEventInput) Validate() error {
+	var errs []error
+
+	if i.New.ID == "" {
+		errs = append(errs, errors.New("new invoice is required"))
+	}
+
+	if i.Old.Invoice.ID == "" {
+		errs = append(errs, errors.New("old invoice is required"))
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+func NewStandardInvoiceUpdatedEvent(input StandardInvoiceUpdatedEventInput) (StandardInvoiceUpdatedEvent, error) {
+	if err := input.Validate(); err != nil {
+		return StandardInvoiceUpdatedEvent{}, err
+	}
+
+	newEventInvoice, err := NewEventStandardInvoice(input.New, input.TaxCodes)
 	if err != nil {
 		return StandardInvoiceUpdatedEvent{}, err
 	}
 
 	return StandardInvoiceUpdatedEvent{
-		Old: old,
+		Old: input.Old,
 		New: newEventInvoice,
 	}, nil
 }

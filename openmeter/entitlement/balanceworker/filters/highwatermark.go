@@ -21,21 +21,21 @@ var (
 )
 
 type highWatermarkCacheEntry struct {
-	HighWatermark time.Time `json:"wm"`
-	IsDeleted     bool      `json:"del"`
+	HighWatermark time.Time
+	IsDeleted     bool
 }
 
 type HighWatermarkCache struct {
-	backend HighWatermarkBackend
+	cache *lru.Cache[string, highWatermarkCacheEntry]
 }
 
 func NewHighWatermarkCache(lruCacheSize int) (*HighWatermarkCache, error) {
-	backend, err := NewHighWatermarkInMemoryBackend(lruCacheSize)
+	cache, err := lru.New[string, highWatermarkCacheEntry](lruCacheSize)
 	if err != nil {
 		return nil, err
 	}
 
-	return &HighWatermarkCache{backend: backend}, nil
+	return &HighWatermarkCache{cache: cache}, nil
 }
 
 func (f *HighWatermarkCache) Name() string {
@@ -56,12 +56,8 @@ func (f *HighWatermarkCache) IsEntitlementInScope(ctx context.Context, req Entit
 		return true, nil
 	}
 
-	entry, err := f.backend.Get(ctx, req.Entitlement.ID)
-	if err != nil {
-		return false, err
-	}
-
-	if !entry.IsPresent {
+	entry, ok := f.cache.Get(req.Entitlement.ID)
+	if !ok {
 		// Not found in cache => we consider it to be in scope
 		return true, nil
 	}
@@ -81,49 +77,7 @@ func (f *HighWatermarkCache) IsEntitlementInScope(ctx context.Context, req Entit
 }
 
 func (f *HighWatermarkCache) RecordLastCalculation(ctx context.Context, req RecordLastCalculationRequest) error {
-	return f.backend.Record(ctx, req)
-}
-
-// Backend interface
-
-type highWatermarkBackendGetResult struct {
-	highWatermarkCacheEntry
-	IsPresent bool
-}
-
-type HighWatermarkBackend interface {
-	Get(ctx context.Context, entitlementID string) (highWatermarkBackendGetResult, error)
-	Record(ctx context.Context, req RecordLastCalculationRequest) error
-}
-
-// In memory backend
-
-var _ HighWatermarkBackend = (*HighWatermarkInMemoryBackend)(nil)
-
-type HighWatermarkInMemoryBackend struct {
-	cache *lru.Cache[string, highWatermarkCacheEntry]
-}
-
-func NewHighWatermarkInMemoryBackend(cacheSize int) (*HighWatermarkInMemoryBackend, error) {
-	cache, err := lru.New[string, highWatermarkCacheEntry](cacheSize)
-	if err != nil {
-		return nil, err
-	}
-
-	return &HighWatermarkInMemoryBackend{cache: cache}, nil
-}
-
-func (b *HighWatermarkInMemoryBackend) Get(ctx context.Context, entitlementID string) (highWatermarkBackendGetResult, error) {
-	entry, ok := b.cache.Get(entitlementID)
-	if !ok {
-		return highWatermarkBackendGetResult{IsPresent: false}, nil
-	}
-
-	return highWatermarkBackendGetResult{IsPresent: true, highWatermarkCacheEntry: entry}, nil
-}
-
-func (b *HighWatermarkInMemoryBackend) Record(ctx context.Context, req RecordLastCalculationRequest) error {
-	b.cache.Add(req.Entitlement.ID, highWatermarkCacheEntry{
+	f.cache.Add(req.Entitlement.ID, highWatermarkCacheEntry{
 		HighWatermark: req.CalculatedAt,
 		IsDeleted:     req.IsDeleted,
 	})

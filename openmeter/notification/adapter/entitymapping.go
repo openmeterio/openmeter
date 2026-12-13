@@ -10,6 +10,7 @@ import (
 
 	"github.com/openmeterio/openmeter/openmeter/ent/db"
 	"github.com/openmeterio/openmeter/openmeter/notification"
+	"github.com/openmeterio/openmeter/openmeter/notification/internal/eventpayload"
 	"github.com/openmeterio/openmeter/pkg/filter"
 	"github.com/openmeterio/openmeter/pkg/models"
 	"github.com/openmeterio/openmeter/pkg/sortx"
@@ -19,6 +20,14 @@ func ChannelFromDBEntity(e db.NotificationChannel) (*notification.Channel, error
 	config, err := fromDBChannelConfig(e.Type, e.Config)
 	if err != nil {
 		return nil, fmt.Errorf("invalid notification channel config [namespace=%s channel.id=%s]: %w", e.Namespace, e.ID, err)
+	}
+
+	var eventTypeFilter []notification.EventType
+	if e.EventTypeFilter != nil {
+		eventTypeFilter = make([]notification.EventType, len(e.EventTypeFilter))
+		for i, eventType := range e.EventTypeFilter {
+			eventTypeFilter[i] = fromDBEventType(eventType)
+		}
 	}
 
 	return &notification.Channel{
@@ -39,10 +48,11 @@ func ChannelFromDBEntity(e db.NotificationChannel) (*notification.Channel, error
 				return &deletedAt
 			}(),
 		},
-		Type:     e.Type,
-		Name:     e.Name,
-		Disabled: e.Disabled,
-		Config:   config,
+		Type:            e.Type,
+		Name:            e.Name,
+		Disabled:        e.Disabled,
+		Config:          config,
+		EventTypeFilter: eventTypeFilter,
 
 		Annotations: e.Annotations,
 		Metadata:    e.Metadata,
@@ -90,6 +100,7 @@ func RuleFromDBEntity(e db.NotificationRule) (*notification.Rule, error) {
 				return &deletedAt
 			}(),
 		},
+		Revision: e.Revision,
 		Type:     eventType,
 		Name:     e.Name,
 		Disabled: e.Disabled,
@@ -102,7 +113,7 @@ func RuleFromDBEntity(e db.NotificationRule) (*notification.Rule, error) {
 }
 
 func EventFromDBEntity(e db.NotificationEvent) (*notification.Event, error) {
-	payload, err := eventPayloadFromJSON(e.Payload)
+	payload, err := eventPayloadFromJSON(e.Payload, fromDBEventType(e.Type))
 	if err != nil {
 		return nil, err
 	}
@@ -148,10 +159,20 @@ func EventFromDBEntity(e db.NotificationEvent) (*notification.Event, error) {
 	}, nil
 }
 
-func eventPayloadFromJSON(data []byte) (notification.EventPayload, error) {
+func eventPayloadFromJSON(data []byte, eventType notification.EventType) (notification.EventPayload, error) {
 	var meta notification.EventPayloadMeta
 	if err := json.Unmarshal(data, &meta); err != nil {
 		return notification.EventPayload{}, fmt.Errorf("failed to deserialize notification event payload meta: %w", err)
+	}
+
+	// A bare Invoice has its own "type" discriminator (standard/credit_note).
+	// Only Notification's discriminator identifies the old storage envelope.
+	if meta.Type.Validate() != nil {
+		return eventpayload.FromDBRawMessage(data, eventType)
+	}
+
+	if meta.Type != eventType {
+		return notification.EventPayload{}, fmt.Errorf("invalid notification event payload type: got %s, expected %s", meta.Type, eventType)
 	}
 
 	switch meta.Type {

@@ -1,0 +1,9 @@
+overlay: 1.0.0
+info:
+  title: Preserve the legacy Go invoice reference model
+  version: 1.0.0
+actions:
+  - target: $.components.schemas.CreditNoteOriginalInvoiceRef
+    description: Keep the Go alias used by legacy invoice payloads. The published OpenAPI schema still describes the full reference.
+    update:
+      x-go-type: InvoiceGenericDocumentRef

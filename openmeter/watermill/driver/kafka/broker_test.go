@@ -158,3 +158,54 @@ func TestCreateKafkaConfigSslCaLocation(t *testing.T) {
 		require.Nil(t, cfg.Net.TLS.Config)
 	})
 }
+
+func TestCreateKafkaConfigApiVersionsRequest(t *testing.T) {
+	tests := []struct {
+		name              string
+		apiVersionRequest bool
+	}{
+		{name: "disabled by default", apiVersionRequest: false},
+		{name: "enabled", apiVersionRequest: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := BrokerOptions{
+				KafkaConfig: config.KafkaConfiguration{
+					Broker:            "localhost:9092",
+					ApiVersionRequest: tt.apiVersionRequest,
+				},
+				ClientID:    "test",
+				Logger:      slog.New(slog.DiscardHandler),
+				MetricMeter: noop.NewMeterProvider().Meter("test"),
+			}
+
+			for _, role := range []string{"publisher", "subscriber"} {
+				cfg, err := opts.createKafkaConfig(role)
+				require.NoError(t, err)
+
+				require.Equal(t, tt.apiVersionRequest, cfg.ApiVersionsRequest, role)
+			}
+		})
+	}
+}
+
+func TestCreateKafkaConfigProducerRetriesOutlastLeaderElection(t *testing.T) {
+	opts := BrokerOptions{
+		KafkaConfig: config.KafkaConfiguration{Broker: "localhost:9092"},
+		ClientID:    "test",
+		Logger:      slog.New(slog.DiscardHandler),
+		MetricMeter: noop.NewMeterProvider().Meter("test"),
+	}
+
+	cfg, err := opts.createKafkaConfig("publisher")
+	require.NoError(t, err)
+	require.NotNil(t, cfg.Producer.Retry.BackoffFunc)
+
+	var total time.Duration
+	for retry := 1; retry <= cfg.Producer.Retry.Max; retry++ {
+		total += cfg.Producer.Retry.BackoffFunc(retry, cfg.Producer.Retry.Max)
+	}
+
+	require.Greater(t, total, 20*time.Second)
+}

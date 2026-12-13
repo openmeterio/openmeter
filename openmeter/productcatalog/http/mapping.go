@@ -9,18 +9,16 @@ import (
 	"github.com/samber/lo"
 
 	apiv1models "github.com/openmeterio/openmeter/api/models"
-	"github.com/openmeterio/openmeter/openmeter/app"
 	"github.com/openmeterio/openmeter/openmeter/entitlement"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	catalogconvert "github.com/openmeterio/openmeter/openmeter/productcatalog/apiconvert"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/datetime"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
 // FromRateCard maps a rate card to its v1 shape. taxCodes must hold every Tax Code the rate cards
 // reference (see RateCards.TaxCodeIDs): a missing entry silently drops stripe.code from the output.
-func FromRateCard(r productcatalog.RateCard, taxCodes map[string]*taxcode.TaxCode) (apiv1models.RateCard, error) {
+func FromRateCard(r productcatalog.RateCard, taxCodes productcatalog.TaxCodesByID) (apiv1models.RateCard, error) {
 	var err error
 
 	resp := apiv1models.RateCard{}
@@ -40,14 +38,9 @@ func FromRateCard(r productcatalog.RateCard, taxCodes map[string]*taxcode.TaxCod
 		}
 	}
 
-	var taxConfig *apiv1models.TaxConfig
-	if meta.TaxConfig != nil {
-		tc, err := ToAPITaxConfig(*meta.TaxConfig, taxCodes)
-		if err != nil {
-			return resp, fmt.Errorf("failed to map TaxConfig: %w", err)
-		}
-
-		taxConfig = lo.ToPtr(tc)
+	taxConfig, err := ToAPITaxConfig(meta.TaxConfig, taxCodes)
+	if err != nil {
+		return resp, fmt.Errorf("failed to map TaxConfig: %w", err)
 	}
 
 	switch r.Type() {
@@ -134,29 +127,20 @@ func FromTaxConfig(c productcatalog.TaxConfig) apiv1models.TaxConfig {
 	return catalogconvert.ToAPITaxConfig(c)
 }
 
-// ToAPITaxConfig maps a Tax Code reference to the v1 shape. The stripe.code comes from the
-// referenced Tax Code's current Stripe mapping, not the one the record was created with.
-// taxCodes must contain every referenced Tax Code.
-func ToAPITaxConfig(cfg productcatalog.TaxCodeConfig, taxCodes map[string]*taxcode.TaxCode) (apiv1models.TaxConfig, error) {
-	out := apiv1models.TaxConfig{
-		Behavior:  (*apiv1models.TaxBehavior)(cfg.Clone().Behavior),
-		TaxCodeId: lo.EmptyableToPtr(cfg.TaxCodeID),
+// ToAPITaxConfig maps a Tax Code reference to the v1 shape, the single v1 entry point for it. The
+// stripe.code comes from the referenced Tax Code's current Stripe mapping, not the one the record
+// was created with. taxCodes must contain every referenced Tax Code. A nil config maps to nil.
+func ToAPITaxConfig(cfg *productcatalog.TaxCodeConfig, taxCodes productcatalog.TaxCodesByID) (*apiv1models.TaxConfig, error) {
+	if cfg == nil {
+		return nil, nil
 	}
 
-	if cfg.TaxCodeID == "" {
-		return out, nil
+	legacy, err := cfg.ToLegacyTaxConfig(taxCodes)
+	if err != nil {
+		return nil, err
 	}
 
-	tc := taxCodes[cfg.TaxCodeID]
-	if tc == nil {
-		return apiv1models.TaxConfig{}, fmt.Errorf("tax code %s not found in taxCodes", cfg.TaxCodeID)
-	}
-
-	if m, ok := tc.GetAppMapping(app.AppTypeStripe); ok {
-		out.Stripe = &apiv1models.StripeTaxConfig{Code: m.TaxCode}
-	}
-
-	return out, nil
+	return lo.ToPtr(catalogconvert.ToAPITaxConfig(legacy)), nil
 }
 
 func FromPaymentTerm(t productcatalog.PaymentTermType) apiv1models.PricePaymentTerm {
@@ -813,40 +797,13 @@ func (e *TaxCodeResolutionError) Unwrap() error {
 // FromAPITaxConfig turns v1 tax config input into a Tax Code reference. taxCodeId wins when set
 // and is passed through unchecked: services validate Tax Code references. Otherwise a stripe.code
 // is resolved to a Tax Code, creating one if the namespace doesn't have it yet.
-//
-// stripe.code is format-checked even when taxCodeId wins, because the API always rejected
-// malformed codes with a 400.
 func FromAPITaxConfig(ctx context.Context, resolver productcatalog.TaxCodeBackfillResolver, namespace string, in apiv1models.TaxConfig) (*productcatalog.TaxCodeConfig, error) {
-	stripeCode := lo.FromPtr(in.Stripe).Code
-
-	if err := (&productcatalog.StripeTaxConfig{Code: stripeCode}).Validate(); err != nil {
-		return nil, models.ErrorWithFieldPrefix(
-			models.NewFieldSelectorGroup(
-				models.NewFieldSelector("taxConfig"),
-				models.NewFieldSelector("stripe"),
-				models.NewFieldSelector("code"),
-			),
-			err,
-		)
+	out, stripeCode, err := ParseAPITaxConfig(in)
+	if err != nil {
+		return nil, err
 	}
 
-	// An explicit empty ID was always rejected; don't let it fall through to the Stripe code.
-	if in.TaxCodeId != nil && *in.TaxCodeId == "" {
-		return nil, models.ErrorWithFieldPrefix(
-			models.NewFieldSelectorGroup(
-				models.NewFieldSelector("taxConfig"),
-				models.NewFieldSelector("taxCodeId"),
-			),
-			models.NewGenericValidationError(errors.New("tax code id must not be empty")),
-		)
-	}
-
-	out := productcatalog.TaxCodeConfig{
-		Behavior:  (*productcatalog.TaxBehavior)(in.Behavior),
-		TaxCodeID: lo.FromPtr(in.TaxCodeId),
-	}
-
-	if out.TaxCodeID == "" && stripeCode != "" {
+	if stripeCode != "" {
 		if resolver == nil {
 			return nil, &TaxCodeResolutionError{Err: errors.New("tax code resolver is required to resolve stripe tax codes")}
 		}
@@ -867,6 +824,49 @@ func FromAPITaxConfig(ctx context.Context, resolver productcatalog.TaxCodeBackfi
 	}
 
 	return lo.ToPtr(out.Clone()), nil
+}
+
+// ParseAPITaxConfig validates v1 tax config input without any lookups. It returns the Tax Code
+// reference and the stripe.code still to resolve, which is empty when taxCodeId wins or no code
+// was sent.
+//
+// stripe.code is format-checked even when taxCodeId wins, because the API always rejected
+// malformed codes with a 400.
+func ParseAPITaxConfig(in apiv1models.TaxConfig) (productcatalog.TaxCodeConfig, string, error) {
+	stripeCode := lo.FromPtr(in.Stripe).Code
+
+	if err := (&productcatalog.StripeTaxConfig{Code: stripeCode}).Validate(); err != nil {
+		return productcatalog.TaxCodeConfig{}, "", models.ErrorWithFieldPrefix(
+			models.NewFieldSelectorGroup(
+				models.NewFieldSelector("taxConfig"),
+				models.NewFieldSelector("stripe"),
+				models.NewFieldSelector("code"),
+			),
+			err,
+		)
+	}
+
+	// An explicit empty ID was always rejected; don't let it fall through to the Stripe code.
+	if in.TaxCodeId != nil && *in.TaxCodeId == "" {
+		return productcatalog.TaxCodeConfig{}, "", models.ErrorWithFieldPrefix(
+			models.NewFieldSelectorGroup(
+				models.NewFieldSelector("taxConfig"),
+				models.NewFieldSelector("taxCodeId"),
+			),
+			models.NewGenericValidationError(errors.New("tax code id must not be empty")),
+		)
+	}
+
+	out := productcatalog.TaxCodeConfig{
+		Behavior:  (*productcatalog.TaxBehavior)(in.Behavior),
+		TaxCodeID: lo.FromPtr(in.TaxCodeId),
+	}
+
+	if out.TaxCodeID != "" {
+		return out, "", nil
+	}
+
+	return out, stripeCode, nil
 }
 
 func FromMetadata(metadata models.Metadata) *apiv1models.Metadata {

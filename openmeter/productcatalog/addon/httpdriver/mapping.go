@@ -11,14 +11,13 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/addon"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/http"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/currencyx"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
 // FromAddon maps an add-on to its v1 shape. taxCodes must hold every Tax Code the add-on's
 // rate cards reference: a missing entry is an error.
-func FromAddon(a addon.Addon, taxCodes map[string]*taxcode.TaxCode) (apiv1models.Addon, error) {
+func FromAddon(a addon.Addon, taxCodes productcatalog.TaxCodesByID) (apiv1models.Addon, error) {
 	validationIssues, _ := a.AsProductCatalogAddon().ValidationErrors()
 
 	resp := apiv1models.Addon{

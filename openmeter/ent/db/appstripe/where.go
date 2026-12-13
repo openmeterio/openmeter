@@ -100,6 +100,11 @@ func APIKey(v string) predicate.AppStripe {
 	return predicate.AppStripe(sql.FieldEQ(FieldAPIKey, v))
 }
 
+// APIKeyGeneration applies equality check predicate on the "api_key_generation" field. It's identical to APIKeyGenerationEQ.
+func APIKeyGeneration(v int) predicate.AppStripe {
+	return predicate.AppStripe(sql.FieldEQ(FieldAPIKeyGeneration, v))
+}
+
 // MaskedAPIKey applies equality check predicate on the "masked_api_key" field. It's identical to MaskedAPIKeyEQ.
 func MaskedAPIKey(v string) predicate.AppStripe {
 	return predicate.AppStripe(sql.FieldEQ(FieldMaskedAPIKey, v))
@@ -463,6 +468,46 @@ func APIKeyEqualFold(v string) predicate.AppStripe {
 // APIKeyContainsFold applies the ContainsFold predicate on the "api_key" field.
 func APIKeyContainsFold(v string) predicate.AppStripe {
 	return predicate.AppStripe(sql.FieldContainsFold(FieldAPIKey, v))
+}
+
+// APIKeyGenerationEQ applies the EQ predicate on the "api_key_generation" field.
+func APIKeyGenerationEQ(v int) predicate.AppStripe {
+	return predicate.AppStripe(sql.FieldEQ(FieldAPIKeyGeneration, v))
+}
+
+// APIKeyGenerationNEQ applies the NEQ predicate on the "api_key_generation" field.
+func APIKeyGenerationNEQ(v int) predicate.AppStripe {
+	return predicate.AppStripe(sql.FieldNEQ(FieldAPIKeyGeneration, v))
+}
+
+// APIKeyGenerationIn applies the In predicate on the "api_key_generation" field.
+func APIKeyGenerationIn(vs ...int) predicate.AppStripe {
+	return predicate.AppStripe(sql.FieldIn(FieldAPIKeyGeneration, vs...))
+}
+
+// APIKeyGenerationNotIn applies the NotIn predicate on the "api_key_generation" field.
+func APIKeyGenerationNotIn(vs ...int) predicate.AppStripe {
+	return predicate.AppStripe(sql.FieldNotIn(FieldAPIKeyGeneration, vs...))
+}
+
+// APIKeyGenerationGT applies the GT predicate on the "api_key_generation" field.
+func APIKeyGenerationGT(v int) predicate.AppStripe {
+	return predicate.AppStripe(sql.FieldGT(FieldAPIKeyGeneration, v))
+}
+
+// APIKeyGenerationGTE applies the GTE predicate on the "api_key_generation" field.
+func APIKeyGenerationGTE(v int) predicate.AppStripe {
+	return predicate.AppStripe(sql.FieldGTE(FieldAPIKeyGeneration, v))
+}
+
+// APIKeyGenerationLT applies the LT predicate on the "api_key_generation" field.
+func APIKeyGenerationLT(v int) predicate.AppStripe {
+	return predicate.AppStripe(sql.FieldLT(FieldAPIKeyGeneration, v))
+}
+
+// APIKeyGenerationLTE applies the LTE predicate on the "api_key_generation" field.
+func APIKeyGenerationLTE(v int) predicate.AppStripe {
+	return predicate.AppStripe(sql.FieldLTE(FieldAPIKeyGeneration, v))
 }
 
 // MaskedAPIKeyEQ applies the EQ predicate on the "masked_api_key" field.

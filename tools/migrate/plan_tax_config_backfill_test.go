@@ -171,8 +171,8 @@ func TestPlanTaxConfigBackfillMigration(t *testing.T) {
 				direction: directionDown,
 				action: func(t *testing.T, db *sql.DB) {
 					assertPlanTaxConstraintsAbsent(t, db)
-					assertPlanRateCardTax(t, db, rTieBreak, systemSaaS)
-					assertPlanRateCardBehavior(t, db, rTieBreak, "exclusive")
+					// the legacy JSON column comes back empty, so only the columns are checked
+					assertTaxColumns(t, db, "plan_rate_cards", rTieBreak, systemSaaS, "exclusive")
 
 					var created int
 					err := db.QueryRowContext(t.Context(), `
@@ -504,4 +504,15 @@ func assertPlanTaxCodeCreatedShape(t *testing.T, db *sql.DB, id, stripeCode stri
 	require.False(t, annotations.Valid)
 	require.Equal(t, "stripe", mappingType)
 	require.Equal(t, stripeCode, mappingCode)
+}
+
+// assertTaxColumns checks the tax_code_id and tax_behavior columns of a row.
+func assertTaxColumns(t *testing.T, db *sql.DB, table, id, wantTaxCodeID, wantBehavior string) {
+	t.Helper()
+
+	var taxCodeID, behavior sql.NullString
+	require.NoError(t, db.QueryRowContext(t.Context(),
+		fmt.Sprintf(`SELECT tax_code_id, tax_behavior FROM %s WHERE id = $1`, table), id).Scan(&taxCodeID, &behavior))
+	require.Equal(t, wantTaxCodeID, taxCodeID.String)
+	require.Equal(t, wantBehavior, behavior.String)
 }

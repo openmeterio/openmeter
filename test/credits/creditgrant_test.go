@@ -591,10 +591,7 @@ func (s *CreditGrantTestSuite) TestCreateInvoiceFundedGrantPropagatesTaxConfigTo
 	s.Require().NotNil(line.TaxConfig, "standard invoice line TaxConfig must be set from grant TaxConfig")
 	s.Require().NotNil(line.TaxConfig.Behavior, "TaxBehavior must propagate to invoice line")
 	s.Equal(productcatalog.InclusiveTaxBehavior, *line.TaxConfig.Behavior)
-	s.Require().NotNil(line.TaxConfig.TaxCodeID, "TaxCodeID must propagate to invoice line")
-	s.Equal(tc.ID, *line.TaxConfig.TaxCodeID)
-	s.Require().NotNil(line.TaxConfig.Stripe, "Stripe.Code must be backfilled on invoice line via TaxCode edge")
-	s.Equal("txcd_40000001", line.TaxConfig.Stripe.Code)
+	s.Equal(tc.ID, line.TaxConfig.TaxCodeID)
 }
 
 // TestCreateInvoiceFundedGrantNilTaxConfigAppliesCreditGrantDefault verifies that when
@@ -645,8 +642,61 @@ func (s *CreditGrantTestSuite) TestCreateInvoiceFundedGrantNilTaxConfigAppliesCr
 	lines := standardInvoices.Items[0].Lines.OrEmpty()
 	s.Require().Len(lines, 1)
 	s.Require().NotNil(lines[0].TaxConfig, "standard invoice line TaxConfig must be populated with namespace default credit-grant tax code")
-	s.Require().NotNil(lines[0].TaxConfig.TaxCodeID)
-	s.Equal(defaults.CreditGrantTaxCodeID, *lines[0].TaxConfig.TaxCodeID, "standard invoice line must reference the namespace default credit-grant tax code")
+	s.Equal(defaults.CreditGrantTaxCodeID, lines[0].TaxConfig.TaxCodeID, "standard invoice line must reference the namespace default credit-grant tax code")
+}
+
+// TestCreateGrantWithDeletedTaxCodeIsRejected verifies the credit grant create path rejects a
+// soft-deleted Tax Code ID sent by the caller with the shared billing deleted-specific
+// validation error, before any defaults are applied.
+func (s *CreditGrantTestSuite) TestCreateGrantWithDeletedTaxCodeIsRejected() {
+	ctx := s.T().Context()
+	ns := s.GetUniqueNamespace("creditgrant-deleted-tax-code")
+	s.TaxCodeEnv.ProvisionDefaultTaxCodes(s.T(), ns)
+
+	customInvoicing := s.SetupCustomInvoicing(ns)
+	cust := s.CreateLedgerBackedCustomer(ns, "test-subject")
+
+	_ = s.ProvisionBillingProfile(ctx, ns, customInvoicing.App.GetID(),
+		billingtest.WithProgressiveBilling(),
+		billingtest.WithCollectionInterval(datetime.MustParseDuration(s.T(), "PT1H")),
+		billingtest.WithManualApproval(),
+	)
+
+	// Freeze time so IsDeleted compares the Tax Code's DeletedAt against this fixed clock.Now().
+	now := datetime.MustParseTimeInLocation(s.T(), "2026-04-17T11:23:53Z", time.UTC).AsTime()
+	clock.FreezeTime(now)
+	defer clock.UnFreeze()
+
+	tc := s.TaxCodeEnv.CreateTaxCode(s.T(), ns, taxcode.CreateTaxCodeInput{
+		Key:  "creditgrant-deleted-tax-code",
+		Name: "Deleted grant tax code",
+		AppMappings: taxcode.TaxCodeAppMappings{
+			{AppType: app.AppTypeStripe, TaxCode: "txcd_40000002"},
+		},
+	})
+	s.Require().NoError(s.TaxCodeEnv.Service.DeleteTaxCode(ctx, taxcode.DeleteTaxCodeInput{NamespacedID: tc.NamespacedID}))
+
+	_, err := s.CreditGrantService.Create(ctx, creditgrant.CreateInput{
+		Namespace:     ns,
+		CustomerID:    cust.ID,
+		Name:          "$10.00 grant with deleted tax code",
+		Currency:      USD,
+		Amount:        alpacadecimal.NewFromInt(10),
+		Priority:      lo.ToPtr(int16(10)),
+		FundingMethod: creditgrant.FundingMethodInvoice,
+		Purchase: &creditgrant.PurchaseTerms{
+			Currency:         USD,
+			PerUnitCostBasis: lo.ToPtr(alpacadecimal.NewFromInt(1)),
+		},
+		TaxConfig: &productcatalog.TaxConfig{
+			TaxCodeID: lo.ToPtr(tc.ID),
+		},
+	})
+
+	// then: the authored deleted reference is rejected with the shared error
+	s.Require().Error(err)
+	s.ErrorIs(err, billing.ErrTaxCodeDeleted)
+	s.True(billing.IsValidationIssueOnly(err), "expected a validation error, got: %v", err)
 }
 
 // TestCreateExternalGrantPropagatesTaxConfigToCharge verifies that TaxConfig set on

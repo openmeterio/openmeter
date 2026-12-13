@@ -74,11 +74,11 @@ func TestProvider(t *testing.T) {
 			require.NotNil(t, created)
 
 			// Then provider data identifies the Svix application, not its Notification UID.
-			applicationID := created.ProviderData["svix.application_id"]
+			applicationID := created.ProviderData["application_id"]
 			require.NotEmpty(t, applicationID)
 			require.NotEqual(t, namespace.ID, applicationID)
 
-			providerData := map[string]string{"svix.application_id": applicationID}
+			providerData := map[string]string{"application_id": applicationID}
 
 			namespace.ProviderData = providerData
 
@@ -89,7 +89,7 @@ func TestProvider(t *testing.T) {
 			AssertNamespace(t, createdStored, namespace)
 			require.Equal(t, created, createdStored)
 
-			createdApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["svix.application_id"])
+			createdApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["application_id"])
 			require.NoError(t, err)
 			AssertNamespaceWithApplication(t, createdApplication, namespace)
 
@@ -107,7 +107,7 @@ func TestProvider(t *testing.T) {
 				AssertNamespace(t, repeatedStored, namespace)
 				require.Equal(t, repeated, repeatedStored)
 
-				repeatedApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["svix.application_id"])
+				repeatedApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["application_id"])
 				require.NoError(t, err)
 				AssertNamespaceWithApplication(t, repeatedApplication, namespace)
 			})
@@ -136,7 +136,7 @@ func TestProvider(t *testing.T) {
 				AssertNamespace(t, existingStored, namespace)
 				require.Equal(t, existing, existingStored)
 
-				existingApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["svix.application_id"])
+				existingApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["application_id"])
 				require.NoError(t, err)
 				AssertNamespaceWithApplication(t, existingApplication, namespace)
 			})
@@ -211,7 +211,7 @@ func TestProvider(t *testing.T) {
 					AssertNamespace(t, seededStored, namespace)
 					require.Equal(t, seeded, seededStored)
 
-					seededApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["svix.application_id"])
+					seededApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["application_id"])
 					require.NoError(t, err)
 					AssertNamespaceWithApplication(t, seededApplication, namespace)
 
@@ -237,7 +237,7 @@ func TestProvider(t *testing.T) {
 					AssertNamespace(t, updatedStored, input)
 					require.Equal(t, updated, updatedStored)
 
-					updatedApplication, err := env.Client.Application().Get(t.Context(), input.ProviderData["svix.application_id"])
+					updatedApplication, err := env.Client.Application().Get(t.Context(), input.ProviderData["application_id"])
 					require.NoError(t, err)
 					AssertNamespaceWithApplication(t, updatedApplication, input)
 				})
@@ -253,7 +253,7 @@ func TestProvider(t *testing.T) {
 					AssertNamespace(t, seededStored, namespace)
 					require.Equal(t, seeded, seededStored)
 
-					seededApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["svix.application_id"])
+					seededApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["application_id"])
 					require.NoError(t, err)
 					AssertNamespaceWithApplication(t, seededApplication, namespace)
 
@@ -276,7 +276,7 @@ func TestProvider(t *testing.T) {
 					AssertNamespace(t, updatedStored, input)
 					require.Equal(t, updated, updatedStored)
 
-					updatedApplication, err := env.Client.Application().Get(t.Context(), input.ProviderData["svix.application_id"])
+					updatedApplication, err := env.Client.Application().Get(t.Context(), input.ProviderData["application_id"])
 					require.NoError(t, err)
 					AssertNamespaceWithApplication(t, updatedApplication, input)
 				})
@@ -292,7 +292,7 @@ func TestProvider(t *testing.T) {
 					AssertNamespace(t, seededStored, namespace)
 					require.Equal(t, seeded, seededStored)
 
-					seededApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["svix.application_id"])
+					seededApplication, err := env.Client.Application().Get(t.Context(), namespace.ProviderData["application_id"])
 					require.NoError(t, err)
 					AssertNamespaceWithApplication(t, seededApplication, namespace)
 
@@ -315,7 +315,7 @@ func TestProvider(t *testing.T) {
 					AssertNamespace(t, updatedStored, input)
 					require.Equal(t, updated, updatedStored)
 
-					updatedApplication, err := env.Client.Application().Get(t.Context(), input.ProviderData["svix.application_id"])
+					updatedApplication, err := env.Client.Application().Get(t.Context(), input.ProviderData["application_id"])
 					require.NoError(t, err)
 					AssertNamespaceWithApplication(t, updatedApplication, input)
 				})
@@ -372,843 +372,7 @@ func TestProvider(t *testing.T) {
 		})
 
 		t.Run("Channel", func(t *testing.T) {
-			t.Parallel()
-
-			namespaceID := ulid.Make().String()
-
-			eventTypes := []v4.EventType{
-				{
-					Name:    "test.ns_" + strings.ToLower(namespaceID) + ".created",
-					Version: 1,
-				},
-				{
-					Name:    "test.ns_" + strings.ToLower(namespaceID) + ".updated",
-					Version: 1,
-				},
-			}
-
-			// Register only test-owned event types, before namespace cleanup is registered.
-			// Cleanup removes the namespace/endpoints before removing these types.
-			for _, eventType := range eventTypes {
-				_, err := env.Client.EventType().Create(t.Context(), svix.EventTypeIn{
-					Name:        eventType.String(),
-					Description: "Channel integration test",
-				}, nil)
-				require.NoError(t, err)
-
-				ctx := t.Context()
-
-				t.Cleanup(func() {
-					cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-					defer cancel()
-
-					err := env.Client.EventType().Delete(
-						cleanupCtx,
-						eventType.String(),
-						&svix.EventTypeDeleteOptions{Expunge: new(true)},
-					)
-					require.NoError(t, err, "failed to clean up event type")
-				})
-			}
-
-			ctx := t.Context()
-
-			t.Cleanup(func() {
-				cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-				defer cancel()
-
-				err := provider.DeleteNamespace(cleanupCtx, notificationprovider.DeleteNamespaceInput{ID: namespaceID})
-				require.NoError(t, err, "failed to clean up channel namespace")
-			})
-
-			_, err := provider.CreateNamespace(t.Context(), notificationprovider.CreateNamespaceInput{
-				Namespace: notificationprovider.Namespace{
-					ID:   namespaceID,
-					Name: "Channel integration test",
-				},
-			})
-			require.NoError(t, err)
-
-			receiver := testutils.NewWebhookServer(t, env.WebhookHost)
-
-			initialSecret, err := webhooksecret.NewSigningSecretWithDefaultSize()
-			require.NoError(t, err)
-
-			t.Run("Create", func(t *testing.T) {
-				// Given a provisioned namespace and a webhook configuration.
-				input := notificationprovider.CreateChannelInput[v4.WebhookConfig]{
-					Namespace: namespaceID,
-					ChannelID: ulid.Make().String(),
-					Name:      "Initial channel",
-					Config: v4.WebhookConfig{
-						URL:           receiver.URL + "/initial",
-						SigningSecret: initialSecret,
-						CustomHeaders: map[string]string{
-							"x-test-environment": "initial",
-							"x-test-obsolete":    "value",
-						},
-					},
-					EventTypes:     eventTypes[:1],
-					IdempotencyKey: new(ulid.Make().String()),
-				}
-
-				// When the channel is created.
-				created, err := provider.CreateChannel(t.Context(), input)
-				require.NoError(t, err)
-				require.NotNil(t, created)
-
-				// Then provider data identifies the endpoint independently of its UID.
-				endpointID := created.ProviderData["svix.endpoint_id"]
-				require.NotEmpty(t, endpointID)
-				require.NotEqual(t, input.ChannelID, endpointID)
-
-				expected := notificationprovider.CreateChannelInput[v4.WebhookConfig]{
-					Namespace:  input.Namespace,
-					ChannelID:  input.ChannelID,
-					Name:       input.Name,
-					Config:     input.Config,
-					EventTypes: input.EventTypes,
-					ProviderData: map[string]string{
-						"svix.endpoint_id": endpointID,
-					},
-				}
-
-				expectedResult := notificationprovider.ChannelOperationResult{
-					State:        notificationprovider.ChannelOperationStateInSync,
-					ProviderData: expected.ProviderData,
-				}
-
-				AssertChannel(t, created, expectedResult)
-
-				createdStored, err := provider.GetChannel(t.Context(), notificationprovider.GetChannelInput{
-					Namespace:    expected.Namespace,
-					ChannelID:    expected.ChannelID,
-					ProviderData: expected.ProviderData,
-				})
-				require.NoError(t, err)
-				AssertChannel(t, createdStored, expectedResult)
-
-				createdEndpoint, err := env.Client.Endpoint().Get(t.Context(), expected.Namespace, endpointID)
-				require.NoError(t, err)
-				AssertChannelWithEndpoint(t, createdEndpoint, expected)
-
-				createdHeaders, err := env.Client.Endpoint().GetHeaders(t.Context(), expected.Namespace, endpointID)
-				require.NoError(t, err)
-				require.NotNil(t, createdHeaders)
-				require.Empty(t, createdHeaders.Sensitive)
-				require.True(t, maps.Equal(expected.Config.CustomHeaders, createdHeaders.Headers),
-					"expected headers %v, got %v", expected.Config.CustomHeaders, createdHeaders.Headers)
-
-				createdSecret, err := env.Client.Endpoint().GetSecret(t.Context(), expected.Namespace, endpointID)
-				require.NoError(t, err)
-				require.NotNil(t, createdSecret)
-				require.NotEmpty(t, createdSecret.Key)
-				require.NotEmpty(t, expected.Config.SigningSecret)
-				require.Equal(
-					t,
-					strings.TrimPrefix(expected.Config.SigningSecret, webhooksecret.SigningSecretPrefix),
-					strings.TrimPrefix(createdSecret.Key, webhooksecret.SigningSecretPrefix),
-				)
-
-				t.Run("RetryWithSameIdempotencyKey", func(t *testing.T) {
-					// Given the original creation request.
-					// When it is retried with the same key.
-					repeated, err := provider.CreateChannel(t.Context(), input)
-					require.NoError(t, err)
-
-					// Then the same endpoint, provider data, and secret are returned.
-					AssertChannel(t, repeated, expectedResult)
-
-					repeatedStored, err := provider.GetChannel(t.Context(), notificationprovider.GetChannelInput{
-						Namespace:    expected.Namespace,
-						ChannelID:    expected.ChannelID,
-						ProviderData: expected.ProviderData,
-					})
-					require.NoError(t, err)
-					AssertChannel(t, repeatedStored, expectedResult)
-
-					repeatedEndpoint, err := env.Client.Endpoint().Get(t.Context(), expected.Namespace, endpointID)
-					require.NoError(t, err)
-					AssertChannelWithEndpoint(t, repeatedEndpoint, expected)
-
-					repeatedHeaders, err := env.Client.Endpoint().GetHeaders(t.Context(), expected.Namespace, endpointID)
-					require.NoError(t, err)
-					require.NotNil(t, repeatedHeaders)
-					require.Empty(t, repeatedHeaders.Sensitive)
-					require.True(t, maps.Equal(expected.Config.CustomHeaders, repeatedHeaders.Headers),
-						"expected headers %v, got %v", expected.Config.CustomHeaders, repeatedHeaders.Headers)
-
-					repeatedSecret, err := env.Client.Endpoint().GetSecret(t.Context(), expected.Namespace, endpointID)
-					require.NoError(t, err)
-					require.NotNil(t, repeatedSecret)
-					require.NotEmpty(t, repeatedSecret.Key)
-					require.NotEmpty(t, expected.Config.SigningSecret)
-					require.Equal(
-						t,
-						strings.TrimPrefix(expected.Config.SigningSecret, webhooksecret.SigningSecretPrefix),
-						strings.TrimPrefix(repeatedSecret.Key, webhooksecret.SigningSecretPrefix),
-					)
-				})
-
-				t.Run("RetryWithoutIdempotencyKey", func(t *testing.T) {
-					// Given the existing endpoint UID without a caller-supplied key.
-					retryInput := input
-					retryInput.IdempotencyKey = nil
-
-					// When creation recovers through the UID-conflict path.
-					repeated, err := provider.CreateChannel(t.Context(), retryInput)
-					require.NoError(t, err)
-
-					// Then no replacement endpoint or secret is created.
-					AssertChannel(t, repeated, expectedResult)
-
-					repeatedStored, err := provider.GetChannel(t.Context(), notificationprovider.GetChannelInput{
-						Namespace:    expected.Namespace,
-						ChannelID:    expected.ChannelID,
-						ProviderData: expected.ProviderData,
-					})
-					require.NoError(t, err)
-					AssertChannel(t, repeatedStored, expectedResult)
-
-					repeatedEndpoint, err := env.Client.Endpoint().Get(t.Context(), expected.Namespace, endpointID)
-					require.NoError(t, err)
-					AssertChannelWithEndpoint(t, repeatedEndpoint, expected)
-
-					repeatedHeaders, err := env.Client.Endpoint().GetHeaders(t.Context(), expected.Namespace, endpointID)
-					require.NoError(t, err)
-					require.NotNil(t, repeatedHeaders)
-					require.Empty(t, repeatedHeaders.Sensitive)
-					require.True(t, maps.Equal(expected.Config.CustomHeaders, repeatedHeaders.Headers),
-						"expected headers %v, got %v", expected.Config.CustomHeaders, repeatedHeaders.Headers)
-
-					repeatedSecret, err := env.Client.Endpoint().GetSecret(t.Context(), expected.Namespace, endpointID)
-					require.NoError(t, err)
-					require.NotNil(t, repeatedSecret)
-					require.NotEmpty(t, repeatedSecret.Key)
-					require.NotEmpty(t, expected.Config.SigningSecret)
-					require.Equal(
-						t,
-						strings.TrimPrefix(expected.Config.SigningSecret, webhooksecret.SigningSecretPrefix),
-						strings.TrimPrefix(repeatedSecret.Key, webhooksecret.SigningSecretPrefix),
-					)
-				})
-
-				t.Run("Update", func(t *testing.T) {
-					t.Run("PartialUpdate", func(t *testing.T) {
-						rotatedSecret, err := webhooksecret.NewSigningSecretWithDefaultSize()
-						require.NoError(t, err)
-
-						tests := []struct {
-							name              string
-							input             notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]
-							initiallyDisabled bool
-							modifyExpected    func(*notificationprovider.CreateChannelInput[v4.WebhookConfig])
-						}{
-							{
-								name: "NoChanges",
-							},
-							{
-								name:  "NameOnly",
-								input: notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{Name: new("Renamed")},
-								modifyExpected: func(want *notificationprovider.CreateChannelInput[v4.WebhookConfig]) {
-									want.Name = "Renamed"
-								},
-							},
-							{
-								name:  "URLOnly",
-								input: notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{Config: v4.WebhookConfigUpdate{URL: new(receiver.URL + "/partial")}},
-								modifyExpected: func(want *notificationprovider.CreateChannelInput[v4.WebhookConfig]) {
-									want.Config.URL = receiver.URL + "/partial"
-								},
-							},
-							{
-								name:  "HeadersOnly",
-								input: notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{Config: v4.WebhookConfigUpdate{CustomHeaders: new(map[string]string{"x-test-new": "partial"})}},
-								modifyExpected: func(want *notificationprovider.CreateChannelInput[v4.WebhookConfig]) {
-									want.Config.CustomHeaders = map[string]string{"x-test-new": "partial"}
-								},
-							},
-							{
-								name:  "ClearHeadersWithNil",
-								input: notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{Config: v4.WebhookConfigUpdate{CustomHeaders: new(map[string]string)}},
-								modifyExpected: func(want *notificationprovider.CreateChannelInput[v4.WebhookConfig]) {
-									want.Config.CustomHeaders = nil
-								},
-							},
-							{
-								name:  "ClearHeadersWithEmptyMap",
-								input: notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{Config: v4.WebhookConfigUpdate{CustomHeaders: new(map[string]string{})}},
-								modifyExpected: func(want *notificationprovider.CreateChannelInput[v4.WebhookConfig]) {
-									want.Config.CustomHeaders = map[string]string{}
-								},
-							},
-							{
-								name:  "SecretOnly",
-								input: notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{Config: v4.WebhookConfigUpdate{SigningSecret: &rotatedSecret}},
-								modifyExpected: func(want *notificationprovider.CreateChannelInput[v4.WebhookConfig]) {
-									want.Config.SigningSecret = rotatedSecret
-								},
-							},
-							{
-								name:  "Disable",
-								input: notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{Disabled: new(true)},
-								modifyExpected: func(want *notificationprovider.CreateChannelInput[v4.WebhookConfig]) {
-									want.Disabled = true
-								},
-							},
-							{
-								name:              "Enable",
-								initiallyDisabled: true,
-								input:             notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{Disabled: new(false)},
-								modifyExpected: func(want *notificationprovider.CreateChannelInput[v4.WebhookConfig]) {
-									want.Disabled = false
-								},
-							},
-							{
-								name:  "EventTypesOnly",
-								input: notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{EventTypes: new(eventTypes[1:])},
-								modifyExpected: func(want *notificationprovider.CreateChannelInput[v4.WebhookConfig]) {
-									want.EventTypes = eventTypes[1:]
-								},
-							},
-							{
-								name:  "ClearEventTypesWithNil",
-								input: notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{EventTypes: new([]v4.EventType)},
-								modifyExpected: func(want *notificationprovider.CreateChannelInput[v4.WebhookConfig]) {
-									want.EventTypes = nil
-								},
-							},
-							{
-								name:  "ClearEventTypesWithEmptySlice",
-								input: notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{EventTypes: new([]v4.EventType{})},
-								modifyExpected: func(want *notificationprovider.CreateChannelInput[v4.WebhookConfig]) {
-									want.EventTypes = []v4.EventType{}
-								},
-							},
-						}
-
-						for _, tt := range tests {
-							t.Run(tt.name, func(t *testing.T) {
-								// Given complete known state, independent of preceding siblings.
-								seed := expected
-								seed.Disabled = tt.initiallyDisabled
-
-								_, err := provider.UpdateChannel(t.Context(), ToUpdateChannelInput(seed))
-								require.NoError(t, err)
-
-								input := tt.input
-								input.Namespace = expected.Namespace
-								input.ChannelID = expected.ChannelID
-								input.ProviderData = expected.ProviderData
-
-								want := seed
-								if tt.modifyExpected != nil {
-									tt.modifyExpected(&want)
-								}
-
-								// When only the selected fields are supplied.
-								updated, err := provider.UpdateChannel(t.Context(), input)
-								require.NoError(t, err)
-
-								// Then omitted settings, identity, and provider data survive.
-								AssertChannel(t, updated, expectedResult)
-
-								endpoint, err := env.Client.Endpoint().Get(t.Context(), want.Namespace, endpointID)
-								require.NoError(t, err)
-								AssertChannelWithEndpoint(t, endpoint, want)
-
-								headers, err := env.Client.Endpoint().GetHeaders(t.Context(), want.Namespace, endpointID)
-								require.NoError(t, err)
-								require.NotNil(t, headers)
-								require.True(t, maps.Equal(want.Config.CustomHeaders, headers.Headers))
-
-								secret, err := env.Client.Endpoint().GetSecret(t.Context(), want.Namespace, endpointID)
-								require.NoError(t, err)
-								require.NotNil(t, secret)
-								require.Equal(t,
-									strings.TrimPrefix(want.Config.SigningSecret, webhooksecret.SigningSecretPrefix),
-									strings.TrimPrefix(secret.Key, webhooksecret.SigningSecretPrefix),
-								)
-							})
-						}
-					})
-
-					t.Run("PreserveLegacyRouting", func(t *testing.T) {
-						// Given a legacy Rule-ID filter on the existing endpoint.
-						_, err := provider.UpdateChannel(t.Context(), ToUpdateChannelInput(expected))
-						require.NoError(t, err)
-
-						_, err = env.Client.Endpoint().Patch(t.Context(), namespaceID, endpointID, svix.EndpointPatch{
-							Channels: svixutils.NewNullable([]string{"legacy-rule"}),
-						})
-						require.NoError(t, err)
-
-						// When only the name changes, then both routing filters survive.
-						updated, err := provider.UpdateChannel(t.Context(), notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{
-							Namespace: namespaceID,
-							ChannelID: expected.ChannelID,
-							Name:      new("Renamed legacy endpoint"),
-						})
-						require.NoError(t, err)
-						AssertChannel(t, updated, expectedResult)
-
-						endpoint, err := env.Client.Endpoint().Get(t.Context(), namespaceID, endpointID)
-						require.NoError(t, err)
-						require.NotNil(t, endpoint)
-						require.Equal(t, "Renamed legacy endpoint", endpoint.Description)
-						require.Equal(t, []string{"legacy-rule"}, endpoint.Channels)
-						require.Equal(t, []string{eventTypes[0].String()}, endpoint.EventTypes)
-
-						// When event-type routing is explicitly updated, legacy routing is removed.
-						updated, err = provider.UpdateChannel(t.Context(), notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{
-							Namespace:  namespaceID,
-							ChannelID:  expected.ChannelID,
-							EventTypes: new(eventTypes[1:]),
-						})
-						require.NoError(t, err)
-						AssertChannel(t, updated, expectedResult)
-
-						want := expected
-						want.Name = "Renamed legacy endpoint"
-						want.EventTypes = eventTypes[1:]
-
-						endpoint, err = env.Client.Endpoint().Get(t.Context(), namespaceID, endpointID)
-						require.NoError(t, err)
-						AssertChannelWithEndpoint(t, endpoint, want)
-					})
-
-					t.Run("ReplaceConfiguration", func(t *testing.T) {
-						// Given the existing channel with its original configuration.
-						input := expected
-						input.Name = "Updated channel"
-						input.Disabled = true
-						input.EventTypes = eventTypes[1:]
-						input.Config = v4.WebhookConfig{
-							URL: receiver.URL + "/updated",
-							CustomHeaders: map[string]string{
-								"x-test-environment": "updated",
-								"x-test-new":         "value",
-							},
-						}
-
-						// When configuration is replaced without supplying a secret.
-						updated, err := provider.UpdateChannel(t.Context(), ToUpdateChannelInput(input))
-						require.NoError(t, err)
-
-						// Then configuration changes while endpoint identity and the secret are preserved.
-						want := input
-						want.Config.SigningSecret = initialSecret
-
-						AssertChannel(t, updated, expectedResult)
-
-						updatedStored, err := provider.GetChannel(t.Context(), notificationprovider.GetChannelInput{
-							Namespace:    want.Namespace,
-							ChannelID:    want.ChannelID,
-							ProviderData: want.ProviderData,
-						})
-						require.NoError(t, err)
-						AssertChannel(t, updatedStored, expectedResult)
-
-						updatedEndpoint, err := env.Client.Endpoint().Get(t.Context(), want.Namespace, endpointID)
-						require.NoError(t, err)
-						AssertChannelWithEndpoint(t, updatedEndpoint, want)
-
-						updatedHeaders, err := env.Client.Endpoint().GetHeaders(t.Context(), want.Namespace, endpointID)
-						require.NoError(t, err)
-						require.NotNil(t, updatedHeaders)
-						require.Empty(t, updatedHeaders.Sensitive)
-						require.True(t, maps.Equal(want.Config.CustomHeaders, updatedHeaders.Headers),
-							"expected headers %v, got %v", want.Config.CustomHeaders, updatedHeaders.Headers)
-
-						updatedSecret, err := env.Client.Endpoint().GetSecret(t.Context(), want.Namespace, endpointID)
-						require.NoError(t, err)
-						require.NotNil(t, updatedSecret)
-						require.NotEmpty(t, updatedSecret.Key)
-						require.NotEmpty(t, want.Config.SigningSecret)
-						require.Equal(
-							t,
-							strings.TrimPrefix(want.Config.SigningSecret, webhooksecret.SigningSecretPrefix),
-							strings.TrimPrefix(updatedSecret.Key, webhooksecret.SigningSecretPrefix),
-						)
-					})
-
-					t.Run("ClearHeadersWithNil", func(t *testing.T) {
-						// Given nonempty headers, independently of earlier siblings.
-						seeded, err := provider.UpdateChannel(t.Context(), ToUpdateChannelInput(expected))
-						require.NoError(t, err)
-						AssertChannel(t, seeded, expectedResult)
-
-						seededStored, err := provider.GetChannel(t.Context(), notificationprovider.GetChannelInput{
-							Namespace:    expected.Namespace,
-							ChannelID:    expected.ChannelID,
-							ProviderData: expected.ProviderData,
-						})
-						require.NoError(t, err)
-						AssertChannel(t, seededStored, expectedResult)
-
-						seededEndpoint, err := env.Client.Endpoint().Get(t.Context(), expected.Namespace, endpointID)
-						require.NoError(t, err)
-						AssertChannelWithEndpoint(t, seededEndpoint, expected)
-
-						seededHeaders, err := env.Client.Endpoint().GetHeaders(t.Context(), expected.Namespace, endpointID)
-						require.NoError(t, err)
-						require.NotNil(t, seededHeaders)
-						require.Empty(t, seededHeaders.Sensitive)
-						require.True(t, maps.Equal(expected.Config.CustomHeaders, seededHeaders.Headers),
-							"expected headers %v, got %v", expected.Config.CustomHeaders, seededHeaders.Headers)
-
-						seededSecret, err := env.Client.Endpoint().GetSecret(t.Context(), expected.Namespace, endpointID)
-						require.NoError(t, err)
-						require.NotNil(t, seededSecret)
-						require.NotEmpty(t, seededSecret.Key)
-						require.NotEmpty(t, expected.Config.SigningSecret)
-						require.Equal(
-							t,
-							strings.TrimPrefix(expected.Config.SigningSecret, webhooksecret.SigningSecretPrefix),
-							strings.TrimPrefix(seededSecret.Key, webhooksecret.SigningSecretPrefix),
-						)
-
-						input := expected
-						input.Config.CustomHeaders = nil
-
-						// When headers are explicitly replaced with a nil map.
-						updated, err := provider.UpdateChannel(t.Context(), ToUpdateChannelInput(input))
-						require.NoError(t, err)
-
-						// Then headers are cleared without changing identity or secret.
-						AssertChannel(t, updated, expectedResult)
-
-						updatedStored, err := provider.GetChannel(t.Context(), notificationprovider.GetChannelInput{
-							Namespace:    input.Namespace,
-							ChannelID:    input.ChannelID,
-							ProviderData: input.ProviderData,
-						})
-						require.NoError(t, err)
-						AssertChannel(t, updatedStored, expectedResult)
-
-						updatedEndpoint, err := env.Client.Endpoint().Get(t.Context(), input.Namespace, endpointID)
-						require.NoError(t, err)
-						AssertChannelWithEndpoint(t, updatedEndpoint, input)
-
-						updatedHeaders, err := env.Client.Endpoint().GetHeaders(t.Context(), input.Namespace, endpointID)
-						require.NoError(t, err)
-						require.NotNil(t, updatedHeaders)
-						require.Empty(t, updatedHeaders.Sensitive)
-						require.True(t, maps.Equal(input.Config.CustomHeaders, updatedHeaders.Headers),
-							"expected headers %v, got %v", input.Config.CustomHeaders, updatedHeaders.Headers)
-
-						updatedSecret, err := env.Client.Endpoint().GetSecret(t.Context(), input.Namespace, endpointID)
-						require.NoError(t, err)
-						require.NotNil(t, updatedSecret)
-						require.NotEmpty(t, updatedSecret.Key)
-						require.NotEmpty(t, input.Config.SigningSecret)
-						require.Equal(
-							t,
-							strings.TrimPrefix(input.Config.SigningSecret, webhooksecret.SigningSecretPrefix),
-							strings.TrimPrefix(updatedSecret.Key, webhooksecret.SigningSecretPrefix),
-						)
-					})
-
-					t.Run("ClearHeadersWithEmptyMap", func(t *testing.T) {
-						// Given nonempty headers, even if the nil-clearing sibling ran.
-						seeded, err := provider.UpdateChannel(t.Context(), ToUpdateChannelInput(expected))
-						require.NoError(t, err)
-						AssertChannel(t, seeded, expectedResult)
-
-						seededStored, err := provider.GetChannel(t.Context(), notificationprovider.GetChannelInput{
-							Namespace:    expected.Namespace,
-							ChannelID:    expected.ChannelID,
-							ProviderData: expected.ProviderData,
-						})
-						require.NoError(t, err)
-						AssertChannel(t, seededStored, expectedResult)
-
-						seededEndpoint, err := env.Client.Endpoint().Get(t.Context(), expected.Namespace, endpointID)
-						require.NoError(t, err)
-						AssertChannelWithEndpoint(t, seededEndpoint, expected)
-
-						seededHeaders, err := env.Client.Endpoint().GetHeaders(t.Context(), expected.Namespace, endpointID)
-						require.NoError(t, err)
-						require.NotNil(t, seededHeaders)
-						require.Empty(t, seededHeaders.Sensitive)
-						require.True(t, maps.Equal(expected.Config.CustomHeaders, seededHeaders.Headers),
-							"expected headers %v, got %v", expected.Config.CustomHeaders, seededHeaders.Headers)
-
-						seededSecret, err := env.Client.Endpoint().GetSecret(t.Context(), expected.Namespace, endpointID)
-						require.NoError(t, err)
-						require.NotNil(t, seededSecret)
-						require.NotEmpty(t, seededSecret.Key)
-						require.NotEmpty(t, expected.Config.SigningSecret)
-						require.Equal(
-							t,
-							strings.TrimPrefix(expected.Config.SigningSecret, webhooksecret.SigningSecretPrefix),
-							strings.TrimPrefix(seededSecret.Key, webhooksecret.SigningSecretPrefix),
-						)
-
-						input := expected
-						input.Config.CustomHeaders = map[string]string{}
-
-						// When headers are explicitly replaced with an empty map.
-						updated, err := provider.UpdateChannel(t.Context(), ToUpdateChannelInput(input))
-						require.NoError(t, err)
-
-						// Then headers are cleared without changing identity or secret.
-						AssertChannel(t, updated, expectedResult)
-
-						updatedStored, err := provider.GetChannel(t.Context(), notificationprovider.GetChannelInput{
-							Namespace:    input.Namespace,
-							ChannelID:    input.ChannelID,
-							ProviderData: input.ProviderData,
-						})
-						require.NoError(t, err)
-						AssertChannel(t, updatedStored, expectedResult)
-
-						updatedEndpoint, err := env.Client.Endpoint().Get(t.Context(), input.Namespace, endpointID)
-						require.NoError(t, err)
-						AssertChannelWithEndpoint(t, updatedEndpoint, input)
-
-						updatedHeaders, err := env.Client.Endpoint().GetHeaders(t.Context(), input.Namespace, endpointID)
-						require.NoError(t, err)
-						require.NotNil(t, updatedHeaders)
-						require.Empty(t, updatedHeaders.Sensitive)
-						require.True(t, maps.Equal(input.Config.CustomHeaders, updatedHeaders.Headers),
-							"expected headers %v, got %v", input.Config.CustomHeaders, updatedHeaders.Headers)
-
-						updatedSecret, err := env.Client.Endpoint().GetSecret(t.Context(), input.Namespace, endpointID)
-						require.NoError(t, err)
-						require.NotNil(t, updatedSecret)
-						require.NotEmpty(t, updatedSecret.Key)
-						require.NotEmpty(t, input.Config.SigningSecret)
-						require.Equal(
-							t,
-							strings.TrimPrefix(input.Config.SigningSecret, webhooksecret.SigningSecretPrefix),
-							strings.TrimPrefix(updatedSecret.Key, webhooksecret.SigningSecretPrefix),
-						)
-					})
-
-					t.Run("RotateSecret", func(t *testing.T) {
-						// Given the original secret on the existing endpoint.
-						seeded, err := provider.UpdateChannel(t.Context(), ToUpdateChannelInput(expected))
-						require.NoError(t, err)
-						AssertChannel(t, seeded, expectedResult)
-
-						seededStored, err := provider.GetChannel(t.Context(), notificationprovider.GetChannelInput{
-							Namespace:    expected.Namespace,
-							ChannelID:    expected.ChannelID,
-							ProviderData: expected.ProviderData,
-						})
-						require.NoError(t, err)
-						AssertChannel(t, seededStored, expectedResult)
-
-						seededEndpoint, err := env.Client.Endpoint().Get(t.Context(), expected.Namespace, endpointID)
-						require.NoError(t, err)
-						AssertChannelWithEndpoint(t, seededEndpoint, expected)
-
-						seededHeaders, err := env.Client.Endpoint().GetHeaders(t.Context(), expected.Namespace, endpointID)
-						require.NoError(t, err)
-						require.NotNil(t, seededHeaders)
-						require.Empty(t, seededHeaders.Sensitive)
-						require.True(t, maps.Equal(expected.Config.CustomHeaders, seededHeaders.Headers),
-							"expected headers %v, got %v", expected.Config.CustomHeaders, seededHeaders.Headers)
-
-						seededSecret, err := env.Client.Endpoint().GetSecret(t.Context(), expected.Namespace, endpointID)
-						require.NoError(t, err)
-						require.NotNil(t, seededSecret)
-						require.NotEmpty(t, seededSecret.Key)
-						require.NotEmpty(t, expected.Config.SigningSecret)
-						require.Equal(
-							t,
-							strings.TrimPrefix(expected.Config.SigningSecret, webhooksecret.SigningSecretPrefix),
-							strings.TrimPrefix(seededSecret.Key, webhooksecret.SigningSecretPrefix),
-						)
-
-						rotatedSecret, err := webhooksecret.NewSigningSecretWithDefaultSize()
-						require.NoError(t, err)
-						require.NotEqual(t, initialSecret, rotatedSecret)
-
-						input := expected
-						input.Config.SigningSecret = rotatedSecret
-
-						// When a different signing secret is supplied.
-						updated, err := provider.UpdateChannel(t.Context(), ToUpdateChannelInput(input))
-						require.NoError(t, err)
-
-						// Then the secret changes while provider data stays unchanged.
-						AssertChannel(t, updated, expectedResult)
-
-						updatedStored, err := provider.GetChannel(t.Context(), notificationprovider.GetChannelInput{
-							Namespace:    input.Namespace,
-							ChannelID:    input.ChannelID,
-							ProviderData: input.ProviderData,
-						})
-						require.NoError(t, err)
-						AssertChannel(t, updatedStored, expectedResult)
-
-						updatedEndpoint, err := env.Client.Endpoint().Get(t.Context(), input.Namespace, endpointID)
-						require.NoError(t, err)
-						AssertChannelWithEndpoint(t, updatedEndpoint, input)
-
-						updatedHeaders, err := env.Client.Endpoint().GetHeaders(t.Context(), input.Namespace, endpointID)
-						require.NoError(t, err)
-						require.NotNil(t, updatedHeaders)
-						require.Empty(t, updatedHeaders.Sensitive)
-						require.True(t, maps.Equal(input.Config.CustomHeaders, updatedHeaders.Headers),
-							"expected headers %v, got %v", input.Config.CustomHeaders, updatedHeaders.Headers)
-
-						updatedSecret, err := env.Client.Endpoint().GetSecret(t.Context(), input.Namespace, endpointID)
-						require.NoError(t, err)
-						require.NotNil(t, updatedSecret)
-						require.NotEmpty(t, updatedSecret.Key)
-						require.NotEmpty(t, input.Config.SigningSecret)
-						require.Equal(
-							t,
-							strings.TrimPrefix(input.Config.SigningSecret, webhooksecret.SigningSecretPrefix),
-							strings.TrimPrefix(updatedSecret.Key, webhooksecret.SigningSecretPrefix),
-						)
-
-						t.Run("RetryWithSameSecret", func(t *testing.T) {
-							// Given the already-applied rotation.
-							// When the same update is retried.
-							repeated, err := provider.UpdateChannel(t.Context(), ToUpdateChannelInput(input))
-							require.NoError(t, err)
-
-							// Then the rotated secret and endpoint identity remain stable.
-							AssertChannel(t, repeated, expectedResult)
-
-							repeatedStored, err := provider.GetChannel(t.Context(), notificationprovider.GetChannelInput{
-								Namespace:    input.Namespace,
-								ChannelID:    input.ChannelID,
-								ProviderData: input.ProviderData,
-							})
-							require.NoError(t, err)
-							AssertChannel(t, repeatedStored, expectedResult)
-
-							repeatedEndpoint, err := env.Client.Endpoint().Get(t.Context(), input.Namespace, endpointID)
-							require.NoError(t, err)
-							AssertChannelWithEndpoint(t, repeatedEndpoint, input)
-
-							repeatedHeaders, err := env.Client.Endpoint().GetHeaders(t.Context(), input.Namespace, endpointID)
-							require.NoError(t, err)
-							require.NotNil(t, repeatedHeaders)
-							require.Empty(t, repeatedHeaders.Sensitive)
-							require.True(t, maps.Equal(input.Config.CustomHeaders, repeatedHeaders.Headers),
-								"expected headers %v, got %v", input.Config.CustomHeaders, repeatedHeaders.Headers)
-
-							repeatedSecret, err := env.Client.Endpoint().GetSecret(t.Context(), input.Namespace, endpointID)
-							require.NoError(t, err)
-							require.NotNil(t, repeatedSecret)
-							require.NotEmpty(t, repeatedSecret.Key)
-							require.NotEmpty(t, input.Config.SigningSecret)
-							require.Equal(
-								t,
-								strings.TrimPrefix(input.Config.SigningSecret, webhooksecret.SigningSecretPrefix),
-								strings.TrimPrefix(repeatedSecret.Key, webhooksecret.SigningSecretPrefix),
-							)
-						})
-
-						t.Run("PreserveSecretWhenOmitted", func(t *testing.T) {
-							// Given the rotated secret established by the parent.
-							withoutSecret := input
-							withoutSecret.Config.SigningSecret = ""
-
-							// When a later update omits the secret.
-							updated, err := provider.UpdateChannel(t.Context(), ToUpdateChannelInput(withoutSecret))
-							require.NoError(t, err)
-
-							// Then the rotated secret is retained, not reset or regenerated.
-							AssertChannel(t, updated, expectedResult)
-
-							updatedStored, err := provider.GetChannel(t.Context(), notificationprovider.GetChannelInput{
-								Namespace:    input.Namespace,
-								ChannelID:    input.ChannelID,
-								ProviderData: input.ProviderData,
-							})
-							require.NoError(t, err)
-							AssertChannel(t, updatedStored, expectedResult)
-
-							updatedEndpoint, err := env.Client.Endpoint().Get(t.Context(), input.Namespace, endpointID)
-							require.NoError(t, err)
-							AssertChannelWithEndpoint(t, updatedEndpoint, input)
-
-							updatedHeaders, err := env.Client.Endpoint().GetHeaders(t.Context(), input.Namespace, endpointID)
-							require.NoError(t, err)
-							require.NotNil(t, updatedHeaders)
-							require.Empty(t, updatedHeaders.Sensitive)
-							require.True(t, maps.Equal(input.Config.CustomHeaders, updatedHeaders.Headers),
-								"expected headers %v, got %v", input.Config.CustomHeaders, updatedHeaders.Headers)
-
-							updatedSecret, err := env.Client.Endpoint().GetSecret(t.Context(), input.Namespace, endpointID)
-							require.NoError(t, err)
-							require.NotNil(t, updatedSecret)
-							require.NotEmpty(t, updatedSecret.Key)
-							require.NotEmpty(t, input.Config.SigningSecret)
-							require.Equal(
-								t,
-								strings.TrimPrefix(input.Config.SigningSecret, webhooksecret.SigningSecretPrefix),
-								strings.TrimPrefix(updatedSecret.Key, webhooksecret.SigningSecretPrefix),
-							)
-						})
-					})
-				})
-
-				t.Run("Delete", func(t *testing.T) {
-					// Given the endpoint created by the parent, regardless of Update.
-					input := notificationprovider.DeleteChannelInput{
-						Namespace:    namespaceID,
-						ChannelID:    expected.ChannelID,
-						ProviderData: expected.ProviderData,
-					}
-
-					// When the endpoint is deleted.
-					err := provider.DeleteChannel(t.Context(), input)
-					require.NoError(t, err)
-
-					// Then provider lookup reports absence and returns no provider data.
-					deleted, err := provider.GetChannel(t.Context(), input)
-					require.Error(t, err)
-					require.Nil(t, deleted)
-
-					var providerErr *notificationprovider.ProviderError
-					require.ErrorAs(t, err, &providerErr)
-					require.Equal(t, notificationprovider.ProviderErrorCodeResourceNotFound, providerErr.Code)
-
-					t.Run("UpdateMissing", func(t *testing.T) {
-						tests := []struct {
-							name  string
-							input notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]
-						}{
-							{name: "NoChanges"},
-							{name: "NameOnly", input: notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{Name: new("Must not recreate")}},
-							{name: "HeadersOnly", input: notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{Config: v4.WebhookConfigUpdate{CustomHeaders: new(map[string]string{})}}},
-						}
-
-						for _, tt := range tests {
-							t.Run(tt.name, func(t *testing.T) {
-								// Given a deleted endpoint, when any update form is attempted.
-								input := tt.input
-								input.Namespace = namespaceID
-								input.ChannelID = expected.ChannelID
-
-								updated, err := provider.UpdateChannel(t.Context(), input)
-
-								// Then updates never recreate the endpoint or report success.
-								require.Nil(t, updated)
-
-								var providerErr *notificationprovider.ProviderError
-								require.ErrorAs(t, err, &providerErr)
-								require.Equal(t, notificationprovider.ProviderErrorCodeResourceNotFound, providerErr.Code)
-							})
-						}
-					})
-
-					t.Run("DeleteAgain", func(t *testing.T) {
-						// Given the endpoint already deleted by the parent.
-						// When deletion is retried, then it still succeeds.
-						err := provider.DeleteChannel(t.Context(), input)
-						require.NoError(t, err)
-					})
-				})
-			})
+			testChannels(t, env, provider)
 		})
 
 		t.Run("Event", func(t *testing.T) {
@@ -1287,7 +451,7 @@ func TestProvider(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, channel)
 			require.Equal(t, notificationprovider.ChannelOperationStateInSync, channel.State)
-			require.NotEmpty(t, channel.ProviderData["svix.endpoint_id"])
+			require.NotEmpty(t, channel.ProviderData["endpoint_id"])
 
 			// Observation never sends or resends; it waits for provider-reported
 			// success and at least one visible attempt.
@@ -1334,7 +498,7 @@ func TestProvider(t *testing.T) {
 
 			t.Run("Send", func(t *testing.T) {
 				// Given a system event without a rule snapshot.
-				event := v4.Event{
+				event := notificationprovider.Event{
 					NamespacedID: models.NamespacedID{
 						Namespace: namespaceID,
 						ID:        ulid.Make().String(),
@@ -1373,7 +537,7 @@ func TestProvider(t *testing.T) {
 				require.NotNil(t, sent)
 
 				// Then acceptance returns message and delivery-status provider data.
-				messageID := sent.EventProviderData["svix.message_id"]
+				messageID := sent.EventProviderData["message_id"]
 				require.NotEmpty(t, messageID)
 				require.NotEqual(t, event.ID, messageID)
 
@@ -1381,7 +545,7 @@ func TestProvider(t *testing.T) {
 				require.Equal(t, channelID, sent.Destinations[0].ChannelID)
 				require.NoError(t, sent.Destinations[0].Error)
 				require.Equal(t, map[string]string{
-					"svix.dispatch_generation": "1",
+					"dispatch_generation": "1",
 				}, sent.Destinations[0].EventDeliveryStatusProviderData)
 
 				event.ProviderData = sent.EventProviderData
@@ -1417,7 +581,7 @@ func TestProvider(t *testing.T) {
 					successfulAttempts := 0
 
 					for _, attempt := range destination.Attempts {
-						attemptID := attempt.ProviderData["svix.attempt_id"]
+						attemptID := attempt.ProviderData["attempt_id"]
 						require.NotEmpty(t, attemptID)
 						require.NotContains(t, attemptIDs, attemptID)
 						require.False(t, attempt.Timestamp.IsZero())
@@ -1425,16 +589,16 @@ func TestProvider(t *testing.T) {
 						attemptIDs[attemptID] = struct{}{}
 
 						var response struct {
-							StatusCode        int    `json:"status_code"`
-							Body              string `json:"body"`
-							DurationMs        int64  `json:"duration_ms"`
-							URL               string `json:"url"`
-							ResponseTruncated bool   `json:"response_truncated"`
+							StatusCode        int           `json:"status_code"`
+							Body              string        `json:"body"`
+							Duration          time.Duration `json:"duration"`
+							URL               string        `json:"url"`
+							ResponseTruncated bool          `json:"response_truncated"`
 						}
 
 						require.NoError(t, json.Unmarshal(attempt.Response, &response))
 						require.Equal(t, channelURL, response.URL)
-						require.GreaterOrEqual(t, response.DurationMs, int64(0))
+						require.GreaterOrEqual(t, response.Duration, time.Duration(0))
 						require.False(t, response.ResponseTruncated)
 
 						if attempt.State == v4.EventDeliveryStatusStateSuccess {
@@ -1447,10 +611,16 @@ func TestProvider(t *testing.T) {
 
 					require.Positive(t, successfulAttempts)
 
-					var observedIDs []string
-					require.NoError(t, json.Unmarshal([]byte(destination.EventDeliveryStatusProviderData["svix.observed_attempts"]), &observedIDs))
-					require.ElementsMatch(t, slices.Collect(maps.Keys(attemptIDs)), observedIDs)
-					require.Equal(t, map[string]string{"svix.dispatch_generation": "1"}, getInput.Destinations[0].EventDeliveryStatusProviderData)
+					var latestTimestamp time.Time
+
+					for _, attempt := range destination.Attempts {
+						if attempt.Timestamp.After(latestTimestamp) {
+							latestTimestamp = attempt.Timestamp
+						}
+					}
+
+					require.Equal(t, latestTimestamp.UTC().Format(time.RFC3339Nano), destination.EventDeliveryStatusProviderData["last_observed_attempt_at"])
+					require.Equal(t, map[string]string{"dispatch_generation": "1"}, getInput.Destinations[0].EventDeliveryStatusProviderData)
 
 					// The independently captured webhook verifies the actual wire envelope.
 					requests := receiver.Requests()
@@ -1513,7 +683,7 @@ func TestProvider(t *testing.T) {
 					previousAttemptIDs := make([]string, 0, len(before.Destinations[0].Attempts))
 
 					for _, attempt := range before.Destinations[0].Attempts {
-						attemptID := attempt.ProviderData["svix.attempt_id"]
+						attemptID := attempt.ProviderData["attempt_id"]
 						require.NotEmpty(t, attemptID)
 
 						previousAttemptIDs = append(previousAttemptIDs, attemptID)
@@ -1546,11 +716,11 @@ func TestProvider(t *testing.T) {
 					require.NoError(t, resent.Destinations[0].Error)
 
 					resendData := resent.Destinations[0].EventDeliveryStatusProviderData
-					require.Equal(t, "2", resendData["svix.dispatch_generation"])
+					require.Equal(t, "2", resendData["dispatch_generation"])
 
-					var baseline []string
-					require.NoError(t, json.Unmarshal([]byte(resendData["svix.resend_baseline"]), &baseline))
-					require.ElementsMatch(t, previousAttemptIDs, baseline)
+					baseline, err := time.Parse(time.RFC3339Nano, resendData["resend_baseline_at"])
+					require.NoError(t, err)
+					require.Equal(t, originalData["last_observed_attempt_at"], resendData["resend_baseline_at"])
 
 					destination.EventDeliveryStatusProviderData = resendData
 
@@ -1561,7 +731,7 @@ func TestProvider(t *testing.T) {
 
 					require.Equal(t, sent.EventProviderData, after.EventProviderData)
 					require.Subset(t, after.Destinations[0].EventDeliveryStatusProviderData, resendData)
-					require.NotContains(t, resendData, "svix.observed_attempts")
+					require.NotContains(t, resendData, "last_observed_attempt_at")
 					require.Nil(t, after.Destinations[0].NextObservationAt)
 
 					// Existing history remains, and an old success cannot satisfy the resend.
@@ -1569,13 +739,13 @@ func TestProvider(t *testing.T) {
 					newSuccessfulAttempts := 0
 
 					for _, attempt := range after.Destinations[0].Attempts {
-						attemptID := attempt.ProviderData["svix.attempt_id"]
+						attemptID := attempt.ProviderData["attempt_id"]
 						require.NotEmpty(t, attemptID)
 						require.NotContains(t, observedAttemptIDs, attemptID)
 
 						observedAttemptIDs[attemptID] = struct{}{}
 
-						if !slices.Contains(baseline, attemptID) &&
+						if attempt.Timestamp.After(baseline) &&
 							attempt.State == v4.EventDeliveryStatusStateSuccess {
 							newSuccessfulAttempts++
 						}
@@ -1587,9 +757,15 @@ func TestProvider(t *testing.T) {
 
 					require.Positive(t, newSuccessfulAttempts)
 
-					var observedIDs []string
-					require.NoError(t, json.Unmarshal([]byte(after.Destinations[0].EventDeliveryStatusProviderData["svix.observed_attempts"]), &observedIDs))
-					require.ElementsMatch(t, slices.Collect(maps.Keys(observedAttemptIDs)), observedIDs)
+					var latestTimestamp time.Time
+
+					for _, attempt := range after.Destinations[0].Attempts {
+						if attempt.Timestamp.After(latestTimestamp) {
+							latestTimestamp = attempt.Timestamp
+						}
+					}
+
+					require.Equal(t, latestTimestamp.UTC().Format(time.RFC3339Nano), after.Destinations[0].EventDeliveryStatusProviderData["last_observed_attempt_at"])
 
 					// Resend delivers the unchanged envelope with the same message identity.
 					requests := receiver.Requests()
@@ -1620,15 +796,10 @@ func TestProvider(t *testing.T) {
 						}, time.Second, 100*time.Millisecond)
 
 						repeatedData := repeated.Destinations[0].EventDeliveryStatusProviderData
-						require.Equal(t, "2", repeatedData["svix.dispatch_generation"])
-
-						var originalBaseline, repeatedBaseline []string
-
-						require.NoError(t, json.Unmarshal([]byte(resendData["svix.resend_baseline"]), &originalBaseline))
-						require.NoError(t, json.Unmarshal([]byte(repeatedData["svix.resend_baseline"]), &repeatedBaseline))
+						require.Equal(t, "2", repeatedData["dispatch_generation"])
 
 						// Retrying must not absorb the completed resend into its own baseline.
-						require.ElementsMatch(t, originalBaseline, repeatedBaseline)
+						require.Equal(t, resendData["resend_baseline_at"], repeatedData["resend_baseline_at"])
 
 						retryDestination := destination
 						retryDestination.EventDeliveryStatusProviderData = repeatedData
@@ -1724,8 +895,8 @@ func TestProvider(t *testing.T) {
 
 						// Then an old success cannot complete the new generation.
 						require.Equal(t, v4.EventDeliveryStatusStateSending, pending.Destinations[0].State)
-						require.Equal(t, "3", pending.Destinations[0].EventDeliveryStatusProviderData["svix.dispatch_generation"])
-						require.JSONEq(t, original["svix.observed_attempts"], pending.Destinations[0].EventDeliveryStatusProviderData["svix.resend_baseline"])
+						require.Equal(t, "3", pending.Destinations[0].EventDeliveryStatusProviderData["dispatch_generation"])
+						require.Equal(t, original["last_observed_attempt_at"], pending.Destinations[0].EventDeliveryStatusProviderData["resend_baseline_at"])
 						require.Equal(t, original, next.EventDeliveryStatusProviderData)
 
 						// When the third generation is explicitly dispatched with a new key.
@@ -1738,8 +909,8 @@ func TestProvider(t *testing.T) {
 						require.NotNil(t, resent)
 						require.Len(t, resent.Destinations, 1)
 						require.NoError(t, resent.Destinations[0].Error)
-						require.Equal(t, "3", resent.Destinations[0].EventDeliveryStatusProviderData["svix.dispatch_generation"])
-						require.JSONEq(t, original["svix.observed_attempts"], resent.Destinations[0].EventDeliveryStatusProviderData["svix.resend_baseline"])
+						require.Equal(t, "3", resent.Destinations[0].EventDeliveryStatusProviderData["dispatch_generation"])
+						require.Equal(t, original["last_observed_attempt_at"], resent.Destinations[0].EventDeliveryStatusProviderData["resend_baseline_at"])
 
 						next.EventDeliveryStatusProviderData = resent.Destinations[0].EventDeliveryStatusProviderData
 						observed := waitForDelivery(t, notificationprovider.GetEventInput{
@@ -1786,9 +957,9 @@ func TestProvider(t *testing.T) {
 				require.NoError(t, err)
 				require.NotNil(t, secondChannel)
 				require.Equal(t, notificationprovider.ChannelOperationStateInSync, secondChannel.State)
-				require.NotEmpty(t, secondChannel.ProviderData["svix.endpoint_id"])
+				require.NotEmpty(t, secondChannel.ProviderData["endpoint_id"])
 
-				event := v4.Event{
+				event := notificationprovider.Event{
 					NamespacedID: models.NamespacedID{
 						Namespace: namespaceID,
 						ID:        ulid.Make().String(),
@@ -1817,7 +988,7 @@ func TestProvider(t *testing.T) {
 				require.NotNil(t, sent)
 				require.Len(t, sent.Destinations, 2)
 
-				messageID := sent.EventProviderData["svix.message_id"]
+				messageID := sent.EventProviderData["message_id"]
 				require.NotEmpty(t, messageID)
 
 				channelData := map[string]map[string]string{
@@ -1835,7 +1006,7 @@ func TestProvider(t *testing.T) {
 					require.NotContains(t, accepted, destination.ChannelID)
 					require.NoError(t, destination.Error)
 					require.Equal(t, map[string]string{
-						"svix.dispatch_generation": "1",
+						"dispatch_generation": "1",
 					}, destination.EventDeliveryStatusProviderData)
 
 					accepted[destination.ChannelID] = struct{}{}
@@ -1859,7 +1030,7 @@ func TestProvider(t *testing.T) {
 					deliveries[destination.ChannelID] = destination
 
 					for _, attempt := range destination.Attempts {
-						attemptID := attempt.ProviderData["svix.attempt_id"]
+						attemptID := attempt.ProviderData["attempt_id"]
 						require.NotEmpty(t, attemptID)
 						require.NotContains(t, attemptIDs, attemptID)
 
@@ -2009,7 +1180,7 @@ func TestProvider(t *testing.T) {
 
 					target.EventDeliveryStatusProviderData = outcomes[channelID].EventDeliveryStatusProviderData
 
-					require.Equal(t, "2", target.EventDeliveryStatusProviderData["svix.dispatch_generation"])
+					require.Equal(t, "2", target.EventDeliveryStatusProviderData["dispatch_generation"])
 
 					after := waitForDelivery(t, notificationprovider.GetEventInput{
 						Event:        event,
@@ -2019,13 +1190,13 @@ func TestProvider(t *testing.T) {
 					oldAttemptIDs := make(map[string]struct{})
 
 					for _, attempt := range beforeByChannel[channelID].Attempts {
-						oldAttemptIDs[attempt.ProviderData["svix.attempt_id"]] = struct{}{}
+						oldAttemptIDs[attempt.ProviderData["attempt_id"]] = struct{}{}
 					}
 
 					newSuccessfulAttempts := 0
 
 					for _, attempt := range after.Destinations[0].Attempts {
-						id := attempt.ProviderData["svix.attempt_id"]
+						id := attempt.ProviderData["attempt_id"]
 						require.NotEmpty(t, id)
 
 						if _, existed := oldAttemptIDs[id]; !existed &&
@@ -2083,7 +1254,7 @@ func TestProvider(t *testing.T) {
 
 					resendEvent.ProviderData = sent.EventProviderData
 
-					messageID := sent.EventProviderData["svix.message_id"]
+					messageID := sent.EventProviderData["message_id"]
 					require.NotEmpty(t, messageID)
 
 					getInput := notificationprovider.GetEventInput{Event: resendEvent}
@@ -2164,10 +1335,10 @@ func TestProvider(t *testing.T) {
 						require.NoError(t, destination.Error)
 
 						data := destination.EventDeliveryStatusProviderData
-						require.Equal(t, "2", data["svix.dispatch_generation"])
-						require.JSONEq(t,
-							beforeByChannel[destination.ChannelID].EventDeliveryStatusProviderData["svix.observed_attempts"],
-							data["svix.resend_baseline"],
+						require.Equal(t, "2", data["dispatch_generation"])
+						require.Equal(t,
+							beforeByChannel[destination.ChannelID].EventDeliveryStatusProviderData["last_observed_attempt_at"],
+							data["resend_baseline_at"],
 						)
 
 						resendData[destination.ChannelID] = data
@@ -2191,16 +1362,16 @@ func TestProvider(t *testing.T) {
 						require.Subset(t, destination.Attempts, beforeByChannel[id].Attempts)
 						require.Subset(t, destination.EventDeliveryStatusProviderData, resendData[id])
 
-						var baseline []string
-						require.NoError(t, json.Unmarshal([]byte(resendData[id]["svix.resend_baseline"]), &baseline))
+						baseline, err := time.Parse(time.RFC3339Nano, resendData[id]["resend_baseline_at"])
+						require.NoError(t, err)
 
 						newSuccessfulAttempts := 0
 
 						for _, attempt := range destination.Attempts {
-							attemptID := attempt.ProviderData["svix.attempt_id"]
+							attemptID := attempt.ProviderData["attempt_id"]
 							require.NotEmpty(t, attemptID)
 
-							if !slices.Contains(baseline, attemptID) &&
+							if attempt.Timestamp.After(baseline) &&
 								attempt.State == v4.EventDeliveryStatusStateSuccess {
 								newSuccessfulAttempts++
 							}
@@ -2306,7 +1477,7 @@ func TestProvider(t *testing.T) {
 					require.NoError(t, err)
 					require.NotNil(t, candidate)
 					require.Equal(t, notificationprovider.ChannelOperationStateInSync, candidate.State)
-					require.NotEmpty(t, candidate.ProviderData["svix.endpoint_id"])
+					require.NotEmpty(t, candidate.ProviderData["endpoint_id"])
 
 					excludedInput := notificationprovider.CreateChannelInput[v4.WebhookConfig]{
 						Namespace:    namespaceID,
@@ -2328,7 +1499,7 @@ func TestProvider(t *testing.T) {
 					assertRouting := func(t *testing.T, accepts bool) {
 						t.Helper()
 
-						event := v4.Event{
+						event := notificationprovider.Event{
 							NamespacedID: models.NamespacedID{
 								Namespace: namespaceID,
 								ID:        ulid.Make().String(),
@@ -2361,7 +1532,7 @@ func TestProvider(t *testing.T) {
 						require.NotNil(t, sent)
 						require.Len(t, sent.Destinations, len(destinations))
 
-						messageID := sent.EventProviderData["svix.message_id"]
+						messageID := sent.EventProviderData["message_id"]
 						require.NotEmpty(t, messageID)
 
 						event.ProviderData = sent.EventProviderData
@@ -2493,10 +1664,10 @@ func TestProvider(t *testing.T) {
 				})
 			})
 
-			t.Run("CatchAll", func(t *testing.T) {
-				// Given two registered Event types, catch-all routing must accept both.
+			t.Run("EmptyFilters", func(t *testing.T) {
+				// Given two registered Event types, empty filters must forward neither.
 				otherEventType := v4.EventType{
-					Name:    "test.ns_" + strings.ToLower(namespaceID) + ".catch_all",
+					Name:    "test.ns_" + strings.ToLower(namespaceID) + ".empty_filter",
 					Version: 1,
 				}
 
@@ -2512,8 +1683,21 @@ func TestProvider(t *testing.T) {
 
 				_, err := env.Client.EventType().Create(t.Context(), svix.EventTypeIn{
 					Name:        otherEventType.String(),
-					Description: "Catch-all routing integration test",
+					Description: "Empty-filter routing integration test",
 				}, nil)
+				require.NoError(t, err)
+
+				// The control receives both types so absence at the candidate is meaningful.
+				_, err = provider.UpdateChannel(t.Context(), notificationprovider.UpdateChannelInput[v4.WebhookConfig]{
+					Namespace:  namespaceID,
+					ChannelID:  channelID,
+					EventTypes: []v4.EventType{eventType, otherEventType},
+					Name:       "Event integration test",
+					Config: v4.WebhookConfig{
+						URL:           channelURL,
+						SigningSecret: signingSecret,
+					},
+				})
 				require.NoError(t, err)
 
 				filterCases := []struct {
@@ -2548,26 +1732,26 @@ func TestProvider(t *testing.T) {
 						})
 
 						config := v4.WebhookConfig{
-							URL:           candidateReceiver.URL + "/catch-all",
+							URL:           candidateReceiver.URL + "/empty-filter",
 							SigningSecret: signingSecret,
 						}
 
 						candidate, err := provider.CreateChannel(t.Context(), notificationprovider.CreateChannelInput[v4.WebhookConfig]{
 							Namespace:  namespaceID,
 							ChannelID:  candidateID,
-							Name:       "Catch-all receiver",
+							Name:       "Empty-filter receiver",
 							Config:     config,
 							EventTypes: tc.eventTypes,
 						})
 						require.NoError(t, err)
 						require.NotNil(t, candidate)
 						require.Equal(t, notificationprovider.ChannelOperationStateInSync, candidate.State)
-						require.NotEmpty(t, candidate.ProviderData["svix.endpoint_id"])
+						require.NotEmpty(t, candidate.ProviderData["endpoint_id"])
 
 						input := notificationprovider.CreateChannelInput[v4.WebhookConfig]{
 							Namespace:    namespaceID,
 							ChannelID:    candidateID,
-							Name:         "Catch-all receiver",
+							Name:         "Empty-filter receiver",
 							Config:       config,
 							EventTypes:   tc.eventTypes,
 							ProviderData: candidate.ProviderData,
@@ -2580,25 +1764,20 @@ func TestProvider(t *testing.T) {
 						assertRouting := func(t *testing.T, sentType v4.EventType, accepts bool) {
 							t.Helper()
 
-							event := v4.Event{
+							event := notificationprovider.Event{
 								NamespacedID: models.NamespacedID{
 									Namespace: namespaceID,
 									ID:        ulid.Make().String(),
 								},
 								EventType: sentType,
 								CreatedAt: time.Now().UTC(),
-								Payload:   json.RawMessage(`{"invoice_id":"invoice-catch-all"}`),
+								Payload:   json.RawMessage(`{"invoice_id":"invoice-empty-filter"}`),
 							}
 
-							var destinations []notificationprovider.EventDestination
-
-							// The existing control subscribes only to the primary Event type.
-							if sentType == eventType {
-								destinations = append(destinations, notificationprovider.EventDestination{
-									ChannelID:           channelID,
-									ChannelProviderData: channel.ProviderData,
-								})
-							}
+							destinations := []notificationprovider.EventDestination{{
+								ChannelID:           channelID,
+								ChannelProviderData: channel.ProviderData,
+							}}
 
 							if accepts {
 								destinations = append(destinations, notificationprovider.EventDestination{
@@ -2618,7 +1797,7 @@ func TestProvider(t *testing.T) {
 							require.NotNil(t, sent)
 							require.Len(t, sent.Destinations, len(destinations))
 
-							messageID := sent.EventProviderData["svix.message_id"]
+							messageID := sent.EventProviderData["message_id"]
 							require.NotEmpty(t, messageID)
 
 							event.ProviderData = sent.EventProviderData
@@ -2646,13 +1825,11 @@ func TestProvider(t *testing.T) {
 							require.Empty(t, remaining)
 							waitForDelivery(t, getInput)
 
-							if sentType == eventType {
-								require.Eventually(t, func() bool {
-									return slices.ContainsFunc(receiver.Requests(), func(request testutils.WebhookRequest) bool {
-										return request.Header.Get("svix-id") == messageID
-									})
-								}, 5*time.Second, 100*time.Millisecond)
-							}
+							require.Eventually(t, func() bool {
+								return slices.ContainsFunc(receiver.Requests(), func(request testutils.WebhookRequest) bool {
+									return request.Header.Get("svix-id") == messageID
+								})
+							}, 5*time.Second, 100*time.Millisecond)
 
 							candidateReceived := func() bool {
 								return slices.ContainsFunc(candidateReceiver.Requests(), func(request testutils.WebhookRequest) bool {
@@ -2669,12 +1846,80 @@ func TestProvider(t *testing.T) {
 							require.Never(t, candidateReceived, time.Second, 100*time.Millisecond)
 						}
 
-						// When Events of both types are sent, then the catch-all Channel receives both.
-						assertRouting(t, eventType, true)
-						assertRouting(t, otherEventType, true)
+						// When Events of both types are sent, then the empty-filter Channel receives neither.
+						assertRouting(t, eventType, false)
+						assertRouting(t, otherEventType, false)
+
+						t.Run("UnrelatedUpdates", func(t *testing.T) {
+							// Given an empty filter, unrelated fields must not remove its routing sentinel.
+							type test struct {
+								name   string
+								modify func(*notificationprovider.UpdateChannelInput[v4.WebhookConfig])
+							}
+
+							cases := []test{
+								{
+									name: "Name",
+									modify: func(input *notificationprovider.UpdateChannelInput[v4.WebhookConfig]) {
+										input.Name = "Renamed empty receiver"
+									},
+								},
+								{
+									name: "Headers",
+									modify: func(input *notificationprovider.UpdateChannelInput[v4.WebhookConfig]) {
+										input.Config.CustomHeaders = map[string]string{"x-test": "empty"}
+									},
+								},
+								{
+									name: "Secret",
+									modify: func(input *notificationprovider.UpdateChannelInput[v4.WebhookConfig]) {
+										input.Config.SigningSecret = signingSecret
+									},
+								},
+							}
+
+							for _, tc := range cases {
+								t.Run(tc.name, func(t *testing.T) {
+									// When other desired settings change while routing remains empty.
+									update := ToUpdateChannelInput(input)
+									tc.modify(&update)
+
+									_, err := provider.UpdateChannel(t.Context(), update)
+									require.NoError(t, err)
+
+									// Then both remote filters remain unchanged and no Event is forwarded.
+									endpoint, err := env.Client.Endpoint().Get(t.Context(), namespaceID, candidateID)
+									require.NoError(t, err)
+									require.Empty(t, endpoint.EventTypes)
+									require.Equal(t, []string{"__null_channel"}, endpoint.Channels)
+
+									assertRouting(t, eventType, false)
+								})
+							}
+						})
+
+						t.Run("CreateConflictConvergesRouting", func(t *testing.T) {
+							// Given an existing UID, each retry must apply the supplied routing configuration.
+							for _, types := range [][]v4.EventType{{eventType}, tc.eventTypes} {
+								desired := input
+								desired.EventTypes = types
+
+								// When Create recovers the UID conflict without an idempotency key.
+								retried, err := provider.CreateChannel(t.Context(), desired)
+								require.NoError(t, err)
+								AssertChannel(t, retried, *candidate)
+
+								// Then the same endpoint converges in both directions.
+								endpoint, err := env.Client.Endpoint().Get(t.Context(), namespaceID, candidateID)
+								require.NoError(t, err)
+								AssertChannelWithEndpoint(t, endpoint, desired)
+
+								assertRouting(t, eventType, len(types) > 0)
+							}
+						})
 
 						t.Run("RestrictFilter", func(t *testing.T) {
-							// Given a catch-all Channel, when a concrete filter is applied.
+							// Given an empty-filter Channel, when a concrete filter is applied.
 							restricted := input
 							restricted.EventTypes = []v4.EventType{otherEventType}
 
@@ -2697,7 +1942,13 @@ func TestProvider(t *testing.T) {
 									require.NoError(t, err)
 									AssertChannel(t, updated, *candidate)
 
-									// When nil or an empty slice clears it, the same endpoint becomes catch-all.
+									// Legacy Rule-ID routing must also be replaced, not retained alongside the sentinel.
+									_, err = env.Client.Endpoint().Patch(t.Context(), namespaceID, candidateID, svix.EndpointPatch{
+										Channels: svixutils.NewNullable([]string{"legacy-rule"}),
+									})
+									require.NoError(t, err)
+
+									// When nil or an empty slice clears it, the same endpoint stops forwarding.
 									cleared := input
 									cleared.EventTypes = clearCase.eventTypes
 
@@ -2709,15 +1960,25 @@ func TestProvider(t *testing.T) {
 									require.NoError(t, err)
 									AssertChannelWithEndpoint(t, endpoint, cleared)
 
-									// Then fresh Events of both types are delivered again.
-									assertRouting(t, eventType, true)
+									// Then neither type is forwarded until a subscription is restored.
+									assertRouting(t, eventType, false)
+									assertRouting(t, otherEventType, false)
+
+									// When a concrete subscription is restored, the sentinel is removed.
+									_, err = provider.UpdateChannel(t.Context(), ToUpdateChannelInput(restricted))
+									require.NoError(t, err)
+
+									endpoint, err = env.Client.Endpoint().Get(t.Context(), namespaceID, candidateID)
+									require.NoError(t, err)
+									AssertChannelWithEndpoint(t, endpoint, restricted)
+
 									assertRouting(t, otherEventType, true)
 								})
 							}
 						})
 
-						t.Run("DisableCatchAll", func(t *testing.T) {
-							// Given a catch-all configuration, when it is explicitly disabled.
+						t.Run("DisableEmptyFilters", func(t *testing.T) {
+							// Given an empty-filter configuration, when it is explicitly disabled.
 							disabled := input
 							disabled.Disabled = true
 
@@ -2729,11 +1990,11 @@ func TestProvider(t *testing.T) {
 							require.NoError(t, err)
 							AssertChannelWithEndpoint(t, endpoint, disabled)
 
-							// Then disabling takes precedence over catch-all routing.
+							// Then disabling takes precedence over empty-filter routing.
 							assertRouting(t, eventType, false)
 
 							t.Run("Reenable", func(t *testing.T) {
-								// Given the disabled catch-all Channel, when it is enabled again.
+								// Given the disabled empty-filter Channel, when it is enabled again.
 								updated, err := provider.UpdateChannel(t.Context(), ToUpdateChannelInput(input))
 								require.NoError(t, err)
 								AssertChannel(t, updated, *candidate)
@@ -2742,9 +2003,9 @@ func TestProvider(t *testing.T) {
 								require.NoError(t, err)
 								AssertChannelWithEndpoint(t, endpoint, input)
 
-								// Then both Event types are delivered without re-creating the Channel.
-								assertRouting(t, eventType, true)
-								assertRouting(t, otherEventType, true)
+								// Then enabling alone still forwards neither Event type.
+								assertRouting(t, eventType, false)
+								assertRouting(t, otherEventType, false)
 							})
 						})
 					})
@@ -2784,7 +2045,7 @@ func TestProvider(t *testing.T) {
 				require.NotNil(t, channel)
 				require.Equal(t, notificationprovider.ChannelOperationStateInSync, channel.State)
 
-				event := v4.Event{
+				event := notificationprovider.Event{
 					NamespacedID: models.NamespacedID{
 						Namespace: namespaceID,
 						ID:        ulid.Make().String(),
@@ -2808,7 +2069,7 @@ func TestProvider(t *testing.T) {
 				require.NotNil(t, sent)
 				require.Len(t, sent.Destinations, 1)
 				require.NoError(t, sent.Destinations[0].Error)
-				require.NotEmpty(t, sent.EventProviderData["svix.message_id"])
+				require.NotEmpty(t, sent.EventProviderData["message_id"])
 
 				event.ProviderData = sent.EventProviderData
 
@@ -2848,7 +2109,7 @@ func TestProvider(t *testing.T) {
 
 					for _, attempt := range destination.Attempts {
 						require.Equal(c, v4.EventDeliveryStatusStateFailed, attempt.State)
-						require.NotEmpty(c, attempt.ProviderData["svix.attempt_id"])
+						require.NotEmpty(c, attempt.ProviderData["attempt_id"])
 
 						var response struct {
 							StatusCode int    `json:"status_code"`
@@ -2891,7 +2152,7 @@ func TestProvider(t *testing.T) {
 						require.Equal(c, channelID, destination.ChannelID)
 						require.Equal(c, v4.EventDeliveryStatusStateSuccess, destination.State)
 						require.Nil(c, destination.NextObservationAt)
-						require.Equal(c, "1", destination.EventDeliveryStatusProviderData["svix.dispatch_generation"])
+						require.Equal(c, "1", destination.EventDeliveryStatusProviderData["dispatch_generation"])
 						require.Subset(c, destination.Attempts, unsuccessful.Destinations[0].Attempts)
 
 						successfulAttempts := 0
@@ -2919,7 +2180,7 @@ func TestProvider(t *testing.T) {
 
 					for _, request := range requests {
 						require.NoError(t, verifier.Verify(request.Body, request.Header))
-						require.Equal(t, sent.EventProviderData["svix.message_id"], request.Header.Get("svix-id"))
+						require.Equal(t, sent.EventProviderData["message_id"], request.Header.Get("svix-id"))
 						require.JSONEq(t, string(requests[0].Body), string(request.Body))
 					}
 				})
@@ -2944,7 +2205,7 @@ func AssertNamespace(t *testing.T, actual *notificationprovider.Namespace, expec
 func AssertNamespaceWithApplication(t *testing.T, actual *svix.ApplicationOut, expected notificationprovider.Namespace) {
 	t.Helper()
 
-	applicationID := expected.ProviderData["svix.application_id"]
+	applicationID := expected.ProviderData["application_id"]
 	require.NotEmpty(t, applicationID)
 
 	require.NotNil(t, actual)
@@ -2956,7 +2217,6 @@ func AssertNamespaceWithApplication(t *testing.T, actual *svix.ApplicationOut, e
 		"expected Svix metadata %v, got %v", expected.Metadata, actual.Metadata)
 }
 
-// AssertChannel compares reconciliation state and provider data without fetching remote state.
 // ToUpdateNamespaceInput explicitly reapplies the complete test fixture state.
 func ToUpdateNamespaceInput(namespace notificationprovider.Namespace) notificationprovider.UpdateNamespaceInput {
 	return notificationprovider.UpdateNamespaceInput{
@@ -2965,64 +2225,4 @@ func ToUpdateNamespaceInput(namespace notificationprovider.Namespace) notificati
 		Metadata:     &namespace.Metadata,
 		ProviderData: namespace.ProviderData,
 	}
-}
-
-// ToUpdateChannelInput explicitly reapplies a full fixture, including empty
-// headers and filters. An unspecified creation secret preserves the current key.
-func ToUpdateChannelInput(channel notificationprovider.CreateChannelInput[v4.WebhookConfig]) notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate] {
-	config := v4.WebhookConfigUpdate{
-		URL:           &channel.Config.URL,
-		CustomHeaders: &channel.Config.CustomHeaders,
-	}
-	if channel.Config.SigningSecret != "" {
-		config.SigningSecret = &channel.Config.SigningSecret
-	}
-
-	return notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]{
-		Namespace:    channel.Namespace,
-		ChannelID:    channel.ChannelID,
-		Name:         &channel.Name,
-		Config:       config,
-		Disabled:     &channel.Disabled,
-		EventTypes:   &channel.EventTypes,
-		ProviderData: channel.ProviderData,
-	}
-}
-
-func AssertChannel(t *testing.T, actual *notificationprovider.ChannelOperationResult, expected notificationprovider.ChannelOperationResult) {
-	t.Helper()
-
-	require.NotNil(t, actual)
-	require.Equal(t, expected.State, actual.State)
-	require.Equal(t, expected.NextObservationAt, actual.NextObservationAt)
-	require.Equal(t, expected.ProviderData, actual.ProviderData)
-}
-
-// AssertChannelWithEndpoint checks endpoint identity and routing independently of the provider's mapping.
-// Headers and signing secrets are separate Svix resources and are asserted by the calling test.
-func AssertChannelWithEndpoint(t *testing.T, actual *svix.EndpointOut, expected notificationprovider.CreateChannelInput[v4.WebhookConfig]) {
-	t.Helper()
-
-	endpointID := expected.ProviderData["svix.endpoint_id"]
-	require.NotEmpty(t, endpointID)
-
-	require.NotNil(t, actual)
-	require.NotNil(t, actual.Uid)
-	require.Equal(t, expected.ChannelID, *actual.Uid)
-	require.Equal(t, endpointID, actual.Id)
-	require.Equal(t, expected.Name, actual.Description)
-	require.Equal(t, expected.Config.URL, actual.Url)
-	require.Empty(t, actual.Metadata)
-	require.Empty(t, actual.Channels)
-
-	disabled := actual.Disabled != nil && *actual.Disabled
-	require.Equal(t, expected.Disabled, disabled)
-
-	eventTypes := make([]string, 0, len(expected.EventTypes))
-
-	for _, eventType := range expected.EventTypes {
-		eventTypes = append(eventTypes, eventType.String())
-	}
-
-	require.ElementsMatch(t, eventTypes, actual.EventTypes)
 }

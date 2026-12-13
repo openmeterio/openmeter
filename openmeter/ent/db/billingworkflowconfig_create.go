@@ -181,20 +181,6 @@ func (_c *BillingWorkflowConfigCreate) SetNillableEmptyInvoiceMode(v *billing.Em
 	return _c
 }
 
-// SetInvoiceDefaultTaxSettings sets the "invoice_default_tax_settings" field.
-func (_c *BillingWorkflowConfigCreate) SetInvoiceDefaultTaxSettings(v productcatalog.TaxConfig) *BillingWorkflowConfigCreate {
-	_c.mutation.SetInvoiceDefaultTaxSettings(v)
-	return _c
-}
-
-// SetNillableInvoiceDefaultTaxSettings sets the "invoice_default_tax_settings" field if the given value is not nil.
-func (_c *BillingWorkflowConfigCreate) SetNillableInvoiceDefaultTaxSettings(v *productcatalog.TaxConfig) *BillingWorkflowConfigCreate {
-	if v != nil {
-		_c.SetInvoiceDefaultTaxSettings(*v)
-	}
-	return _c
-}
-
 // SetTaxEnabled sets the "tax_enabled" field.
 func (_c *BillingWorkflowConfigCreate) SetTaxEnabled(v bool) *BillingWorkflowConfigCreate {
 	_c.mutation.SetTaxEnabled(v)
@@ -418,11 +404,6 @@ func (_c *BillingWorkflowConfigCreate) check() error {
 			return &ValidationError{Name: "empty_invoice_mode", err: fmt.Errorf(`db: validator failed for field "BillingWorkflowConfig.empty_invoice_mode": %w`, err)}
 		}
 	}
-	if v, ok := _c.mutation.InvoiceDefaultTaxSettings(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "invoice_default_tax_settings", err: fmt.Errorf(`db: validator failed for field "BillingWorkflowConfig.invoice_default_tax_settings": %w`, err)}
-		}
-	}
 	if _, ok := _c.mutation.TaxEnabled(); !ok {
 		return &ValidationError{Name: "tax_enabled", err: errors.New(`db: missing required field "BillingWorkflowConfig.tax_enabled"`)}
 	}
@@ -524,10 +505,6 @@ func (_c *BillingWorkflowConfigCreate) createSpec() (*BillingWorkflowConfig, *sq
 	if value, ok := _c.mutation.EmptyInvoiceMode(); ok {
 		_spec.SetField(billingworkflowconfig.FieldEmptyInvoiceMode, field.TypeEnum, value)
 		_node.EmptyInvoiceMode = value
-	}
-	if value, ok := _c.mutation.InvoiceDefaultTaxSettings(); ok {
-		_spec.SetField(billingworkflowconfig.FieldInvoiceDefaultTaxSettings, field.TypeJSON, value)
-		_node.InvoiceDefaultTaxSettings = value
 	}
 	if value, ok := _c.mutation.TaxEnabled(); ok {
 		_spec.SetField(billingworkflowconfig.FieldTaxEnabled, field.TypeBool, value)
@@ -830,24 +807,6 @@ func (u *BillingWorkflowConfigUpsert) UpdateEmptyInvoiceMode() *BillingWorkflowC
 	return u
 }
 
-// SetInvoiceDefaultTaxSettings sets the "invoice_default_tax_settings" field.
-func (u *BillingWorkflowConfigUpsert) SetInvoiceDefaultTaxSettings(v productcatalog.TaxConfig) *BillingWorkflowConfigUpsert {
-	u.Set(billingworkflowconfig.FieldInvoiceDefaultTaxSettings, v)
-	return u
-}
-
-// UpdateInvoiceDefaultTaxSettings sets the "invoice_default_tax_settings" field to the value that was provided on create.
-func (u *BillingWorkflowConfigUpsert) UpdateInvoiceDefaultTaxSettings() *BillingWorkflowConfigUpsert {
-	u.SetExcluded(billingworkflowconfig.FieldInvoiceDefaultTaxSettings)
-	return u
-}
-
-// ClearInvoiceDefaultTaxSettings clears the value of the "invoice_default_tax_settings" field.
-func (u *BillingWorkflowConfigUpsert) ClearInvoiceDefaultTaxSettings() *BillingWorkflowConfigUpsert {
-	u.SetNull(billingworkflowconfig.FieldInvoiceDefaultTaxSettings)
-	return u
-}
-
 // SetTaxEnabled sets the "tax_enabled" field.
 func (u *BillingWorkflowConfigUpsert) SetTaxEnabled(v bool) *BillingWorkflowConfigUpsert {
 	u.Set(billingworkflowconfig.FieldTaxEnabled, v)
@@ -1147,27 +1106,6 @@ func (u *BillingWorkflowConfigUpsertOne) SetEmptyInvoiceMode(v billing.EmptyInvo
 func (u *BillingWorkflowConfigUpsertOne) UpdateEmptyInvoiceMode() *BillingWorkflowConfigUpsertOne {
 	return u.Update(func(s *BillingWorkflowConfigUpsert) {
 		s.UpdateEmptyInvoiceMode()
-	})
-}
-
-// SetInvoiceDefaultTaxSettings sets the "invoice_default_tax_settings" field.
-func (u *BillingWorkflowConfigUpsertOne) SetInvoiceDefaultTaxSettings(v productcatalog.TaxConfig) *BillingWorkflowConfigUpsertOne {
-	return u.Update(func(s *BillingWorkflowConfigUpsert) {
-		s.SetInvoiceDefaultTaxSettings(v)
-	})
-}
-
-// UpdateInvoiceDefaultTaxSettings sets the "invoice_default_tax_settings" field to the value that was provided on create.
-func (u *BillingWorkflowConfigUpsertOne) UpdateInvoiceDefaultTaxSettings() *BillingWorkflowConfigUpsertOne {
-	return u.Update(func(s *BillingWorkflowConfigUpsert) {
-		s.UpdateInvoiceDefaultTaxSettings()
-	})
-}
-
-// ClearInvoiceDefaultTaxSettings clears the value of the "invoice_default_tax_settings" field.
-func (u *BillingWorkflowConfigUpsertOne) ClearInvoiceDefaultTaxSettings() *BillingWorkflowConfigUpsertOne {
-	return u.Update(func(s *BillingWorkflowConfigUpsert) {
-		s.ClearInvoiceDefaultTaxSettings()
 	})
 }
 
@@ -1641,27 +1579,6 @@ func (u *BillingWorkflowConfigUpsertBulk) SetEmptyInvoiceMode(v billing.EmptyInv
 func (u *BillingWorkflowConfigUpsertBulk) UpdateEmptyInvoiceMode() *BillingWorkflowConfigUpsertBulk {
 	return u.Update(func(s *BillingWorkflowConfigUpsert) {
 		s.UpdateEmptyInvoiceMode()
-	})
-}
-
-// SetInvoiceDefaultTaxSettings sets the "invoice_default_tax_settings" field.
-func (u *BillingWorkflowConfigUpsertBulk) SetInvoiceDefaultTaxSettings(v productcatalog.TaxConfig) *BillingWorkflowConfigUpsertBulk {
-	return u.Update(func(s *BillingWorkflowConfigUpsert) {
-		s.SetInvoiceDefaultTaxSettings(v)
-	})
-}
-
-// UpdateInvoiceDefaultTaxSettings sets the "invoice_default_tax_settings" field to the value that was provided on create.
-func (u *BillingWorkflowConfigUpsertBulk) UpdateInvoiceDefaultTaxSettings() *BillingWorkflowConfigUpsertBulk {
-	return u.Update(func(s *BillingWorkflowConfigUpsert) {
-		s.UpdateInvoiceDefaultTaxSettings()
-	})
-}
-
-// ClearInvoiceDefaultTaxSettings clears the value of the "invoice_default_tax_settings" field.
-func (u *BillingWorkflowConfigUpsertBulk) ClearInvoiceDefaultTaxSettings() *BillingWorkflowConfigUpsertBulk {
-	return u.Update(func(s *BillingWorkflowConfigUpsert) {
-		s.ClearInvoiceDefaultTaxSettings()
 	})
 }
 

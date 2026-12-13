@@ -56,8 +56,6 @@ type BillingWorkflowConfig struct {
 	SubscriptionEndProrationMode billing.SubscriptionEndProrationMode `json:"subscription_end_proration_mode,omitempty"`
 	// EmptyInvoiceMode holds the value of the "empty_invoice_mode" field.
 	EmptyInvoiceMode billing.EmptyInvoiceMode `json:"empty_invoice_mode,omitempty"`
-	// InvoiceDefaultTaxSettings holds the value of the "invoice_default_tax_settings" field.
-	InvoiceDefaultTaxSettings productcatalog.TaxConfig `json:"invoice_default_tax_settings,omitempty"`
 	// TaxEnabled holds the value of the "tax_enabled" field.
 	TaxEnabled bool `json:"tax_enabled,omitempty"`
 	// TaxEnforced holds the value of the "tax_enforced" field.
@@ -119,7 +117,7 @@ func (*BillingWorkflowConfig) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case billingworkflowconfig.FieldAnchoredAlignmentDetail, billingworkflowconfig.FieldInvoiceDefaultTaxSettings:
+		case billingworkflowconfig.FieldAnchoredAlignmentDetail:
 			values[i] = new([]byte)
 		case billingworkflowconfig.FieldInvoiceAutoAdvance, billingworkflowconfig.FieldInvoiceProgressiveBilling, billingworkflowconfig.FieldTaxEnabled, billingworkflowconfig.FieldTaxEnforced:
 			values[i] = new(sql.NullBool)
@@ -249,14 +247,6 @@ func (_m *BillingWorkflowConfig) assignValues(columns []string, values []any) er
 			} else if value.Valid {
 				_m.EmptyInvoiceMode = billing.EmptyInvoiceMode(value.String)
 			}
-		case billingworkflowconfig.FieldInvoiceDefaultTaxSettings:
-			if value, ok := values[i].(*[]byte); !ok {
-				return fmt.Errorf("unexpected type %T for field invoice_default_tax_settings", values[i])
-			} else if value != nil && len(*value) > 0 {
-				if err := json.Unmarshal(*value, &_m.InvoiceDefaultTaxSettings); err != nil {
-					return fmt.Errorf("unmarshal field invoice_default_tax_settings: %w", err)
-				}
-			}
 		case billingworkflowconfig.FieldTaxEnabled:
 			if value, ok := values[i].(*sql.NullBool); !ok {
 				return fmt.Errorf("unexpected type %T for field tax_enabled", values[i])
@@ -373,9 +363,6 @@ func (_m *BillingWorkflowConfig) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("empty_invoice_mode=")
 	builder.WriteString(fmt.Sprintf("%v", _m.EmptyInvoiceMode))
-	builder.WriteString(", ")
-	builder.WriteString("invoice_default_tax_settings=")
-	builder.WriteString(fmt.Sprintf("%v", _m.InvoiceDefaultTaxSettings))
 	builder.WriteString(", ")
 	builder.WriteString("tax_enabled=")
 	builder.WriteString(fmt.Sprintf("%v", _m.TaxEnabled))

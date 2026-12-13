@@ -157,7 +157,7 @@ func (_u *NotificationEventDeliveryStatusUpdate) ClearAttempts() *NotificationEv
 }
 
 // SetProviderData sets the "provider_data" field.
-func (_u *NotificationEventDeliveryStatusUpdate) SetProviderData(v map[string]string) *NotificationEventDeliveryStatusUpdate {
+func (_u *NotificationEventDeliveryStatusUpdate) SetProviderData(v map[string]map[string]string) *NotificationEventDeliveryStatusUpdate {
 	_u.mutation.SetProviderData(v)
 	return _u
 }
@@ -514,7 +514,7 @@ func (_u *NotificationEventDeliveryStatusUpdateOne) ClearAttempts() *Notificatio
 }
 
 // SetProviderData sets the "provider_data" field.
-func (_u *NotificationEventDeliveryStatusUpdateOne) SetProviderData(v map[string]string) *NotificationEventDeliveryStatusUpdateOne {
+func (_u *NotificationEventDeliveryStatusUpdateOne) SetProviderData(v map[string]map[string]string) *NotificationEventDeliveryStatusUpdateOne {
 	_u.mutation.SetProviderData(v)
 	return _u
 }

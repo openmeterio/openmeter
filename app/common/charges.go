@@ -42,6 +42,7 @@ import (
 	ledgercollector "github.com/openmeterio/openmeter/openmeter/ledger/collector"
 	"github.com/openmeterio/openmeter/openmeter/ledger/recognizer"
 	"github.com/openmeterio/openmeter/openmeter/ledger/transactions"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/openmeter/streaming"
 	"github.com/openmeterio/openmeter/openmeter/subscription/validators/itemreference"
 	"github.com/openmeterio/openmeter/openmeter/taxcode"
@@ -388,26 +389,30 @@ func NewChargesService(
 	billingService billing.Service,
 	recognizerService recognizer.Service,
 	taxCodeService taxcode.Service,
+	taxCodeResolver productcatalog.TaxCodeResolver,
 	currencyResolver currencies.CurrencyResolver,
 	customerService customer.Service,
 	subscriptionService charges.SubscriptionService,
 	fsNamespaceLockdown []string,
+	rteSourcePublisherWithMetrics RTESourcePublisherWithMetrics,
 ) (charges.Service, error) {
 	chargesSvc, err := chargesservice.New(chargesservice.Config{
-		Logger:                logger,
-		Adapter:               rootAdapter,
-		MetaAdapter:           metaAdapter,
-		FeatureMeterResolver:  featureMeterResolver,
-		FlatFeeService:        flatFeeSvc,
-		CreditPurchaseService: creditPurchaseSvc,
-		UsageBasedService:     usageBasedSvc,
-		BillingService:        billingService,
-		RecognizerService:     recognizerService,
-		TaxCodeService:        taxCodeService,
-		CurrencyResolver:      currencyResolver,
-		CustomerService:       customerService,
-		SubscriptionService:   subscriptionService,
-		FSNamespaceLockdown:   fsNamespaceLockdown,
+		RTESourcePublisherWithMetrics: rteSourcePublisherWithMetrics.EnqueueAfterCommit,
+		Logger:                        logger,
+		Adapter:                       rootAdapter,
+		MetaAdapter:                   metaAdapter,
+		FeatureMeterResolver:          featureMeterResolver,
+		FlatFeeService:                flatFeeSvc,
+		CreditPurchaseService:         creditPurchaseSvc,
+		UsageBasedService:             usageBasedSvc,
+		BillingService:                billingService,
+		RecognizerService:             recognizerService,
+		TaxCodeService:                taxCodeService,
+		TaxCodeResolver:               taxCodeResolver,
+		CurrencyResolver:              currencyResolver,
+		CustomerService:               customerService,
+		SubscriptionService:           subscriptionService,
+		FSNamespaceLockdown:           fsNamespaceLockdown,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create charges service: %w", err)
@@ -453,6 +458,7 @@ func newChargesRegistry(
 	accountService ledgeraccount.Service,
 	breakageService ledgerbreakage.Service,
 	taxCodeService taxcode.Service,
+	taxCodeResolver productcatalog.TaxCodeResolver,
 	currencyResolver currencies.CurrencyResolver,
 	currenciesService currencies.Service,
 	customerService customer.Service,
@@ -461,6 +467,7 @@ func newChargesRegistry(
 	fsNamespaceLockdown []string,
 	creditsConfig config.CreditsConfiguration,
 	featureGate *featuregate.FeatureGateChecker,
+	rteSourcePublisherWithMetrics RTESourcePublisherWithMetrics,
 ) (*ChargesRegistry, error) {
 	metaAdapter, err := NewChargesMetaAdapter(db, logger)
 	if err != nil {
@@ -610,10 +617,12 @@ func newChargesRegistry(
 		billingService,
 		recognizerService,
 		taxCodeService,
+		taxCodeResolver,
 		currencyResolver,
 		customerService,
 		subscriptionService,
 		fsNamespaceLockdown,
+		rteSourcePublisherWithMetrics,
 	)
 	if err != nil {
 		return nil, err
