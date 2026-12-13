@@ -693,16 +693,6 @@ func ServicePeriodEndLTE(v time.Time) predicate.BillingGatheringInvoiceLine {
 	return predicate.BillingGatheringInvoiceLine(sql.FieldLTE(FieldServicePeriodEnd, v))
 }
 
-// TaxConfigIsNil applies the IsNil predicate on the "tax_config" field.
-func TaxConfigIsNil() predicate.BillingGatheringInvoiceLine {
-	return predicate.BillingGatheringInvoiceLine(sql.FieldIsNull(FieldTaxConfig))
-}
-
-// TaxConfigNotNil applies the NotNil predicate on the "tax_config" field.
-func TaxConfigNotNil() predicate.BillingGatheringInvoiceLine {
-	return predicate.BillingGatheringInvoiceLine(sql.FieldNotNull(FieldTaxConfig))
-}
-
 // PriceTypeEQ applies the EQ predicate on the "price_type" field.
 func PriceTypeEQ(v productcatalog.PriceType) predicate.BillingGatheringInvoiceLine {
 	vc := v

@@ -88,10 +88,8 @@ func (s *Service) CreatePendingInvoiceLines(ctx context.Context, input billing.C
 			}
 		}
 
-		for i := range input.Lines {
-			if err := productcatalog.ResolveTaxConfig(ctx, s.taxCodeService, input.Customer.Namespace, input.Lines[i].TaxConfig); err != nil {
-				return nil, fmt.Errorf("resolving line[%d] tax config: %w", i, err)
-			}
+		if err := s.validatePendingLinesTaxCodes(ctx, input); err != nil {
+			return nil, err
 		}
 
 		// let's resolve the customer's settings
@@ -171,7 +169,17 @@ func (s *Service) CreatePendingInvoiceLines(ctx context.Context, input billing.C
 
 		// Publish system event for newly created invoices
 		if gatheringInvoiceUpsertResult.IsInvoiceNew {
-			event := billing.NewGatheringInvoiceCreatedEvent(gatheringInvoice)
+			taxCodes, err := s.lineTaxCodes(ctx, gatheringInvoice.Namespace, lo.Map(gatheringInvoice.Lines.OrEmpty(), func(l billing.GatheringLine, _ int) *productcatalog.TaxCodeConfig {
+				return l.TaxConfig
+			})...)
+			if err != nil {
+				return nil, fmt.Errorf("loading gathering invoice[%s] tax codes: %w", gatheringInvoiceID, err)
+			}
+
+			event, err := billing.NewGatheringInvoiceCreatedEvent(gatheringInvoice, taxCodes)
+			if err != nil {
+				return nil, fmt.Errorf("creating gathering invoice[%s] created event: %w", gatheringInvoiceID, err)
+			}
 
 			if err := s.publisher.Publish(ctx, event); err != nil {
 				return nil, fmt.Errorf("publishing gathering invoice[%s] created event: %w", gatheringInvoiceID, err)
@@ -184,6 +192,37 @@ func (s *Service) CreatePendingInvoiceLines(ctx context.Context, input billing.C
 			Lines:        finalLines,
 		}, nil
 	})
+}
+
+// validatePendingLinesTaxCodes rejects deleted or missing Tax Code IDs the caller sent in this
+// request. System-created lines (subscription sync, charges) may reference a deleted Tax Code and
+// pass: their IDs were validated when authored and the foreign key keeps them pointing at a row.
+func (s *Service) validatePendingLinesTaxCodes(ctx context.Context, input billing.CreatePendingInvoiceLinesInput) error {
+	if input.ChangeSource != billing.ChangeSourceAPIRequest {
+		return nil
+	}
+
+	refs := make([]billing.RequestTaxCodeRef, 0, len(input.Lines))
+	for i := range input.Lines {
+		if input.Lines[i].TaxConfig == nil || input.Lines[i].TaxConfig.TaxCodeID == "" {
+			continue
+		}
+
+		refs = append(refs, billing.RequestTaxCodeRef{
+			TaxCodeID: input.Lines[i].TaxConfig.TaxCodeID,
+			FieldPath: fmt.Sprintf("lines/%d/tax_config/tax_code", i),
+		})
+	}
+
+	if err := billing.ValidateRequestTaxCodeIDs(ctx, billing.ValidateRequestTaxCodeIDsInput{
+		Namespace:  input.Customer.Namespace,
+		Resolver:   s.taxCodeResolver,
+		References: refs,
+	}); err != nil {
+		return err
+	}
+
+	return nil
 }
 
 type upsertGatheringInvoiceForCurrencyResponse struct {

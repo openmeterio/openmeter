@@ -4,8 +4,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alpacahq/alpacadecimal"
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/meter"
@@ -957,4 +961,57 @@ func TestQueryMeterBindsJSONPaths(t *testing.T) {
 		[]interface{}{valuePath, groupPath, "my_namespace", "event1", groupPath, "group-value"},
 		gotArgs,
 	)
+}
+
+func TestMeterQueryScanRowsPreservesDecimal(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  any
+		want string
+	}{
+		{
+			name: "decimal beyond float precision",
+			src:  decimal.RequireFromString("9007199254740993.1234567890123456789"),
+			want: "9007199254740993.1234567890123456789",
+		},
+		{name: "count beyond float precision", src: uint64(9007199254740993), want: "9007199254740993"},
+		{name: "maximum count", src: ^uint64(0), want: "18446744073709551615"},
+		{name: "float query", src: 0.125, want: "0.125"},
+		{name: "zero", src: uint64(0), want: "0"},
+		{name: "null", src: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given the numeric types returned by the ClickHouse driver.
+			from := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+			to := from.Add(time.Hour)
+			rows := NewMockRows()
+			rows.On("Columns").Return([]string{"windowstart", "windowend", "value"})
+			rows.On("Next").Return(true).Once()
+			rows.On("Next").Return(false).Once()
+			rows.On("Scan", mock.Anything).Run(func(args mock.Arguments) {
+				dest := args.Get(0).([]interface{})
+				*dest[0].(*time.Time) = from
+				*dest[1].(*time.Time) = to
+				require.NoError(t, dest[2].(*NullDecimal).Scan(tc.src))
+			}).Return(nil).Once()
+			rows.On("Err").Return(nil).Once()
+
+			// When the existing nullable scanner populates both query row values.
+			result, err := (queryMeter{}).scanRows(rows)
+			require.NoError(t, err)
+			rows.AssertExpectations(t)
+
+			// Then decimal precision is retained and null rows are still omitted.
+			if tc.src == nil {
+				require.Empty(t, result)
+				return
+			}
+
+			require.Len(t, result, 1)
+			require.Equal(t, tc.want, result[0].ValueDecimal.String())
+			require.Equal(t, alpacadecimal.RequireFromString(tc.want).InexactFloat64(), result[0].Value)
+			require.Equal(t, from, result[0].WindowStart)
+			require.Equal(t, to, result[0].WindowEnd)
+		})
+	}
 }

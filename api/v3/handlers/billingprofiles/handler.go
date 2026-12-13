@@ -47,7 +47,7 @@ func New(
 
 // taxCodesForProfiles looks up, in one batch, the Tax Codes the profiles' default tax configs
 // reference, so responses can show their deprecated Stripe code.
-func (h *handler) taxCodesForProfiles(ctx context.Context, namespace string, profiles ...billing.Profile) (TaxCodes, error) {
+func (h *handler) taxCodesForProfiles(ctx context.Context, namespace string, profiles ...billing.Profile) (productcatalog.TaxCodesByID, error) {
 	return billingconvert.ResolveWorkflowTaxCodes(ctx, h.taxCodeResolver, namespace,
 		lo.Map(profiles, func(p billing.Profile, _ int) billing.WorkflowConfig {
 			return p.WorkflowConfig

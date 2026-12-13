@@ -14,7 +14,6 @@ import (
 	plansubscription "github.com/openmeterio/openmeter/openmeter/productcatalog/subscription"
 	"github.com/openmeterio/openmeter/openmeter/subscription"
 	subscriptionworkflow "github.com/openmeterio/openmeter/openmeter/subscription/workflow"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/framework/commonhttp"
 	"github.com/openmeterio/openmeter/pkg/framework/transport/httptransport"
 )
@@ -66,7 +65,7 @@ func NewHandler(config HandlerConfig, options ...httptransport.HandlerOption) Ha
 
 // taxCodesForView looks up, in one batch, the Tax Codes referenced by the view's items, so v1
 // responses can show their stripe.code.
-func (h *handler) taxCodesForView(ctx context.Context, view subscription.SubscriptionView) (map[string]*taxcode.TaxCode, error) {
+func (h *handler) taxCodesForView(ctx context.Context, view subscription.SubscriptionView) (productcatalog.TaxCodesByID, error) {
 	var rateCards productcatalog.RateCards
 
 	for _, phase := range view.Phases {

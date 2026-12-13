@@ -119,6 +119,7 @@ func TestComplete(t *testing.T) {
 					TopicMetadataRefreshInterval: pkgkafka.TimeDurationMilliSeconds(time.Minute),
 					StatsInterval:                pkgkafka.TimeDurationMilliSeconds(5 * time.Second),
 					SocketKeepAliveEnabled:       true,
+					ApiVersionRequest:            true,
 					DebugContexts: pkgkafka.DebugContexts{
 						"broker",
 						"topic",
@@ -141,6 +142,7 @@ func TestComplete(t *testing.T) {
 		Aggregation: AggregationConfiguration{
 			ClickHouse: ClickHouseAggregationConfiguration{
 				Address:         "127.0.0.1:9440",
+				Protocol:        ClickHouseProtocolNative,
 				TLS:             true,
 				Username:        "default",
 				Password:        "default",
@@ -167,6 +169,15 @@ func TestComplete(t *testing.T) {
 		},
 		Entitlements: EntitlementsConfiguration{
 			GracePeriod: datetime.ISODurationString("P1D"),
+			UsageCache: EntitlementUsageCacheConfiguration{
+				MinimumCachePeriod: 4 * time.Hour,
+				RefreshTimeout:     time.Minute,
+				RefreshWorkers:     16,
+				RefreshQueueSize:   8192,
+				MinRefreshInterval: 24 * time.Hour,
+				MaxRefreshInterval: 72 * time.Hour,
+				VisibilityDelay:    5 * time.Minute,
+			},
 		},
 		Billing: BillingConfiguration{
 			AdvancementStrategy:          billing.ForegroundAdvancementStrategy,
@@ -327,6 +338,7 @@ func TestComplete(t *testing.T) {
 		},
 		Events: EventsConfiguration{
 			Outbox: OutboxConfiguration{
+				DrainAllRoles:    true,
 				DrainLimit:       100,
 				MaxAttempts:      10,
 				DrainTimeout:     30 * time.Second,
@@ -355,7 +367,37 @@ func TestComplete(t *testing.T) {
 				},
 			},
 		},
+		RTE: RTEConfiguration{
+			ShadowSamplePercent:    10,
+			CalculationConcurrency: 4,
+			CalculationTimeout:     30 * time.Second,
+			PollInterval:           time.Second,
+			ConsumerConfiguration: ConsumerConfiguration{
+				ProcessingTimeout: 30 * time.Second,
+				Retry: RetryConfiguration{
+					MaxRetries:      10,
+					InitialInterval: 10 * time.Millisecond,
+					MaxInterval:     time.Second,
+					MaxElapsedTime:  time.Minute,
+				},
+				DLQ: DLQConfiguration{
+					Enabled: true,
+					Topic:   "om_sys.rte_dlq",
+					AutoProvision: DLQAutoProvisionConfiguration{
+						Enabled:    true,
+						Partitions: 1,
+						Retention:  90 * 24 * time.Hour,
+					},
+				},
+				ConsumerGroupName: "om_rte",
+			},
+		},
 		BalanceWorker: BalanceWorkerConfiguration{
+			ScheduledRecalculation: BalanceWorkerScheduledRecalculationConfiguration{
+				Workers:      4,
+				Timeout:      120 * time.Second,
+				MaxQueueSize: 2_000_000,
+			},
 			ConsumerConfiguration: ConsumerConfiguration{
 				ProcessingTimeout: 30 * time.Second,
 				Retry: RetryConfiguration{
@@ -377,7 +419,7 @@ func TestComplete(t *testing.T) {
 			},
 			StateStorage: BalanceWorkerStateStorageConfiguration{
 				HighWatermarkCache: BalanceWorkerHighWatermarkCacheConfiguration{
-					LRUCacheSize: 100_000,
+					LRUCacheSize: 12_345,
 				},
 			},
 		},
@@ -508,4 +550,60 @@ func TestComplete(t *testing.T) {
 	}
 
 	assert.Equal(t, expected, actual)
+}
+
+func TestBalanceWorkerScheduledRecalculationConfiguration(t *testing.T) {
+	t.Run("all invalid fields are reported together", func(t *testing.T) {
+		err := (BalanceWorkerScheduledRecalculationConfiguration{}).Validate()
+		assert.True(t, models.IsGenericValidationError(err))
+		assert.ErrorContains(t, err, "max queue size must be positive")
+		assert.ErrorContains(t, err, "timeout must be positive")
+		assert.ErrorContains(t, err, "workers must be positive")
+	})
+
+	v := viper.New()
+	ConfigureBalanceWorker(v)
+	assert.Equal(t, 4, v.GetInt("balanceWorker.scheduledRecalculation.workers"))
+	assert.Equal(t, 2_000_000, v.GetInt("balanceWorker.scheduledRecalculation.maxQueueSize"))
+	assert.Equal(t, 120*time.Second, v.GetDuration("balanceWorker.scheduledRecalculation.timeout"))
+	assert.Error(t, (BalanceWorkerScheduledRecalculationConfiguration{Workers: 1, MaxQueueSize: 2_000_000}).Validate())
+	assert.Error(t, (BalanceWorkerScheduledRecalculationConfiguration{Workers: 1, Timeout: -time.Second, MaxQueueSize: 2_000_000}).Validate())
+	for _, size := range []int{0, -1} {
+		assert.ErrorContains(t, (BalanceWorkerScheduledRecalculationConfiguration{
+			Workers:      1,
+			Timeout:      120 * time.Second,
+			MaxQueueSize: size,
+		}).Validate(), "max queue size must be positive")
+	}
+
+	v.Set("balanceWorker.scheduledRecalculation.maxQueueSize", 42)
+	var configured Configuration
+	assert.NoError(t, v.Unmarshal(&configured, viper.DecodeHook(DecodeHook())))
+	assert.Equal(t, 42, configured.BalanceWorker.ScheduledRecalculation.MaxQueueSize)
+	assert.NoError(t, configured.BalanceWorker.ScheduledRecalculation.Validate())
+
+	for _, tc := range []struct {
+		name    string
+		workers int
+		valid   bool
+	}{
+		{name: "zero", workers: 0},
+		{name: "negative", workers: -1},
+		{name: "one", workers: 1, valid: true},
+		{name: "four", workers: 4, valid: true},
+		{name: "above four", workers: 5, valid: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := (BalanceWorkerScheduledRecalculationConfiguration{
+				Workers:      tc.workers,
+				Timeout:      120 * time.Second,
+				MaxQueueSize: 2_000_000,
+			}).Validate()
+			if tc.valid {
+				assert.NoError(t, err)
+			} else {
+				assert.Error(t, err)
+			}
+		})
+	}
 }

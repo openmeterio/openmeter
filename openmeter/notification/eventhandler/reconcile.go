@@ -90,7 +90,7 @@ func (h *Handler) Reconcile(ctx context.Context) error {
 		nextAttemptBefore := clock.Now().Add(-1 * nextAttemptDelay)
 
 		for {
-			out, err := h.repo.ListEvents(ctx, notification.ListEventsInput{
+			out, err := h.service.ListEvents(ctx, notification.ListEventsInput{
 				Expand: &notification.EventExpand{DeliveryStatus: true},
 				Page:   page,
 				DeliveryStatus: &filter.FilterString{

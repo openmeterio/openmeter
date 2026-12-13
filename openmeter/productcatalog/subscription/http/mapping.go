@@ -18,7 +18,6 @@ import (
 	plansubscription "github.com/openmeterio/openmeter/openmeter/productcatalog/subscription"
 	"github.com/openmeterio/openmeter/openmeter/subscription"
 	"github.com/openmeterio/openmeter/openmeter/subscription/patch"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/currencyx"
 	"github.com/openmeterio/openmeter/pkg/datetime"
@@ -230,7 +229,7 @@ func MapSubscriptionToAPI(sub subscription.Subscription) apiv1models.Subscriptio
 
 // MapSubscriptionItemToAPI maps an item to its v1 shape. taxCodes must hold every Tax Code the
 // items reference: a missing entry is an error.
-func MapSubscriptionItemToAPI(item subscription.SubscriptionItemView, taxCodes map[string]*taxcode.TaxCode) (apiv1models.SubscriptionItem, error) {
+func MapSubscriptionItemToAPI(item subscription.SubscriptionItemView, taxCodes productcatalog.TaxCodesByID) (apiv1models.SubscriptionItem, error) {
 	var included *apiv1models.SubscriptionItemIncluded
 
 	if item.Feature != nil {
@@ -253,15 +252,9 @@ func MapSubscriptionItemToAPI(item subscription.SubscriptionItemView, taxCodes m
 		included.Entitlement = apiEnt
 	}
 
-	var tx *apiv1models.TaxConfig
-
-	if item.SubscriptionItem.RateCard.AsMeta().TaxConfig != nil {
-		txv, err := productcataloghttp.ToAPITaxConfig(*item.SubscriptionItem.RateCard.AsMeta().TaxConfig, taxCodes)
-		if err != nil {
-			return apiv1models.SubscriptionItem{}, err
-		}
-
-		tx = &txv
+	tx, err := productcataloghttp.ToAPITaxConfig(item.SubscriptionItem.RateCard.AsMeta().TaxConfig, taxCodes)
+	if err != nil {
+		return apiv1models.SubscriptionItem{}, err
 	}
 
 	var pr *apiv1models.RateCardUsageBasedPrice
@@ -328,7 +321,7 @@ func MapAPITimingToTiming(apiTiming apiv1models.SubscriptionTiming) (subscriptio
 // - for the current phase, the API will only return the active item for each key
 // - for past phases, the API will return the last item for each key
 // - for future phases, the API will return the first version
-func MapSubscriptionPhaseToAPI(subView subscription.SubscriptionView, phaseView subscription.SubscriptionPhaseView, taxCodes map[string]*taxcode.TaxCode) (apiv1models.SubscriptionPhaseExpanded, error) {
+func MapSubscriptionPhaseToAPI(subView subscription.SubscriptionView, phaseView subscription.SubscriptionPhaseView, taxCodes productcatalog.TaxCodesByID) (apiv1models.SubscriptionPhaseExpanded, error) {
 	var endOfPhase *time.Time
 	if dur, err := subView.Spec.GetPhaseCadence(phaseView.SubscriptionPhase.Key); err == nil {
 		endOfPhase = dur.ActiveTo
@@ -436,7 +429,7 @@ func MapSubscriptionPhaseToAPI(subView subscription.SubscriptionView, phaseView 
 
 // MapSubscriptionViewToAPI maps a view to its v1 shape. taxCodes must hold every Tax Code
 // the view's items reference (see taxCodesForView): a missing entry is an error.
-func MapSubscriptionViewToAPI(view subscription.SubscriptionView, taxCodes map[string]*taxcode.TaxCode) (apiv1models.SubscriptionExpanded, error) {
+func MapSubscriptionViewToAPI(view subscription.SubscriptionView, taxCodes productcatalog.TaxCodesByID) (apiv1models.SubscriptionExpanded, error) {
 	apiSub := MapSubscriptionToAPI(view.Subscription)
 	alg := apiv1models.SubscriptionAlignment{
 		BillablesMustAlign: lo.ToPtr(true), // this field is deprecated on API, we'll get rid of it eventually

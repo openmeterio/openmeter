@@ -73,6 +73,9 @@ type Channel struct {
 	Disabled bool `json:"disabled"`
 	// Config stores the actual Channel configuration specific to the Type.
 	Config ChannelConfig `json:"config"`
+	// EventTypeFilter contains the stored subscriptions using legacy Event type names.
+	// An empty filter accepts no Events.
+	EventTypeFilter []EventType `json:"eventTypeFilter,omitempty"`
 }
 
 var _ models.Validator = (*ChannelConfigMeta)(nil)
@@ -344,3 +347,25 @@ var (
 )
 
 type DeleteChannelInput = GetChannelInput
+
+// RefreshChannelEventTypeFiltersInput identifies the Channels affected by a V1 Rule assignment change.
+type RefreshChannelEventTypeFiltersInput struct {
+	Namespace  string
+	ChannelIDs []string
+}
+
+func (i RefreshChannelEventTypeFiltersInput) Validate() error {
+	var errs []error
+	if i.Namespace == "" {
+		errs = append(errs, errors.New("namespace is required"))
+	}
+
+	for _, id := range i.ChannelIDs {
+		if id == "" {
+			errs = append(errs, errors.New("channel ID is required"))
+			break
+		}
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}

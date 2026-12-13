@@ -20,12 +20,29 @@ func TestSecretIDValidateRequiresMatchingNamespace(t *testing.T) {
 		app.AppID{Namespace: "app-namespace", ID: "app-id"},
 		"secret-id",
 		"secret-key",
+		InitialSecretGeneration,
 	)
 	secretID.Namespace = "secret-namespace"
 
 	err := secretID.Validate()
 	require.Error(t, err)
 	require.True(t, models.IsGenericValidationError(err))
+}
+
+func TestSecretIDValidateRequiresGeneration(t *testing.T) {
+	// given:
+	// - a secret identifier built without a generation
+	// when:
+	// - the secret identifier is validated
+	// then:
+	// - validation rejects it, while the initial generation is accepted
+	appID := app.AppID{Namespace: "namespace", ID: "app-id"}
+
+	err := NewSecretID(appID, "secret-id", "secret-key", 0).Validate()
+	require.Error(t, err)
+	require.True(t, models.IsGenericValidationError(err))
+
+	require.NoError(t, NewSecretID(appID, "secret-id", "secret-key", InitialSecretGeneration).Validate())
 }
 
 func TestUpdateAppSecretInputValidateBindsSecretReference(t *testing.T) {
@@ -36,7 +53,7 @@ func TestUpdateAppSecretInputValidateBindsSecretReference(t *testing.T) {
 	// then:
 	// - validation rejects the mixed reference while accepting the exact owner and key
 	appID := app.AppID{Namespace: "namespace", ID: "app-id"}
-	secretID := NewSecretID(appID, "secret-id", "secret-key")
+	secretID := NewSecretID(appID, "secret-id", "secret-key", InitialSecretGeneration)
 
 	for _, testCase := range []struct {
 		name    string

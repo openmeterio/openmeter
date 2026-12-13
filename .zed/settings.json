@@ -1,0 +1,23 @@
+{
+  "languages": {
+    "Go": {
+      "language_servers": ["gopls", "golangci-lint", "..."]
+    }
+  },
+  "lsp": {
+    "gopls": {
+      "initialization_options": {
+        "buildFlags": ["-tags=wireinject,dynamic"],
+        "gofumpt": true
+      }
+    },
+    "golangci-lint": {
+      "initialization_options": {
+        "command": [
+          "golangci-lint", "run", "--build-tags=dynamic",
+          "--output.json.path=stdout", "--output.text.path=", "--show-stats=false"
+        ]
+      }
+    }
+  }
+}

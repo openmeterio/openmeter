@@ -265,9 +265,10 @@ func (a *adapter) CreateCharges(ctx context.Context, in usagebased.CreateCharges
 		err = tx.metaAdapter.RegisterCharges(ctx, meta.RegisterChargesInput{
 			Namespace: in.Namespace,
 			Type:      meta.ChargeTypeUsageBased,
-			Charges: lo.Map(entities, func(entity *db.ChargeUsageBased, _ int) meta.IDWithUniqueReferenceID {
-				return meta.IDWithUniqueReferenceID{
+			Charges: lo.Map(entities, func(entity *db.ChargeUsageBased, _ int) meta.RegisteredCharge {
+				return meta.RegisteredCharge{
 					ID:                entity.ID,
+					CustomerID:        entity.CustomerID,
 					UniqueReferenceID: entity.UniqueReferenceID,
 				}
 			}),

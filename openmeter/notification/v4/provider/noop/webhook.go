@@ -66,7 +66,7 @@ func (p *WebhookProvider) CreateChannel(ctx context.Context, input notificationp
 }
 
 // UpdateChannel rejects updates without contacting the configured webhook URL.
-func (p *WebhookProvider) UpdateChannel(ctx context.Context, input notificationprovider.UpdateChannelInput[v4.WebhookConfigUpdate]) (*notificationprovider.UpdateChannelResult, error) {
+func (p *WebhookProvider) UpdateChannel(ctx context.Context, input notificationprovider.UpdateChannelInput[v4.WebhookConfig]) (*notificationprovider.UpdateChannelResult, error) {
 	return nil, p.operationError(ctx, input, "update channel")
 }
 
@@ -108,4 +108,9 @@ func (p *WebhookProvider) operationError(ctx context.Context, input models.Valid
 		Code: notificationprovider.ProviderErrorCodeConfigurationInvalid,
 		Err:  models.NewGenericNotImplementedError(errors.New("webhook provider is disabled")),
 	})
+}
+
+// Name identifies this provider implementation in persisted collections.
+func (*WebhookProvider) Name() v4.ProviderName {
+	return "noop"
 }

@@ -9,7 +9,6 @@ import (
 
 	"github.com/openmeterio/openmeter/openmeter/currencies"
 	"github.com/openmeterio/openmeter/openmeter/ent/db"
-	"github.com/openmeterio/openmeter/openmeter/ent/db/predicate"
 	dbsubscription "github.com/openmeterio/openmeter/openmeter/ent/db/subscription"
 	dbsubscriptionitem "github.com/openmeterio/openmeter/openmeter/ent/db/subscriptionitem"
 	dbsubscriptionphase "github.com/openmeterio/openmeter/openmeter/ent/db/subscriptionphase"
@@ -18,7 +17,6 @@ import (
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
 	"github.com/openmeterio/openmeter/pkg/models"
-	"github.com/openmeterio/openmeter/pkg/slicesx"
 )
 
 type subscriptionItemRepo struct {
@@ -59,42 +57,8 @@ func validateCurrencyReferenceForPersistence(namespace string, reference currenc
 	return nil
 }
 
-func getItemForSubscriptionAtFilter(input subscription.GetForSubscriptionAtInput) predicate.SubscriptionItem {
-	return dbsubscriptionitem.And(
-		// Scope items explicitly so PostgreSQL can use the (namespace, phase_id, key) index.
-		dbsubscriptionitem.Namespace(input.Namespace),
-		dbsubscriptionitem.HasPhaseWith(getPhaseForSubscriptionAtFilter(input)),
-		dbsubscriptionitem.Or(
-			dbsubscriptionitem.DeletedAtIsNil(),
-			dbsubscriptionitem.DeletedAtGT(input.At),
-		),
-	)
-}
-
 func (r *subscriptionItemRepo) GetForSubscriptionAt(ctx context.Context, input subscription.GetForSubscriptionAtInput) ([]subscription.SubscriptionItem, error) {
-	return entutils.TransactingRepo(ctx, r, func(ctx context.Context, repo *subscriptionItemRepo) ([]subscription.SubscriptionItem, error) {
-		items, err := repo.db.SubscriptionItem.Query().
-			Where(getItemForSubscriptionAtFilter(input)).
-			WithPhase().
-			WithCustomCurrency().
-			All(ctx)
-		if err != nil {
-			return nil, err
-		}
-
-		var result []subscription.SubscriptionItem
-
-		for _, item := range items {
-			r, err := MapDBSubscriptionItem(item)
-			if err != nil {
-				return nil, err
-			}
-
-			result = append(result, r)
-		}
-
-		return result, nil
-	})
+	return r.GetForSubscriptionsAt(ctx, []subscription.GetForSubscriptionAtInput{input})
 }
 
 func (r *subscriptionItemRepo) GetForSubscriptionsAt(ctx context.Context, input []subscription.GetForSubscriptionAtInput) ([]subscription.SubscriptionItem, error) {
@@ -104,9 +68,7 @@ func (r *subscriptionItemRepo) GetForSubscriptionsAt(ctx context.Context, input 
 		}
 
 		items, err := repo.db.SubscriptionItem.Query().
-			Where(dbsubscriptionitem.Or(
-				slicesx.Map(input, getItemForSubscriptionAtFilter)...,
-			)).
+			Where(groupSubscriptionReads(input).itemFilter()).
 			WithPhase().
 			WithCustomCurrency().
 			All(ctx)
@@ -192,11 +154,7 @@ func (r *subscriptionItemRepo) Create(ctx context.Context, input subscription.Cr
 			cmd.SetEntitlementTemplate(input.RateCard.AsMeta().EntitlementTemplate)
 		}
 
-		// The legacy tax_config JSON is still written as a copy of the columns: DB checks require it to
-		// agree with tax_code_id/tax_behavior, and binaries from before Tax Code IDs still read it. It
-		// never carries a Stripe code anymore and goes away in a later cleanup.
 		if taxConfig := input.RateCard.AsMeta().TaxConfig; taxConfig != nil {
-			cmd.SetTaxConfig(lo.ToPtr(taxConfig.ToTaxConfig()))
 			cmd.SetNillableTaxCodeID(lo.EmptyableToPtr(taxConfig.TaxCodeID))
 			cmd.SetNillableTaxBehavior(taxConfig.Behavior)
 		}

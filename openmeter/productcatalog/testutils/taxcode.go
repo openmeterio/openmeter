@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
@@ -19,11 +18,11 @@ import (
 type CountingTaxCodeResolver struct {
 	productcatalog.TransactionalTaxCodeResolver
 
-	TaxCodes map[string]*taxcode.TaxCode
+	TaxCodes productcatalog.TaxCodesByID
 	Calls    [][]string
 }
 
-func (r *CountingTaxCodeResolver) BatchResolve(_ context.Context, _ string, ids ...string) (map[string]*taxcode.TaxCode, error) {
+func (r *CountingTaxCodeResolver) BatchResolve(_ context.Context, _ string, ids ...string) (productcatalog.TaxCodesByID, error) {
 	r.Calls = append(r.Calls, ids)
 
 	return lo.PickByKeys(r.TaxCodes, ids), nil
@@ -37,7 +36,7 @@ type CountingProductionTaxCodeResolver struct {
 	BatchResolveCalls int
 }
 
-func (r *CountingProductionTaxCodeResolver) BatchResolve(ctx context.Context, namespace string, ids ...string) (map[string]*taxcode.TaxCode, error) {
+func (r *CountingProductionTaxCodeResolver) BatchResolve(ctx context.Context, namespace string, ids ...string) (productcatalog.TaxCodesByID, error) {
 	r.BatchResolveCalls++
 
 	return r.TransactionalTaxCodeResolver.BatchResolve(ctx, namespace, ids...)

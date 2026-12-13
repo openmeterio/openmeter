@@ -46,8 +46,8 @@ type CustomerBillingProfileAdapter interface {
 }
 
 type CustomerSynchronizationAdapter interface {
-	// UpsertCustomerLock creates the customer synchronization row outside the transactional context.
-	UpsertCustomerLock(ctx context.Context, input UpsertCustomerLockAdapterInput) error
+	// LockCustomerForUpdate locks the customer synchronization row in the caller's transaction,
+	// creating it first when it is missing.
 	LockCustomerForUpdate(ctx context.Context, input LockCustomerForUpdateAdapterInput) error
 }
 

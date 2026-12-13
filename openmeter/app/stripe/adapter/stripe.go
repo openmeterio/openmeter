@@ -19,6 +19,7 @@ import (
 	appstripecustomerdb "github.com/openmeterio/openmeter/openmeter/ent/db/appstripecustomer"
 	secretentity "github.com/openmeterio/openmeter/openmeter/secret/entity"
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
+	"github.com/openmeterio/openmeter/pkg/framework/transaction"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
@@ -139,44 +140,62 @@ func (a *adapter) UpdateAPIKey(ctx context.Context, input appstripe.UpdateAPIKey
 		)
 	}
 
-	// Update the API key
-	newApiKeySecretID, err := a.secretService.UpdateAppSecret(ctx, secretentity.UpdateAppSecretInput{
-		AppID:    input.AppID,
-		SecretID: appData.APIKey,
-		Key:      appstripe.APIKeySecretKey,
-		Value:    input.APIKey,
-	})
-	if err != nil {
-		return fmt.Errorf("failed to update api key app secret: %w", err)
-	}
-
-	return entutils.TransactingRepoWithNoValue(ctx, a, func(ctx context.Context, repo *adapter) error {
-		// Update the API key in the database if it has changed
-		// Some secrets stores don't update the id when updating the value
-		if appData.APIKey.ID != newApiKeySecretID.ID {
-			err = repo.db.AppStripe.Update().
+	// The row lock below only holds inside a transaction, so open one if the caller has none.
+	return transaction.RunWithNoValue(ctx, a, func(ctx context.Context) error {
+		return entutils.TransactingRepoWithNoValue(ctx, a, func(ctx context.Context, repo *adapter) error {
+			// Lock the row until commit so rotations of the same app run one after the other. Otherwise
+			// two overlapping rotations could write the store in one order and the row in the other,
+			// leaving a masked key that describes a key the store no longer holds.
+			dbApp, err := repo.db.AppStripe.Query().
 				Where(appstripedb.Namespace(input.AppID.Namespace)).
 				Where(appstripedb.ID(input.AppID.ID)).
+				Where(appstripedb.DeletedAtIsNil()).
+				ForUpdate().
+				Only(ctx)
+			if err != nil {
+				if entdb.IsNotFound(err) {
+					return app.NewAppNotFoundError(input.AppID)
+				}
+
+				return fmt.Errorf("failed to lock stripe app: %w", err)
+			}
+
+			// Write the secret store before the generation is committed below: a reader that sees the new
+			// generation must already get the new key, or it would cache the old one under the new generation.
+			newApiKeySecretID, err := repo.secretService.UpdateAppSecret(ctx, secretentity.UpdateAppSecretInput{
+				AppID:    input.AppID,
+				SecretID: mapAppStripeData(input.AppID, dbApp).APIKey,
+				Key:      appstripe.APIKeySecretKey,
+				Value:    input.APIKey,
+			})
+			if err != nil {
+				return fmt.Errorf("failed to update api key app secret: %w", err)
+			}
+
+			// Some secret stores keep the secret ID when the value changes, so the ID cannot tell us
+			// whether anything changed: always save the masked key and bump the generation.
+			err = repo.db.AppStripe.UpdateOne(dbApp).
 				SetAPIKey(newApiKeySecretID.ID).
 				SetMaskedAPIKey(input.MaskedAPIKey).
+				AddAPIKeyGeneration(1).
 				Exec(ctx)
 			if err != nil {
 				return fmt.Errorf("failed to update api key: %w", err)
 			}
-		}
 
-		// Update the app status to ready
-		status := app.AppStatusReady
+			// Update the app status to ready
+			status := app.AppStatusReady
 
-		err = a.appService.UpdateAppStatus(ctx, app.UpdateAppStatusInput{
-			ID:     input.AppID,
-			Status: status,
+			err = a.appService.UpdateAppStatus(ctx, app.UpdateAppStatusInput{
+				ID:     input.AppID,
+				Status: status,
+			})
+			if err != nil {
+				return fmt.Errorf("failed to update app status to %s for %s: %w", input.AppID.ID, status, err)
+			}
+
+			return nil
 		})
-		if err != nil {
-			return fmt.Errorf("failed to update app status to %s for %s: %w", input.AppID.ID, status, err)
-		}
-
-		return nil
 	})
 }
 
@@ -314,7 +333,7 @@ func (a *adapter) GetWebhookSecret(ctx context.Context, input appstripe.GetWebho
 			return secretentity.Secret{}, errors.New("stripe app webhook secret reference is missing")
 		}
 
-		secret, err := a.webhookSecretService.GetAppSecret(ctx, secretentity.NewSecretID(appID, *stripeApp.WebhookSecret, appstripe.WebhookSecretKey))
+		secret, err := a.webhookSecretService.GetAppSecret(ctx, secretentity.NewSecretID(appID, *stripeApp.WebhookSecret, appstripe.WebhookSecretKey, stripeApp.APIKeyGeneration))
 		if err != nil {
 			return secretentity.Secret{}, fmt.Errorf("failed to get webhook secret: %w", err)
 		}
@@ -503,7 +522,7 @@ func (a *adapter) CreateCheckoutSession(ctx context.Context, input appstripe.Cre
 			return appstripe.CreateCheckoutSessionOutput{}, errors.New("stripe app API key reference is missing")
 		}
 
-		apiKeySecret, err := repo.secretService.GetAppSecret(ctx, secretentity.NewSecretID(input.AppID, *stripeApp.APIKey, appstripe.APIKeySecretKey))
+		apiKeySecret, err := repo.secretService.GetAppSecret(ctx, secretentity.NewSecretID(input.AppID, *stripeApp.APIKey, appstripe.APIKeySecretKey, stripeApp.APIKeyGeneration))
 		if err != nil {
 			return appstripe.CreateCheckoutSessionOutput{}, fmt.Errorf("failed to get stripe api key secret: %w", err)
 		}
@@ -731,11 +750,12 @@ func mapAppStripeData(appID app.AppID, dbApp *entdb.AppStripe) appstripe.AppData
 	}
 
 	if dbApp.APIKey != nil {
-		appData.APIKey = secretentity.NewSecretID(appID, *dbApp.APIKey, appstripe.APIKeySecretKey)
+		appData.APIKey = secretentity.NewSecretID(appID, *dbApp.APIKey, appstripe.APIKeySecretKey, dbApp.APIKeyGeneration)
 	}
 
 	if dbApp.WebhookSecret != nil {
-		appData.WebhookSecret = secretentity.NewSecretID(appID, *dbApp.WebhookSecret, appstripe.WebhookSecretKey)
+		// The webhook secret is never updated today; it shares the API key's generation to be safe.
+		appData.WebhookSecret = secretentity.NewSecretID(appID, *dbApp.WebhookSecret, appstripe.WebhookSecretKey, dbApp.APIKeyGeneration)
 	}
 
 	return appData

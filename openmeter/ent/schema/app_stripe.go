@@ -30,6 +30,9 @@ func (AppStripe) Fields() []ent.Field {
 		field.String("stripe_account_id").Immutable(),
 		field.Bool("stripe_livemode").Immutable(),
 		field.String("api_key").Optional().Nillable().NotEmpty().Sensitive(),
+		// Counts the writes of the API key secret. Some secret stores keep the secret ID in api_key
+		// unchanged when the key is rotated, so this is the only thing in the row that always changes.
+		field.Int("api_key_generation").Default(1).Min(1),
 		field.String("masked_api_key").NotEmpty(),
 		field.String("stripe_webhook_id").NotEmpty(),
 		field.String("webhook_secret").Optional().Nillable().NotEmpty().Sensitive(),

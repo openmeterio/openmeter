@@ -220,6 +220,8 @@ func (a appOperations) createInvoice(ctx context.Context, invoice billing.Standa
 		createInvoiceParams.DaysUntilDue = lo.ToPtr(daysUntilDue)
 	}
 
+	leafLines := invoice.GetLeafLinesWithResolvedTaxConfig()
+
 	stripeInvoice, err := a.createStripeInvoice(ctx, stripeClient, invoice.GetInvoiceID(), createInvoiceParams)
 	if err != nil {
 		return nil, err
@@ -235,8 +237,6 @@ func (a appOperations) createInvoice(ctx context.Context, invoice billing.Standa
 
 	// Add lines to the Stripe invoice
 	var stripeLineAdd []*stripe.InvoiceItemParams
-
-	leafLines := invoice.GetLeafLinesWithResolvedTaxConfig()
 
 	// Iterate over the leaf lines
 	for _, line := range leafLines {
@@ -375,6 +375,8 @@ func (a appOperations) updateInvoice(ctx context.Context, invoice billing.Standa
 		return nil, fmt.Errorf("failed to get stripe customer data: %w", err)
 	}
 
+	leafLines := invoice.GetLeafLinesWithResolvedTaxConfig()
+
 	// Update the invoice in Stripe
 	stripeInvoice, err := stripeClient.UpdateInvoice(ctx, stripeclient.UpdateInvoiceInput{
 		AutomaticTaxEnabled: invoice.Workflow.Config.Tax.Enabled,
@@ -430,7 +432,7 @@ func (a appOperations) updateInvoice(ctx context.Context, invoice billing.Standa
 	}
 
 	// Iterate over the leaf lines
-	for _, line := range invoice.GetLeafLinesWithResolvedTaxConfig() {
+	for _, line := range leafLines {
 		amountDiscountsById, err := line.AmountDiscounts.GetByID()
 		if err != nil {
 			return nil, fmt.Errorf("failed to get amount discounts by ID: %w", err)
@@ -449,7 +451,8 @@ func (a appOperations) updateInvoice(ctx context.Context, invoice billing.Standa
 				// Exclude line from the remove list as it is updated
 				delete(stripeLinesToRemove, stripeLine.ID)
 
-				result.AddLineDiscountExternalID(discount.ID, line.ExternalIDs.Invoicing)
+				// The discount has its own Stripe line item, separate from the item of its line
+				result.AddLineDiscountExternalID(discount.ID, stripeLine.ID)
 
 				stripeLinesUpdate = append(stripeLinesUpdate, getDiscountStripeUpdateInvoiceItemParams(calculator, line, discount, stripeLine))
 			} else {
@@ -585,7 +588,7 @@ func getDiscountStripeUpdateInvoiceItemParams(
 ) *stripeclient.StripeInvoiceItemWithID {
 	return &stripeclient.StripeInvoiceItemWithID{
 		ID:                stripeLine.ID,
-		InvoiceItemParams: getDiscountStripeInvoiceItemParams(calculator, line, discount),
+		InvoiceItemParams: clearUnsetTaxCodeOnUpdate(getDiscountStripeInvoiceItemParams(calculator, line, discount)),
 	}
 }
 
@@ -604,7 +607,7 @@ func getDiscountStripeInvoiceItemParams(calculator StripeCalculator, line billin
 		},
 	}
 
-	return applyTaxSettingsToInvoiceItem(addParams, line.TaxConfig)
+	return applyTaxSettingsToInvoiceItem(addParams, line)
 }
 
 func getDiscountStripeAddInvoiceItemParams(calculator StripeCalculator, line billing.DetailedLineWithResolvedTaxConfig, discount billing.AmountLineDiscountManaged, stripeCustomerID string) *stripe.InvoiceItemParams {
@@ -624,7 +627,7 @@ func getCreditStripeUpdateInvoiceItemParams(
 ) *stripeclient.StripeInvoiceItemWithID {
 	return &stripeclient.StripeInvoiceItemWithID{
 		ID:                stripeLine.ID,
-		InvoiceItemParams: getCreditStripeInvoiceItemParams(calculator, line, credit),
+		InvoiceItemParams: clearUnsetTaxCodeOnUpdate(getCreditStripeInvoiceItemParams(calculator, line, credit)),
 	}
 }
 
@@ -643,7 +646,7 @@ func getCreditStripeInvoiceItemParams(calculator StripeCalculator, line billing.
 		},
 	}
 
-	return applyTaxSettingsToInvoiceItem(addParams, line.TaxConfig)
+	return applyTaxSettingsToInvoiceItem(addParams, line)
 }
 
 func getCreditStripeAddInvoiceItemParams(calculator StripeCalculator, line billing.DetailedLineWithResolvedTaxConfig, credit billing.CreditApplied, stripeCustomerID string) *stripe.InvoiceItemParams {
@@ -654,18 +657,32 @@ func getCreditStripeAddInvoiceItemParams(calculator StripeCalculator, line billi
 	return params
 }
 
-func applyTaxSettingsToInvoiceItem(add *stripe.InvoiceItemParams, taxConfig *billing.TaxConfig) *stripe.InvoiceItemParams {
-	if taxConfig != nil && !lo.IsEmpty(taxConfig) {
-		if taxConfig.Behavior != nil {
-			add.TaxBehavior = getStripeTaxBehavior(taxConfig.Behavior)
-		}
+// applyTaxSettingsToInvoiceItem sets the tax settings on the Stripe line item. The tax behavior
+// comes from the line's resolved tax config. The Stripe tax code is the one the parent line was
+// stamped with, so a re-sync sends what the last draft calculation froze, never a live lookup.
+// An empty code is left unset here, which is right for creates: Stripe applies its own default.
+// The update builders clear it explicitly with clearUnsetTaxCodeOnUpdate.
+func applyTaxSettingsToInvoiceItem(add *stripe.InvoiceItemParams, line billing.DetailedLineWithResolvedTaxConfig) *stripe.InvoiceItemParams {
+	if line.TaxConfig != nil && line.TaxConfig.Behavior != nil {
+		add.TaxBehavior = getStripeTaxBehavior(line.TaxConfig.Behavior)
+	}
 
-		if taxConfig.Stripe != nil {
-			add.TaxCode = stripe.String(taxConfig.Stripe.Code)
-		}
+	if line.BilledTaxCode != "" {
+		add.TaxCode = stripe.String(line.BilledTaxCode)
 	}
 
 	return add
+}
+
+// clearUnsetTaxCodeOnUpdate makes an update clear the tax code when none is set. Updates have to
+// clear a code the item had before: Stripe keeps the old tax_code when the field is left out,
+// while an empty value removes it so the preset tax code applies.
+func clearUnsetTaxCodeOnUpdate(params *stripe.InvoiceItemParams) *stripe.InvoiceItemParams {
+	if params.TaxCode == nil {
+		params.TaxCode = stripe.String("")
+	}
+
+	return params
 }
 
 // getStripeUpdateInvoiceItemParams returns the Stripe update line params
@@ -676,7 +693,7 @@ func getStripeUpdateInvoiceItemParams(
 ) *stripeclient.StripeInvoiceItemWithID {
 	return &stripeclient.StripeInvoiceItemWithID{
 		ID:                stripeLine.ID,
-		InvoiceItemParams: getStripeInvoiceItemParams(line, calculator),
+		InvoiceItemParams: clearUnsetTaxCodeOnUpdate(getStripeInvoiceItemParams(line, calculator)),
 	}
 }
 
@@ -714,7 +731,7 @@ func getStripeInvoiceItemParams(line billing.DetailedLineWithResolvedTaxConfig, 
 		},
 	}
 
-	return applyTaxSettingsToInvoiceItem(addParams, line.TaxConfig)
+	return applyTaxSettingsToInvoiceItem(addParams, line)
 }
 
 // getStripeAddInvoiceItemParams returns the Stripe line item

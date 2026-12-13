@@ -20705,6 +20705,14 @@ components:
           title: Channel Disabled
           example: true
           default: false
+        eventTypeFilter:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationEventType'
+          description: |-
+            Event types subscribed to by this channel, using legacy names.
+            An empty list means no events are forwarded.
+          readOnly: true
         annotations:
           allOf:
             - $ref: '#/components/schemas/Annotations'

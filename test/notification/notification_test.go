@@ -91,6 +91,10 @@ func TestNotification(t *testing.T) {
 
 		testSuite.Setup(ctx, t)
 
+		t.Run("UpdateKeepsAnnotations", func(t *testing.T) {
+			testSuite.TestUpdateKeepsAnnotations(ctx, t)
+		})
+
 		t.Run("Create", func(t *testing.T) {
 			testSuite.TestCreate(ctx, t)
 		})
@@ -191,6 +195,22 @@ func TestNotification(t *testing.T) {
 
 		t.Run("TestFeatureFiltering", func(t *testing.T) {
 			testSuite.TestFeatureFiltering(ctx, t)
+		})
+
+		t.Run("TestBalanceWorkerFilter", func(t *testing.T) {
+			testSuite.TestBalanceWorkerFilter(ctx, t)
+		})
+
+		resetSuite := EntitlementResetHandlerTestSuite{
+			BalanceNotificaiontHandlerTestSuite: BalanceNotificaiontHandlerTestSuite{Env: env},
+		}
+
+		t.Run("TestEntitlementResetDeduplication", func(t *testing.T) {
+			resetSuite.TestDeduplication(ctx, t)
+		})
+
+		t.Run("TestIndependentSnapshotHandling", func(t *testing.T) {
+			resetSuite.TestIndependentSnapshotHandling(t)
 		})
 	})
 }

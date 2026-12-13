@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 
 	webhooksecret "github.com/openmeterio/openmeter/openmeter/notification/webhook/secret"
@@ -42,6 +43,26 @@ func (w WebhookConfig) Validate() error {
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+// WithUpdate returns independently owned configuration with only supplied fields changed.
+// Callers can validate the merged configuration without changing the original.
+func (w WebhookConfig) WithUpdate(update WebhookConfigUpdate) WebhookConfig {
+	w.CustomHeaders = maps.Clone(w.CustomHeaders)
+
+	if update.URL != nil {
+		w.URL = *update.URL
+	}
+
+	if update.SigningSecret != nil {
+		w.SigningSecret = *update.SigningSecret
+	}
+
+	if update.CustomHeaders != nil {
+		w.CustomHeaders = maps.Clone(*update.CustomHeaders)
+	}
+
+	return w
 }
 
 func (WebhookConfig) isInternal() {}
@@ -115,14 +136,36 @@ func (w WebhookConfigUpdate) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
+// IsEmpty distinguishes omitted attributes from explicit clearing values.
+func (w WebhookConfigUpdate) IsEmpty() bool {
+	return w.URL == nil && w.CustomHeaders == nil && w.SigningSecret == nil
+}
+
 func (WebhookConfigUpdate) isChannelConfigUpdate() {}
 
 // WebhookChannel binds shared channel attributes to webhook configuration.
 type WebhookChannel channel[WebhookConfig]
 
-var _ Channel = (*WebhookChannel)(nil)
+var _ ManagedChannel = (*WebhookChannel)(nil)
 
-// ChannelType identifies webhook channels independently of their configuration.
-func (WebhookChannel) ChannelType() ChannelType {
-	return ChannelTypeWebhook
+// AsMeta returns the common Channel attributes without copying maps or slices.
+func (w *WebhookChannel) AsMeta() ChannelMeta {
+	return w.ChannelMeta
+}
+
+// ManagedFields returns the Channel identity and an independent lifecycle snapshot.
+func (w *WebhookChannel) ManagedFields() ChannelManagedFields {
+	if w == nil {
+		return ChannelManagedFields{}
+	}
+
+	managed := w.ManagedModel
+	if managed.DeletedAt != nil {
+		managed.DeletedAt = new(*managed.DeletedAt)
+	}
+
+	return ChannelManagedFields{
+		NamespacedID: w.NamespacedID,
+		ManagedModel: managed,
+	}
 }

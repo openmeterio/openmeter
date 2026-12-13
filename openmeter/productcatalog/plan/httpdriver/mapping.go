@@ -11,7 +11,6 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/http"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/plan"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/currencyx"
 	"github.com/openmeterio/openmeter/pkg/datetime"
 	"github.com/openmeterio/openmeter/pkg/models"
@@ -19,7 +18,7 @@ import (
 
 // FromPlan maps a plan to its v1 shape. taxCodes must hold every Tax Code the plan's rate cards
 // reference: a missing entry is an error.
-func FromPlan(p plan.Plan, taxCodes map[string]*taxcode.TaxCode) (apiv1models.Plan, error) {
+func FromPlan(p plan.Plan, taxCodes productcatalog.TaxCodesByID) (apiv1models.Plan, error) {
 	validationIssues, _ := p.AsProductCatalogPlan().ValidationErrors()
 
 	resp := apiv1models.Plan{
@@ -70,7 +69,7 @@ func FromPlan(p plan.Plan, taxCodes map[string]*taxcode.TaxCode) (apiv1models.Pl
 	return resp, nil
 }
 
-func FromPlanPhase(p plan.Phase, taxCodes map[string]*taxcode.TaxCode) (apiv1models.PlanPhase, error) {
+func FromPlanPhase(p plan.Phase, taxCodes productcatalog.TaxCodesByID) (apiv1models.PlanPhase, error) {
 	resp := apiv1models.PlanPhase{
 		Description: p.Description,
 		Key:         p.Key,

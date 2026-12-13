@@ -10426,6 +10426,9 @@ class NotificationChannelWebhook(_Model):  # pylint: disable=docstring-keyword-s
     :vartype name: str
     :ivar disabled: Channel Disabled.
     :vartype disabled: bool
+    :ivar event_type_filter: Event types subscribed to by this channel, using legacy names. An
+     empty list means no events are forwarded.
+    :vartype event_type_filter: list[str or ~openmeter.models.NotificationEventType]
     :ivar annotations: Annotations.
     :vartype annotations: ~openmeter._generated.models.Annotations
     :ivar metadata: Metadata.
@@ -10452,6 +10455,11 @@ class NotificationChannelWebhook(_Model):  # pylint: disable=docstring-keyword-s
     """Channel Name. Required."""
     disabled: Optional[bool] = rest_field(visibility=["read", "create", "update"])
     """Channel Disabled."""
+    event_type_filter: Optional[list[Union[str, "_models.NotificationEventType"]]] = rest_field(
+        name="eventTypeFilter", visibility=["read"]
+    )
+    """Event types subscribed to by this channel, using legacy names. An empty list means no events
+     are forwarded."""
     annotations: Optional["_models.Annotations"] = rest_field(visibility=["read"])
     """Annotations."""
     metadata: Optional["_models.Metadata"] = rest_field(visibility=["read", "create", "update"])

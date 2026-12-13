@@ -201,20 +201,6 @@ func (_c *BillingCustomerOverrideCreate) SetNillableInvoiceProgressiveBilling(v 
 	return _c
 }
 
-// SetInvoiceDefaultTaxConfig sets the "invoice_default_tax_config" field.
-func (_c *BillingCustomerOverrideCreate) SetInvoiceDefaultTaxConfig(v productcatalog.TaxConfig) *BillingCustomerOverrideCreate {
-	_c.mutation.SetInvoiceDefaultTaxConfig(v)
-	return _c
-}
-
-// SetNillableInvoiceDefaultTaxConfig sets the "invoice_default_tax_config" field if the given value is not nil.
-func (_c *BillingCustomerOverrideCreate) SetNillableInvoiceDefaultTaxConfig(v *productcatalog.TaxConfig) *BillingCustomerOverrideCreate {
-	if v != nil {
-		_c.SetInvoiceDefaultTaxConfig(*v)
-	}
-	return _c
-}
-
 // SetTaxCodeID sets the "tax_code_id" field.
 func (_c *BillingCustomerOverrideCreate) SetTaxCodeID(v string) *BillingCustomerOverrideCreate {
 	_c.mutation.SetTaxCodeID(v)
@@ -355,11 +341,6 @@ func (_c *BillingCustomerOverrideCreate) check() error {
 			return &ValidationError{Name: "invoice_collection_method", err: fmt.Errorf(`db: validator failed for field "BillingCustomerOverride.invoice_collection_method": %w`, err)}
 		}
 	}
-	if v, ok := _c.mutation.InvoiceDefaultTaxConfig(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "invoice_default_tax_config", err: fmt.Errorf(`db: validator failed for field "BillingCustomerOverride.invoice_default_tax_config": %w`, err)}
-		}
-	}
 	if v, ok := _c.mutation.TaxBehavior(); ok {
 		if err := billingcustomeroverride.TaxBehaviorValidator(v); err != nil {
 			return &ValidationError{Name: "tax_behavior", err: fmt.Errorf(`db: validator failed for field "BillingCustomerOverride.tax_behavior": %w`, err)}
@@ -451,10 +432,6 @@ func (_c *BillingCustomerOverrideCreate) createSpec() (*BillingCustomerOverride,
 	if value, ok := _c.mutation.InvoiceProgressiveBilling(); ok {
 		_spec.SetField(billingcustomeroverride.FieldInvoiceProgressiveBilling, field.TypeBool, value)
 		_node.InvoiceProgressiveBilling = &value
-	}
-	if value, ok := _c.mutation.InvoiceDefaultTaxConfig(); ok {
-		_spec.SetField(billingcustomeroverride.FieldInvoiceDefaultTaxConfig, field.TypeJSON, value)
-		_node.InvoiceDefaultTaxConfig = value
 	}
 	if value, ok := _c.mutation.TaxBehavior(); ok {
 		_spec.SetField(billingcustomeroverride.FieldTaxBehavior, field.TypeEnum, value)
@@ -752,24 +729,6 @@ func (u *BillingCustomerOverrideUpsert) UpdateInvoiceProgressiveBilling() *Billi
 // ClearInvoiceProgressiveBilling clears the value of the "invoice_progressive_billing" field.
 func (u *BillingCustomerOverrideUpsert) ClearInvoiceProgressiveBilling() *BillingCustomerOverrideUpsert {
 	u.SetNull(billingcustomeroverride.FieldInvoiceProgressiveBilling)
-	return u
-}
-
-// SetInvoiceDefaultTaxConfig sets the "invoice_default_tax_config" field.
-func (u *BillingCustomerOverrideUpsert) SetInvoiceDefaultTaxConfig(v productcatalog.TaxConfig) *BillingCustomerOverrideUpsert {
-	u.Set(billingcustomeroverride.FieldInvoiceDefaultTaxConfig, v)
-	return u
-}
-
-// UpdateInvoiceDefaultTaxConfig sets the "invoice_default_tax_config" field to the value that was provided on create.
-func (u *BillingCustomerOverrideUpsert) UpdateInvoiceDefaultTaxConfig() *BillingCustomerOverrideUpsert {
-	u.SetExcluded(billingcustomeroverride.FieldInvoiceDefaultTaxConfig)
-	return u
-}
-
-// ClearInvoiceDefaultTaxConfig clears the value of the "invoice_default_tax_config" field.
-func (u *BillingCustomerOverrideUpsert) ClearInvoiceDefaultTaxConfig() *BillingCustomerOverrideUpsert {
-	u.SetNull(billingcustomeroverride.FieldInvoiceDefaultTaxConfig)
 	return u
 }
 
@@ -1087,27 +1046,6 @@ func (u *BillingCustomerOverrideUpsertOne) UpdateInvoiceProgressiveBilling() *Bi
 func (u *BillingCustomerOverrideUpsertOne) ClearInvoiceProgressiveBilling() *BillingCustomerOverrideUpsertOne {
 	return u.Update(func(s *BillingCustomerOverrideUpsert) {
 		s.ClearInvoiceProgressiveBilling()
-	})
-}
-
-// SetInvoiceDefaultTaxConfig sets the "invoice_default_tax_config" field.
-func (u *BillingCustomerOverrideUpsertOne) SetInvoiceDefaultTaxConfig(v productcatalog.TaxConfig) *BillingCustomerOverrideUpsertOne {
-	return u.Update(func(s *BillingCustomerOverrideUpsert) {
-		s.SetInvoiceDefaultTaxConfig(v)
-	})
-}
-
-// UpdateInvoiceDefaultTaxConfig sets the "invoice_default_tax_config" field to the value that was provided on create.
-func (u *BillingCustomerOverrideUpsertOne) UpdateInvoiceDefaultTaxConfig() *BillingCustomerOverrideUpsertOne {
-	return u.Update(func(s *BillingCustomerOverrideUpsert) {
-		s.UpdateInvoiceDefaultTaxConfig()
-	})
-}
-
-// ClearInvoiceDefaultTaxConfig clears the value of the "invoice_default_tax_config" field.
-func (u *BillingCustomerOverrideUpsertOne) ClearInvoiceDefaultTaxConfig() *BillingCustomerOverrideUpsertOne {
-	return u.Update(func(s *BillingCustomerOverrideUpsert) {
-		s.ClearInvoiceDefaultTaxConfig()
 	})
 }
 
@@ -1598,27 +1536,6 @@ func (u *BillingCustomerOverrideUpsertBulk) UpdateInvoiceProgressiveBilling() *B
 func (u *BillingCustomerOverrideUpsertBulk) ClearInvoiceProgressiveBilling() *BillingCustomerOverrideUpsertBulk {
 	return u.Update(func(s *BillingCustomerOverrideUpsert) {
 		s.ClearInvoiceProgressiveBilling()
-	})
-}
-
-// SetInvoiceDefaultTaxConfig sets the "invoice_default_tax_config" field.
-func (u *BillingCustomerOverrideUpsertBulk) SetInvoiceDefaultTaxConfig(v productcatalog.TaxConfig) *BillingCustomerOverrideUpsertBulk {
-	return u.Update(func(s *BillingCustomerOverrideUpsert) {
-		s.SetInvoiceDefaultTaxConfig(v)
-	})
-}
-
-// UpdateInvoiceDefaultTaxConfig sets the "invoice_default_tax_config" field to the value that was provided on create.
-func (u *BillingCustomerOverrideUpsertBulk) UpdateInvoiceDefaultTaxConfig() *BillingCustomerOverrideUpsertBulk {
-	return u.Update(func(s *BillingCustomerOverrideUpsert) {
-		s.UpdateInvoiceDefaultTaxConfig()
-	})
-}
-
-// ClearInvoiceDefaultTaxConfig clears the value of the "invoice_default_tax_config" field.
-func (u *BillingCustomerOverrideUpsertBulk) ClearInvoiceDefaultTaxConfig() *BillingCustomerOverrideUpsertBulk {
-	return u.Update(func(s *BillingCustomerOverrideUpsert) {
-		s.ClearInvoiceDefaultTaxConfig()
 	})
 }
 

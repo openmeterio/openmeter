@@ -58,6 +58,17 @@ projection. The type-specific detailed status is the lifecycle state.
 `AdvanceCharges` coordinates concrete services; it is not a second
 implementation of their state machines.
 
+With `rte.enabled`, root `Create` and `ApplyPatches` report
+`CustomerChargesChangedEvent` per affected customer after the outer transaction
+commits. Several charges in one batch can affect the same customer's balances.
+The event identifies the customer so RTE can refresh every tracked currency and feature
+scope, including pending purchases before any ledger posting. The RTE publisher records sends, failures and drops through the replay recorder.
+It bypasses the business outbox, so a full queue or a failed send can lose the notification. Direct writes
+through concrete charge services or adapters and later payment/invoice lifecycle
+transitions do not emit this fact. A later ledger posting may invalidate the balance. For changes with
+no source event, callers can bound reuse with a maximum age on freshness requests.
+[RTE freshness](../../rte/README.md#how-a-tracked-balance-stays-current)
+
 Subscription-managed charges snapshot the current subscription plan key and
 version when created. A scheduled migration advances that reference immediately,
 so new charges can use the target version before its pricing takes effect,
@@ -72,9 +83,12 @@ including a missing default profile, abort creation.
 Existing charges retain the selected identity when profile or organization defaults
 change. Explicit tax behavior remains preserved independently of code selection.
 Credit purchases use the organization credit-grant default when no code is supplied.
-Customer charge creation resolves legacy Stripe codes before selecting defaults.
-The API `tax_code.id` reference takes precedence over deprecated `tax_code_id`
-and `stripe.code`.
+The charges service only accepts Tax Code IDs. API handlers turn a deprecated
+`stripe.code` into a Tax Code ID first, in its own short transaction before the
+create, so the create keeps its own transaction boundaries. A create that fails
+after the resolution may leave the Tax Code behind; that is harmless, the next
+request with the same code reuses it. The API `tax_code.id` reference takes
+precedence over deprecated `tax_code_id` and `stripe.code`.
 
 ## Intent layers
 
@@ -491,6 +505,11 @@ The usage-based rating algorithms have narrower contracts in
 namespace plus managed currency ID for custom currencies. A display code is not
 globally sufficient identity: distinct managed currencies may reuse one.
 Credit-grant reads expose that managed ID.
+
+Creating a flat fee, usage-based charge, or credit purchase with a dynamic cost
+basis requires a rate for its custom currency and settlement fiat at the
+normalized service-period start. Creation checks coverage. The charge selects
+and persists its rate when its state machine first needs it.
 
 Within the charges domain, custom-currency `credit_then_invoice`:
 

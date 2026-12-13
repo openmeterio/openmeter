@@ -46,8 +46,19 @@ func FromChannel(c notification.Channel) (apiv1models.NotificationChannel, error
 }
 
 func FromChannelWebhook(c notification.Channel) apiv1models.NotificationChannelWebhook {
+	var eventTypeFilter *[]apiv1models.NotificationEventType
+	if c.EventTypeFilter != nil {
+		mapped := make([]apiv1models.NotificationEventType, len(c.EventTypeFilter))
+		for i, eventType := range c.EventTypeFilter {
+			mapped[i] = apiv1models.NotificationEventType(eventType)
+		}
+
+		eventTypeFilter = &mapped
+	}
+
 	return apiv1models.NotificationChannelWebhook{
-		CreatedAt: c.CreatedAt,
+		EventTypeFilter: eventTypeFilter,
+		CreatedAt:       c.CreatedAt,
 		CustomHeaders: convert.SafeDeRef(&c.Config.WebHook.CustomHeaders, func(m map[string]string) *map[string]string {
 			if len(m) > 0 {
 				return &m

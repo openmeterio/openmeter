@@ -4,8 +4,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"io/fs"
+	"os"
 	"path"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,9 +16,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	apievents "github.com/openmeterio/openmeter/api/v3/handlers/notification/events"
 	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
 	"github.com/openmeterio/openmeter/openmeter/notification"
 	notificationadapter "github.com/openmeterio/openmeter/openmeter/notification/adapter"
+	"github.com/openmeterio/openmeter/openmeter/notification/httpdriver"
 	"github.com/openmeterio/openmeter/openmeter/testutils"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/filter"
@@ -118,18 +122,21 @@ func seedEvent(t *testing.T, env *eventTestEnv, ns string, rule notification.Rul
 	clock.FreezeTime(at)
 	defer clock.UnFreeze()
 
+	payload := notification.EventPayload{
+		EventPayloadMeta: notification.EventPayloadMeta{Type: rule.Type, Version: notification.EventPayloadVersionCurrent},
+	}
+	switch rule.Type {
+	case notification.EventTypeBalanceThreshold:
+		payload.BalanceThreshold = &notification.BalanceThresholdPayload{}
+	case notification.EventTypeEntitlementReset:
+		payload.EntitlementReset = &notification.EntitlementResetPayload{}
+	case notification.EventTypeInvoiceCreated, notification.EventTypeInvoiceUpdated:
+		payload.Invoice = &notification.InvoicePayload{}
+	}
+
 	event, err := env.adapter.CreateEvent(t.Context(), notification.CreateEventInput{
 		NamespacedModel: models.NamespacedModel{Namespace: ns},
-		Type:            rule.Type,
-		RuleID:          rule.ID,
-		Annotations:     annotations,
-		Payload: notification.EventPayload{
-			EventPayloadMeta: notification.EventPayloadMeta{
-				Type:    rule.Type,
-				Version: notification.EventPayloadVersionCurrent,
-			},
-			BalanceThreshold: &notification.BalanceThresholdPayload{},
-		},
+		Type:            rule.Type, RuleID: rule.ID, Annotations: annotations, Payload: payload,
 	})
 	require.NoError(t, err, "seeding event must not fail")
 	require.NotNil(t, event)
@@ -406,6 +413,50 @@ func TestListEvents_BalanceEventDeduplicationHashes(t *testing.T) {
 	}
 }
 
+func TestListEvents_DeduplicationHashKeys(t *testing.T) {
+	env := newEventTestEnv(t)
+	ns := ulid.Make().String()
+	rule := seedRule(t, env, ns, notification.EventTypeEntitlementReset, seedChannel(t, env, ns).ID)
+
+	// Given one Event per dedupe annotation key, and Events with the hashes under keys
+	// their prefix does not belong to.
+	now := clock.Now().UTC().Truncate(time.Second)
+	generic := seedEvent(t, env, ns, rule, now, models.Annotations{notification.AnnotationEventDedupeHash: "ereset_v1_hash"})
+	legacy := seedEvent(t, env, ns, rule, now, models.Annotations{notification.AnnotationBalanceEventDedupeHash: "bsnap_v2_hash"})
+	seedEvent(t, env, ns, rule, now, models.Annotations{"other.key": "ereset_v1_hash"})
+	seedEvent(t, env, ns, rule, now, models.Annotations{notification.AnnotationBalanceEventDedupeHash: "ereset_v1_hash"})
+	seedEvent(t, env, ns, rule, now, models.Annotations{notification.AnnotationEventDedupeHash: "bsnap_v2_hash"})
+
+	tests := []struct {
+		name    string
+		hashes  []string
+		wantIDs []string
+	}{
+		{name: "generic key", hashes: []string{"ereset_v1_hash"}, wantIDs: []string{generic.ID}},
+		{name: "legacy balance key", hashes: []string{"bsnap_v2_hash"}, wantIDs: []string{legacy.ID}},
+		{name: "both keys", hashes: []string{"ereset_v1_hash", "bsnap_v2_hash"}, wantIDs: []string{generic.ID, legacy.ID}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// When the handler looks up Events by hash
+			result, err := env.adapter.ListEvents(t.Context(), notification.ListEventsInput{
+				Namespaces:          []string{ns},
+				DeduplicationHashes: tt.hashes,
+			})
+			require.NoError(t, err)
+
+			// Then only Events with the hash under the key its prefix belongs to match
+			gotIDs := make([]string, 0, len(result.Items))
+			for _, item := range result.Items {
+				gotIDs = append(gotIDs, item.ID)
+			}
+
+			assert.ElementsMatch(t, tt.wantIDs, gotIDs)
+		})
+	}
+}
+
 func TestEventReads_ExpandDeliveryStatus(t *testing.T) {
 	env := newEventTestEnv(t)
 	ns := ulid.Make().String()
@@ -491,22 +542,44 @@ func TestListEvents_MixedDeliveryStatesDueForReconciliation(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			// when: selecting this Event with the poller's active-state filter and cutoff
-			result, err := env.adapter.ListEvents(t.Context(), notification.ListEventsInput{
-				ID:                &filter.FilterULID{FilterString: filter.FilterString{Eq: &event.ID}},
-				DeliveryStatus:    &filter.FilterString{In: new([]string{"PENDING", "SENDING", "RESENDING"})},
-				NextAttemptBefore: cutoff,
-				Page:              pagination.NewPage(1, 20),
-			})
-			require.NoError(t, err)
+			for _, stage := range []struct {
+				name, direction string
+			}{
+				{name: "mixed states"},
+				{name: "after upgrade", direction: "up"},
+				{name: "after rollback", direction: "down"},
+				{name: "after re-upgrade", direction: "up"},
+			} {
+				t.Run(stage.name, func(t *testing.T) {
+					if stage.direction != "" {
+						migration, err := fs.ReadFile(migrate.OMMigrationsConfig.FS, path.Join(
+							migrate.OMMigrationsConfig.FSPath,
+							"20261124090300_notification_delivery_state_normalization."+stage.direction+".sql",
+						))
+						require.NoError(t, err)
 
-			// then: the same destination must be active and due
-			if tt.due {
-				require.Len(t, result.Items, 1)
+						_, err = env.sqlDB.ExecContext(t.Context(), string(migration))
+						require.NoError(t, err)
+					}
 
-				assert.Equal(t, event.ID, result.Items[0].ID)
-			} else {
-				assert.Empty(t, result.Items)
+					// when: selecting this Event with the poller's active-state filter and cutoff
+					result, err := env.adapter.ListEvents(t.Context(), notification.ListEventsInput{
+						ID:                &filter.FilterULID{FilterString: filter.FilterString{Eq: &event.ID}},
+						DeliveryStatus:    &filter.FilterString{In: new([]string{"PENDING", "SENDING", "RESENDING"})},
+						NextAttemptBefore: cutoff,
+						Page:              pagination.NewPage(1, 20),
+					})
+					require.NoError(t, err)
+
+					// then: the same destination must be active and due
+					if tt.due {
+						require.Len(t, result.Items, 1)
+
+						assert.Equal(t, event.ID, result.Items[0].ID)
+					} else {
+						assert.Empty(t, result.Items)
+					}
+				})
 			}
 		})
 	}
@@ -624,6 +697,38 @@ func TestListEvents_Sort(t *testing.T) {
 		require.Len(t, result.Items, 2)
 		assert.Equal(t, newer.ID, result.Items[0].ID)
 		assert.Equal(t, older.ID, result.Items[1].ID)
+	})
+
+	t.Run("created_at desc pages events with the same timestamp by id", func(t *testing.T) {
+		// given events created at the same instant
+		tiedNS := ulid.Make().String()
+		tiedChannel := seedChannel(t, env, tiedNS)
+		tiedRule := seedRule(t, env, tiedNS, notification.EventTypeBalanceThreshold, tiedChannel.ID)
+
+		var want []string
+		for range 3 {
+			want = append(want, seedEvent(t, env, tiedNS, tiedRule, frozen, nil).ID)
+		}
+
+		slices.Sort(want)
+		slices.Reverse(want)
+
+		// when they are listed one per page
+		var got []string
+		for page := 1; page <= len(want); page++ {
+			result, err := env.adapter.ListEvents(t.Context(), notification.ListEventsInput{
+				Namespaces: []string{tiedNS},
+				OrderBy:    notification.OrderByCreatedAt,
+				Order:      sortx.OrderDesc,
+				Page:       pagination.NewPage(page, 1),
+			})
+			require.NoError(t, err)
+			require.Len(t, result.Items, 1)
+			got = append(got, result.Items[0].ID)
+		}
+
+		// then id breaks the tie, so no event is skipped or repeated
+		assert.Equal(t, want, got)
 	})
 
 	t.Run("id asc returns ULID creation order", func(t *testing.T) {
@@ -865,10 +970,20 @@ func TestEventTypeStorageCompatibility(t *testing.T) {
 			).Scan(&storedType, &storedPayload)
 			require.NoError(t, err)
 
-			expectedPayload, err := json.Marshal(payload)
+			wire, err := apievents.ToAPIBillingNotificationEvent(*created)
 			require.NoError(t, err)
 
-			// then: storage uses the versioned name and the original payload representation
+			wireJSON, err := json.Marshal(wire.Payload)
+			require.NoError(t, err)
+
+			var expected struct {
+				Data json.RawMessage `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(wireJSON, &expected))
+
+			expectedPayload := expected.Data
+
+			// then: storage uses the versioned name and the bare canonical payload
 			assert.Equal(t, tt.versioned, storedType)
 			assert.JSONEq(t, string(expectedPayload), storedPayload)
 
@@ -926,6 +1041,190 @@ func TestEventTypeStorageCompatibility(t *testing.T) {
 						assert.JSONEq(t, storedPayload, readPayload)
 					})
 				}
+			}
+		})
+	}
+}
+
+func TestRuleEventTypeNormalizationMigration(t *testing.T) {
+	env := newEventTestEnv(t)
+	migrations := make(map[string]string)
+	for _, direction := range []string{"up", "down"} {
+		migration, err := fs.ReadFile(migrate.OMMigrationsConfig.FS, path.Join(
+			migrate.OMMigrationsConfig.FSPath,
+			"20261124090200_notification_event_type_normalization."+direction+".sql",
+		))
+		require.NoError(t, err)
+
+		migrations[direction] = string(migration)
+	}
+
+	// Compare raw PostgreSQL JSON text so annotations and snapshots retain large integers exactly.
+	const snapshotSQL = `SELECT e.type, r.type, e.xmin::text, r.xmin::text, jsonb_build_object(
+		'event', to_jsonb(e) - 'type', 'rule', to_jsonb(r) - 'type',
+		'channels', (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.id) FROM notification_channels c WHERE c.namespace = e.namespace),
+		'rule_channels', (SELECT jsonb_agg(to_jsonb(rc) ORDER BY rc.notification_channel_id) FROM notification_channel_rules rc WHERE rc.notification_rule_id = r.id),
+		'deliveries', (SELECT jsonb_agg(to_jsonb(d) ORDER BY d.id) FROM notification_event_delivery_status d WHERE d.event_id = e.id),
+		'event_deliveries', (SELECT jsonb_agg(to_jsonb(ed) ORDER BY ed.notification_event_delivery_status_id) FROM notification_event_delivery_status_events ed WHERE ed.notification_event_id = e.id)
+	)::text FROM notification_events e JOIN notification_rules r ON r.id = e.rule_id WHERE e.id = $1`
+
+	for _, tc := range []struct {
+		legacy    string
+		versioned string
+	}{
+		{legacy: "entitlements.balance.threshold", versioned: "v1.entitlement.balance_threshold.triggered"},
+		{legacy: "entitlements.reset", versioned: "v1.entitlement.usage_period.reset"},
+		{legacy: "invoice.created", versioned: "v1.billing.invoice.created"},
+		{legacy: "invoice.updated", versioned: "v1.billing.invoice.updated"},
+		{legacy: "future.event", versioned: "future.event"},
+	} {
+		t.Run(tc.legacy, func(t *testing.T) {
+			type snapshot struct {
+				id, namespace, before string
+				eventType, ruleType   string
+				eventXmin, ruleXmin   string
+			}
+
+			// Seed through the adapter, then reproduce historical spellings and inactive Rules.
+			seedPair := func(t *testing.T, storedRuleType, storedEventType string, disabled, deleted bool) snapshot {
+				t.Helper()
+
+				eventType := notification.EventType(tc.legacy)
+				if tc.legacy == "future.event" {
+					eventType = notification.EventTypeInvoiceCreated
+				}
+
+				namespace := ulid.Make().String()
+				channel := seedChannel(t, env, namespace)
+				rule := seedRule(t, env, namespace, eventType, channel.ID)
+				payload := notification.EventPayload{
+					EventPayloadMeta: notification.EventPayloadMeta{Type: eventType, Version: notification.EventPayloadVersionCurrent},
+				}
+				switch eventType {
+				case notification.EventTypeBalanceThreshold:
+					payload.BalanceThreshold = &notification.BalanceThresholdPayload{}
+				case notification.EventTypeEntitlementReset:
+					payload.EntitlementReset = &notification.EntitlementResetPayload{}
+				case notification.EventTypeInvoiceCreated, notification.EventTypeInvoiceUpdated:
+					payload.Invoice = &notification.InvoicePayload{}
+				}
+
+				event, err := env.adapter.CreateEvent(t.Context(), notification.CreateEventInput{
+					NamespacedModel: models.NamespacedModel{Namespace: namespace},
+					Type:            eventType, RuleID: rule.ID, Payload: payload,
+				})
+				require.NoError(t, err)
+
+				// Historical Rules use the envelope; current writers use flat configs.
+				_, err = env.sqlDB.ExecContext(t.Context(), `
+					UPDATE notification_rules SET type = $1, disabled = $2,
+						deleted_at = CASE WHEN $3 THEN '2026-01-02T00:00:00Z'::timestamptz ELSE NULL END,
+						config = CASE WHEN $5 THEN jsonb_build_object('type', $6::text, 'data', config) ELSE config END,
+						metadata = '{"team":"billing"}', annotations = '{"preserve":9007199254740993}'
+					WHERE id = $4`, storedRuleType, disabled, deleted, rule.ID, storedRuleType == tc.legacy, string(eventType))
+				require.NoError(t, err)
+
+				_, err = env.sqlDB.ExecContext(t.Context(), `
+					UPDATE notification_events SET type = $1, annotations = '{"preserve":9007199254740993}',
+						rule_snapshot = '{"preserve":9007199254740993}', provider_data = '{"svix":{"message_id":"msg_preserve"}}'
+					WHERE id = $2`, storedEventType, event.ID)
+				require.NoError(t, err)
+
+				_, err = env.sqlDB.ExecContext(t.Context(), `
+					UPDATE notification_event_delivery_status SET state = 'sending',
+						next_attempt_at = '2026-01-03T00:00:00Z', dispatch_generation = 3,
+						dispatch_queued_at = '2026-01-01T00:00:00Z', attempts = '[]',
+						provider_data = '{"svix":{"message_id":"msg_preserve"}}', annotations = '{"preserve":9007199254740993}'
+					WHERE event_id = $1`, event.ID)
+				require.NoError(t, err)
+
+				result := snapshot{id: event.ID, namespace: namespace}
+				err = env.sqlDB.QueryRowContext(t.Context(), snapshotSQL, event.ID).Scan(
+					&result.eventType, &result.ruleType, &result.eventXmin, &result.ruleXmin, &result.before)
+				require.NoError(t, err)
+
+				return result
+			}
+
+			// given: mixed spellings, multiple namespaces, and disabled/deleted Rules
+			snapshots := []snapshot{
+				seedPair(t, tc.legacy, tc.legacy, false, false),
+				seedPair(t, tc.versioned, tc.versioned, false, false),
+				seedPair(t, tc.legacy, tc.legacy, true, false),
+				seedPair(t, tc.legacy, tc.legacy, true, true),
+			}
+
+			if tc.legacy != tc.versioned {
+				snapshots = append(snapshots,
+					seedPair(t, tc.legacy, tc.versioned, false, false),
+					seedPair(t, tc.versioned, tc.legacy, false, false),
+				)
+			}
+
+			for _, step := range []struct {
+				name, direction string
+				createAfterUp   bool
+			}{
+				{name: "upgrade", direction: "up"},
+				{name: "repeat upgrade with new records", direction: "up", createAfterUp: true},
+				{name: "rollback", direction: "down"},
+				{name: "repeat rollback", direction: "down"},
+				{name: "upgrade after rollback", direction: "up"},
+			} {
+				t.Run(step.name, func(t *testing.T) {
+					if step.createAfterUp {
+						snapshots = append(snapshots, seedPair(t, tc.versioned, tc.versioned, false, false))
+					}
+
+					// when: applying both table updates through the embedded migration
+					_, err := env.sqlDB.ExecContext(t.Context(), migrations[step.direction])
+					require.NoError(t, err)
+
+					wantType := tc.versioned
+					if step.direction == "down" {
+						wantType = tc.legacy
+					}
+
+					// then: only the two type columns change, including for newly created records
+					for i := range snapshots {
+						before := &snapshots[i]
+						var eventType, ruleType, eventXmin, ruleXmin, after string
+						err := env.sqlDB.QueryRowContext(t.Context(), snapshotSQL, before.id).Scan(
+							&eventType, &ruleType, &eventXmin, &ruleXmin, &after)
+						require.NoError(t, err)
+
+						assert.Equal(t, wantType, eventType)
+						assert.Equal(t, wantType, ruleType)
+						assert.Equal(t, before.before, after)
+
+						if before.eventType == wantType {
+							assert.Equal(t, before.eventXmin, eventXmin)
+						} else {
+							assert.NotEqual(t, before.eventXmin, eventXmin)
+						}
+
+						if before.ruleType == wantType {
+							assert.Equal(t, before.ruleXmin, ruleXmin)
+						} else {
+							assert.NotEqual(t, before.ruleXmin, ruleXmin)
+						}
+
+						before.eventType, before.ruleType = eventType, ruleType
+						before.eventXmin, before.ruleXmin = eventXmin, ruleXmin
+						if tc.legacy != "future.event" {
+							fetched, err := env.adapter.GetEvent(t.Context(), notification.GetEventInput{
+								Namespace: before.namespace, ID: before.id, Expand: &notification.EventExpand{DeliveryStatus: true},
+							})
+							require.NoError(t, err)
+
+							assert.Equal(t, notification.EventType(tc.legacy), fetched.Type)
+							assert.Equal(t, notification.EventType(tc.legacy), fetched.Rule.Type)
+							assert.Equal(t, notification.EventType(tc.legacy), fetched.Payload.Type)
+							assert.Len(t, fetched.Rule.Channels, 1)
+							assert.Len(t, fetched.DeliveryStatus, 1)
+						}
+					}
+				})
 			}
 		})
 	}
@@ -1399,17 +1698,25 @@ func TestEventProviderDataPreservation(t *testing.T) {
 		{name: "Ent schema", state: testutils.PostgresDBStateEntMigrated},
 		{name: "SQL migrations", state: testutils.PostgresDBStateAtlasMigrated},
 	}
-	tests := []struct {
+	type test struct {
 		name         string
-		providerData map[string]string
-	}{
-		{name: "unset provider data"},
-		{name: "empty provider data", providerData: map[string]string{}},
+		providerData map[string]map[string]string
+	}
+
+	tests := []test{
+		{
+			name:         "unset provider data",
+			providerData: nil,
+		},
+		{
+			name:         "empty provider data",
+			providerData: map[string]map[string]string{},
+		},
 		{
 			name: "populated provider data",
-			providerData: map[string]string{
-				"svix.message_id": "msg_existing",
-				"other.entity_id": "other_existing",
+			providerData: map[string]map[string]string{
+				"svix":  {"message_id": "msg_existing"},
+				"other": {"entity_id": "other_existing"},
 			},
 		},
 	}
@@ -1538,10 +1845,10 @@ func TestListEvents_MixedTypeSpellingsAcrossPages(t *testing.T) {
 	namespace := ulid.Make().String()
 	channel := seedChannel(t, env, namespace)
 
-	// given: two public types with both legacy and versioned rows
+	// given: all four public types with both legacy and versioned rows
 	idsByType := make(map[string][]string)
 	var allIDs []string
-	for _, eventType := range []notification.EventType{notification.EventTypeEntitlementReset, notification.EventTypeInvoiceCreated} {
+	for _, eventType := range []notification.EventType{notification.EventTypeBalanceThreshold, notification.EventTypeEntitlementReset, notification.EventTypeInvoiceCreated, notification.EventTypeInvoiceUpdated} {
 		var ids []string
 		for _, legacy := range []bool{true, false} {
 			rule := seedRule(t, env, namespace, eventType, channel.ID)
@@ -1549,9 +1856,11 @@ func TestListEvents_MixedTypeSpellingsAcrossPages(t *testing.T) {
 				EventPayloadMeta: notification.EventPayloadMeta{Type: eventType, Version: notification.EventPayloadVersionCurrent},
 			}
 			switch eventType {
+			case notification.EventTypeBalanceThreshold:
+				payload.BalanceThreshold = &notification.BalanceThresholdPayload{}
 			case notification.EventTypeEntitlementReset:
 				payload.EntitlementReset = &notification.EntitlementResetPayload{}
-			case notification.EventTypeInvoiceCreated:
+			case notification.EventTypeInvoiceCreated, notification.EventTypeInvoiceUpdated:
 				payload.Invoice = &notification.InvoicePayload{}
 			}
 
@@ -1575,6 +1884,10 @@ func TestListEvents_MixedTypeSpellingsAcrossPages(t *testing.T) {
 		allIDs = append(allIDs, ids...)
 	}
 
+	excludingInvoiceCreated := lo.Filter(allIDs, func(id string, _ int) bool {
+		return !slices.Contains(idsByType["invoice.created"], id)
+	})
+
 	tests := []struct {
 		name   string
 		filter *filter.FilterString
@@ -1582,36 +1895,209 @@ func TestListEvents_MixedTypeSpellingsAcrossPages(t *testing.T) {
 	}{
 		{name: "all", want: allIDs},
 		{name: "equal", filter: &filter.FilterString{Eq: new("invoice.created")}, want: idsByType["invoice.created"]},
-		{name: "not equal", filter: &filter.FilterString{Ne: new("invoice.created")}, want: idsByType["entitlements.reset"]},
-		{name: "in", filter: &filter.FilterString{In: &[]string{"invoice.created", "entitlements.reset"}}, want: allIDs},
-		{name: "not in", filter: &filter.FilterString{Nin: &[]string{"invoice.created"}}, want: idsByType["entitlements.reset"]},
+		{name: "not equal", filter: &filter.FilterString{Ne: new("invoice.created")}, want: excludingInvoiceCreated},
+		{
+			name:   "in",
+			filter: &filter.FilterString{In: &[]string{"entitlements.reset", "invoice.created"}},
+			want:   slices.Concat(idsByType["entitlements.reset"], idsByType["invoice.created"]),
+		},
+		{name: "not in", filter: &filter.FilterString{Nin: &[]string{"invoice.created"}}, want: excludingInvoiceCreated},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			for _, order := range []sortx.Order{sortx.OrderAsc, sortx.OrderDesc} {
-				t.Run(string(order), func(t *testing.T) {
-					want := slices.Clone(tt.want)
-					if order == sortx.OrderDesc {
-						slices.Reverse(want)
-					}
+	for _, stage := range []struct {
+		name, direction string
+	}{
+		{name: "mixed spellings"},
+		{name: "after upgrade", direction: "up"},
+		{name: "after rollback", direction: "down"},
+		{name: "after re-upgrade", direction: "up"},
+	} {
+		t.Run(stage.name, func(t *testing.T) {
+			if stage.direction != "" {
+				migration, err := fs.ReadFile(migrate.OMMigrationsConfig.FS, path.Join(
+					migrate.OMMigrationsConfig.FSPath,
+					"20261124090200_notification_event_type_normalization."+stage.direction+".sql",
+				))
+				require.NoError(t, err)
 
-					// when: each page contains one row ordered by public type and ID
-					var got []string
-					for page := 1; page <= len(want)+1; page++ {
-						listed, err := env.adapter.ListEvents(t.Context(), notification.ListEventsInput{
-							Namespaces: []string{namespace},
-							Type:       tt.filter, OrderBy: notification.OrderByType, Order: order,
-							Page: pagination.NewPage(page, 1),
+				_, err = env.sqlDB.ExecContext(t.Context(), string(migration))
+				require.NoError(t, err)
+			}
+
+			for _, tt := range tests {
+				t.Run(tt.name, func(t *testing.T) {
+					for _, order := range []sortx.Order{sortx.OrderAsc, sortx.OrderDesc} {
+						t.Run(string(order), func(t *testing.T) {
+							want := slices.Clone(tt.want)
+							if order == sortx.OrderDesc {
+								slices.Reverse(want)
+							}
+
+							// when: each page contains one row ordered by public type and ID
+							var got []string
+							for page := 1; page <= len(want)+1; page++ {
+								listed, err := env.adapter.ListEvents(t.Context(), notification.ListEventsInput{
+									Namespaces: []string{namespace},
+									Type:       tt.filter, OrderBy: notification.OrderByType, Order: order,
+									Page: pagination.NewPage(page, 1),
+								})
+								require.NoError(t, err)
+
+								for _, item := range listed.Items {
+									got = append(got, item.ID)
+								}
+							}
+
+							// then: pagination includes each matching row once, regardless of storage spelling
+							assert.Equal(t, want, got)
 						})
-						require.NoError(t, err)
-
-						for _, item := range listed.Items {
-							got = append(got, item.ID)
-						}
 					}
+				})
+			}
+		})
+	}
+}
 
-					// then: pagination includes each matching row once, regardless of storage spelling
-					assert.Equal(t, want, got)
+func TestEventPayloadDualReader(t *testing.T) {
+	env := newEventTestEnv(t)
+	fixturesJSON, err := os.ReadFile("../../../api/v3/handlers/notification/events/testdata/legacy_payloads.json")
+	require.NoError(t, err)
+
+	var fixtures map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(fixturesJSON, &fixtures))
+
+	cases := []struct {
+		eventType notification.EventType
+		prefix    string
+		field     string
+	}{
+		{
+			eventType: notification.EventTypeInvoiceCreated,
+			prefix:    "invoice_",
+			field:     "invoice",
+		},
+		{
+			eventType: notification.EventTypeInvoiceUpdated,
+			prefix:    "invoice_",
+			field:     "invoice",
+		},
+		{
+			eventType: notification.EventTypeBalanceThreshold,
+			prefix:    "balance_threshold_",
+			field:     "balanceThreshold",
+		},
+		{
+			eventType: notification.EventTypeEntitlementReset,
+			prefix:    "entitlement_reset_",
+			field:     "entitlementReset",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(string(tc.eventType), func(t *testing.T) {
+			for name, raw := range fixtures {
+				if !strings.HasPrefix(name, tc.prefix) {
+					continue
+				}
+
+				t.Run(name, func(t *testing.T) {
+					// Given a historical snapshot with every supported property and union variant.
+					ns := ulid.Make().String()
+					channel := seedChannel(t, env, ns)
+					rule := seedRule(t, env, ns, tc.eventType, channel.ID)
+					envelope, err := json.Marshal(map[string]any{
+						"type": tc.eventType, "version": notification.EventPayloadVersionCurrent, tc.field: raw,
+					})
+					require.NoError(t, err)
+
+					var payload notification.EventPayload
+					require.NoError(t, json.Unmarshal(envelope, &payload))
+
+					created, err := env.adapter.CreateEvent(t.Context(), notification.CreateEventInput{
+						NamespacedModel: models.NamespacedModel{Namespace: ns},
+						Type:            tc.eventType, RuleID: rule.ID, Payload: payload,
+					})
+					require.NoError(t, err)
+
+					// PostgreSQL stores timestamps at microsecond precision. Keep the original
+					// payload as the expectation, but use persisted Event and delivery metadata.
+					expected, err := env.adapter.GetEvent(t.Context(), notification.GetEventInput{
+						Namespace: ns,
+						ID:        created.ID,
+						Expand:    &notification.EventExpand{DeliveryStatus: true},
+					})
+					require.NoError(t, err)
+
+					expected.Payload = payload
+
+					wantV1, err := httpdriver.FromEvent(*expected)
+					require.NoError(t, err)
+
+					wantV3, err := apievents.ToAPIBillingNotificationEvent(*expected)
+					require.NoError(t, err)
+
+					wireJSON, err := json.Marshal(wantV3.Payload)
+					require.NoError(t, err)
+
+					var wire struct {
+						Data json.RawMessage `json:"data"`
+					}
+					require.NoError(t, json.Unmarshal(wireJSON, &wire))
+
+					stored, err := env.db.NotificationEvent.Get(t.Context(), created.ID)
+					require.NoError(t, err)
+
+					// The new writer stores precisely the data defined by the versioned contract.
+					assert.JSONEq(t, string(wire.Data), string(stored.Payload))
+
+					for _, storage := range []struct {
+						name    string
+						payload json.RawMessage
+					}{
+						{
+							name:    "legacy envelope",
+							payload: envelope,
+						},
+						{
+							name:    "canonical bare payload",
+							payload: wire.Data,
+						},
+					} {
+						t.Run(storage.name, func(t *testing.T) {
+							// When either representation is stored, reads must not change the snapshot.
+							_, err := env.db.NotificationEvent.UpdateOneID(created.ID).SetPayload(storage.payload).Save(t.Context())
+							require.NoError(t, err)
+
+							got, err := env.adapter.GetEvent(t.Context(), notification.GetEventInput{Namespace: ns, ID: created.ID, Expand: &notification.EventExpand{DeliveryStatus: true}})
+							require.NoError(t, err)
+
+							gotV1, err := httpdriver.FromEvent(*got)
+							require.NoError(t, err)
+
+							gotV3, err := apievents.ToAPIBillingNotificationEvent(*got)
+							require.NoError(t, err)
+
+							// Then both APIs and the webhook mapper retain the same content and Event metadata.
+							wantV1JSON, err := json.Marshal(wantV1)
+							require.NoError(t, err)
+
+							gotV1JSON, err := json.Marshal(gotV1)
+							require.NoError(t, err)
+
+							wantV3JSON, err := json.Marshal(wantV3)
+							require.NoError(t, err)
+
+							gotV3JSON, err := json.Marshal(gotV3)
+							require.NoError(t, err)
+
+							assert.JSONEq(t, string(wantV1JSON), string(gotV1JSON))
+							assert.JSONEq(t, string(wantV3JSON), string(gotV3JSON))
+
+							row, err := env.db.NotificationEvent.Get(t.Context(), created.ID)
+							require.NoError(t, err)
+
+							assert.JSONEq(t, string(storage.payload), string(row.Payload))
+						})
+					}
 				})
 			}
 		})

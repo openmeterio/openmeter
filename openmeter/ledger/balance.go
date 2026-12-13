@@ -8,6 +8,7 @@ import (
 
 	"github.com/alpacahq/alpacadecimal"
 	"github.com/samber/lo"
+	"github.com/samber/mo"
 
 	"github.com/openmeterio/openmeter/pkg/models"
 )
@@ -28,6 +29,10 @@ type BalanceBucketQuery struct {
 	Filters   Filters
 	GroupBy   []string
 
+	// BookedAfter selects movements since an opening balance. Postings at the
+	// opening are already counted; postings exactly at Filters.AsOf are included.
+	BookedAfter *time.Time
+
 	// ExcludeAnnotationFilters excludes entries whose transaction annotations
 	// contain any given key-value pair.
 	ExcludeAnnotationFilters map[string]string
@@ -39,6 +44,13 @@ func (q BalanceBucketQuery) Validate() error {
 		Filters:   q.Filters,
 	}).Validate(); err != nil {
 		return err
+	}
+
+	if q.BookedAfter != nil && (q.BookedAfter.IsZero() || q.Filters.AsOf == nil || q.BookedAfter.After(*q.Filters.AsOf)) {
+		return ErrLedgerQueryInvalid.WithAttrs(models.Attributes{
+			"reason": "booked_after_invalid",
+			"error":  errors.New("booked after requires a nonzero opening at or before as of"),
+		})
 	}
 
 	for _, groupBy := range q.GroupBy {
@@ -71,11 +83,30 @@ type BalanceBucket struct {
 	PendingAmount                alpacadecimal.Decimal
 }
 
+// SourceKey identifies a funding source within a subaccount. Entries without
+// a source charge belong to the same source on that subaccount.
+type SourceKey struct {
+	SubAccountID   string            `json:"subAccountId"`
+	SourceChargeID mo.Option[string] `json:"sourceChargeId"`
+}
+
+// SourceKey identifies the source of a bucket grouped by source_charge_id.
+func (b BalanceBucket) SourceKey() SourceKey {
+	return SourceKey{
+		SubAccountID:   b.Address.SubAccountID(),
+		SourceChargeID: mo.PointerToOption(b.GroupByValues[BalanceBucketGroupBySourceChargeID]),
+	}
+}
+
 // MinimumBalanceBucketQuery returns each bucket's lowest balance from AsOf
 // through all recorded future postings. AsOf is inclusive; simultaneous postings
 // are netted before comparing balances. A future-only bucket starts at zero.
 type MinimumBalanceBucketQuery struct {
 	BalanceBucketQuery
+
+	// Sources restricts the complete posting histories used in the minimum.
+	// A nil slice includes all sources. An empty slice selects none.
+	Sources []SourceKey
 
 	// ExcludeFutureAnnotationFilters omits matching movements strictly after
 	// AsOf. The opening balance still includes them.
@@ -94,8 +125,18 @@ func (q MinimumBalanceBucketQuery) Validate() error {
 		errs = append(errs, errors.New("as of is required"))
 	}
 
-	if q.Filters.After != nil || q.Filters.BookedAtPeriod != nil {
+	if q.Filters.After != nil || q.Filters.BookedAtPeriod != nil || q.BookedAfter != nil {
 		errs = append(errs, errors.New("minimum balance cannot truncate the posting history"))
+	}
+
+	for _, key := range q.Sources {
+		if key.SubAccountID == "" {
+			errs = append(errs, errors.New("source subaccount ID is required"))
+		}
+
+		if id, ok := key.SourceChargeID.Get(); ok && id == "" {
+			errs = append(errs, errors.New("source charge ID must not be empty"))
+		}
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))

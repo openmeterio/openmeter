@@ -24,6 +24,8 @@ type SubscriberOptions struct {
 	ConsumerGroupName string
 	// SubscriptionStatus optionally observes the subscriber's configured topics.
 	SubscriptionStatus *SubscriptionStatus
+	// PartitionObserver optionally observes individual partition claim lifetimes.
+	PartitionObserver PartitionObserver
 }
 
 func (o *SubscriberOptions) Validate() error {
@@ -57,8 +59,11 @@ func NewSubscriber(in SubscriberOptions) (message.Subscriber, error) {
 		ReconnectRetrySleep:   100 * time.Millisecond,
 		Unmarshaler:           kafka.DefaultMarshaler{},
 	}
-	if in.SubscriptionStatus != nil {
-		wmConfig.Tracer = subscriptionObserver{status: in.SubscriptionStatus}
+	if in.SubscriptionStatus != nil || in.PartitionObserver != nil {
+		wmConfig.Tracer = subscriptionObserver{
+			status:     in.SubscriptionStatus,
+			partitions: in.PartitionObserver,
+		}
 	}
 
 	if err := wmConfig.Validate(); err != nil {

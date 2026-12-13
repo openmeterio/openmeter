@@ -66,6 +66,24 @@ func (q minimumBalanceBucketsQuery) scopedEntries() (*sql.Selector, error) {
 		predicate(scope)
 	}
 
+	if q.query.Sources != nil {
+		sourcePredicates := make([]*sql.Predicate, 0, len(q.query.Sources))
+		for _, key := range q.query.Sources {
+			charge := sql.IsNull(entries.C(ledgerentrydb.FieldSourceChargeID))
+			if id, ok := key.SourceChargeID.Get(); ok {
+				charge = sql.EQ(entries.C(ledgerentrydb.FieldSourceChargeID), id)
+			}
+
+			sourcePredicates = append(sourcePredicates, sql.And(sql.EQ(entries.C(ledgerentrydb.FieldSubAccountID), key.SubAccountID), charge))
+		}
+
+		if len(sourcePredicates) == 0 {
+			scope.Where(sql.False())
+		} else {
+			scope.Where(sql.Or(sourcePredicates...))
+		}
+	}
+
 	return scope, nil
 }
 

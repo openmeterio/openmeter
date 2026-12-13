@@ -8,3 +8,9 @@ compatibility:
 output-options:
   skip-prune: true
   nullable-type: true
+  # Keep the existing Go model types for ISO 8601 durations.
+  type-mapping:
+    string:
+      formats:
+        duration:
+          type: string

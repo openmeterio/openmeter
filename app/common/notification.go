@@ -11,13 +11,17 @@ import (
 
 	"github.com/openmeterio/openmeter/app/config"
 	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
+	entitlementnotification "github.com/openmeterio/openmeter/openmeter/entitlement/notification"
 	"github.com/openmeterio/openmeter/openmeter/notification"
 	notificationadapter "github.com/openmeterio/openmeter/openmeter/notification/adapter"
 	"github.com/openmeterio/openmeter/openmeter/notification/eventhandler"
 	notificationservice "github.com/openmeterio/openmeter/openmeter/notification/service"
+	notificationv4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
+	"github.com/openmeterio/openmeter/openmeter/notification/v4/definitions"
 	notificationwebhook "github.com/openmeterio/openmeter/openmeter/notification/webhook"
 	webhooknoop "github.com/openmeterio/openmeter/openmeter/notification/webhook/noop"
 	webhooksvix "github.com/openmeterio/openmeter/openmeter/notification/webhook/svix"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog/feature"
 	"github.com/openmeterio/openmeter/pkg/framework/pgdriver"
 	"github.com/openmeterio/openmeter/pkg/pglockx"
@@ -28,6 +32,13 @@ var Notification = wire.NewSet(
 	NewNotificationService,
 	NewNotificationWebhookHandler,
 	NewNotificationEventHandler,
+)
+
+// NotificationEventRegistry is a wire set for the registry of every generated
+// Notification Event type.
+var NotificationEventRegistry = wire.NewSet(
+	NewNotificationRuleConfigValidators,
+	NewNotificationEventRegistry,
 )
 
 // NotificationService is a wire set for the notification service, it can be used at
@@ -57,7 +68,7 @@ func NewNotificationEventHandler(
 	config config.NotificationConfiguration,
 	logger *slog.Logger,
 	tracer trace.Tracer,
-	adapter notification.Repository,
+	service notification.Service,
 	webhook notificationwebhook.Handler,
 	driver *pgdriver.Driver,
 ) (notification.EventHandler, error) {
@@ -74,7 +85,7 @@ func NewNotificationEventHandler(
 	}
 
 	eventHandler, err := eventhandler.New(eventhandler.Config{
-		Repository:        adapter,
+		Service:           service,
 		Webhook:           webhook,
 		Logger:            logger,
 		Tracer:            tracer,
@@ -97,10 +108,16 @@ func NewNotificationService(
 	webhook notificationwebhook.Handler,
 	featureConnector feature.FeatureConnector,
 ) (notification.Service, error) {
+	featureResolver, err := NewFeatureResolver(featureConnector)
+	if err != nil {
+		return nil, fmt.Errorf("failed to initialize notification feature resolver: %w", err)
+	}
+
 	notificationService, err := notificationservice.New(notificationservice.Config{
 		Adapter:          adapter,
 		Webhook:          webhook,
 		FeatureConnector: featureConnector,
+		FeatureResolver:  featureResolver,
 		Logger:           logger.With(slog.String("subsystem", "notification")),
 	})
 	if err != nil {
@@ -141,4 +158,34 @@ func NewNotificationWebhookHandler(
 	}
 
 	return handler, nil
+}
+
+// NewNotificationEventRegistry registers every generated Event type definition.
+// Building it compiles their schemas, so an invalid contract fails startup.
+func NewNotificationEventRegistry(logger *slog.Logger, validators []notificationv4.RuleConfigValidatorBinding) (*notificationv4.EventRegistry, error) {
+	registry, err := notificationv4.NewEventRegistry(notificationv4.EventRegistryConfig{
+		Logger:               logger,
+		Definitions:          definitions.All(),
+		RuleConfigValidators: validators,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to initialize notification event registry: %w", err)
+	}
+
+	return registry, nil
+}
+
+// NewNotificationRuleConfigValidators binds live domain checks independently
+// from the generated schemas, which do not depend on application services.
+func NewNotificationRuleConfigValidators(resolver productcatalog.FeatureResolver) []notificationv4.RuleConfigValidatorBinding {
+	return []notificationv4.RuleConfigValidatorBinding{
+		{
+			EventType: definitions.EntitlementBalanceThresholdTriggeredV1EventType,
+			Validate:  entitlementnotification.BalanceThresholdRuleConfigValidator(resolver),
+		},
+		{
+			EventType: definitions.EntitlementUsagePeriodResetV1EventType,
+			Validate:  entitlementnotification.UsagePeriodResetRuleConfigValidator(resolver),
+		},
+	}
 }

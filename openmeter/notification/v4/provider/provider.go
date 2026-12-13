@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -16,11 +17,12 @@ import (
 // must be safe for concurrent use, honor context deadlines, and make mutations
 // idempotent. Notification owns persistence and reconciliation scheduling.
 //
-// ProviderData maps contain internal operational metadata. Each key must use the
-// owning Provider's prefix, such as "svix.message_id". Results replace that
-// Provider's complete subset; Notification preserves other Providers' keys.
-// Values must not contain secrets.
-type Provider[C v4.ChannelConfig, U v4.ChannelConfigUpdate] interface {
+// Provider receives and returns only its own unprefixed operational metadata.
+// Notification owns the collection and isolates data using Name().
+type Provider[C v4.ChannelConfig] interface {
+	// Name is the stable implementation identity used for persisted provider data.
+	Name() v4.ProviderName
+
 	// RoutingMode describes how destinations are selected for initial sends,
 	// not targeted resends. It is fixed for the lifetime of the provider instance.
 	RoutingMode() ProviderRoutingMode
@@ -48,9 +50,10 @@ type Provider[C v4.ChannelConfig, U v4.ChannelConfigUpdate] interface {
 	// The result indicates whether provisioning is complete or still pending.
 	CreateChannel(context.Context, CreateChannelInput[C]) (*CreateChannelResult, error)
 
-	// UpdateChannel applies only supplied fields to an existing Channel.
-	// Success confirms the supplied changes, not the state of omitted fields.
-	UpdateChannel(context.Context, UpdateChannelInput[U]) (*UpdateChannelResult, error)
+	// UpdateChannel reconciles an existing Channel with the complete desired state.
+	// Providers compare actual settings and avoid unnecessary mutations.
+	// Empty collections clear the corresponding provider settings.
+	UpdateChannel(context.Context, UpdateChannelInput[C]) (*UpdateChannelResult, error)
 
 	// DeleteChannel removes the provider-side Channel. Repeated deletion of an
 	// already absent Channel must succeed. Notification owns its local soft deletion.
@@ -190,12 +193,11 @@ type CreateChannelInput[C v4.ChannelConfig] struct {
 	Name      string
 	Config    C
 
-	// Disabled is the effective state supplied by Notification, including when
-	// a nonempty user filter currently resolves to no Event types.
+	// Disabled is independent of the Event-type filter.
 	Disabled bool
 
 	// EventTypes contains concrete types; Providers do not expand wildcards.
-	// Nil or empty means catch-all. Disabled takes precedence over filtering.
+	// Nil or empty means no forwarding. Disabled takes precedence over filtering.
 	EventTypes   []v4.EventType
 	ProviderData map[string]string
 
@@ -234,46 +236,42 @@ func (i CreateChannelInput[C]) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-type UpdateChannelInput[U v4.ChannelConfigUpdate] struct {
+type UpdateChannelInput[C v4.ChannelConfig] struct {
 	Namespace string
 	ChannelID string
-	Name      *string
+	Name      string
+	Disabled  bool
+	Config    C
 
-	// Config contains independently optional configuration fields.
-	Config U
-
-	// Disabled is the effective state supplied by Notification, including when
-	// a nonempty user filter currently resolves to no Event types.
-	Disabled *bool
-
-	// EventTypes replaces the concrete routing filter when provided. A pointer
-	// to a nil or empty slice enables catch-all routing; nil preserves filtering.
-	EventTypes   *[]v4.EventType
+	// EventTypes is the complete subscription set. Nil or empty means no forwarding.
+	EventTypes   []v4.EventType
 	ProviderData map[string]string
 }
 
-var _ models.Validator = UpdateChannelInput[v4.WebhookConfigUpdate]{}
+var _ models.Validator = UpdateChannelInput[v4.WebhookConfig]{}
 
-func (i UpdateChannelInput[U]) Validate() error {
+func (i UpdateChannelInput[C]) Validate() error {
 	var errs []error
 
-	if err := (GetChannelInput{Namespace: i.Namespace, ChannelID: i.ChannelID}).Validate(); err != nil {
+	identity := GetChannelInput{
+		Namespace: i.Namespace,
+		ChannelID: i.ChannelID,
+	}
+	if err := identity.Validate(); err != nil {
 		errs = append(errs, err)
 	}
 
-	if i.Name != nil && strings.TrimSpace(*i.Name) == "" {
-		errs = append(errs, errors.New("invalid channel name: must not be blank when provided"))
+	if strings.TrimSpace(i.Name) == "" {
+		errs = append(errs, errors.New("channel name is required"))
 	}
 
 	if err := i.Config.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("invalid channel configuration: %w", err))
 	}
 
-	if i.EventTypes != nil {
-		for idx, eventType := range *i.EventTypes {
-			if err := eventType.Validate(); err != nil {
-				errs = append(errs, fmt.Errorf("invalid eventTypes[%d]: %w", idx, err))
-			}
+	for idx, eventType := range i.EventTypes {
+		if err := eventType.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("invalid eventTypes[%d]: %w", idx, err))
 		}
 	}
 
@@ -318,7 +316,7 @@ type (
 )
 
 type SendEventInput struct {
-	Event        v4.Event
+	Event        Event
 	Destinations []EventDestination
 
 	// IdempotencyKey identifies the same logical send across retries, not its external identity.
@@ -391,11 +389,11 @@ type GetEventDestination struct {
 	EventDeliveryStatusProviderData map[string]string
 	// DispatchGeneration is 1 for initial dispatch and increments only on an
 	// explicit resend, never for automatic retries or Provider attempts.
-	DispatchGeneration uint64
+	DispatchGeneration int
 }
 
 type ResendEventInput struct {
-	Event        v4.Event
+	Event        Event
 	Destinations []GetEventDestination
 
 	// IdempotencyKey identifies the same logical resend across retries.
@@ -433,7 +431,7 @@ type ResendEventResult struct {
 type ResendEventDestinationResult = SendEventDestinationResult
 
 type GetEventInput struct {
-	Event        v4.Event
+	Event        Event
 	Destinations []GetEventDestination
 }
 
@@ -467,8 +465,8 @@ func (i GetEventInput) Validate() error {
 
 		seen[destination.ChannelID] = struct{}{}
 
-		if destination.DispatchGeneration == 0 {
-			errs = append(errs, fmt.Errorf("destinations[%d]: dispatch generation must be positive", idx))
+		if destination.DispatchGeneration < 1 || destination.DispatchGeneration > math.MaxInt32 {
+			errs = append(errs, fmt.Errorf("destinations[%d]: dispatch generation must be positive and at most 2147483647", idx))
 		}
 	}
 
@@ -487,6 +485,37 @@ type GetEventDestinationResult struct {
 	Error                           error
 	State                           v4.EventDeliveryStatusState
 	EventDeliveryStatusProviderData map[string]string
-	Attempts                        []v4.EventDeliveryAttempt
+	Attempts                        []EventDeliveryAttempt
 	NextObservationAt               *time.Time
+}
+
+// Event is the persisted snapshot with only the selected provider's operational data.
+// Providers must not resolve its payload through live domain resources.
+type Event struct {
+	models.NamespacedID
+
+	EventType    v4.EventType
+	CreatedAt    time.Time
+	Payload      json.RawMessage
+	Annotations  models.Annotations
+	RuleSnapshot *v4.RuleSnapshot
+	ProviderData map[string]string
+}
+
+// EventDeliveryAttempt carries one provider's observation and unprefixed metadata.
+type EventDeliveryAttempt struct {
+	State        v4.EventDeliveryStatusState
+	Timestamp    time.Time
+	Response     json.RawMessage
+	ProviderData map[string]string
+}
+
+var _ models.Validator = EventDeliveryAttempt{}
+
+func (a EventDeliveryAttempt) Validate() error {
+	return (&v4.EventDeliveryAttempt{
+		State:     a.State,
+		Timestamp: a.Timestamp,
+		Response:  a.Response,
+	}).Validate()
 }

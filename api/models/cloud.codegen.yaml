@@ -2,8 +2,17 @@ package: models
 generate:
   models: true
 compatibility:
+  # Preserve the exported scope constants in the legacy Go SDK aliases.
+  enable-auth-scopes-on-context: true
   disable-required-readonly-as-pointer: true
   always-prefix-enum-values: true
 output-options:
+  overlay:
+    path: ../../models/legacy-models.overlay.yaml
+  type-mapping:
+    string:
+      formats:
+        duration:
+          type: string
   # Match the legacy client's exported models by pruning unused Cloud schemas.
   skip-prune: false

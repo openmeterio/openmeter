@@ -1,12 +1,12 @@
 diff --git a/dist/src/attach-extensions.js b/dist/src/attach-extensions.js
-index 8e557682fd556430304cd178c93bb3e98cab7fdf..eb543fb17a926596f01227c4ee4610b3a7ecea5d 100644
+index 8e557682fd556430304cd178c93bb3e98cab7fdf..fdc1133181427ff86d3d53265c1b22d4c3600e2d 100644
 --- a/dist/src/attach-extensions.js
 +++ b/dist/src/attach-extensions.js
 @@ -4,6 +4,9 @@ export function attachExtensions(program, type, emitObject) {
      const extensions = getExtensions(program, type);
      if (extensions) {
          for (const key of extensions.keys()) {
-+            if (key === "x-inline") {
++            if (key === "x-inline" || key === "x-codegen-references") {
 +                continue;
 +            }
              emitObject[key] = extensions.get(key);
@@ -288,7 +288,7 @@ index 26d0ce153ac277cfc4ca1bae1c583d600babb2bc..62065f601918878f956eda156ddab797
  function getHeaderParameterValue(program, originalValue, property) {
      return getParameterSimpleValue(program, originalValue, property);
 diff --git a/dist/src/openapi.js b/dist/src/openapi.js
-index 856e3cf9660054406b7b43d4b2bbc913d401eef5..ab99431b322b1abfacb7672051bce49ed17b67ba 100644
+index 856e3cf9660054406b7b43d4b2bbc913d401eef5..3f02a766b8bb441dc36f8ba1082188299415fbd1 100644
 --- a/dist/src/openapi.js
 +++ b/dist/src/openapi.js
 @@ -1,4 +1,4 @@
@@ -414,7 +414,28 @@ index 856e3cf9660054406b7b43d4b2bbc913d401eef5..ab99431b322b1abfacb7672051bce49e
          return attributes;
      }
      function getHeaderParameterAttributes(httpProperty) {
-@@ -1348,6 +1394,9 @@ function createOAPIEmitter(context, options, specVersion = "3.0.0") {
+@@ -1270,6 +1316,20 @@ function createOAPIEmitter(context, options, specVersion = "3.0.0") {
+         }
+     }
+     function emitSchemas(serviceNamespace) {
++        // Contracts referenced by decorators are not visible in the HTTP type graph.
++        // Retain those dependencies only when their owning model is reachable.
++        navigateTypesInNamespace(program.getGlobalNamespaceType(), {
++            model(type) {
++                if (visibilityUsage.isUnreachable(type)) return;
++                const references = getExtensions(program, type)?.get("x-codegen-references");
++                if (!Array.isArray(references)) return;
++                for (const name of references) {
++                    const [referenced, diagnostics] = program.resolveTypeReference(name);
++                    program.reportDiagnostics(diagnostics);
++                    if (referenced) callSchemaEmitter(referenced, Visibility.All);
++                }
++            },
++        });
+         if (!options.omitUnreachableTypes) {
+             processUnreferencedSchemas();
+         }
+@@ -1348,6 +1408,9 @@ function createOAPIEmitter(context, options, specVersion = "3.0.0") {
          const extensions = getExtensions(program, type);
          if (extensions) {
              for (const key of extensions.keys()) {
@@ -424,7 +445,7 @@ index 856e3cf9660054406b7b43d4b2bbc913d401eef5..ab99431b322b1abfacb7672051bce49e
                  emitObject[key] = extensions.get(key);
              }
          }
-@@ -1464,6 +1513,11 @@ function createOAPIEmitter(context, options, specVersion = "3.0.0") {
+@@ -1464,6 +1527,11 @@ function createOAPIEmitter(context, options, specVersion = "3.0.0") {
          return undefined;
      }
      function getOpenAPI3Scheme(auth) {

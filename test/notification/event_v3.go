@@ -365,14 +365,8 @@ func (s *LegacyEventV3TestSuite) TestBalanceThresholdAndReset(ctx context.Contex
 			// when the real consumer handles the threshold crossing and a reset
 			require.NoError(t, s.snapshot.Handle(ctx, snapshotEvent))
 
-			// The reset handler skips the Event when anything was created in the current
-			// usage period, so the reset snapshot reports a period nothing is created in.
 			resetEvent := snapshotEvent
 			resetEvent.Operation = snapshot.ValueOperationReset
-			resetEvent.Entitlement.CurrentUsagePeriod = &timeutil.ClosedPeriod{
-				From: time.Now().Add(48 * time.Hour),
-				To:   time.Now().Add(72 * time.Hour),
-			}
 			require.NoError(t, s.snapshot.Handle(ctx, resetEvent))
 
 			// then both APIs return the same content and v3 matches the spec

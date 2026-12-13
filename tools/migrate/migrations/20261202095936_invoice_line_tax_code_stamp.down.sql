@@ -1,0 +1,2 @@
+-- reverse: modify "billing_invoice_lines" table
+ALTER TABLE "billing_invoice_lines" DROP COLUMN "invoicing_app_tax_code", ADD CONSTRAINT "billing_invoice_line_tax_code_consistency" CHECK ((NOT ((tax_code_id)::text IS DISTINCT FROM (tax_config ->> 'tax_code_id'::text))) AND ((NULLIF(btrim(((tax_config -> 'stripe'::text) ->> 'code'::text)), ''::text) IS NULL) OR (tax_code_id IS NOT NULL))) NOT VALID, ADD CONSTRAINT "billing_invoice_line_tax_behavior_consistency" CHECK (NOT ((tax_behavior)::text IS DISTINCT FROM (tax_config ->> 'behavior'::text))) NOT VALID;

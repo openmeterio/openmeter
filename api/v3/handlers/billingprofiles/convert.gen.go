@@ -129,7 +129,7 @@ func init() {
 		modelsBillingAppReference.Id = source.ID
 		return modelsBillingAppReference
 	}
-	ToAPIBillingProfile = func(source billing.Profile, context TaxCodes) (models.BillingProfile, error) {
+	ToAPIBillingProfile = func(source billing.Profile, context productcatalog.TaxCodesByID) (models.BillingProfile, error) {
 		var modelsBillingProfile models.BillingProfile
 		modelsBillingProfile.Apps = pBillingProfileAppsToModelsBillingProfileAppReferences(source.Apps)
 		modelsBillingProfile.CreatedAt = timeTimeToTimeTime(source.BaseProfile.CreatedAt)
@@ -157,7 +157,7 @@ func init() {
 		}
 		return modelsBillingProfileAppReferences
 	}
-	ToAPIBillingProfiles = func(source []billing.Profile, context TaxCodes) ([]models.BillingProfile, error) {
+	ToAPIBillingProfiles = func(source []billing.Profile, context productcatalog.TaxCodesByID) ([]models.BillingProfile, error) {
 		var modelsBillingProfileList []models.BillingProfile
 		if source != nil {
 			modelsBillingProfileList = make([]models.BillingProfile, len(source))

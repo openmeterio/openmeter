@@ -162,12 +162,12 @@ func TestGetBalanceServiceInputRoutes(t *testing.T) {
 		FeatureFilter: NewFeatureFilter([]string{"feature-a"}),
 	}
 
-	bookedRoute := input.bookedRoute()
+	bookedRoute := input.BookedRoute()
 	require.Equal(t, currencies.NewCurrencyReference("USD"), bookedRoute.Currency)
 	require.Equal(t, "feature-a", bookedRoute.MatchFeature)
 	require.True(t, bookedRoute.CostBasis.IsAbsent())
 
-	advanceRoute := input.advanceRoute()
+	advanceRoute := input.AdvanceRoute()
 	require.Equal(t, currencies.NewCurrencyReference("USD"), advanceRoute.Currency)
 	require.Equal(t, "feature-a", advanceRoute.MatchFeature)
 	require.True(t, advanceRoute.CostBasis.IsPresent())
@@ -177,7 +177,7 @@ func TestGetBalanceServiceInputRoutes(t *testing.T) {
 	unrestrictedRoute := GetBalanceServiceInput{
 		Currency:      currencies.NewCurrencyReference("USD"),
 		FeatureFilter: NewUnrestrictedFeatureFilter(),
-	}.bookedRoute()
+	}.BookedRoute()
 	require.True(t, unrestrictedRoute.Features.IsPresent())
 	features, _ := unrestrictedRoute.Features.Get()
 	require.Empty(t, features)

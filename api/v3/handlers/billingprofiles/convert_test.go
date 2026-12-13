@@ -66,7 +66,7 @@ func TestToAPIBillingWorkflowDefaultTaxConfig(t *testing.T) {
 
 	t.Run("deprecated provider codes come from the tax code's Stripe mapping", func(t *testing.T) {
 		// when: it's rendered with the tax code resolved
-		workflow, err := ToAPIBillingWorkflow(config, TaxCodes{taxCode.ID: taxCode})
+		workflow, err := ToAPIBillingWorkflow(config, productcatalog.TaxCodesByID{taxCode.ID: taxCode})
 		require.NoError(t, err)
 		require.NotNil(t, workflow.Tax)
 
@@ -80,17 +80,12 @@ func TestToAPIBillingWorkflowDefaultTaxConfig(t *testing.T) {
 		}, workflow.Tax.DefaultTaxConfig)
 	})
 
-	t.Run("without the tax code only the ID and behavior are shown", func(t *testing.T) {
+	t.Run("a tax code that was not resolved is an error", func(t *testing.T) {
 		// when: it's rendered without the tax code
-		workflow, err := ToAPIBillingWorkflow(config, nil)
-		require.NoError(t, err)
+		_, err := ToAPIBillingWorkflow(config, nil)
 
-		// then: no provider codes are shown
-		require.Equal(t, &apiv3models.BillingTaxConfig{
-			Behavior:  lo.ToPtr(apiv3models.BillingTaxBehaviorInclusive),
-			TaxCode:   &apiv3models.TaxCodeReference{Id: taxCode.ID},
-			TaxCodeId: lo.ToPtr(taxCode.ID),
-		}, workflow.Tax.DefaultTaxConfig)
+		// then: the missing tax code is reported instead of dropping the provider codes
+		require.ErrorContains(t, err, "tax code "+taxCode.ID+" not found in taxCodes")
 	})
 
 	t.Run("no default renders nothing", func(t *testing.T) {

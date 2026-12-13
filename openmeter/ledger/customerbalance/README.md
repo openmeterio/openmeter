@@ -2,7 +2,7 @@
 
 This package exposes customer-facing credit balance and credit transaction views.
 
-> The current balance calculation path is temporary. It is expected to move to the **real-time-engine (RTE)** shortly. The API semantics below should remain stable even if the implementation stops querying the ledger directly for every balance view.
+The [RTE credit calculator](../../rte/creditbalance/README.md) uses this package to calculate a current balance and stores the result for its own consumers. Customer-facing balance and history reads continue to use this package directly.
 
 ## Balance Semantics
 
@@ -37,6 +37,12 @@ Live usage still follows source restrictions and settlement policy. Historical
 requests return zero for `live`; we cannot reconstruct past unbooked usage.
 All reads use what is recorded now, including later-recorded corrections.
 There is no separate cutoff for when the system learned about a movement.
+
+`GetBalance` reads the ledger before applying charges. Callers that already have the
+booked FBO amount, signed advance balance and spendable funding sources can use
+`CalculateBalanceFromLedger` for the same calculation. Each source carries its
+restrictions and priority so current usage can be allocated against eligible credit.
+The request's `AsOf` still determines whether live usage is included.
 
 History before/after values remain booked balances. A grant of 10 followed by
 consumption of 4 shows `0 → 10`, then `10 → 6`, even though spendable credit

@@ -13,7 +13,6 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/subscription"
 	subscriptionaddon "github.com/openmeterio/openmeter/openmeter/subscription/addon"
 	subscriptionworkflow "github.com/openmeterio/openmeter/openmeter/subscription/workflow"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/framework/commonhttp"
 	"github.com/openmeterio/openmeter/pkg/framework/transport/httptransport"
 )
@@ -58,7 +57,7 @@ func (h *handler) resolveNamespace(ctx context.Context) (string, error) {
 
 // taxCodesForAddons looks up, in one batch, the Tax Codes referenced by the add-ons' rate cards, so
 // v1 responses can show their stripe.code.
-func (h *handler) taxCodesForAddons(ctx context.Context, namespace string, addons ...subscriptionaddon.SubscriptionAddon) (map[string]*taxcode.TaxCode, error) {
+func (h *handler) taxCodesForAddons(ctx context.Context, namespace string, addons ...subscriptionaddon.SubscriptionAddon) (productcatalog.TaxCodesByID, error) {
 	var rateCards productcatalog.RateCards
 
 	for _, add := range addons {

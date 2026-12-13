@@ -136,9 +136,10 @@ func (a *adapter) CreateCharge(ctx context.Context, in creditpurchase.CreateChar
 		err = tx.metaAdapter.RegisterCharges(ctx, meta.RegisterChargesInput{
 			Namespace: in.Namespace,
 			Type:      meta.ChargeTypeCreditPurchase,
-			Charges: []meta.IDWithUniqueReferenceID{
+			Charges: []meta.RegisteredCharge{
 				{
 					ID:                dbCreditPurchase.ID,
+					CustomerID:        dbCreditPurchase.CustomerID,
 					UniqueReferenceID: dbCreditPurchase.UniqueReferenceID,
 				},
 			},

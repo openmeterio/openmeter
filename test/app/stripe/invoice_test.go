@@ -23,6 +23,7 @@ import (
 	stripeclient "github.com/openmeterio/openmeter/openmeter/app/stripe/client"
 	appstripeservice "github.com/openmeterio/openmeter/openmeter/app/stripe/service"
 	"github.com/openmeterio/openmeter/openmeter/billing"
+	billingconvert "github.com/openmeterio/openmeter/openmeter/billing/apiconvert"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges"
 	chargestestutils "github.com/openmeterio/openmeter/openmeter/billing/charges/testutils"
 	creditgrant "github.com/openmeterio/openmeter/openmeter/billing/creditgrant"
@@ -67,6 +68,17 @@ type StripeInvoiceTestSuite struct {
 	Charges          charges.Service
 	CreditGrant      creditgrant.Service
 	LedgerResolver   *ledgerresolvers.AccountResolver
+
+	// lastAddedInvoiceLines holds the line params of the most recent AddInvoiceLines call,
+	// captured by the echo stub so tests can assert the tax settings sent to Stripe.
+	lastAddedInvoiceLines []*stripe.InvoiceItemParams
+
+	// lastUpdatedInvoiceLines holds the line params of the most recent UpdateInvoiceLines call.
+	lastUpdatedInvoiceLines []*stripeclient.StripeInvoiceItemWithID
+
+	// syncedStripeLineItems holds the Stripe line items the echo stub handed out for the most
+	// recent AddInvoiceLines call, so the re-sync stub can list them back.
+	syncedStripeLineItems []*stripe.InvoiceLineItem
 }
 
 func TestStripeInvoicing(t *testing.T) {
@@ -196,6 +208,9 @@ func (s *StripeInvoiceTestSuite) SetupSuite() {
 
 func (s *StripeInvoiceTestSuite) TearDownTest() {
 	s.StripeAppClient.Restore()
+	s.lastAddedInvoiceLines = nil
+	s.lastUpdatedInvoiceLines = nil
+	s.syncedStripeLineItems = nil
 }
 
 type ubpFeatures struct {
@@ -225,6 +240,7 @@ func (s *StripeInvoiceTestSuite) TestComplexInvoice() {
 			{AppType: app.AppTypeStripe, TaxCode: defaultStripeTaxCode},
 		},
 	})
+	overrideTaxCode := s.TaxCodeEnv.GetOrCreateByAppMapping(s.T(), namespace, app.AppTypeStripe, overrideStripeTaxCode)
 
 	flatPerUnitMeterID := ulid.Make().String()
 	flatPerUsageMeterID := ulid.Make().String()
@@ -398,8 +414,9 @@ func (s *StripeInvoiceTestSuite) TestComplexInvoice() {
 		// When we create pending invoice items
 		pendingLines, err := s.BillingService.CreatePendingInvoiceLines(ctx,
 			billing.CreatePendingInvoiceLinesInput{
-				Customer: customerEntity.GetID(),
-				Currency: currencyx.FiatCode(currency.USD),
+				ChangeSource: billing.ChangeSourceAPIRequest,
+				Customer:     customerEntity.GetID(),
+				Currency:     currencyx.FiatCode(currency.USD),
 				Lines: billing.NewCreatePendingInvoiceLines([]billing.GatheringLine{
 					{
 						// Covered case: Discount caused by maximum amount
@@ -433,9 +450,9 @@ func (s *StripeInvoiceTestSuite) TestComplexInvoice() {
 							Price: lo.FromPtr(productcatalog.NewPriceFrom(productcatalog.UnitPrice{
 								Amount: alpacadecimal.NewFromFloat(0.00000075),
 							})),
-							TaxConfig: &productcatalog.TaxConfig{
+							TaxConfig: &productcatalog.TaxCodeConfig{
 								Behavior:  lo.ToPtr(productcatalog.InclusiveTaxBehavior),
-								TaxCodeID: lo.ToPtr(defaultTaxCodes.InvoicingTaxCodeID),
+								TaxCodeID: defaultTaxCodes.InvoicingTaxCodeID,
 							},
 						},
 					},
@@ -453,11 +470,9 @@ func (s *StripeInvoiceTestSuite) TestComplexInvoice() {
 								Amount:      alpacadecimal.NewFromFloat(100),
 								PaymentTerm: productcatalog.InArrearsPaymentTerm,
 							})),
-							TaxConfig: &productcatalog.TaxConfig{
-								Behavior: lo.ToPtr(productcatalog.ExclusiveTaxBehavior),
-								Stripe: &productcatalog.StripeTaxConfig{
-									Code: overrideStripeTaxCode,
-								},
+							TaxConfig: &productcatalog.TaxCodeConfig{
+								Behavior:  lo.ToPtr(productcatalog.ExclusiveTaxBehavior),
+								TaxCodeID: overrideTaxCode.ID,
 							},
 						},
 					},
@@ -570,6 +585,21 @@ func (s *StripeInvoiceTestSuite) TestComplexInvoice() {
 		s.Len(invoices, 1)
 
 		invoice = lo.Must(invoices[0].RemoveCircularReferences())
+
+		// The billing profile uses the sandbox app, so the draft calculation stamped no Stripe
+		// codes. Stamp them as a calculation for the Stripe app would.
+		stripeCodesByTaxCodeID := map[string]string{
+			defaultTaxCodes.InvoicingTaxCodeID: defaultStripeTaxCode,
+			overrideTaxCode.ID:                 overrideStripeTaxCode,
+		}
+
+		for _, line := range invoice.Lines.OrEmpty() {
+			if line.TaxConfig != nil {
+				if code, ok := stripeCodesByTaxCodeID[line.TaxConfig.TaxCodeID]; ok {
+					line.InvoicingAppTaxCode = lo.ToPtr(code)
+				}
+			}
+		}
 
 		// Create a new invoice for the customer.
 		invoicingApp, err = billing.GetApp(app)
@@ -951,6 +981,8 @@ func (s *StripeInvoiceTestSuite) TestComplexInvoice() {
 					End:   &line.Period.End,
 				},
 				Metadata: line.Metadata,
+				// Updates clear the tax code of lines without one
+				TaxCode: lo.ToPtr(""),
 			}
 
 			switch line.Description {
@@ -1245,8 +1277,9 @@ func (s *StripeInvoiceTestSuite) TestEmptyInvoiceGenerationZeroUsage() {
 	// Given we have pending invoice items without usage
 	pendingLines, err := s.BillingService.CreatePendingInvoiceLines(ctx,
 		billing.CreatePendingInvoiceLinesInput{
-			Customer: customerEntity.GetID(),
-			Currency: currencyx.FiatCode(currency.USD),
+			ChangeSource: billing.ChangeSourceAPIRequest,
+			Customer:     customerEntity.GetID(),
+			Currency:     currencyx.FiatCode(currency.USD),
 			Lines: billing.NewCreatePendingInvoiceLines([]billing.GatheringLine{
 				{
 					GatheringLineBase: billing.GatheringLineBase{
@@ -1396,8 +1429,9 @@ func (s *StripeInvoiceTestSuite) TestDeletedAppFailsAdvancementButAllowsInvoiceD
 			Return([]stripeclient.StripeInvoiceItemWithLineID{}, nil)
 
 		_, err = s.BillingService.CreatePendingInvoiceLines(ctx, billing.CreatePendingInvoiceLinesInput{
-			Customer: customerEntity.GetID(),
-			Currency: currencyx.FiatCode(currency.USD),
+			ChangeSource: billing.ChangeSourceAPIRequest,
+			Customer:     customerEntity.GetID(),
+			Currency:     currencyx.FiatCode(currency.USD),
 			Lines: billing.NewCreatePendingInvoiceLines([]billing.GatheringLine{
 				billing.NewFlatFeeGatheringLine(billing.NewFlatFeeLineInput{
 					Namespace:     namespace,
@@ -1457,7 +1491,16 @@ func (s *StripeInvoiceTestSuite) TestDeletedAppFailsAdvancementButAllowsInvoiceD
 		s.Equal(stripeApp.GetID(), refetched.Workflow.Apps.Tax.GetID())
 		s.Equal(stripeApp.GetID(), refetched.Workflow.Apps.Invoicing.GetID())
 		s.Equal(stripeApp.GetID(), refetched.Workflow.Apps.Payment.GetID())
-		_, err = billinghttpdriver.MapStandardInvoiceToAPI(refetched, nil)
+		// The invoice's lines may reference Tax Codes by ID; resolve them the way the handler
+		// would, so the mapping doesn't rely on the lines happening to have no tax code.
+		taxCodes, err := billingconvert.ResolveInvoiceTaxCodes(ctx, s.TaxCodeResolver, billingconvert.ResolveInvoiceTaxCodesInput{
+			Namespace:     refetched.Namespace,
+			Workflows:     []billing.WorkflowConfig{refetched.Workflow.Config},
+			StandardLines: refetched.Lines.OrEmpty(),
+		})
+		s.Require().NoError(err)
+
+		_, err = billinghttpdriver.MapStandardInvoiceToAPI(refetched, taxCodes)
 		s.Require().NoError(err)
 	})
 
@@ -1586,8 +1629,9 @@ func (s *StripeInvoiceTestSuite) TestSendInvoice() {
 	// Add a pending invoice line with a flat fee
 	pendingLines, err := s.BillingService.CreatePendingInvoiceLines(ctx,
 		billing.CreatePendingInvoiceLinesInput{
-			Customer: customerEntity.GetID(),
-			Currency: currencyx.FiatCode(currency.USD),
+			ChangeSource: billing.ChangeSourceAPIRequest,
+			Customer:     customerEntity.GetID(),
+			Currency:     currencyx.FiatCode(currency.USD),
 			Lines: billing.NewCreatePendingInvoiceLines([]billing.GatheringLine{
 				billing.NewFlatFeeGatheringLine(billing.NewFlatFeeLineInput{
 					Period:        timeutil.ClosedPeriod{From: periodStart, To: periodEnd},
@@ -1661,6 +1705,723 @@ func (s *StripeInvoiceTestSuite) TestSendInvoice() {
 	// FIXME: fix this assert, for some reason other tests are bleeding into this test at mock assertion
 	// This does not impact the test, the create invoice mock is still called and the assert passes
 	// s.StripeAppClient.AssertExpectations(s.T())
+}
+
+// syncDraftToStripe collects the given flat-fee line into a draft and lets the invoice state
+// machine sync it to Stripe once, returning the synced invoice. The clock must already be past
+// period.To, because collection only picks up lines whose invoice time has passed.
+func (s *StripeInvoiceTestSuite) syncDraftToStripe(ctx context.Context, cust *customer.Customer, period timeutil.ClosedPeriod, taxConfig *productcatalog.TaxCodeConfig, name string) billing.StandardInvoice {
+	s.T().Helper()
+
+	line := billing.NewFlatFeeGatheringLine(billing.NewFlatFeeLineInput{
+		Namespace:     cust.Namespace,
+		Period:        period,
+		InvoiceAt:     period.To,
+		ManagedBy:     billing.ManuallyManagedLine,
+		Name:          name,
+		PerUnitAmount: alpacadecimal.NewFromInt(100),
+		Currency:      currencyx.FiatCode(currency.USD),
+		PaymentTerm:   productcatalog.InArrearsPaymentTerm,
+	})
+	line.TaxConfig = taxConfig
+
+	_, err := s.BillingService.CreatePendingInvoiceLines(ctx, billing.CreatePendingInvoiceLinesInput{
+		ChangeSource: billing.ChangeSourceAPIRequest,
+		Customer:     cust.GetID(),
+		Currency:     currencyx.FiatCode(currency.USD),
+		Lines:        billing.NewCreatePendingInvoiceLines([]billing.GatheringLine{line}),
+	})
+	s.Require().NoError(err)
+
+	invoices, err := s.BillingService.InvoicePendingLines(ctx, billing.InvoicePendingLinesInput{
+		Customer: cust.GetID(),
+	})
+	s.Require().NoError(err)
+	s.Require().Len(invoices, 1)
+
+	return invoices[0]
+}
+
+// stubDraftSyncUpsert stubs the Stripe calls a draft sync and a draft re-sync make, capturing
+// the added line params so tests can assert the tax settings sent to Stripe.
+func (s *StripeInvoiceTestSuite) stubDraftSyncUpsert(stripeInvoiceID string) {
+	s.T().Helper()
+
+	s.StripeAppClient.
+		On("CreateInvoice", mock.Anything).
+		Once().
+		Return(&stripe.Invoice{
+			ID:       stripeInvoiceID,
+			Customer: &stripe.Customer{ID: defaultStripeCustomerID},
+			Currency: "USD",
+			Lines:    &stripe.InvoiceLineItemList{Data: []*stripe.InvoiceLineItem{}},
+		}, nil)
+
+	s.StripeAppClient.
+		On("UpdateInvoice", mock.Anything).
+		Once().
+		Return(&stripe.Invoice{
+			ID:       stripeInvoiceID,
+			Customer: &stripe.Customer{ID: defaultStripeCustomerID},
+			Currency: "USD",
+			Lines:    &stripe.InvoiceLineItemList{Data: []*stripe.InvoiceLineItem{}},
+		}, nil)
+
+	s.StripeAppClient.
+		On("ListInvoiceLineItems", stripeInvoiceID).
+		Once().
+		Return([]*stripe.InvoiceLineItem{}, nil)
+
+	// The stub answers with one Stripe invoice item and line per added param, so the synced
+	// lines get external IDs a later sync can update.
+	var addInvoiceLines *mock.Call
+	addInvoiceLines = s.StripeAppClient.
+		On("AddInvoiceLines", mock.Anything).
+		Once().
+		Run(func(args mock.Arguments) {
+			input := args.Get(0).(stripeclient.AddInvoiceLinesInput)
+
+			s.lastAddedInvoiceLines = input.Lines
+			s.syncedStripeLineItems = lo.Map(input.Lines, func(_ *stripe.InvoiceItemParams, idx int) *stripe.InvoiceLineItem {
+				return &stripe.InvoiceLineItem{
+					ID:          fmt.Sprintf("il_%d", idx+1),
+					InvoiceItem: &stripe.InvoiceItem{ID: fmt.Sprintf("ii_%d", idx+1)},
+				}
+			})
+
+			addInvoiceLines.ReturnArguments = mock.Arguments{
+				lo.Map(input.Lines, func(line *stripe.InvoiceItemParams, idx int) stripeclient.StripeInvoiceItemWithLineID {
+					return stripeclient.StripeInvoiceItemWithLineID{
+						InvoiceItem: &stripe.InvoiceItem{ID: fmt.Sprintf("ii_%d", idx+1), Metadata: line.Metadata},
+						LineID:      fmt.Sprintf("il_%d", idx+1),
+					}
+				}),
+				nil,
+			}
+		})
+}
+
+// assertSentTaxCode requires the captured line to carry the given Stripe tax code, empty
+// meaning no tax code at all.
+func (s *StripeInvoiceTestSuite) assertSentTaxCode(taxCode string) {
+	s.T().Helper()
+
+	s.Require().Len(s.lastAddedInvoiceLines, 1)
+
+	if taxCode == "" {
+		s.Nil(s.lastAddedInvoiceLines[0].TaxCode, "no tax code should be sent to Stripe")
+		return
+	}
+
+	s.Require().NotNil(s.lastAddedInvoiceLines[0].TaxCode)
+	s.Equal(taxCode, lo.FromPtr(s.lastAddedInvoiceLines[0].TaxCode))
+}
+
+// assertSentTaxBehavior requires the captured line to carry the given Stripe tax behavior.
+func (s *StripeInvoiceTestSuite) assertSentTaxBehavior(behavior string) {
+	s.T().Helper()
+
+	s.Require().Len(s.lastAddedInvoiceLines, 1)
+	s.Require().NotNil(s.lastAddedInvoiceLines[0].TaxBehavior)
+	s.Equal(behavior, lo.FromPtr(s.lastAddedInvoiceLines[0].TaxBehavior))
+}
+
+// stubLineResync stubs the Stripe calls an update of an already synced invoice makes and
+// captures the updated line params, so tests can assert what was sent to Stripe. The stubbed
+// Stripe invoice lists the lines stubDraftSyncUpsert handed out.
+func (s *StripeInvoiceTestSuite) stubLineResync(stripeInvoiceID string) {
+	s.T().Helper()
+
+	// Drop the first sync's stubs, whose create-only calls were never made, and forget its
+	// calls so assertions only see the re-sync.
+	s.StripeAppClient.Restore()
+	s.StripeAppClient.Calls = nil
+	s.lastUpdatedInvoiceLines = nil
+
+	s.StripeAppClient.
+		On("GetCustomer", defaultStripeCustomerID).
+		Return(stripeclient.StripeCustomer{
+			StripeCustomerID: defaultStripeCustomerID,
+			DefaultPaymentMethod: &stripeclient.StripePaymentMethod{
+				ID: "pm_taxcode_test",
+				BillingAddress: &models.Address{
+					Country: lo.ToPtr(models.CountryCode("US")),
+				},
+			},
+		}, nil)
+
+	s.StripeAppClient.
+		On("UpdateInvoice", mock.Anything).
+		Once().
+		Return(&stripe.Invoice{
+			ID:       stripeInvoiceID,
+			Customer: &stripe.Customer{ID: defaultStripeCustomerID},
+			Currency: "USD",
+			Lines:    &stripe.InvoiceLineItemList{Data: []*stripe.InvoiceLineItem{}},
+		}, nil)
+	s.StripeAppClient.
+		On("ListInvoiceLineItems", stripeInvoiceID).
+		Once().
+		Return(s.syncedStripeLineItems, nil)
+	s.StripeAppClient.
+		On("UpdateInvoiceLines", mock.Anything).
+		Once().
+		Run(func(args mock.Arguments) {
+			s.lastUpdatedInvoiceLines = args.Get(0).(stripeclient.UpdateInvoiceLinesInput).Lines
+		}).
+		Return([]*stripe.InvoiceItem{}, nil)
+}
+
+// stripeItemAmount is the amount an update sent to one Stripe invoice line item.
+type stripeItemAmount struct {
+	StripeItemID string
+	Amount       int64
+}
+
+// sentStripeItemAmounts returns the amount the most recent UpdateInvoiceLines call sent to each
+// Stripe line item. An item addressed twice shows up twice.
+func (s *StripeInvoiceTestSuite) sentStripeItemAmounts() []stripeItemAmount {
+	return lo.Map(s.lastUpdatedInvoiceLines, func(item *stripeclient.StripeInvoiceItemWithID, _ int) stripeItemAmount {
+		return stripeItemAmount{
+			StripeItemID: item.ID,
+			Amount:       lo.FromPtr(item.Amount),
+		}
+	})
+}
+
+// A draft re-sync sends the Tax Code's current Stripe mapping: every draft calculation stamps
+// the line with the mapping, so a mapping changed while the invoice is in draft reaches Stripe
+// on the next edit of the draft.
+func (s *StripeInvoiceTestSuite) TestDraftResyncSendsCurrentTaxCodeMapping() {
+	ctx := s.T().Context()
+	namespace := s.GetUniqueNamespace("stripe-taxcode-remap")
+	period := timeutil.ClosedPeriod{
+		From: lo.Must(time.Parse(time.RFC3339, "2024-09-02T12:13:14Z")),
+		To:   lo.Must(time.Parse(time.RFC3339, "2024-09-03T12:13:14Z")),
+	}
+
+	clock.FreezeTime(period.To.Add(time.Minute))
+	defer clock.UnFreeze()
+
+	s.TaxCodeEnv.ProvisionDefaultTaxCodes(s.T(), namespace, taxcodetestutils.ProvisionDefaultTaxCodesInput{
+		InvoicingAppMappings: taxcode.TaxCodeAppMappings{
+			{AppType: app.AppTypeStripe, TaxCode: "txcd_10000000"},
+		},
+	})
+	invoicingTaxCode := s.TaxCodeEnv.GetOrCreateByAppMapping(s.T(), namespace, app.AppTypeStripe, "txcd_10000000")
+
+	cust := s.CreateTestCustomer(namespace, "test")
+	stripeApp, err := s.Fixture.setupApp(ctx, namespace)
+	s.Require().NoError(err)
+	_, err = s.Fixture.setupAppCustomerData(ctx, stripeApp, cust)
+	s.Require().NoError(err)
+
+	s.ProvisionBillingProfile(ctx, namespace, stripeApp.GetID(), billingtest.WithManualApproval())
+
+	s.StripeAppClient.
+		On("GetCustomer", defaultStripeCustomerID).
+		Return(stripeclient.StripeCustomer{
+			StripeCustomerID: defaultStripeCustomerID,
+			DefaultPaymentMethod: &stripeclient.StripePaymentMethod{
+				ID: "pm_taxcode_test",
+				BillingAddress: &models.Address{
+					Country: lo.ToPtr(models.CountryCode("US")),
+				},
+			},
+		}, nil)
+
+	// given: a draft whose line references the tax code, synced to Stripe
+	s.stubDraftSyncUpsert("in_taxcode_remap")
+	defer s.StripeAppClient.Restore()
+
+	invoice := s.syncDraftToStripe(ctx, cust, period, &productcatalog.TaxCodeConfig{
+		Behavior:  lo.ToPtr(productcatalog.ExclusiveTaxBehavior),
+		TaxCodeID: invoicingTaxCode.ID,
+	}, "Remapped fee")
+
+	s.Equal("in_taxcode_remap", invoice.ExternalIDs.Invoicing)
+	s.assertSentTaxCode("txcd_10000000")
+	s.assertSentTaxBehavior(string(stripe.PriceCurrencyOptionsTaxBehaviorExclusive))
+
+	// when: the tax code is remapped to another Stripe code and the draft is edited
+	_, err = s.TaxCodeEnv.Service.UpdateTaxCode(ctx, taxcode.UpdateTaxCodeInput{
+		NamespacedID: invoicingTaxCode.NamespacedID,
+		Name:         invoicingTaxCode.Name,
+		AppMappings: taxcode.TaxCodeAppMappings{
+			{AppType: app.AppTypeStripe, TaxCode: "txcd_20000000"},
+		},
+		// The test drives the update directly, not through the API, so the immutability
+		// guard doesn't apply.
+		AllowAppMappingOverride: true,
+	})
+	s.Require().NoError(err)
+
+	s.stubLineResync("in_taxcode_remap")
+
+	_, err = s.BillingService.UpdateStandardInvoice(ctx, billing.UpdateStandardInvoiceInput{
+		Invoice:      invoice.GetInvoiceID(),
+		ChangeSource: billing.ChangeSourceAPIRequest,
+		EditFn: func(i *billing.StandardInvoice) error {
+			i.Supplier.Name = "ACME Inc. (updated)"
+			return nil
+		},
+	})
+	s.Require().NoError(err)
+
+	// then: the re-sync updates the existing Stripe line with the tax code's new mapping
+	s.StripeAppClient.AssertNotCalled(s.T(), "AddInvoiceLines", mock.Anything)
+	s.Require().Len(s.lastUpdatedInvoiceLines, 1)
+	s.Equal("il_1", s.lastUpdatedInvoiceLines[0].ID)
+	s.Equal("txcd_20000000", lo.FromPtr(s.lastUpdatedInvoiceLines[0].TaxCode))
+}
+
+// Stripe keeps the old tax code of an invoice item when an update leaves it out. When a draft
+// line moves to a Tax Code without a Stripe mapping, the re-sync has to clear the code the item
+// was created with, so Stripe falls back to its own default.
+func (s *StripeInvoiceTestSuite) TestDraftResyncClearsTaxCodeWhenTheBilledCodeBecomesEmpty() {
+	ctx := s.T().Context()
+	namespace := s.GetUniqueNamespace("stripe-taxcode-clear")
+	period := timeutil.ClosedPeriod{
+		From: lo.Must(time.Parse(time.RFC3339, "2024-09-02T12:13:14Z")),
+		To:   lo.Must(time.Parse(time.RFC3339, "2024-09-03T12:13:14Z")),
+	}
+
+	clock.FreezeTime(period.To.Add(time.Minute))
+	defer clock.UnFreeze()
+
+	s.TaxCodeEnv.ProvisionDefaultTaxCodes(s.T(), namespace)
+	mappedTaxCode := s.TaxCodeEnv.GetOrCreateByAppMapping(s.T(), namespace, app.AppTypeStripe, "txcd_10000000")
+	providerDefault := s.TaxCodeEnv.ProvisionProviderDefaultTaxCode(s.T(), namespace)
+
+	cust := s.CreateTestCustomer(namespace, "test")
+	stripeApp, err := s.Fixture.setupApp(ctx, namespace)
+	s.Require().NoError(err)
+	_, err = s.Fixture.setupAppCustomerData(ctx, stripeApp, cust)
+	s.Require().NoError(err)
+
+	s.ProvisionBillingProfile(ctx, namespace, stripeApp.GetID(), billingtest.WithManualApproval())
+
+	s.StripeAppClient.
+		On("GetCustomer", defaultStripeCustomerID).
+		Return(stripeclient.StripeCustomer{
+			StripeCustomerID: defaultStripeCustomerID,
+			DefaultPaymentMethod: &stripeclient.StripePaymentMethod{
+				ID: "pm_taxcode_test",
+				BillingAddress: &models.Address{
+					Country: lo.ToPtr(models.CountryCode("US")),
+				},
+			},
+		}, nil)
+
+	// given: a draft whose line references a Tax Code mapped to a Stripe code, synced to Stripe
+	s.stubDraftSyncUpsert("in_taxcode_clear")
+	defer s.StripeAppClient.Restore()
+
+	invoice := s.syncDraftToStripe(ctx, cust, period, &productcatalog.TaxCodeConfig{
+		Behavior:  lo.ToPtr(productcatalog.ExclusiveTaxBehavior),
+		TaxCodeID: mappedTaxCode.ID,
+	}, "Cleared tax fee")
+
+	s.Equal("in_taxcode_clear", invoice.ExternalIDs.Invoicing)
+	s.assertSentTaxCode("txcd_10000000")
+
+	// when: the draft line moves to the provider default Tax Code, which has no Stripe mapping
+	s.stubLineResync("in_taxcode_clear")
+
+	_, err = s.BillingService.UpdateStandardInvoice(ctx, billing.UpdateStandardInvoiceInput{
+		Invoice:      invoice.GetInvoiceID(),
+		ChangeSource: billing.ChangeSourceAPIRequest,
+		EditFn: func(i *billing.StandardInvoice) error {
+			for _, line := range i.Lines.OrEmpty() {
+				line.TaxConfig = &productcatalog.TaxCodeConfig{
+					Behavior:  line.TaxConfig.Behavior,
+					TaxCodeID: providerDefault.ID,
+				}
+			}
+
+			return nil
+		},
+	})
+	s.Require().NoError(err)
+
+	// then: the line is stamped as "provider default"
+	refetched, err := s.BillingService.GetStandardInvoiceById(ctx, billing.GetStandardInvoiceByIdInput{
+		Invoice: invoice.GetInvoiceID(),
+		Expand:  billing.StandardInvoiceExpandAll,
+	})
+	s.Require().NoError(err)
+	s.Require().Len(refetched.Lines.OrEmpty(), 1)
+	s.Require().NotNil(refetched.Lines.OrEmpty()[0].InvoicingAppTaxCode)
+	s.Equal("", *refetched.Lines.OrEmpty()[0].InvoicingAppTaxCode)
+
+	// then: the existing Stripe line is updated, not removed and added again
+	s.StripeAppClient.AssertNotCalled(s.T(), "AddInvoiceLines", mock.Anything)
+	s.StripeAppClient.AssertNotCalled(s.T(), "RemoveInvoiceLines", mock.Anything)
+
+	// then: the update sends an empty tax code, which clears the one Stripe still has
+	s.Require().Len(s.lastUpdatedInvoiceLines, 1)
+	s.Equal("il_1", s.lastUpdatedInvoiceLines[0].ID)
+	s.Require().NotNil(s.lastUpdatedInvoiceLines[0].TaxCode)
+	s.Equal("", *s.lastUpdatedInvoiceLines[0].TaxCode)
+}
+
+// An issued invoice keeps the tax code it was billed with: the line was stamped when the draft
+// was last calculated, and nothing recalculates it after the invoice leaves draft, so a
+// mapping changed afterwards neither reaches Stripe nor changes what the line reads.
+func (s *StripeInvoiceTestSuite) TestIssuedInvoiceKeepsBilledTaxCode() {
+	ctx := s.T().Context()
+	namespace := s.GetUniqueNamespace("stripe-taxcode-issued")
+	period := timeutil.ClosedPeriod{
+		From: lo.Must(time.Parse(time.RFC3339, "2024-09-02T12:13:14Z")),
+		To:   lo.Must(time.Parse(time.RFC3339, "2024-09-03T12:13:14Z")),
+	}
+
+	clock.FreezeTime(period.To.Add(time.Minute))
+	defer clock.UnFreeze()
+
+	s.TaxCodeEnv.ProvisionDefaultTaxCodes(s.T(), namespace, taxcodetestutils.ProvisionDefaultTaxCodesInput{
+		InvoicingAppMappings: taxcode.TaxCodeAppMappings{
+			{AppType: app.AppTypeStripe, TaxCode: "txcd_10000000"},
+		},
+	})
+	invoicingTaxCode := s.TaxCodeEnv.GetOrCreateByAppMapping(s.T(), namespace, app.AppTypeStripe, "txcd_10000000")
+
+	cust := s.CreateTestCustomer(namespace, "test")
+	stripeApp, err := s.Fixture.setupApp(ctx, namespace)
+	s.Require().NoError(err)
+	_, err = s.Fixture.setupAppCustomerData(ctx, stripeApp, cust)
+	s.Require().NoError(err)
+
+	s.ProvisionBillingProfile(ctx, namespace, stripeApp.GetID(), billingtest.WithManualApproval())
+
+	s.StripeAppClient.
+		On("GetCustomer", defaultStripeCustomerID).
+		Return(stripeclient.StripeCustomer{
+			StripeCustomerID: defaultStripeCustomerID,
+			DefaultPaymentMethod: &stripeclient.StripePaymentMethod{
+				ID: "pm_taxcode_test",
+				BillingAddress: &models.Address{
+					Country: lo.ToPtr(models.CountryCode("US")),
+				},
+			},
+		}, nil)
+
+	// given: a draft synced to Stripe with the tax code's mapping
+	s.stubDraftSyncUpsert("in_taxcode_issued")
+	defer s.StripeAppClient.Restore()
+
+	invoice := s.syncDraftToStripe(ctx, cust, period, &productcatalog.TaxCodeConfig{
+		Behavior:  lo.ToPtr(productcatalog.ExclusiveTaxBehavior),
+		TaxCodeID: invoicingTaxCode.ID,
+	}, "Issued fee")
+
+	s.assertSentTaxCode("txcd_10000000")
+
+	// when: the tax code is remapped and the invoice is approved
+	_, err = s.TaxCodeEnv.Service.UpdateTaxCode(ctx, taxcode.UpdateTaxCodeInput{
+		NamespacedID: invoicingTaxCode.NamespacedID,
+		Name:         invoicingTaxCode.Name,
+		AppMappings: taxcode.TaxCodeAppMappings{
+			{AppType: app.AppTypeStripe, TaxCode: "txcd_20000000"},
+		},
+		// The test drives the update directly, not through the API, so the immutability
+		// guard doesn't apply.
+		AllowAppMappingOverride: true,
+	})
+	s.Require().NoError(err)
+
+	s.stubLineResync("in_taxcode_issued")
+	s.StripeAppClient.
+		On("FinalizeInvoice", mock.Anything).
+		Once().
+		Return(&stripe.Invoice{
+			ID:       "in_taxcode_issued",
+			Customer: &stripe.Customer{ID: defaultStripeCustomerID},
+			Number:   "INV-ISSUED",
+			Currency: "USD",
+			Lines:    &stripe.InvoiceLineItemList{Data: []*stripe.InvoiceLineItem{}},
+		}, nil)
+
+	issued, err := s.BillingService.ApproveInvoice(ctx, invoice.GetInvoiceID())
+	s.Require().NoError(err)
+	s.Equal(billing.StandardInvoiceStatusPaymentProcessingPending, issued.Status)
+
+	// then: the issuing sync still sends the code the draft was billed with
+	s.Require().Len(s.lastUpdatedInvoiceLines, 1)
+	s.Equal("txcd_10000000", lo.FromPtr(s.lastUpdatedInvoiceLines[0].TaxCode))
+
+	// then: the stored line still carries the billed code, not the new mapping
+	refetched, err := s.BillingService.GetStandardInvoiceById(ctx, billing.GetStandardInvoiceByIdInput{
+		Invoice: invoice.GetInvoiceID(),
+		Expand:  billing.StandardInvoiceExpandAll,
+	})
+	s.Require().NoError(err)
+	s.Require().Len(refetched.Lines.OrEmpty(), 1)
+	s.Equal("txcd_10000000", lo.FromPtr(refetched.Lines.OrEmpty()[0].InvoicingAppTaxCode))
+	s.Equal("txcd_10000000", refetched.Lines.OrEmpty()[0].BilledTaxCode())
+}
+
+// A line referencing a soft-deleted Tax Code still sends the deleted code's Stripe mapping:
+// the resolver includes deleted codes, and issued history must keep resolving.
+func (s *StripeInvoiceTestSuite) TestDraftSyncSendsSoftDeletedTaxCodeMapping() {
+	ctx := s.T().Context()
+	namespace := s.GetUniqueNamespace("stripe-taxcode-soft-deleted")
+	period := timeutil.ClosedPeriod{
+		From: lo.Must(time.Parse(time.RFC3339, "2024-09-02T12:13:14Z")),
+		To:   lo.Must(time.Parse(time.RFC3339, "2024-09-03T12:13:14Z")),
+	}
+
+	clock.FreezeTime(period.From)
+	defer clock.UnFreeze()
+
+	s.TaxCodeEnv.ProvisionDefaultTaxCodes(s.T(), namespace)
+	taxCode := s.TaxCodeEnv.GetOrCreateByAppMapping(s.T(), namespace, app.AppTypeStripe, "txcd_30000000")
+
+	cust := s.CreateTestCustomer(namespace, "test")
+	stripeApp, err := s.Fixture.setupApp(ctx, namespace)
+	s.Require().NoError(err)
+	_, err = s.Fixture.setupAppCustomerData(ctx, stripeApp, cust)
+	s.Require().NoError(err)
+
+	s.ProvisionBillingProfile(ctx, namespace, stripeApp.GetID(), billingtest.WithManualApproval())
+
+	s.StripeAppClient.
+		On("GetCustomer", defaultStripeCustomerID).
+		Return(stripeclient.StripeCustomer{
+			StripeCustomerID: defaultStripeCustomerID,
+			DefaultPaymentMethod: &stripeclient.StripePaymentMethod{
+				ID: "pm_taxcode_test",
+				BillingAddress: &models.Address{
+					Country: lo.ToPtr(models.CountryCode("US")),
+				},
+			},
+		}, nil)
+
+	// given: a pending line referencing the tax code, created before the code gets deleted
+	line := billing.NewFlatFeeGatheringLine(billing.NewFlatFeeLineInput{
+		Namespace:     namespace,
+		Period:        period,
+		InvoiceAt:     period.To,
+		ManagedBy:     billing.ManuallyManagedLine,
+		Name:          "Soft deleted tax fee",
+		PerUnitAmount: alpacadecimal.NewFromInt(100),
+		Currency:      currencyx.FiatCode(currency.USD),
+		PaymentTerm:   productcatalog.InArrearsPaymentTerm,
+	})
+	line.TaxConfig = &productcatalog.TaxCodeConfig{
+		Behavior:  lo.ToPtr(productcatalog.InclusiveTaxBehavior),
+		TaxCodeID: taxCode.ID,
+	}
+
+	_, err = s.BillingService.CreatePendingInvoiceLines(ctx, billing.CreatePendingInvoiceLinesInput{
+		ChangeSource: billing.ChangeSourceAPIRequest,
+		Customer:     cust.GetID(),
+		Currency:     currencyx.FiatCode(currency.USD),
+		Lines:        billing.NewCreatePendingInvoiceLines([]billing.GatheringLine{line}),
+	})
+	s.Require().NoError(err)
+
+	// when: the referenced tax code is soft-deleted and the draft gets collected
+	s.Require().NoError(s.TaxCodeEnv.Service.DeleteTaxCode(ctx, taxcode.DeleteTaxCodeInput{NamespacedID: taxCode.NamespacedID}))
+
+	clock.FreezeTime(period.To.Add(time.Minute))
+
+	s.stubDraftSyncUpsert("in_taxcode_soft_deleted")
+	defer s.StripeAppClient.Restore()
+
+	invoices, err := s.BillingService.InvoicePendingLines(ctx, billing.InvoicePendingLinesInput{
+		Customer: cust.GetID(),
+	})
+	s.Require().NoError(err)
+	s.Require().Len(invoices, 1)
+
+	// then: the sync sends the deleted tax code's Stripe mapping
+	s.assertSentTaxCode("txcd_30000000")
+	s.assertSentTaxBehavior(string(stripe.PriceCurrencyOptionsTaxBehaviorInclusive))
+	s.Equal("in_taxcode_soft_deleted", invoices[0].ExternalIDs.Invoicing)
+}
+
+// A line on the provider default Tax Code, which carries no Stripe mapping, sends no tax code:
+// Stripe falls back to its own default.
+func (s *StripeInvoiceTestSuite) TestProviderDefaultTaxCodeSendsNoTaxCode() {
+	ctx := s.T().Context()
+	namespace := s.GetUniqueNamespace("stripe-taxcode-provider-default")
+	period := timeutil.ClosedPeriod{
+		From: lo.Must(time.Parse(time.RFC3339, "2024-09-02T12:13:14Z")),
+		To:   lo.Must(time.Parse(time.RFC3339, "2024-09-03T12:13:14Z")),
+	}
+
+	clock.FreezeTime(period.To.Add(time.Minute))
+	defer clock.UnFreeze()
+
+	providerDefault := s.TaxCodeEnv.ProvisionProviderDefaultTaxCode(s.T(), namespace)
+
+	cust := s.CreateTestCustomer(namespace, "test")
+	stripeApp, err := s.Fixture.setupApp(ctx, namespace)
+	s.Require().NoError(err)
+	_, err = s.Fixture.setupAppCustomerData(ctx, stripeApp, cust)
+	s.Require().NoError(err)
+
+	s.ProvisionBillingProfile(ctx, namespace, stripeApp.GetID(), billingtest.WithManualApproval())
+
+	s.StripeAppClient.
+		On("GetCustomer", defaultStripeCustomerID).
+		Return(stripeclient.StripeCustomer{
+			StripeCustomerID: defaultStripeCustomerID,
+			DefaultPaymentMethod: &stripeclient.StripePaymentMethod{
+				ID: "pm_taxcode_test",
+				BillingAddress: &models.Address{
+					Country: lo.ToPtr(models.CountryCode("US")),
+				},
+			},
+		}, nil)
+
+	// given: a line on the provider default Tax Code
+	s.stubDraftSyncUpsert("in_taxcode_provider_default")
+	defer s.StripeAppClient.Restore()
+
+	// when: the line is collected into a draft and synced to Stripe
+	invoice := s.syncDraftToStripe(ctx, cust, period, &productcatalog.TaxCodeConfig{
+		Behavior:  lo.ToPtr(productcatalog.InclusiveTaxBehavior),
+		TaxCodeID: providerDefault.ID,
+	}, "Provider default tax fee")
+
+	// then: Stripe gets no tax code, only the tax behavior
+	s.assertSentTaxCode("")
+	s.assertSentTaxBehavior(string(stripe.PriceCurrencyOptionsTaxBehaviorInclusive))
+	s.Equal("in_taxcode_provider_default", invoice.ExternalIDs.Invoicing)
+}
+
+// A discount is a Stripe invoice item of its own, next to the item of the line it belongs to.
+// Every sync has to keep the discount on that item: once the discount is stored under the line's
+// item, the next sync sends the negative amount to the line's item and deletes the discount's.
+// Two syncs in a row hit this when nothing recalculates the invoice in between, like the issuing
+// sync after the draft sync, or an issuing sync that is retried.
+func (s *StripeInvoiceTestSuite) TestResyncKeepsDiscountOnItsOwnStripeItem() {
+	ctx := s.T().Context()
+	namespace := s.GetUniqueNamespace("stripe-discount-resync")
+	period := timeutil.ClosedPeriod{
+		From: lo.Must(time.Parse(time.RFC3339, "2024-09-02T12:13:14Z")),
+		To:   lo.Must(time.Parse(time.RFC3339, "2024-09-03T12:13:14Z")),
+	}
+
+	clock.FreezeTime(period.To.Add(time.Minute))
+	defer clock.UnFreeze()
+
+	cust := s.CreateTestCustomer(namespace, "test")
+	stripeApp, err := s.Fixture.setupApp(ctx, namespace)
+	s.Require().NoError(err)
+	_, err = s.Fixture.setupAppCustomerData(ctx, stripeApp, cust)
+	s.Require().NoError(err)
+
+	s.ProvisionBillingProfile(ctx, namespace, stripeApp.GetID(), billingtest.WithManualApproval())
+
+	s.StripeAppClient.
+		On("GetCustomer", defaultStripeCustomerID).
+		Return(stripeclient.StripeCustomer{
+			StripeCustomerID: defaultStripeCustomerID,
+			DefaultPaymentMethod: &stripeclient.StripePaymentMethod{
+				ID: "pm_discount_test",
+				BillingAddress: &models.Address{
+					Country: lo.ToPtr(models.CountryCode("US")),
+				},
+			},
+		}, nil)
+
+	// given: a draft with a 20% discounted line of 100 USD, synced to Stripe
+	s.stubDraftSyncUpsert("in_discount_resync")
+	defer s.StripeAppClient.Restore()
+
+	_, err = s.BillingService.CreatePendingInvoiceLines(ctx, billing.CreatePendingInvoiceLinesInput{
+		ChangeSource: billing.ChangeSourceAPIRequest,
+		Customer:     cust.GetID(),
+		Currency:     currencyx.FiatCode(currency.USD),
+		Lines: billing.NewCreatePendingInvoiceLines([]billing.GatheringLine{
+			billing.NewFlatFeeGatheringLine(billing.NewFlatFeeLineInput{
+				Namespace:     namespace,
+				Period:        period,
+				InvoiceAt:     period.To,
+				ManagedBy:     billing.ManuallyManagedLine,
+				Name:          "Discounted fee",
+				PerUnitAmount: alpacadecimal.NewFromInt(100),
+				Currency:      currencyx.FiatCode(currency.USD),
+				PaymentTerm:   productcatalog.InArrearsPaymentTerm,
+				RateCardDiscounts: billing.Discounts{
+					Percentage: &billing.PercentageDiscount{
+						PercentageDiscount: productcatalog.PercentageDiscount{
+							Percentage: models.NewPercentage(20),
+						},
+					},
+				},
+			}),
+		}),
+	})
+	s.Require().NoError(err)
+
+	invoices, err := s.BillingService.InvoicePendingLines(ctx, billing.InvoicePendingLinesInput{
+		Customer: cust.GetID(),
+	})
+	s.Require().NoError(err)
+	s.Require().Len(invoices, 1)
+
+	invoice := invoices[0]
+
+	s.Require().Len(invoice.Lines.OrEmpty(), 1)
+	s.Require().Len(invoice.Lines.OrEmpty()[0].DetailedLines, 1)
+	s.Require().Len(invoice.Lines.OrEmpty()[0].DetailedLines[0].AmountDiscounts, 1)
+
+	stripeLineItemID := invoice.Lines.OrEmpty()[0].DetailedLines[0].ExternalIDs.Invoicing
+	stripeDiscountItemID := invoice.Lines.OrEmpty()[0].DetailedLines[0].AmountDiscounts[0].ExternalIDs.Invoicing
+
+	s.Require().NotEmpty(stripeLineItemID)
+	s.Require().NotEmpty(stripeDiscountItemID)
+	s.Require().NotEqual(stripeLineItemID, stripeDiscountItemID)
+
+	expectedSentAmounts := []stripeItemAmount{
+		{
+			StripeItemID: stripeLineItemID,
+			Amount:       10000,
+		},
+		{
+			StripeItemID: stripeDiscountItemID,
+			Amount:       -2000,
+		},
+	}
+
+	invoicingApp, err := billing.GetApp(stripeApp)
+	s.Require().NoError(err)
+
+	// when: the invoice is synced to Stripe a second time
+	s.stubLineResync("in_discount_resync")
+
+	results, err := invoicingApp.UpsertStandardInvoice(ctx, invoice)
+	s.Require().NoError(err)
+
+	// then: the line and the discount are updated on their own Stripe items
+	s.ElementsMatch(expectedSentAmounts, s.sentStripeItemAmounts())
+
+	// then: the discount still points at its own Stripe item once the result is merged, which
+	// is what the invoice state machine stores after every sync
+	s.Require().NoError(results.MergeIntoInvoice(&invoice))
+	s.Equal(stripeDiscountItemID, invoice.Lines.OrEmpty()[0].DetailedLines[0].AmountDiscounts[0].ExternalIDs.Invoicing)
+
+	// when: the invoice is synced to Stripe a third time
+	s.stubLineResync("in_discount_resync")
+
+	// Stubbed so that a wrongly removed item fails the assertions below instead of panicking
+	// in the mock.
+	s.StripeAppClient.
+		On("RemoveInvoiceLines", mock.Anything).
+		Maybe().
+		Return(nil)
+
+	_, err = invoicingApp.UpsertStandardInvoice(ctx, invoice)
+	s.Require().NoError(err)
+
+	// then: both are still updated on their own Stripe items and no item is added or removed
+	s.ElementsMatch(expectedSentAmounts, s.sentStripeItemAmounts())
+	s.StripeAppClient.AssertNotCalled(s.T(), "AddInvoiceLines", mock.Anything)
+	s.StripeAppClient.AssertNotCalled(s.T(), "RemoveInvoiceLines", mock.Anything)
 }
 
 func mapInvoiceItemParamsToInvoiceItem(id string, i *stripe.InvoiceItemParams) stripeclient.StripeInvoiceItemWithLineID {

@@ -18,3 +18,23 @@ This status is separate from `/healthz`, `/healthz/live`, and `/healthz/ready`.
 The existing Kubernetes health checks retain their behavior. The balance worker
 waits for all three of its event-topic subscriptions, including idle sessions with
 no assigned partitions.
+
+## Partition lifecycle observers
+
+`SubscriberOptions.PartitionObserver` observes each topic/partition claim, even
+without subscription readiness tracking. `ClaimStarted` runs before Watermill's
+consume loop; `ClaimStopped` runs after that loop exits, including failures and
+individual cooperative revocations. Session `Cleanup` is not a per-partition
+revocation signal.
+
+Each claim has a process-local ID. Consumers of these notifications must compare
+that ID before deleting partition-owned state so an old stop cannot remove a new
+claim's state. The start callback receives a context canceled on session
+cancellation or claim-loop exit. It is independent of message acknowledgement.
+Under cooperative rebalancing, cancellation occurs when the delegated loop exits,
+not at the instant the broker decides to revoke a partition.
+
+Callbacks run synchronously, outside the readiness lock, and may run concurrently
+for different claims. Keep them short: signal cancellation and release local
+state without waiting for long-running work. These notifications are local
+lifecycle signals, not a distributed fence against already-running side effects.

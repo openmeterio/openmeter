@@ -13,7 +13,7 @@ import (
 	billingconvert "github.com/openmeterio/openmeter/openmeter/billing/apiconvert"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	customerhttpdriver "github.com/openmeterio/openmeter/openmeter/customer/httpdriver"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/pkg/defaultx"
 	"github.com/openmeterio/openmeter/pkg/framework/commonhttp"
 	"github.com/openmeterio/openmeter/pkg/framework/transport/httptransport"
@@ -306,7 +306,7 @@ func (h *handler) mapCustomerOverrideWithTaxCodesToAPI(ctx context.Context, in b
 	return mapCustomerOverrideToAPI(in, taxCodes)
 }
 
-func mapCustomerOverrideToAPI(in billing.CustomerBillingProfile, taxCodes map[string]*taxcode.TaxCode) (apiv1models.BillingProfileCustomerOverrideWithDetails, error) {
+func mapCustomerOverrideToAPI(in billing.CustomerBillingProfile, taxCodes productcatalog.TaxCodesByID) (apiv1models.BillingProfileCustomerOverrideWithDetails, error) {
 	res := apiv1models.BillingProfileCustomerOverrideWithDetails{}
 
 	if in.AssignedProfile != nil {
@@ -339,7 +339,7 @@ func mapCustomerOverrideToAPI(in billing.CustomerBillingProfile, taxCodes map[st
 	return res, nil
 }
 
-func toAPIBillingCustomerProfile(in billing.Profile, taxCodes map[string]*taxcode.TaxCode) (apiv1models.BillingCustomerProfile, error) {
+func toAPIBillingCustomerProfile(in billing.Profile, taxCodes productcatalog.TaxCodesByID) (apiv1models.BillingCustomerProfile, error) {
 	profile, err := toAPIBillingProfile(&in, taxCodes)
 	if err != nil {
 		return apiv1models.BillingCustomerProfile{}, err

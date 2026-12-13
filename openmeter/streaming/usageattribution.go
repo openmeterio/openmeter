@@ -4,6 +4,8 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/samber/lo"
+
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
@@ -35,6 +37,16 @@ type CustomerUsageAttribution struct {
 	Key *string `json:"key"`
 	// We attribute usage to the customer by subject keys
 	SubjectKeys []string `json:"subjectKeys"`
+}
+
+// Clone copies the key and subjects so query snapshots do not retain mutable customer fields.
+func (ua CustomerUsageAttribution) Clone() CustomerUsageAttribution {
+	ua.SubjectKeys = slices.Clone(ua.SubjectKeys)
+	if ua.Key != nil {
+		ua.Key = lo.ToPtr(*ua.Key)
+	}
+
+	return ua
 }
 
 // Validate validates the CustomerUsageAttribution

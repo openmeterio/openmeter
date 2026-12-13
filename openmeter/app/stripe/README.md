@@ -22,6 +22,27 @@ Rotating a key through an app update persists the new credential reference and r
 the app update already holds the app row lock, so a separate connection would wait on that lock
 while preventing the caller from committing.
 
+The same transaction increases `api_key_generation` by one on every rotation and saves the masked
+key. Some secret stores overwrite a secret in place and return the same secret ID, so the ID in
+`api_key` cannot show that the key changed; the generation always does. It is exposed as
+`SecretID.Generation` on the API-key reference, starting at 1 for a new app, so a reader may cache
+the key by secret ID and generation. That is only safe because the secret store is written before
+the transaction commits: whoever sees the new generation already gets the new key from the store.
+The row owns the generation; secret stores pass it through and never set it.
+
+This holds for committed rotations only. If the store write succeeds and the transaction then
+fails, the store holds the new key under the unchanged generation: readers with a cached key keep
+the old one, while uncached readers get the new one. Retrying the rotation recovers, because it
+commits a new generation.
+
+Rotations of one app run one after the other: the adapter locks the `app_stripes` row before it
+writes the secret store and holds the lock until commit. Without it two overlapping rotations could
+write the store in one order and the row in the other, leaving a masked key that describes a key
+the store no longer holds.
+
+The webhook secret is written once at install and never updated. Its reference still carries the
+same generation as the API key, so a rotation also refreshes any cached webhook secret.
+
 ## Webhook namespace bootstrap
 
 Stripe webhook routes receive a globally unique app ID but no trusted namespace. Resolving the

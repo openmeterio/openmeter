@@ -65,6 +65,20 @@ func (_c *ChargeCreate) SetNillableDeletedAt(v *time.Time) *ChargeCreate {
 	return _c
 }
 
+// SetCustomerID sets the "customer_id" field.
+func (_c *ChargeCreate) SetCustomerID(v string) *ChargeCreate {
+	_c.mutation.SetCustomerID(v)
+	return _c
+}
+
+// SetNillableCustomerID sets the "customer_id" field if the given value is not nil.
+func (_c *ChargeCreate) SetNillableCustomerID(v *string) *ChargeCreate {
+	if v != nil {
+		_c.SetCustomerID(*v)
+	}
+	return _c
+}
+
 // SetUniqueReferenceID sets the "unique_reference_id" field.
 func (_c *ChargeCreate) SetUniqueReferenceID(v string) *ChargeCreate {
 	_c.mutation.SetUniqueReferenceID(v)
@@ -316,6 +330,11 @@ func (_c *ChargeCreate) check() error {
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`db: missing required field "Charge.created_at"`)}
 	}
+	if v, ok := _c.mutation.CustomerID(); ok {
+		if err := charge.CustomerIDValidator(v); err != nil {
+			return &ValidationError{Name: "customer_id", err: fmt.Errorf(`db: validator failed for field "Charge.customer_id": %w`, err)}
+		}
+	}
 	if v, ok := _c.mutation.UniqueReferenceID(); ok {
 		if err := charge.UniqueReferenceIDValidator(v); err != nil {
 			return &ValidationError{Name: "unique_reference_id", err: fmt.Errorf(`db: validator failed for field "Charge.unique_reference_id": %w`, err)}
@@ -376,6 +395,10 @@ func (_c *ChargeCreate) createSpec() (*Charge, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.DeletedAt(); ok {
 		_spec.SetField(charge.FieldDeletedAt, field.TypeTime, value)
 		_node.DeletedAt = &value
+	}
+	if value, ok := _c.mutation.CustomerID(); ok {
+		_spec.SetField(charge.FieldCustomerID, field.TypeString, value)
+		_node.CustomerID = &value
 	}
 	if value, ok := _c.mutation.UniqueReferenceID(); ok {
 		_spec.SetField(charge.FieldUniqueReferenceID, field.TypeString, value)
@@ -592,6 +615,9 @@ func (u *ChargeUpsertOne) UpdateNewValues() *ChargeUpsertOne {
 		}
 		if _, exists := u.create.mutation.CreatedAt(); exists {
 			s.SetIgnore(charge.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CustomerID(); exists {
+			s.SetIgnore(charge.FieldCustomerID)
 		}
 		if _, exists := u.create.mutation.UniqueReferenceID(); exists {
 			s.SetIgnore(charge.FieldUniqueReferenceID)
@@ -848,6 +874,9 @@ func (u *ChargeUpsertBulk) UpdateNewValues() *ChargeUpsertBulk {
 			}
 			if _, exists := b.mutation.CreatedAt(); exists {
 				s.SetIgnore(charge.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CustomerID(); exists {
+				s.SetIgnore(charge.FieldCustomerID)
 			}
 			if _, exists := b.mutation.UniqueReferenceID(); exists {
 				s.SetIgnore(charge.FieldUniqueReferenceID)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/samber/lo"
 
@@ -12,7 +13,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	productcataloghttp "github.com/openmeterio/openmeter/openmeter/productcatalog/http"
-	"github.com/openmeterio/openmeter/openmeter/taxcode"
+	"github.com/openmeterio/openmeter/pkg/models"
 )
 
 func ToAPIBillingProfileApps(a *billing.ProfileApps) (*apiv1models.BillingProfileAppsOrReference, error) {
@@ -146,13 +147,13 @@ func mapAlignmentToAPI(c billing.CollectionConfig) (*apiv1models.BillingWorkflow
 
 // ToAPIBillingWorkflow maps a workflow config. taxCodes must hold its default Tax Code (see
 // ResolveWorkflowTaxCodes) for the default's stripe.code to show.
-func ToAPIBillingWorkflow(c billing.WorkflowConfig, taxCodes map[string]*taxcode.TaxCode) (apiv1models.BillingWorkflow, error) {
+func ToAPIBillingWorkflow(c billing.WorkflowConfig, taxCodes productcatalog.TaxCodesByID) (apiv1models.BillingWorkflow, error) {
 	apiAlignment, err := mapAlignmentToAPI(c.Collection)
 	if err != nil {
 		return apiv1models.BillingWorkflow{}, fmt.Errorf("failed to map alignment to API: %w", err)
 	}
 
-	defaultTaxConfig, err := toAPIDefaultTaxConfig(c.Invoicing.DefaultTaxConfig, taxCodes)
+	defaultTaxConfig, err := productcataloghttp.ToAPITaxConfig(c.Invoicing.DefaultTaxConfig, taxCodes)
 	if err != nil {
 		return apiv1models.BillingWorkflow{}, fmt.Errorf("failed to map default tax config to API: %w", err)
 	}
@@ -185,18 +186,73 @@ func ToAPIBillingWorkflow(c billing.WorkflowConfig, taxCodes map[string]*taxcode
 
 // ResolveWorkflowTaxCodes looks up, in one batch, the Tax Codes referenced by the workflows'
 // default tax configs, so v1 responses can show their stripe.code.
-func ResolveWorkflowTaxCodes(ctx context.Context, resolver productcatalog.TaxCodeResolver, namespace string, workflows ...billing.WorkflowConfig) (map[string]*taxcode.TaxCode, error) {
+func ResolveWorkflowTaxCodes(ctx context.Context, resolver productcatalog.TaxCodeResolver, namespace string, workflows ...billing.WorkflowConfig) (productcatalog.TaxCodesByID, error) {
 	ids := lo.Uniq(lo.FilterMap(workflows, func(wf billing.WorkflowConfig, _ int) (string, bool) {
 		id := wf.Invoicing.DefaultTaxCodeID()
 		return id, id != ""
 	}))
 
+	return resolveTaxCodesByIDs(ctx, resolver, namespace, ids)
+}
+
+// ResolveInvoiceTaxCodesInput carries what one v1 invoice response renders: the workflows'
+// default tax configs and the lines' own tax configs.
+type ResolveInvoiceTaxCodesInput struct {
+	Namespace string
+	// Workflows are the workflows whose default tax config references render on the response.
+	Workflows []billing.WorkflowConfig
+	// StandardLines and GatheringLines are the lines rendered on the response. Child
+	// (detailed) lines inherit their parent's config and need no entry of their own.
+	StandardLines  []*billing.StandardLine
+	GatheringLines []billing.GatheringLine
+}
+
+func (i ResolveInvoiceTaxCodesInput) Validate() error {
+	var errs []error
+
+	if i.Namespace == "" {
+		errs = append(errs, errors.New("namespace is required"))
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+// ResolveInvoiceTaxCodes looks up, in one batch, every Tax Code a v1 invoice response renders:
+// the workflows' default tax configs' references plus the lines' own tax config references.
+// stripe.code comes from the referenced Tax Code's current Stripe mapping, so a line whose
+// stored stripe.code no longer matches renders the current one, and the whole page shares one
+// lookup. A referenced ID the namespace can't resolve fails rendering (a 500), consistent with
+// the default.
+func ResolveInvoiceTaxCodes(ctx context.Context, resolver productcatalog.TaxCodeResolver, input ResolveInvoiceTaxCodesInput) (productcatalog.TaxCodesByID, error) {
+	if err := input.Validate(); err != nil {
+		return nil, err
+	}
+
+	ids := lo.Uniq(slices.Concat(
+		lo.FilterMap(input.Workflows, func(wf billing.WorkflowConfig, _ int) (string, bool) {
+			id := wf.Invoicing.DefaultTaxCodeID()
+			return id, id != ""
+		}),
+		lo.FilterMap(input.StandardLines, func(line *billing.StandardLine, _ int) (string, bool) {
+			id := lo.FromPtr(line.TaxConfig).TaxCodeID
+			return id, id != ""
+		}),
+		lo.FilterMap(input.GatheringLines, func(line billing.GatheringLine, _ int) (string, bool) {
+			id := lo.FromPtr(line.TaxConfig).TaxCodeID
+			return id, id != ""
+		}),
+	))
+
+	return resolveTaxCodesByIDs(ctx, resolver, input.Namespace, ids)
+}
+
+func resolveTaxCodesByIDs(ctx context.Context, resolver productcatalog.TaxCodeResolver, namespace string, ids []string) (productcatalog.TaxCodesByID, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
 
 	if resolver == nil {
-		return nil, errors.New("tax code resolver is required to render default tax configs")
+		return nil, errors.New("tax code resolver is required to render tax configs")
 	}
 
 	taxCodes, err := resolver.BatchResolve(ctx, namespace, ids...)
@@ -205,19 +261,4 @@ func ResolveWorkflowTaxCodes(ctx context.Context, resolver productcatalog.TaxCod
 	}
 
 	return taxCodes, nil
-}
-
-// toAPIDefaultTaxConfig renders a workflow's default tax config in the v1 shape; stripe.code
-// comes from the referenced Tax Code's current mapping.
-func toAPIDefaultTaxConfig(cfg *productcatalog.TaxCodeConfig, taxCodes map[string]*taxcode.TaxCode) (*apiv1models.TaxConfig, error) {
-	if cfg == nil {
-		return nil, nil
-	}
-
-	taxConfig, err := productcataloghttp.ToAPITaxConfig(*cfg, taxCodes)
-	if err != nil {
-		return nil, err
-	}
-
-	return &taxConfig, nil
 }

@@ -62,8 +62,8 @@ func (s *service) resolveCreditTransactionBalances(ctx context.Context, input re
 			accountID string
 			route     ledger.RouteFilter
 		}{
-			{accountID: input.Accounts.FBO, route: balanceInput.bookedRoute()},
-			{accountID: input.Accounts.Receivable, route: balanceInput.advanceRoute()},
+			{accountID: input.Accounts.FBO, route: balanceInput.BookedRoute()},
+			{accountID: input.Accounts.Receivable, route: balanceInput.AdvanceRoute()},
 		} {
 			queries = append(queries, ledger.Query{
 				Namespace: input.CustomerID.Namespace,

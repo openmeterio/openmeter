@@ -814,6 +814,75 @@ func (s *PhaseIteratorTestSuite) TestPhaseIterator() {
 			},
 		},
 		{
+			// The phase starts at 00:00:00.1234, so the first version lives from 01:00:00.1234
+			// to 01:00:00.6234 and its service period is empty at second precision.
+			name: "flat-fee recurring version replaced in the second it started is dropped",
+			items: []subscriptionItemViewMock{
+				{
+					Key:        "item-key",
+					Cadence:    "P1D",
+					Type:       productcatalog.FlatPriceType,
+					StartAfter: lo.ToPtr(datetime.MustParseDuration(s.T(), "PT1H")),
+					EndAfter:   lo.ToPtr(datetime.MustParseDuration(s.T(), "PT1H0.5S")),
+				},
+				{
+					Key:        "item-key",
+					Cadence:    "P1D",
+					Type:       productcatalog.FlatPriceType,
+					StartAfter: lo.ToPtr(datetime.MustParseDuration(s.T(), "PT1H0.5S")),
+				},
+			},
+			alignedBillingCadence: datetime.MustParseDuration(s.T(), "P1D"),
+			end:                   s.mustParseTime("2021-01-02T00:00:00Z"),
+			expected: []expectedIterations{
+				{
+					ServicePeriod: timeutil.ClosedPeriod{
+						From: s.mustParseTime("2021-01-01T01:00:00Z"),
+						To:   s.mustParseTime("2021-01-02T00:00:00Z"),
+					},
+					FullServicePeriod: timeutil.ClosedPeriod{
+						From: s.mustParseTime("2021-01-01T00:00:00Z"),
+						To:   s.mustParseTime("2021-01-02T00:00:00Z"),
+					},
+					BillingPeriod: timeutil.ClosedPeriod{
+						From: s.mustParseTime("2021-01-01T00:00:00Z"),
+						To:   s.mustParseTime("2021-01-02T00:00:00Z"),
+					},
+					Key: "subID/phase-test/item-key/v[1]/period[0]",
+				},
+			},
+		},
+		{
+			// A one-time fee is owed once the item starts, however briefly it lasts.
+			name: "flat-fee one-time ended in the second it started is kept as an instant",
+			items: []subscriptionItemViewMock{
+				{
+					Key:      "item-key",
+					Type:     productcatalog.FlatPriceType,
+					EndAfter: lo.ToPtr(datetime.MustParseDuration(s.T(), "PT0.5S")),
+				},
+			},
+			alignedBillingCadence: datetime.MustParseDuration(s.T(), "P1M"),
+			end:                   s.mustParseTime("2021-01-03T00:00:00Z"),
+			expected: []expectedIterations{
+				{
+					ServicePeriod: timeutil.ClosedPeriod{
+						From: s.mustParseTime("2021-01-01T00:00:00Z"),
+						To:   s.mustParseTime("2021-01-01T00:00:00Z"),
+					},
+					FullServicePeriod: timeutil.ClosedPeriod{
+						From: s.mustParseTime("2021-01-01T00:00:00Z"),
+						To:   s.mustParseTime("2021-01-01T00:00:00Z"),
+					},
+					BillingPeriod: timeutil.ClosedPeriod{
+						From: s.mustParseTime("2021-01-01T00:00:00Z"),
+						To:   s.mustParseTime("2021-02-01T00:00:00Z"),
+					},
+					Key: "subID/phase-test/item-key/v[0]",
+				},
+			},
+		},
+		{
 			name: "flat-fee one-time",
 			items: []subscriptionItemViewMock{
 				{

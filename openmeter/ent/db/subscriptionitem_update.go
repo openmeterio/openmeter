@@ -310,18 +310,6 @@ func (_u *SubscriptionItemUpdate) ClearEntitlementTemplate() *SubscriptionItemUp
 	return _u
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (_u *SubscriptionItemUpdate) SetTaxConfig(v *productcatalog.TaxConfig) *SubscriptionItemUpdate {
-	_u.mutation.SetTaxConfig(v)
-	return _u
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (_u *SubscriptionItemUpdate) ClearTaxConfig() *SubscriptionItemUpdate {
-	_u.mutation.ClearTaxConfig()
-	return _u
-}
-
 // SetBillingCadence sets the "billing_cadence" field.
 func (_u *SubscriptionItemUpdate) SetBillingCadence(v datetime.ISODurationString) *SubscriptionItemUpdate {
 	_u.mutation.SetBillingCadence(v)
@@ -694,11 +682,6 @@ func (_u *SubscriptionItemUpdate) check() error {
 			return &ValidationError{Name: "entitlement_template", err: fmt.Errorf(`db: validator failed for field "SubscriptionItem.entitlement_template": %w`, err)}
 		}
 	}
-	if v, ok := _u.mutation.TaxConfig(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "tax_config", err: fmt.Errorf(`db: validator failed for field "SubscriptionItem.tax_config": %w`, err)}
-		}
-	}
 	if v, ok := _u.mutation.Price(); ok {
 		if err := v.Validate(); err != nil {
 			return &ValidationError{Name: "price", err: fmt.Errorf(`db: validator failed for field "SubscriptionItem.price": %w`, err)}
@@ -819,16 +802,6 @@ func (_u *SubscriptionItemUpdate) sqlSave(ctx context.Context) (_node int, err e
 	}
 	if _u.mutation.EntitlementTemplateCleared() {
 		_spec.ClearField(subscriptionitem.FieldEntitlementTemplate, field.TypeString)
-	}
-	if value, ok := _u.mutation.TaxConfig(); ok {
-		vv, err := subscriptionitem.ValueScanner.TaxConfig.Value(value)
-		if err != nil {
-			return 0, err
-		}
-		_spec.SetField(subscriptionitem.FieldTaxConfig, field.TypeString, vv)
-	}
-	if _u.mutation.TaxConfigCleared() {
-		_spec.ClearField(subscriptionitem.FieldTaxConfig, field.TypeString)
 	}
 	if value, ok := _u.mutation.BillingCadence(); ok {
 		_spec.SetField(subscriptionitem.FieldBillingCadence, field.TypeString, value)
@@ -1490,18 +1463,6 @@ func (_u *SubscriptionItemUpdateOne) ClearEntitlementTemplate() *SubscriptionIte
 	return _u
 }
 
-// SetTaxConfig sets the "tax_config" field.
-func (_u *SubscriptionItemUpdateOne) SetTaxConfig(v *productcatalog.TaxConfig) *SubscriptionItemUpdateOne {
-	_u.mutation.SetTaxConfig(v)
-	return _u
-}
-
-// ClearTaxConfig clears the value of the "tax_config" field.
-func (_u *SubscriptionItemUpdateOne) ClearTaxConfig() *SubscriptionItemUpdateOne {
-	_u.mutation.ClearTaxConfig()
-	return _u
-}
-
 // SetBillingCadence sets the "billing_cadence" field.
 func (_u *SubscriptionItemUpdateOne) SetBillingCadence(v datetime.ISODurationString) *SubscriptionItemUpdateOne {
 	_u.mutation.SetBillingCadence(v)
@@ -1887,11 +1848,6 @@ func (_u *SubscriptionItemUpdateOne) check() error {
 			return &ValidationError{Name: "entitlement_template", err: fmt.Errorf(`db: validator failed for field "SubscriptionItem.entitlement_template": %w`, err)}
 		}
 	}
-	if v, ok := _u.mutation.TaxConfig(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "tax_config", err: fmt.Errorf(`db: validator failed for field "SubscriptionItem.tax_config": %w`, err)}
-		}
-	}
 	if v, ok := _u.mutation.Price(); ok {
 		if err := v.Validate(); err != nil {
 			return &ValidationError{Name: "price", err: fmt.Errorf(`db: validator failed for field "SubscriptionItem.price": %w`, err)}
@@ -2029,16 +1985,6 @@ func (_u *SubscriptionItemUpdateOne) sqlSave(ctx context.Context) (_node *Subscr
 	}
 	if _u.mutation.EntitlementTemplateCleared() {
 		_spec.ClearField(subscriptionitem.FieldEntitlementTemplate, field.TypeString)
-	}
-	if value, ok := _u.mutation.TaxConfig(); ok {
-		vv, err := subscriptionitem.ValueScanner.TaxConfig.Value(value)
-		if err != nil {
-			return nil, err
-		}
-		_spec.SetField(subscriptionitem.FieldTaxConfig, field.TypeString, vv)
-	}
-	if _u.mutation.TaxConfigCleared() {
-		_spec.ClearField(subscriptionitem.FieldTaxConfig, field.TypeString)
 	}
 	if value, ok := _u.mutation.BillingCadence(); ok {
 		_spec.SetField(subscriptionitem.FieldBillingCadence, field.TypeString, value)

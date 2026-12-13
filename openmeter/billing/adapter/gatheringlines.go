@@ -209,6 +209,10 @@ func diffGatheringInvoiceLines(lines billing.GatheringLines) (gatheringLineDiff,
 }
 
 func (a *adapter) updateGatheringLines(ctx context.Context, lines billing.GatheringLines) error {
+	if len(lines) == 0 {
+		return nil
+	}
+
 	diff, err := diffGatheringInvoiceLines(lines)
 	if err != nil {
 		return err
@@ -300,8 +304,8 @@ func (a *adapter) updateGatheringLines(ctx context.Context, lines billing.Gather
 			}
 
 			if line.TaxConfig != nil {
-				create = create.SetNillableTaxConfig(billing.FromProductCatalog(line.TaxConfig)).
-					SetNillableTaxCodeID(line.TaxConfig.TaxCodeID).
+				create = create.
+					SetNillableTaxCodeID(lo.EmptyableToPtr(line.TaxConfig.TaxCodeID)).
 					SetNillableTaxBehavior(line.TaxConfig.Behavior)
 			}
 
@@ -323,7 +327,6 @@ func (a *adapter) updateGatheringLines(ctx context.Context, lines billing.Gather
 						u.SetIgnore(billinginvoiceline.FieldCreatedAt)
 					})).
 				UpdateChildUniqueReferenceID().
-				UpdateTaxConfig().
 				UpdateTaxCodeID().
 				UpdateTaxBehavior().
 				UpdateDescription().
@@ -344,6 +347,15 @@ func (a *adapter) updateGatheringLines(ctx context.Context, lines billing.Gather
 }
 
 func (a *adapter) mapGatheringInvoiceLinesFromDB(dbLines []*db.BillingInvoiceLine) (billing.GatheringLines, error) {
+	// Ent loads lines and their usage based configs in separate queries, and under READ COMMITTED
+	// a concurrent invoicing can hard delete a gathering line between the two. The config FK
+	// cascades, so a missing config means the line is gone too: skip it as if we had read a bit later.
+	//
+	// TODO: move gathering lines to dedicated tables so the line and its config are a single row.
+	dbLines = lo.Filter(dbLines, func(dbLine *db.BillingInvoiceLine, _ int) bool {
+		return dbLine.Type != billing.InvoiceLineAdapterTypeUsageBased || dbLine.Edges.UsageBasedLine != nil
+	})
+
 	return slicesx.MapWithErr(dbLines, func(dbLine *db.BillingInvoiceLine) (billing.GatheringLine, error) {
 		return a.mapGatheringInvoiceLineFromDB(dbLine)
 	})
@@ -357,11 +369,6 @@ func (a *adapter) mapGatheringInvoiceLineFromDB(dbLine *db.BillingInvoiceLine) (
 	ubpLine := dbLine.Edges.UsageBasedLine
 	if ubpLine == nil {
 		return billing.GatheringLine{}, fmt.Errorf("usage based line data is missing [line_id=%s]", dbLine.ID)
-	}
-
-	lineTaxCode, err := taxCodeFromInvoiceLineEdge(dbLine)
-	if err != nil {
-		return billing.GatheringLine{}, fmt.Errorf("mapping tax code [line_id=%s]: %w", dbLine.ID, err)
 	}
 
 	line := billing.GatheringLine{
@@ -395,11 +402,7 @@ func (a *adapter) mapGatheringInvoiceLineFromDB(dbLine *db.BillingInvoiceLine) (
 
 			Currency: dbLine.Currency,
 
-			TaxConfig: productcatalog.BackfillTaxConfig(
-				lo.EmptyableToPtr(dbLine.TaxConfig).ToProductCatalog(),
-				dbLine.TaxBehavior,
-				lineTaxCode,
-			),
+			TaxConfig:         productcatalog.FromDBTaxColumns(dbLine.TaxCodeID, dbLine.TaxBehavior),
 			RateCardDiscounts: lo.FromPtr(dbLine.RatecardDiscounts),
 
 			UBPConfigID: ubpLine.ID,
