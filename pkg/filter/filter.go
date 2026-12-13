@@ -307,10 +307,9 @@ func (f FilterString) Select(field string) func(*sql.Selector) {
 	case f.Lte != nil:
 		return sql.FieldLTE(field, *f.Lte)
 	case f.And != nil:
-		return sql.AndPredicates(lo.FilterMap(*f.And, func(filter FilterString, _ int) (func(*sql.Selector), bool) {
-			predicate := filter.Select(field)
-			return predicate, predicate != nil
-		})...)
+		return andPredicates(lo.Map(*f.And, func(filter FilterString, _ int) func(*sql.Selector) {
+			return filter.Select(field)
+		}))
 	case f.Or != nil:
 		return orPredicates(lo.Map(*f.Or, func(filter FilterString, _ int) func(*sql.Selector) {
 			return filter.Select(field)
@@ -592,10 +591,9 @@ func (f FilterInteger) Select(field string) func(*sql.Selector) {
 	case f.Lte != nil:
 		return sql.FieldLTE(field, *f.Lte)
 	case f.And != nil:
-		return sql.AndPredicates(lo.FilterMap(*f.And, func(filter FilterInteger, _ int) (func(*sql.Selector), bool) {
-			predicate := filter.Select(field)
-			return predicate, predicate != nil
-		})...)
+		return andPredicates(lo.Map(*f.And, func(filter FilterInteger, _ int) func(*sql.Selector) {
+			return filter.Select(field)
+		}))
 	case f.Or != nil:
 		return orPredicates(lo.Map(*f.Or, func(filter FilterInteger, _ int) func(*sql.Selector) {
 			return filter.Select(field)
@@ -709,10 +707,9 @@ func (f FilterFloat) Select(field string) func(*sql.Selector) {
 	case f.Lte != nil:
 		return sql.FieldLTE(field, *f.Lte)
 	case f.And != nil:
-		return sql.AndPredicates(lo.FilterMap(*f.And, func(filter FilterFloat, _ int) (func(*sql.Selector), bool) {
-			predicate := filter.Select(field)
-			return predicate, predicate != nil
-		})...)
+		return andPredicates(lo.Map(*f.And, func(filter FilterFloat, _ int) func(*sql.Selector) {
+			return filter.Select(field)
+		}))
 	case f.Or != nil:
 		return orPredicates(lo.Map(*f.Or, func(filter FilterFloat, _ int) func(*sql.Selector) {
 			return filter.Select(field)
@@ -883,10 +880,9 @@ func (f FilterTime) Select(field string) func(*sql.Selector) {
 	case f.Lte != nil:
 		return sql.FieldLTE(field, *f.Lte)
 	case f.And != nil:
-		return sql.AndPredicates(lo.FilterMap(*f.And, func(filter FilterTime, _ int) (func(*sql.Selector), bool) {
-			predicate := filter.Select(field)
-			return predicate, predicate != nil
-		})...)
+		return andPredicates(lo.Map(*f.And, func(filter FilterTime, _ int) func(*sql.Selector) {
+			return filter.Select(field)
+		}))
 	case f.Or != nil:
 		return orPredicates(lo.Map(*f.Or, func(filter FilterTime, _ int) func(*sql.Selector) {
 			return filter.Select(field)
@@ -958,10 +954,9 @@ func (f FilterTimeUnix) Select(field string) func(*sql.Selector) {
 	case f.Lte != nil:
 		return sql.FieldLTE(field, f.Lte.Unix())
 	case f.And != nil:
-		return sql.AndPredicates(lo.FilterMap(*f.And, func(filter FilterTime, _ int) (func(*sql.Selector), bool) {
-			predicate := (FilterTimeUnix{FilterTime: filter}).Select(field)
-			return predicate, predicate != nil
-		})...)
+		return andPredicates(lo.Map(*f.And, func(filter FilterTime, _ int) func(*sql.Selector) {
+			return (FilterTimeUnix{FilterTime: filter}).Select(field)
+		}))
 	case f.Or != nil:
 		return orPredicates(lo.Map(*f.Or, func(filter FilterTime, _ int) func(*sql.Selector) {
 			return (FilterTimeUnix{FilterTime: filter}).Select(field)
@@ -1092,7 +1087,8 @@ func validateSingleOperator(v Filter) error {
 // orWhereExpr joins the SQL expressions of $or children the way Match evaluates
 // $or: an empty $or matches nothing, and a child that matches everything
 // (rendered as an empty expression) makes the whole $or match everything
-// instead of being dropped from the OR list.
+// instead of being dropped from the OR list. Like an empty $in and $nin, both
+// cases render an explicit condition rather than an empty expression.
 func orWhereExpr(field string, q *sqlbuilder.SelectBuilder, children []string) string {
 	if len(children) == 0 {
 		// go-sqlbuilder renders an IN without values as "0 = 1".
@@ -1100,14 +1096,16 @@ func orWhereExpr(field string, q *sqlbuilder.SelectBuilder, children []string) s
 	}
 
 	if slices.Contains(children, "") {
-		return ""
+		// go-sqlbuilder renders a NOT IN without values as "0 = 0".
+		return q.NotIn(field)
 	}
 
 	return q.Or(children...)
 }
 
 // orPredicates is the Ent counterpart of orWhereExpr, where a nil child
-// predicate matches everything.
+// predicate matches everything. It never returns nil, so callers and parent
+// filters can always apply or combine the result.
 func orPredicates(children []func(*sql.Selector)) func(*sql.Selector) {
 	if len(children) == 0 {
 		return func(s *sql.Selector) {
@@ -1117,11 +1115,32 @@ func orPredicates(children []func(*sql.Selector)) func(*sql.Selector) {
 
 	for _, child := range children {
 		if child == nil {
-			return nil
+			return matchAllPredicate
 		}
 	}
 
 	return sql.OrPredicates(children...)
+}
+
+// andPredicates joins $and children for Ent, skipping nil (match-everything)
+// children. When no child adds a condition it returns an explicit
+// match-everything predicate, so an enclosing $or keeps it instead of
+// silently dropping a no-op predicate.
+func andPredicates(children []func(*sql.Selector)) func(*sql.Selector) {
+	predicates := lo.Filter(children, func(child func(*sql.Selector), _ int) bool {
+		return child != nil
+	})
+
+	if len(predicates) == 0 {
+		return matchAllPredicate
+	}
+
+	return sql.AndPredicates(predicates...)
+}
+
+// matchAllPredicate is a condition that is true for every row.
+func matchAllPredicate(s *sql.Selector) {
+	s.Where(sql.Not(sql.False()))
 }
 
 // isEmptyFilter checks that all pointer fields on a filter struct are nil.
@@ -1241,10 +1260,9 @@ func (f FilterULID) SelectWhereExpr(field string, q *sqlbuilder.SelectBuilder) s
 func (f FilterULID) Select(field string) func(*sql.Selector) {
 	switch {
 	case f.And != nil:
-		return sql.AndPredicates(lo.FilterMap(*f.And, func(child FilterULID, _ int) (func(*sql.Selector), bool) {
-			p := child.Select(field)
-			return p, p != nil
-		})...)
+		return andPredicates(lo.Map(*f.And, func(child FilterULID, _ int) func(*sql.Selector) {
+			return child.Select(field)
+		}))
 	case f.Or != nil:
 		return orPredicates(lo.Map(*f.Or, func(child FilterULID, _ int) func(*sql.Selector) {
 			return child.Select(field)
