@@ -469,6 +469,20 @@ func TestFilterString_SelectAndSelectWhereExpr(t *testing.T) {
 			wantEntSQL:   `SELECT * FROM "test_table" WHERE (NOT (FALSE)) OR "test_table"."test_field" = $1`,
 			wantEntArgs:  []any{"test2"},
 		},
+		{
+			name: "or keeps a nested and whose children are all empty",
+			filter: filter.FilterString{
+				Or: &[]filter.FilterString{
+					{And: &[]filter.FilterString{{}, {}}},
+					{Eq: lo.ToPtr("test1")},
+				},
+			},
+			field:        "test_field",
+			wantExprSQL:  "SELECT * FROM table WHERE 0 = 0",
+			wantExprArgs: nil,
+			wantEntSQL:   `SELECT * FROM "test_table" WHERE (NOT (FALSE)) OR "test_table"."test_field" = $1`,
+			wantEntArgs:  []any{"test1"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -896,6 +910,20 @@ func TestFilterInteger_SelectAndSelectWhereExpr(t *testing.T) {
 			wantExprArgs: []any{7},
 			wantEntSQL:   `SELECT * FROM "test_table" WHERE (NOT (FALSE)) OR "test_table"."test_field" = $1`,
 			wantEntArgs:  []any{7},
+		},
+		{
+			name: "or keeps a nested and whose children are all empty",
+			filter: filter.FilterInteger{
+				Or: &[]filter.FilterInteger{
+					{And: &[]filter.FilterInteger{{}, {}}},
+					{Eq: lo.ToPtr(42)},
+				},
+			},
+			field:        "test_field",
+			wantExprSQL:  "SELECT * FROM table WHERE 0 = 0",
+			wantExprArgs: nil,
+			wantEntSQL:   `SELECT * FROM "test_table" WHERE (NOT (FALSE)) OR "test_table"."test_field" = $1`,
+			wantEntArgs:  []any{42},
 		},
 		{
 			name: "range via and (gte/lte)",
@@ -2822,6 +2850,15 @@ func TestFilterString_Match(t *testing.T) {
 				})},
 			})},
 			value: "GBP",
+			want:  true,
+		},
+		{
+			name: "Or with an And of only empty filters matches everything",
+			filter: &filter.FilterString{Or: lo.ToPtr([]filter.FilterString{
+				{And: lo.ToPtr([]filter.FilterString{{}, {}})},
+				{Eq: lo.ToPtr("USD")},
+			})},
+			value: "EUR",
 			want:  true,
 		},
 	}
