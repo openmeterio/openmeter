@@ -48,10 +48,16 @@ The request's `AsOf` still determines whether live usage is included.
 charge realizations in one read-only PostgreSQL snapshot. A concurrent collection
 therefore appears either as outstanding usage or as a ledger debit. Reads inside a caller's
 transaction inherit its isolation. The standalone reader releases its connection
-before querying usage. A read for one currency filters out unrelated charges
-before loading their realizations. Charges for the same feature and effective
-service period share one usage measurement within the read. Billing applies
-each charge’s price separately. The next request reads and rates again.
+before querying usage.
+
+If the reader has one fiat currency or one custom currency ID, it filters
+live charges before loading their realizations. A custom currency code
+can match several IDs. With just the custom code or with multiple currencies,
+the reader filters charges after loading their realizations.
+
+Charges for the same feature and effective service period share one usage
+measurement within the read. Billing applies each charge’s price separately.
+The next request reads and rates again.
 
 The pending credit query excludes final purchases once their booking time
 arrives. This avoids loading past grants and their payment details on every
