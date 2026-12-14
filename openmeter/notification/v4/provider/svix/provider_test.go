@@ -378,6 +378,106 @@ func TestProvider(t *testing.T) {
 
 		t.Run("Channel", func(t *testing.T) {
 			testChannels(t, env, provider)
+
+			t.Run("CreateWithMissingApplication", func(t *testing.T) {
+				// Given a new namespace with no application in Svix.
+				ctx := t.Context()
+				namespaceID := ulid.Make().String()
+
+				_, err := provider.GetNamespace(ctx, notificationprovider.GetNamespaceInput{ID: namespaceID})
+
+				var providerErr *notificationprovider.ProviderError
+				require.ErrorAs(t, err, &providerErr)
+				require.Equal(t, notificationprovider.ProviderErrorCodeResourceNotFound, providerErr.Code)
+
+				receiver := testutils.NewWebhookServer(t, env.WebhookHost)
+
+				t.Cleanup(func() {
+					cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+					defer cancel()
+
+					err := provider.DeleteNamespace(cleanupCtx, notificationprovider.DeleteNamespaceInput{ID: namespaceID})
+					require.NoError(t, err, "failed to clean up implicitly created application")
+				})
+
+				first := notificationprovider.CreateChannelInput[v4.WebhookConfig]{
+					Namespace: namespaceID,
+					ChannelID: ulid.Make().String(),
+					Name:      "First channel",
+					Config: v4.WebhookConfig{
+						URL: receiver.URL + "/first",
+					},
+				}
+
+				// When the first Channel is created without provisioning the namespace.
+				created, err := provider.CreateChannel(ctx, first)
+				require.NoError(t, err)
+				require.NotNil(t, created)
+				require.Equal(t, notificationprovider.ChannelOperationStateInSync, created.State)
+
+				// Then Svix has an application with the namespace ID as both UID and name.
+				app, err := env.Client.Application().Get(ctx, namespaceID)
+				require.NoError(t, err)
+				require.NotNil(t, app)
+
+				namespace := notificationprovider.Namespace{
+					ID:   namespaceID,
+					Name: namespaceID,
+					ProviderData: map[string]string{
+						providerDataApplicationID: app.Id,
+					},
+				}
+
+				AssertNamespaceWithApplication(t, app, namespace)
+
+				first.ProviderData = created.ProviderData
+				endpoint, err := env.Client.Endpoint().Get(ctx, app.Id, first.ChannelID)
+				require.NoError(t, err)
+
+				AssertChannelWithEndpoint(t, endpoint, first)
+
+				t.Run("CreateAnotherChannel", func(t *testing.T) {
+					// Given an application whose owner has changed its name and metadata.
+					namespace.Name = "Existing application"
+					namespace.Metadata = models.Metadata{
+						"environment": "integration",
+					}
+
+					updated, err := provider.UpdateNamespace(t.Context(), ToUpdateNamespaceInput(namespace))
+					require.NoError(t, err)
+
+					AssertNamespace(t, updated, namespace)
+
+					second := notificationprovider.CreateChannelInput[v4.WebhookConfig]{
+						Namespace: namespaceID,
+						ChannelID: ulid.Make().String(),
+						Name:      "Second channel",
+						Config: v4.WebhookConfig{
+							URL: receiver.URL + "/second",
+						},
+					}
+
+					// When another Channel is created in the same namespace.
+					created, err := provider.CreateChannel(t.Context(), second)
+					require.NoError(t, err)
+					require.NotNil(t, created)
+					require.Equal(t, notificationprovider.ChannelOperationStateInSync, created.State)
+
+					// Then both endpoints belong to the original, unchanged application.
+					stored, err := env.Client.Application().Get(t.Context(), namespaceID)
+					require.NoError(t, err)
+
+					AssertNamespaceWithApplication(t, stored, namespace)
+
+					second.ProviderData = created.ProviderData
+					for _, channel := range []notificationprovider.CreateChannelInput[v4.WebhookConfig]{first, second} {
+						endpoint, err := env.Client.Endpoint().Get(t.Context(), app.Id, channel.ChannelID)
+						require.NoError(t, err)
+
+						AssertChannelWithEndpoint(t, endpoint, channel)
+					}
+				})
+			})
 		})
 
 		t.Run("Event", func(t *testing.T) {
