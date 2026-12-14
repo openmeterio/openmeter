@@ -260,7 +260,7 @@ func (s *CreditsOnlyStateMachine) reconcileDeletedCharge(ctx context.Context, po
 			}
 
 			if err := s.Runs.CorrectAllCreditRealizations(ctx, usagebasedrun.CreditReconciliationHandlerInput{
-				Charge:            s.Charge.AsCharge(),
+				Charge:            s.Charge,
 				Run:               run.RealizationRunBase,
 				RecognizedRevenue: recognizedRevenue,
 				AllocateAt:        run.ServicePeriodTo,
@@ -270,7 +270,7 @@ func (s *CreditsOnlyStateMachine) reconcileDeletedCharge(ctx context.Context, po
 		}
 	}
 
-	if err := s.Adapter.DeleteCharge(ctx, s.Charge.AsCharge()); err != nil {
+	if err := s.Adapter.DeleteCharge(ctx, s.Charge); err != nil {
 		return fmt.Errorf("delete charge: %w", err)
 	}
 
@@ -388,7 +388,7 @@ func (s *CreditsOnlyStateMachine) voidRealizationRun(ctx context.Context, run us
 	}
 
 	if err := s.Runs.CorrectAllCreditRealizations(ctx, usagebasedrun.CreditReconciliationHandlerInput{
-		Charge:            s.Charge.AsCharge(),
+		Charge:            s.Charge,
 		Run:               run.RealizationRunBase,
 		RecognizedRevenue: recognizedRevenue,
 		AllocateAt:        run.ServicePeriodTo,
@@ -478,7 +478,7 @@ func (s *CreditsOnlyStateMachine) FinalizeRealizationRun(ctx context.Context) er
 	}
 
 	ratingResult, err := s.Rater.GetDetailedRatingForUsage(ctx, usagebasedrating.GetDetailedRatingForUsageInput{
-		Charge:          s.Charge.AsCharge(),
+		Charge:          s.Charge,
 		StoredAtLT:      storedAtLT,
 		ServicePeriodTo: currentRun.ServicePeriodTo,
 		Customer:        s.CustomerBillingProfile,
@@ -496,7 +496,7 @@ func (s *CreditsOnlyStateMachine) FinalizeRealizationRun(ctx context.Context) er
 		TargetAmount:    targetCreditsTotal,
 		ExactAllocation: true,
 		Handler: s.Runs.NewChargeCurrencyCreditReconciliationHandler(usagebasedrun.CreditReconciliationHandlerInput{
-			Charge:            s.Charge.AsCharge(),
+			Charge:            s.Charge,
 			Run:               currentRun.RealizationRunBase,
 			RecognizedRevenue: recognizedRevenue,
 			AllocateAt:        currentRun.ServicePeriodTo,

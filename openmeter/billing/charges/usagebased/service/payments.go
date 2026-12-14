@@ -117,7 +117,7 @@ func (e *LineEngine) recordPaymentSettled(ctx context.Context, stateMachine Stat
 		}
 	}
 
-	advancementStateMachine, err := e.service.newStateMachineForCharge(ctx, charge.AsCharge())
+	advancementStateMachine, err := e.service.newStateMachineForCharge(ctx, charge)
 	if err != nil {
 		return fmt.Errorf("new state machine: %w", err)
 	}

@@ -380,7 +380,7 @@ func (e *LineEngine) BuildStandardLinesForGatheringPreview(ctx context.Context, 
 }
 
 func (e *LineEngine) buildGatheringPreviewRun(ctx context.Context, charge usagebased.CreditThenInvoiceCharge, featureMeters billingfeaturemeter.FeatureMeters, stdLine *billing.StandardLine) (usagebasedrun.BuildCreditThenInvoiceGatheringPreviewRunResult, error) {
-	stateMachineConfig, err := e.service.getStateMachineConfigForCharge(ctx, charge.AsCharge())
+	stateMachineConfig, err := e.service.getStateMachineConfigForCharge(ctx, charge)
 	if err != nil {
 		return usagebasedrun.BuildCreditThenInvoiceGatheringPreviewRunResult{}, fmt.Errorf("getting state machine config for line[%s]: %w", stdLine.ID, err)
 	}
@@ -725,7 +725,7 @@ func (e *LineEngine) attachManualStandardLine(ctx context.Context, standardInvoi
 
 	chargeID := creditThenInvoiceCharge.ID
 
-	stateMachine, err := e.service.newStateMachineForCharge(ctx, charge)
+	stateMachine, err := e.service.newStateMachineForCharge(ctx, creditThenInvoiceCharge)
 	if err != nil {
 		return nil, fmt.Errorf("new state machine for usage-based charge[%s]: %w", chargeID, err)
 	}
@@ -1027,7 +1027,7 @@ func (e *LineEngine) applyChargePatchForInvoiceLineEditViaAPI(
 		return usagebased.Charge{}, nil, fmt.Errorf("validating usage based charge[%s] API line edit patch: %w", charge.ID, err)
 	}
 
-	stateMachine, err := e.service.newStateMachineForCharge(ctx, charge.AsCharge())
+	stateMachine, err := e.service.newStateMachineForCharge(ctx, charge)
 	if err != nil {
 		return usagebased.Charge{}, nil, fmt.Errorf("new state machine for usage based charge[%s]: %w", charge.ID, err)
 	}
@@ -1106,7 +1106,7 @@ func (e *LineEngine) reconcileDeletedStandardLines(ctx context.Context, input bi
 			continue
 		}
 
-		stateMachine, err := e.service.newStateMachineForCharge(ctx, charge.AsCharge())
+		stateMachine, err := e.service.newStateMachineForCharge(ctx, charge)
 		if err != nil {
 			return nil, fmt.Errorf("new state machine for usage based charge[%s]: %w", charge.ID, err)
 		}
@@ -1497,7 +1497,12 @@ func (e *LineEngine) newStateMachineForStandardLine(ctx context.Context, stdLine
 		return nil, fmt.Errorf("getting usage based charge for line[%s]: %w", stdLine.ID, err)
 	}
 
-	stateMachine, err := e.service.newStateMachineForCharge(ctx, charge)
+	chargeAccessor, err := charge.AsChargeAccessor()
+	if err != nil {
+		return nil, err
+	}
+
+	stateMachine, err := e.service.newStateMachineForCharge(ctx, chargeAccessor)
 	if err != nil {
 		return nil, fmt.Errorf("creating state machine for line[%s]: %w", stdLine.ID, err)
 	}

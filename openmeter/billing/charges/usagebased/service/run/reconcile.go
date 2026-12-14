@@ -115,7 +115,7 @@ func (s *Service) ReconcileRatedRun(ctx context.Context, in ReconcileRatedRunInp
 	settlementMode := mutableCharge.GetSettlementMode()
 	isCreditsOnlySettlementMode := settlementMode == productcatalog.CreditOnlySettlementMode
 	creditReconciliationHandlerInput := CreditReconciliationHandlerInput{
-		Charge:            in.Charge,
+		Charge:            mutableCharge,
 		Run:               run,
 		RecognizedRevenue: recognizedRevenue,
 		AllocateAt:        run.ServicePeriodTo,

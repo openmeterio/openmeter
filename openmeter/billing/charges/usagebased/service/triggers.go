@@ -22,7 +22,12 @@ func (s *service) AdvanceCharge(ctx context.Context, input usagebased.AdvanceCha
 
 	var result meta.TriggerPatchResult[usagebased.Charge]
 	charge, err := s.withLockedCharge(ctx, input.ChargeID, func(ctx context.Context, charge usagebased.Charge) (*usagebased.Charge, error) {
-		stateMachine, err := s.newStateMachineForChargeWithHints(ctx, charge, input)
+		chargeAccessor, err := charge.AsChargeAccessor()
+		if err != nil {
+			return nil, err
+		}
+
+		stateMachine, err := s.newStateMachineForChargeWithHints(ctx, chargeAccessor, input)
 		if err != nil {
 			return nil, fmt.Errorf("new state machine: %w", err)
 		}
@@ -116,7 +121,7 @@ func (s *service) TriggerPatch(ctx context.Context, chargeID meta.ChargeID, patc
 			return &charge, nil
 		}
 
-		stateMachine, err := s.newStateMachineForCharge(ctx, charge)
+		stateMachine, err := s.newStateMachineForCharge(ctx, mutableCharge)
 		if err != nil {
 			return nil, fmt.Errorf("new state machine: %w", err)
 		}
@@ -284,11 +289,11 @@ func (s *service) newStateMachine(config StateMachineConfig) (StateMachine, erro
 	}
 }
 
-func (s *service) newStateMachineForCharge(ctx context.Context, charge usagebased.Charge) (StateMachine, error) {
+func (s *service) newStateMachineForCharge(ctx context.Context, charge usagebased.ChargeAccessor) (StateMachine, error) {
 	return s.newStateMachineForChargeWithHints(ctx, charge, usagebased.AdvanceChargeInput{})
 }
 
-func (s *service) newStateMachineForChargeWithHints(ctx context.Context, charge usagebased.Charge, hints usagebased.AdvanceChargeInput) (StateMachine, error) {
+func (s *service) newStateMachineForChargeWithHints(ctx context.Context, charge usagebased.ChargeAccessor, hints usagebased.AdvanceChargeInput) (StateMachine, error) {
 	stateMachineConfig, err := s.getStateMachineConfigForChargeWithHints(ctx, charge, hints)
 	if err != nil {
 		return nil, fmt.Errorf("get state machine config: %w", err)
@@ -304,22 +309,19 @@ func (s *service) newStateMachineForChargeWithHints(ctx context.Context, charge 
 
 // getStateMachineConfigForCharge resolves omitted state-machine dependencies
 // from their owning services.
-func (s *service) getStateMachineConfigForCharge(ctx context.Context, charge usagebased.Charge) (StateMachineConfig, error) {
+func (s *service) getStateMachineConfigForCharge(ctx context.Context, charge usagebased.ChargeAccessor) (StateMachineConfig, error) {
 	return s.getStateMachineConfigForChargeWithHints(ctx, charge, usagebased.AdvanceChargeInput{})
 }
 
 // getStateMachineConfigForChargeWithHints resolves omitted state-machine dependencies
 // while treating supplied advancement hints as authoritative snapshots.
-func (s *service) getStateMachineConfigForChargeWithHints(ctx context.Context, charge usagebased.Charge, hints usagebased.AdvanceChargeInput) (StateMachineConfig, error) {
-	chargeAccessor, err := charge.AsChargeAccessor()
-	if err != nil {
-		return StateMachineConfig{}, err
-	}
-
-	chargeBase := chargeAccessor.GetBase()
+func (s *service) getStateMachineConfigForChargeWithHints(ctx context.Context, charge usagebased.ChargeAccessor, hints usagebased.AdvanceChargeInput) (StateMachineConfig, error) {
+	chargeBase := charge.GetBase()
 
 	customerOverride, hasCustomerOverrideHint := hints.CustomerBillingProfile.Get()
 	if !hasCustomerOverrideHint {
+		var err error
+
 		customerOverride, err = s.customerOverrideService.GetCustomerBillingProfile(ctx, billing.GetCustomerBillingProfileInput{
 			Customer: chargeBase.GetCustomerID(),
 			Expand: billing.CustomerBillingProfileExpand{
@@ -339,7 +341,7 @@ func (s *service) getStateMachineConfigForChargeWithHints(ctx context.Context, c
 	currency := chargeBase.Intent.GetCurrency()
 
 	return StateMachineConfig{
-		Charge:                 charge,
+		Charge:                 charge.AsCharge(),
 		Adapter:                s.adapter,
 		Rater:                  s.rater,
 		Runs:                   s.runs,

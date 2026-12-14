@@ -18,7 +18,7 @@ import (
 )
 
 type CreditsOnlyUsageAccruedInput struct {
-	Charge           Charge                `json:"charge"`
+	Charge           ChargeAccessor        `json:"charge"`
 	Run              RealizationRunBase    `json:"run"`
 	BookedAt         time.Time             `json:"bookedAt"`
 	AmountToAllocate alpacadecimal.Decimal `json:"amountToAllocate"`
@@ -27,7 +27,9 @@ type CreditsOnlyUsageAccruedInput struct {
 func (i CreditsOnlyUsageAccruedInput) Validate() error {
 	var errs []error
 
-	if err := i.Charge.Validate(); err != nil {
+	if i.Charge == nil {
+		errs = append(errs, fmt.Errorf("charge is required"))
+	} else if err := i.Charge.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("charge: %w", err))
 	}
 
@@ -47,7 +49,7 @@ func (i CreditsOnlyUsageAccruedInput) Validate() error {
 }
 
 type CreditsOnlyUsageAccruedCorrectionInput struct {
-	Charge   Charge             `json:"charge"`
+	Charge   ChargeAccessor     `json:"charge"`
 	Run      RealizationRunBase `json:"run"`
 	BookedAt time.Time          `json:"bookedAt"`
 
@@ -58,7 +60,9 @@ type CreditsOnlyUsageAccruedCorrectionInput struct {
 func (i CreditsOnlyUsageAccruedCorrectionInput) Validate() error {
 	var errs []error
 
-	if err := i.Charge.Validate(); err != nil {
+	if i.Charge == nil {
+		errs = append(errs, fmt.Errorf("charge is required"))
+	} else if err := i.Charge.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("charge: %w", err))
 	}
 

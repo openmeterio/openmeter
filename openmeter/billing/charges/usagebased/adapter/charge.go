@@ -128,18 +128,17 @@ func (a *adapter) UpdateChargeValidationIssues(ctx context.Context, input usageb
 	})
 }
 
-func (a *adapter) DeleteCharge(ctx context.Context, charge usagebased.Charge) error {
-	chargeAccessor, err := charge.AsChargeAccessor()
-	if err != nil {
-		return err
+func (a *adapter) DeleteCharge(ctx context.Context, charge usagebased.ChargeAccessor) error {
+	if charge == nil {
+		return fmt.Errorf("charge is required")
 	}
 
-	if err := chargeAccessor.Validate(); err != nil {
+	if err := charge.Validate(); err != nil {
 		return err
 	}
 
 	return entutils.TransactingRepoWithNoValue(ctx, a, func(ctx context.Context, tx *adapter) error {
-		baseCharge := chargeAccessor.GetBase()
+		baseCharge := charge.GetBase()
 		if baseCharge.Intent.GetDeletedAt() == nil {
 			if err := baseCharge.Intent.MutateEffective(func(intentMutableFields *usagebased.IntentMutableFields) error {
 				intentMutableFields.IntentDeletedAt = lo.ToPtr(clock.Now())

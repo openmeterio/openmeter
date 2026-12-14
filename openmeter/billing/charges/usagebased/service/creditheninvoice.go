@@ -474,7 +474,7 @@ func (s *CreditThenInvoiceStateMachine) cancelRealizationRun(ctx context.Context
 
 	if shouldCorrect {
 		correctionInput := usagebasedrun.CreditReconciliationHandlerInput{
-			Charge:            s.Charge.AsCharge(),
+			Charge:            s.Charge,
 			Run:               run.RealizationRunBase,
 			RecognizedRevenue: recognizedRevenue.RecognizedRevenueBase,
 			AllocateAt:        run.ServicePeriodTo,
@@ -577,7 +577,7 @@ func (s *CreditThenInvoiceStateMachine) reconcileDeletedCharge(ctx context.Conte
 		}
 	}
 
-	if err := s.Adapter.DeleteCharge(ctx, s.Charge.AsCharge()); err != nil {
+	if err := s.Adapter.DeleteCharge(ctx, s.Charge); err != nil {
 		return fmt.Errorf("delete charge: %w", err)
 	}
 
@@ -808,7 +808,7 @@ func (s *CreditThenInvoiceStateMachine) correctReversibleInvoicePreparation(ctx 
 	}
 
 	if _, err := s.Runs.CorrectPreparedCustomCurrencyInvoiceRealizations(ctx, usagebasedrun.CreditReconciliationHandlerInput{
-		Charge:            s.Charge.AsCharge(),
+		Charge:            s.Charge,
 		Run:               currentRun.RealizationRunBase,
 		RecognizedRevenue: recognizedRevenue.RecognizedRevenueBase,
 		AllocateAt:        currentRun.ServicePeriodTo,
@@ -1222,7 +1222,7 @@ func (s *CreditThenInvoiceStateMachine) SnapshotInvoiceUsage(ctx context.Context
 	}
 
 	ratingResult, err := s.Rater.GetDetailedRatingForUsage(ctx, usagebasedrating.GetDetailedRatingForUsageInput{
-		Charge:          s.Charge.AsCharge(),
+		Charge:          s.Charge,
 		StoredAtLT:      storedAtLT,
 		ServicePeriodTo: currentRun.ServicePeriodTo,
 		Customer:        s.CustomerBillingProfile,

@@ -45,7 +45,7 @@ type ChargeAdapter interface {
 	UpdateChargeValidationIssues(ctx context.Context, input UpdateChargeValidationIssuesInput) error
 	CreateChargeOverride(ctx context.Context, charge ChargeBase, override IntentMutableFields) (ChargeBase, error)
 	DeleteChargeOverride(ctx context.Context, charge ChargeBase) (ChargeBase, error)
-	DeleteCharge(ctx context.Context, charge Charge) error
+	DeleteCharge(ctx context.Context, charge ChargeAccessor) error
 	GetByIDs(ctx context.Context, input GetByIDsInput) ([]Charge, error)
 	GetByID(ctx context.Context, input GetByIDInput) (Charge, error)
 }

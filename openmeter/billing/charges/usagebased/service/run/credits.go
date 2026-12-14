@@ -24,7 +24,7 @@ import (
 
 func (s *Service) createCreditRealizationLineages(
 	ctx context.Context,
-	charge usagebased.Charge,
+	charge usagebased.ChargeAccessor,
 	currency currencies.Currency,
 	realizations creditrealization.Realizations,
 ) error {
@@ -33,13 +33,8 @@ func (s *Service) createCreditRealizationLineages(
 		return nil
 	}
 
-	chargeAccessor, err := charge.AsChargeAccessor()
-	if err != nil {
-		return err
-	}
-
-	chargeID := chargeAccessor.GetChargeID()
-	intent := chargeAccessor.GetIntent()
+	chargeID := charge.GetChargeID()
+	intent := charge.GetIntent()
 
 	if err := s.lineage.CreateInitialLineages(ctx, legacylineage.CreateInitialLineagesInput{
 		Namespace:    chargeID.Namespace,
@@ -71,7 +66,7 @@ func featuresForLineage(featureKey string) []string {
 }
 
 type CreditReconciliationHandlerInput struct {
-	Charge            usagebased.Charge
+	Charge            usagebased.ChargeAccessor
 	Run               usagebased.RealizationRunBase
 	RecognizedRevenue usagebased.RecognizedRevenueBase
 	AllocateAt        time.Time
@@ -80,7 +75,9 @@ type CreditReconciliationHandlerInput struct {
 func (i CreditReconciliationHandlerInput) Validate() error {
 	var errs []error
 
-	if err := i.Charge.Validate(); err != nil {
+	if i.Charge == nil {
+		errs = append(errs, errors.New("charge is required"))
+	} else if err := i.Charge.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("charge: %w", err))
 	}
 
@@ -122,12 +119,11 @@ func (h *chargeCurrencyCreditReconciliationHandler) Validate() error {
 }
 
 func (h *chargeCurrencyCreditReconciliationHandler) CurrencyCalculator() currencyx.Currency {
-	chargeAccessor, err := h.Charge.AsChargeAccessor()
-	if err != nil {
+	if h.Charge == nil {
 		return nil
 	}
 
-	return chargeAccessor.GetCurrency()
+	return h.Charge.GetCurrency()
 }
 
 func (h *chargeCurrencyCreditReconciliationHandler) Realizations() creditrealization.Realizations {
@@ -177,11 +173,6 @@ func (h *chargeCurrencyCreditReconciliationHandler) Create(
 	ctx context.Context,
 	creditRealizations creditrealization.CreateInputs,
 ) (creditrealization.Realizations, error) {
-	chargeAccessor, err := h.Charge.AsChargeAccessor()
-	if err != nil {
-		return nil, err
-	}
-
 	realizations, err := h.service.adapter.CreateChargeCurrencyCreditRealizations(ctx, usagebased.CreateCreditRealizationsInput{
 		RunID:              h.Run.ID,
 		CreditRealizations: creditRealizations,
@@ -190,7 +181,7 @@ func (h *chargeCurrencyCreditReconciliationHandler) Create(
 		return nil, fmt.Errorf("create charge currency credit realizations: %w", err)
 	}
 
-	if err := h.service.createCreditRealizationLineages(ctx, h.Charge, chargeAccessor.GetCurrency(), realizations); err != nil {
+	if err := h.service.createCreditRealizationLineages(ctx, h.Charge, h.Charge.GetCurrency(), realizations); err != nil {
 		return nil, err
 	}
 
@@ -301,7 +292,7 @@ func (h *fiatOverageCreditReconciliationHandler) Correct(
 ) (creditrealization.CreateCorrectionInputs, error) {
 	lineageSegmentsByRealization, err := h.service.loadActiveCreditRealizationLineageSegments(
 		ctx,
-		h.Charge.AsCharge(),
+		h.Charge,
 		h.Realizations(),
 	)
 	if err != nil {
@@ -334,7 +325,7 @@ func (h *fiatOverageCreditReconciliationHandler) Create(
 		return nil, fmt.Errorf("create fiat overage credit realizations: %w", err)
 	}
 
-	if err := h.service.createCreditRealizationLineages(ctx, h.Charge.AsCharge(), currencies.Currency{Currency: fiatCurrency}, realizations); err != nil {
+	if err := h.service.createCreditRealizationLineages(ctx, h.Charge, currencies.Currency{Currency: fiatCurrency}, realizations); err != nil {
 		return nil, err
 	}
 
@@ -517,7 +508,7 @@ func (s *Service) CorrectPreparedCustomCurrencyInvoiceRealizations(
 		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), err
 	}
 
-	charge, err := input.Charge.AsCreditThenInvoice()
+	charge, err := input.Charge.AsCharge().AsCreditThenInvoice()
 	if err != nil {
 		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), err
 	}
@@ -577,11 +568,11 @@ func (s *Service) CorrectPreparedCustomCurrencyInvoiceRealizations(
 }
 
 func (s *Service) correctFiatOverageCreditRealizations(ctx context.Context, input CreditReconciliationHandlerInput) error {
-	if input.Charge.SettlementMode() != productcatalog.CreditThenInvoiceSettlementMode {
+	if input.Charge.GetSettlementMode() != productcatalog.CreditThenInvoiceSettlementMode {
 		return nil
 	}
 
-	charge, err := input.Charge.AsCreditThenInvoice()
+	charge, err := input.Charge.AsCharge().AsCreditThenInvoice()
 	if err != nil {
 		return err
 	}
@@ -620,7 +611,7 @@ func (s *Service) correctChargeCurrencyCreditRealizations(ctx context.Context, i
 
 func (s *Service) loadActiveCreditRealizationLineageSegments(
 	ctx context.Context,
-	charge usagebased.Charge,
+	charge usagebased.ChargeAccessor,
 	realizations creditrealization.Realizations,
 ) (legacylineage.ActiveSegmentsByRealizationID, error) {
 	realizations = realizations.LegacyLineageRealizations()
@@ -628,14 +619,9 @@ func (s *Service) loadActiveCreditRealizationLineageSegments(
 		return legacylineage.ActiveSegmentsByRealizationID{}, nil
 	}
 
-	chargeAccessor, err := charge.AsChargeAccessor()
-	if err != nil {
-		return legacylineage.ActiveSegmentsByRealizationID{}, err
-	}
-
 	realizationIDs := lo.Map(realizations, func(realization creditrealization.Realization, _ int) string {
 		return realization.ID
 	})
 
-	return s.lineage.LoadActiveSegmentsByRealizationID(ctx, chargeAccessor.GetChargeID().Namespace, realizationIDs)
+	return s.lineage.LoadActiveSegmentsByRealizationID(ctx, charge.GetChargeID().Namespace, realizationIDs)
 }
