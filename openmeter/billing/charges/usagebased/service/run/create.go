@@ -39,9 +39,8 @@ func (i CreateRatedRunInput) Validate() error {
 	if err != nil {
 		return err
 	}
-	chargeBase := chargeAccessor.GetBase()
 
-	if chargeBase.State.CurrentRealizationRunID != nil {
+	if chargeAccessor.GetState().CurrentRealizationRunID != nil {
 		return fmt.Errorf("charge: current realization run already exists [charge_id=%s]", chargeAccessor.GetChargeID())
 	}
 
@@ -65,7 +64,7 @@ func (i CreateRatedRunInput) Validate() error {
 		return fmt.Errorf("service period to is required")
 	}
 
-	period := chargeBase.Intent.GetEffectiveServicePeriod()
+	period := chargeAccessor.GetIntent().GetEffectiveServicePeriod()
 	if !i.ServicePeriodTo.After(period.From) {
 		return fmt.Errorf("service period to must be after charge service period from")
 	}

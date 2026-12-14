@@ -109,7 +109,6 @@ func (s *Service) ReconcileRatedRun(ctx context.Context, in ReconcileRatedRunInp
 		return ReconcileRatedRunResult{}, err
 	}
 
-	chargeBase := mutableCharge.GetBase()
 	run := in.Run
 	recognizedRevenue := in.RecognizedRevenue
 	runTotals := in.Rating.Totals.RoundToPrecision(in.CurrencyCalculator)
@@ -136,7 +135,7 @@ func (s *Service) ReconcileRatedRun(ctx context.Context, in ReconcileRatedRunInp
 	if allocated.GreaterThan(runTotals.Total) {
 		return ReconcileRatedRunResult{}, fmt.Errorf(
 			"credit allocations exceed rated total [charge_id=%s total=%s allocated=%s]",
-			chargeBase.ID,
+			mutableCharge.GetChargeID().ID,
 			runTotals.Total,
 			allocated,
 		)
@@ -146,8 +145,8 @@ func (s *Service) ReconcileRatedRun(ctx context.Context, in ReconcileRatedRunInp
 	runTotals.Total = in.CurrencyCalculator.RoundToPrecision(runTotals.Total.Sub(allocated))
 
 	noFiatTransactionRequired := isCreditsOnlySettlementMode || runTotals.Total.IsZero()
-	if settlementMode == productcatalog.CreditThenInvoiceSettlementMode && chargeBase.Intent.GetCurrency().IsCustom() {
-		fiatOverage, err := chargeBase.ConvertCustomCurrencyOverageToFiat(runTotals)
+	if settlementMode == productcatalog.CreditThenInvoiceSettlementMode && mutableCharge.GetCurrency().IsCustom() {
+		fiatOverage, err := mutableCharge.GetBase().ConvertCustomCurrencyOverageToFiat(runTotals)
 		if err != nil {
 			return ReconcileRatedRunResult{}, fmt.Errorf("convert custom currency overage to fiat: %w", err)
 		}

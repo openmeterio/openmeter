@@ -109,6 +109,16 @@ func (c Charge) AsCreditPurchaseCharge() (creditpurchase.Charge, error) {
 	return *c.creditPurchase, nil
 }
 
+// usageBasedAccessor reads the usage-based charge without unwrapping it into
+// a settlement mode specific charge.
+func (c Charge) usageBasedAccessor() (usagebased.ChargeAccessor, error) {
+	if c.usageBased == nil {
+		return nil, fmt.Errorf("usage based charge is nil")
+	}
+
+	return c.usageBased.AsChargeAccessor()
+}
+
 func (c Charge) AsUsageBasedCharge() (usagebased.Charge, error) {
 	if c.t != meta.ChargeTypeUsageBased {
 		return usagebased.Charge{}, fmt.Errorf("charge is not a usage based charge")
@@ -136,11 +146,12 @@ func (c Charge) GetChargeID() (meta.ChargeID, error) {
 
 		return c.creditPurchase.GetChargeID(), nil
 	case meta.ChargeTypeUsageBased:
-		if c.usageBased == nil {
-			return meta.ChargeID{}, fmt.Errorf("usage based charge is nil")
+		usageBased, err := c.usageBasedAccessor()
+		if err != nil {
+			return meta.ChargeID{}, err
 		}
 
-		return c.usageBased.GetChargeID(), nil
+		return usageBased.GetChargeID(), nil
 	}
 
 	return meta.ChargeID{}, fmt.Errorf("invalid charge type: %s", c.t)
@@ -161,11 +172,12 @@ func (c Charge) GetUniqueReferenceID() (*string, error) {
 
 		return c.creditPurchase.Intent.UniqueReferenceID, nil
 	case meta.ChargeTypeUsageBased:
-		if c.usageBased == nil {
-			return nil, fmt.Errorf("usage based charge is nil")
+		usageBased, err := c.usageBasedAccessor()
+		if err != nil {
+			return nil, err
 		}
 
-		return c.usageBased.Intent.GetUniqueReferenceID(), nil
+		return usageBased.GetIntent().GetUniqueReferenceID(), nil
 	}
 
 	return nil, fmt.Errorf("invalid charge type: %s", c.t)
@@ -186,11 +198,12 @@ func (c Charge) GetValidationIssues() (billing.ValidationIssues, error) {
 
 		return c.creditPurchase.ValidationIssues.Clone()
 	case meta.ChargeTypeUsageBased:
-		if c.usageBased == nil {
-			return nil, fmt.Errorf("usage based charge is nil")
+		usageBased, err := c.usageBasedAccessor()
+		if err != nil {
+			return nil, err
 		}
 
-		return c.usageBased.ValidationIssues.Clone()
+		return usageBased.GetValidationIssues().Clone()
 	}
 
 	return nil, fmt.Errorf("invalid charge type: %s", c.t)
@@ -211,11 +224,12 @@ func (c Charge) GetCustomerID() (customer.CustomerID, error) {
 
 		return c.creditPurchase.GetCustomerID(), nil
 	case meta.ChargeTypeUsageBased:
-		if c.usageBased == nil {
-			return customer.CustomerID{}, fmt.Errorf("usage based charge is nil")
+		usageBased, err := c.usageBasedAccessor()
+		if err != nil {
+			return customer.CustomerID{}, err
 		}
 
-		return c.usageBased.GetCustomerID(), nil
+		return usageBased.GetCustomerID(), nil
 	}
 
 	return customer.CustomerID{}, fmt.Errorf("invalid charge type: %s", c.t)
@@ -236,11 +250,12 @@ func (c Charge) GetCurrency() (currencies.Currency, error) {
 
 		return c.creditPurchase.GetCurrency(), nil
 	case meta.ChargeTypeUsageBased:
-		if c.usageBased == nil {
-			return currencies.Currency{}, fmt.Errorf("usage based charge is nil")
+		usageBased, err := c.usageBasedAccessor()
+		if err != nil {
+			return currencies.Currency{}, err
 		}
 
-		return c.usageBased.GetCurrency(), nil
+		return usageBased.GetCurrency(), nil
 	}
 
 	return currencies.Currency{}, fmt.Errorf("invalid charge type: %s", c.t)
@@ -259,7 +274,7 @@ func (c Charge) SettlementMode() (productcatalog.SettlementMode, error) {
 			return "", fmt.Errorf("usage based charge is nil")
 		}
 
-		return c.usageBased.Intent.GetSettlementMode(), nil
+		return c.usageBased.SettlementMode(), nil
 	default:
 		return "", fmt.Errorf("settlement mode is not supported for charge type %s", c.t)
 	}
@@ -296,11 +311,12 @@ func (c Charge) GetFeatureMeterRef() *billingfeaturemeter.FeatureMeterRef {
 
 		return c.flatFee.GetFeatureMeterRef()
 	case meta.ChargeTypeUsageBased:
-		if c.usageBased == nil {
+		usageBased, err := c.usageBasedAccessor()
+		if err != nil {
 			return nil
 		}
 
-		return c.usageBased.GetFeatureMeterRef()
+		return usageBased.GetFeatureMeterRef()
 	case meta.ChargeTypeCreditPurchase:
 		return nil
 	default:

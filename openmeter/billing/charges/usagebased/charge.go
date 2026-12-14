@@ -132,6 +132,10 @@ func (c ChargeBase) GetState() State {
 	return c.State
 }
 
+func (c ChargeBase) GetValidationIssues() billing.ValidationIssues {
+	return c.ValidationIssues
+}
+
 // GetIntentDeletedAt returns the effective intent deletion timestamp.
 // If an override is present, the override intent owns deletion; otherwise the base intent does.
 func (c ChargeBase) GetIntentDeletedAt() *time.Time {
@@ -188,11 +192,13 @@ var (
 // can read a charge without unwrapping it into a typed charge.
 type ChargeAccessor interface {
 	meta.ChargeAccessor
+	billingfeaturemeter.FeatureReferenceGetter
 
 	GetSettlementMode() productcatalog.SettlementMode
 	GetBase() ChargeBase
 	GetIntent() OverridableIntent
 	GetState() State
+	GetValidationIssues() billing.ValidationIssues
 	GetExpands() Expands
 
 	// GetRealizationBases and GetRevenueRecognitionBases return the shared
