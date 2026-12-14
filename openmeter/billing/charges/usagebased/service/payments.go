@@ -14,7 +14,7 @@ import (
 type recordRunPaymentsInput struct {
 	Lines    billing.StandardLines
 	Invoice  billing.StandardInvoice
-	RecordFn func(ctx context.Context, stateMachine StateMachine, line billing.StandardLine, invoice billing.StandardInvoice) error
+	RecordFn func(ctx context.Context, stateMachine creditThenInvoiceStateMachine, line billing.StandardLine, invoice billing.StandardInvoice) error
 }
 
 func (i recordRunPaymentsInput) Validate() error {
@@ -52,11 +52,8 @@ func (e *LineEngine) recordRunPayments(ctx context.Context, input recordRunPayme
 	return nil
 }
 
-func (e *LineEngine) recordPaymentAuthorized(ctx context.Context, stateMachine StateMachine, line billing.StandardLine, invoice billing.StandardInvoice) error {
-	charge, err := stateMachine.GetCharge().AsCreditThenInvoice()
-	if err != nil {
-		return err
-	}
+func (e *LineEngine) recordPaymentAuthorized(ctx context.Context, stateMachine creditThenInvoiceStateMachine, line billing.StandardLine, invoice billing.StandardInvoice) error {
+	charge := stateMachine.GetCreditThenInvoiceCharge()
 
 	run, err := charge.Realizations.GetByLineID(line.ID)
 	if err != nil {
@@ -76,11 +73,8 @@ func (e *LineEngine) recordPaymentAuthorized(ctx context.Context, stateMachine S
 	return nil
 }
 
-func (e *LineEngine) recordPaymentSettled(ctx context.Context, stateMachine StateMachine, line billing.StandardLine, invoice billing.StandardInvoice) error {
-	charge, err := stateMachine.GetCharge().AsCreditThenInvoice()
-	if err != nil {
-		return err
-	}
+func (e *LineEngine) recordPaymentSettled(ctx context.Context, stateMachine creditThenInvoiceStateMachine, line billing.StandardLine, invoice billing.StandardInvoice) error {
+	charge := stateMachine.GetCreditThenInvoiceCharge()
 
 	run, err := charge.Realizations.GetByLineID(line.ID)
 	if err != nil {
@@ -117,7 +111,7 @@ func (e *LineEngine) recordPaymentSettled(ctx context.Context, stateMachine Stat
 		}
 	}
 
-	advancementStateMachine, err := e.service.newStateMachineForCharge(ctx, charge)
+	advancementStateMachine, err := e.service.newCreditThenInvoiceStateMachine(ctx, charge)
 	if err != nil {
 		return fmt.Errorf("new state machine: %w", err)
 	}

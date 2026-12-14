@@ -423,14 +423,6 @@ func (e *LineEngine) OnStandardInvoiceCreated(ctx context.Context, input billing
 			return stdLine, err
 		}
 
-		if stateMachine.GetCharge().SettlementMode() != productcatalog.CreditThenInvoiceSettlementMode {
-			return stdLine, fmt.Errorf(
-				"usage based standard line[%s]: unsupported settlement mode for standard invoice creation: %s",
-				stdLine.ID,
-				stateMachine.GetCharge().SettlementMode(),
-			)
-		}
-
 		// Becoming active after the service period starts is not an invoice lifecycle event, so we
 		// still rely on the generic TriggerNext/AdvanceUntilStable flow before invoice-created
 		// lifecycle transitions take over.
@@ -438,11 +430,7 @@ func (e *LineEngine) OnStandardInvoiceCreated(ctx context.Context, input billing
 			return stdLine, fmt.Errorf("advancing usage based charge[%s]: %w", *stdLine.ChargeID, err)
 		}
 
-		charge, err := stateMachine.GetCharge().AsCreditThenInvoice()
-		if err != nil {
-			return stdLine, err
-		}
-
+		charge := stateMachine.GetCreditThenInvoiceCharge()
 		if charge.State.CurrentRealizationRunID != nil {
 			return stdLine, usagebased.ErrActiveRealizationRunAlreadyExists.WithAttrs(models.Attributes{
 				billing.AttributeKeyLineID: stdLine.ID,
@@ -461,10 +449,7 @@ func (e *LineEngine) OnStandardInvoiceCreated(ctx context.Context, input billing
 			return stdLine, fmt.Errorf("triggering %s for charge[%s]: %w", meta.TriggerInvoiceCreated, *stdLine.ChargeID, err)
 		}
 
-		charge, err = stateMachine.GetCharge().AsCreditThenInvoice()
-		if err != nil {
-			return stdLine, err
-		}
+		charge = stateMachine.GetCreditThenInvoiceCharge()
 
 		currentRun, err := charge.GetCurrentRealizationRun()
 		if err != nil {
@@ -518,10 +503,7 @@ func (e *LineEngine) OnCollectionCompleted(ctx context.Context, input billing.On
 			return nil, fmt.Errorf("triggering collection_completed for charge[%s]: %w", *stdLine.ChargeID, err)
 		}
 
-		charge, err := stateMachine.GetCharge().AsCreditThenInvoice()
-		if err != nil {
-			return nil, err
-		}
+		charge := stateMachine.GetCreditThenInvoiceCharge()
 
 		// Advancement can finalize a zero-fiat-amount overage and clear the
 		// current run before the collected line is mapped. The line ID remains
@@ -725,7 +707,7 @@ func (e *LineEngine) attachManualStandardLine(ctx context.Context, standardInvoi
 
 	chargeID := creditThenInvoiceCharge.ID
 
-	stateMachine, err := e.service.newStateMachineForCharge(ctx, creditThenInvoiceCharge)
+	stateMachine, err := e.service.newCreditThenInvoiceStateMachine(ctx, creditThenInvoiceCharge)
 	if err != nil {
 		return nil, fmt.Errorf("new state machine for usage-based charge[%s]: %w", chargeID, err)
 	}
@@ -734,11 +716,7 @@ func (e *LineEngine) attachManualStandardLine(ctx context.Context, standardInvoi
 		return nil, fmt.Errorf("advancing usage-based charge[%s]: %w", chargeID, err)
 	}
 
-	creditThenInvoiceCharge, err = stateMachine.GetCharge().AsCreditThenInvoice()
-	if err != nil {
-		return nil, err
-	}
-
+	creditThenInvoiceCharge = stateMachine.GetCreditThenInvoiceCharge()
 	if creditThenInvoiceCharge.State.CurrentRealizationRunID != nil {
 		return nil, billing.WrapAsValidationIssue(billing.ValidationWithAttributes(
 			models.Annotations{
@@ -758,10 +736,7 @@ func (e *LineEngine) attachManualStandardLine(ctx context.Context, standardInvoi
 		return nil, fmt.Errorf("triggering %s for charge[%s]: %w", meta.TriggerInvoiceCreated, chargeID, err)
 	}
 
-	creditThenInvoiceCharge, err = stateMachine.GetCharge().AsCreditThenInvoice()
-	if err != nil {
-		return nil, err
-	}
+	creditThenInvoiceCharge = stateMachine.GetCreditThenInvoiceCharge()
 
 	currentRun, err := creditThenInvoiceCharge.GetCurrentRealizationRun()
 	if err != nil {
@@ -1027,7 +1002,7 @@ func (e *LineEngine) applyChargePatchForInvoiceLineEditViaAPI(
 		return usagebased.Charge{}, nil, fmt.Errorf("validating usage based charge[%s] API line edit patch: %w", charge.ID, err)
 	}
 
-	stateMachine, err := e.service.newStateMachineForCharge(ctx, charge)
+	stateMachine, err := e.service.newCreditThenInvoiceStateMachine(ctx, charge)
 	if err != nil {
 		return usagebased.Charge{}, nil, fmt.Errorf("new state machine for usage based charge[%s]: %w", charge.ID, err)
 	}
@@ -1106,7 +1081,7 @@ func (e *LineEngine) reconcileDeletedStandardLines(ctx context.Context, input bi
 			continue
 		}
 
-		stateMachine, err := e.service.newStateMachineForCharge(ctx, charge)
+		stateMachine, err := e.service.newCreditThenInvoiceStateMachine(ctx, charge)
 		if err != nil {
 			return nil, fmt.Errorf("new state machine for usage based charge[%s]: %w", charge.ID, err)
 		}
@@ -1316,10 +1291,6 @@ func (e *LineEngine) OnInvoiceFinalizing(ctx context.Context, input billing.OnIn
 			return nil, err
 		}
 
-		if stateMachine.GetCharge().SettlementMode() != productcatalog.CreditThenInvoiceSettlementMode {
-			return stdLine, nil
-		}
-
 		patches, err := stateMachine.FireAndAdvanceUntilInvoicePatchesOrStable(ctx, meta.TriggerInvoiceFinalizing, billing.StandardLineWithInvoiceHeader{
 			Line:    stdLine,
 			Invoice: input.Invoice,
@@ -1355,18 +1326,13 @@ func (e *LineEngine) OnInvoiceIssued(ctx context.Context, input billing.OnInvoic
 				Invoice: input.Invoice,
 			}
 		},
-		ShouldSkipFn: func(charge usagebased.Charge, stdLine *billing.StandardLine) (bool, error) {
+		ShouldSkipFn: func(charge usagebased.CreditThenInvoiceCharge, stdLine *billing.StandardLine) (bool, error) {
 			// Billing retries invoice_issued for every line when any line callback fails.
 			// A preceding line can therefore have committed its charge and ledger updates.
 			// Immutable is persisted only after that work succeeds, so a matching run is
 			// already complete and must not receive invoice_issued again.
 			// See TestCreditThenInvoiceTestSuite/TestUsageBasedIssuingRetryPreservesCompletedChargeBooking.
-			creditThenInvoiceCharge, err := charge.AsCreditThenInvoice()
-			if err != nil {
-				return false, nil
-			}
-
-			run, err := creditThenInvoiceCharge.Realizations.GetByLineID(stdLine.ID)
+			run, err := charge.Realizations.GetByLineID(stdLine.ID)
 			if err != nil || !run.Immutable {
 				return false, nil
 			}
@@ -1408,7 +1374,7 @@ type fireLineTriggerInput struct {
 	Lines        billing.StandardLines
 	Trigger      meta.Trigger
 	InputFn      func(*billing.StandardLine) models.Validator
-	ShouldSkipFn func(usagebased.Charge, *billing.StandardLine) (bool, error)
+	ShouldSkipFn func(usagebased.CreditThenInvoiceCharge, *billing.StandardLine) (bool, error)
 }
 
 func (i fireLineTriggerInput) Validate() error {
@@ -1438,19 +1404,12 @@ func (e *LineEngine) fireLineTrigger(ctx context.Context, input fireLineTriggerI
 			return err
 		}
 
-		charge := stateMachine.GetCharge()
-
-		chargeAccessor, err := charge.AsChargeAccessor()
-		if err != nil {
-			return err
-		}
-
-		chargeBase := chargeAccessor.GetBase()
+		charge := stateMachine.GetCreditThenInvoiceCharge()
 
 		if input.ShouldSkipFn != nil {
 			shouldSkip, err := input.ShouldSkipFn(charge, stdLine)
 			if err != nil {
-				return fmt.Errorf("checking whether to skip %s for charge[%s]: %w", input.Trigger, chargeBase.ID, err)
+				return fmt.Errorf("checking whether to skip %s for charge[%s]: %w", input.Trigger, charge.ID, err)
 			}
 
 			if shouldSkip {
@@ -1460,28 +1419,30 @@ func (e *LineEngine) fireLineTrigger(ctx context.Context, input fireLineTriggerI
 
 		canFire, err := stateMachine.CanFire(ctx, input.Trigger)
 		if err != nil {
-			return fmt.Errorf("checking %s for charge[%s]: %w", input.Trigger, chargeBase.ID, err)
+			return fmt.Errorf("checking %s for charge[%s]: %w", input.Trigger, charge.ID, err)
 		}
 
 		if !canFire {
 			return fmt.Errorf(
 				"charge[%s] in status %s cannot handle %s for standard line[%s]",
-				chargeBase.ID,
-				chargeBase.Status,
+				charge.ID,
+				charge.Status,
 				input.Trigger,
 				stdLine.ID,
 			)
 		}
 
 		if err := stateMachine.FireAndAdvanceUntilStable(ctx, input.Trigger, input.InputFn(stdLine)); err != nil {
-			return fmt.Errorf("triggering %s for charge[%s]: %w", input.Trigger, chargeBase.ID, err)
+			return fmt.Errorf("triggering %s for charge[%s]: %w", input.Trigger, charge.ID, err)
 		}
 	}
 
 	return nil
 }
 
-func (e *LineEngine) newStateMachineForStandardLine(ctx context.Context, stdLine *billing.StandardLine) (StateMachine, error) {
+// newStateMachineForStandardLine fails for a charge that is not credit-then-invoice,
+// as no other settlement mode can own a standard line.
+func (e *LineEngine) newStateMachineForStandardLine(ctx context.Context, stdLine *billing.StandardLine) (creditThenInvoiceStateMachine, error) {
 	if stdLine.ChargeID == nil {
 		return nil, fmt.Errorf("usage based standard line[%s]: charge id is required", stdLine.ID)
 	}
@@ -1497,12 +1458,12 @@ func (e *LineEngine) newStateMachineForStandardLine(ctx context.Context, stdLine
 		return nil, fmt.Errorf("getting usage based charge for line[%s]: %w", stdLine.ID, err)
 	}
 
-	chargeAccessor, err := charge.AsChargeAccessor()
+	creditThenInvoiceCharge, err := charge.AsCreditThenInvoice()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("usage based standard line[%s]: unsupported settlement mode %s: %w", stdLine.ID, charge.SettlementMode(), err)
 	}
 
-	stateMachine, err := e.service.newStateMachineForCharge(ctx, chargeAccessor)
+	stateMachine, err := e.service.newCreditThenInvoiceStateMachine(ctx, creditThenInvoiceCharge)
 	if err != nil {
 		return nil, fmt.Errorf("creating state machine for line[%s]: %w", stdLine.ID, err)
 	}

@@ -307,6 +307,20 @@ func (s *service) newStateMachineForChargeWithHints(ctx context.Context, charge 
 	return stateMachine, nil
 }
 
+func (s *service) newCreditThenInvoiceStateMachine(ctx context.Context, charge usagebased.CreditThenInvoiceCharge) (creditThenInvoiceStateMachine, error) {
+	stateMachineConfig, err := s.getStateMachineConfigForCharge(ctx, charge)
+	if err != nil {
+		return nil, fmt.Errorf("get state machine config: %w", err)
+	}
+
+	stateMachine, err := NewCreditThenInvoiceStateMachine(stateMachineConfig)
+	if err != nil {
+		return nil, fmt.Errorf("new state machine: %w", err)
+	}
+
+	return stateMachine, nil
+}
+
 // getStateMachineConfigForCharge resolves omitted state-machine dependencies
 // from their owning services.
 func (s *service) getStateMachineConfigForCharge(ctx context.Context, charge usagebased.ChargeAccessor) (StateMachineConfig, error) {

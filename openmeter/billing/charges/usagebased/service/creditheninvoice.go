@@ -28,6 +28,18 @@ type CreditThenInvoiceStateMachine struct {
 	*stateMachine[usagebased.CreditThenInvoiceCharge]
 }
 
+// creditThenInvoiceStateMachine is the state machine of a charge known to be
+// credit-then-invoice, such as the one behind a standard invoice line.
+type creditThenInvoiceStateMachine interface {
+	StateMachine
+
+	GetCreditThenInvoiceCharge() usagebased.CreditThenInvoiceCharge
+}
+
+func (s *CreditThenInvoiceStateMachine) GetCreditThenInvoiceCharge() usagebased.CreditThenInvoiceCharge {
+	return s.Charge
+}
+
 var triggerSystemInvoiceLineDeleted meta.Trigger = "system_invoice_line_deleted"
 
 type periodPatch interface {
