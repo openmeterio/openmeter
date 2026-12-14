@@ -26,8 +26,9 @@ untouched. Deleting an absent application succeeds.
 
 A Channel maps to an endpoint in its namespace's application. Its Channel ID is
 the endpoint UID; `ProviderData["endpoint_id"]` carries the generated Svix
-ID. Namespace provisioning is separate; Channel operations do not create an
-application implicitly. Notification owns local soft deletion.
+ID. Channel creation lazily ensures a missing application using its namespace ID
+as UID and name. Existing application metadata is preserved. Channel deletion
+never deletes the application. Notification owns local soft deletion.
 
 The registry binds Svix to `Provider[WebhookConfig]`. Creation and updates both
 receive typed configuration with `url`, `custom_headers`, and `signing_secret`.

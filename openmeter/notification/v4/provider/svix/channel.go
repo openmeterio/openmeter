@@ -122,6 +122,21 @@ func (p *Provider) CreateChannel(ctx context.Context, input notificationprovider
 
 		var svixErr *svix.Error
 
+		if errors.As(err, &svixErr) && svixErr.Status() == http.StatusNotFound {
+			// Get-or-create preserves existing metadata when Channels race to
+			// provision their shared application. No namespace lookup is needed.
+			if _, namespaceErr := p.CreateNamespace(ctx, notificationprovider.CreateNamespaceInput{
+				Namespace: notificationprovider.Namespace{
+					ID:   input.Namespace,
+					Name: input.Namespace,
+				},
+			}); namespaceErr != nil {
+				return nil, fmt.Errorf("failed to ensure endpoint application [svix.application.uid=%s]: %w", input.Namespace, namespaceErr)
+			}
+
+			endpoint, err = p.client.Endpoint().Create(ctx, input.Namespace, endpointInput, options)
+		}
+
 		if errors.As(err, &svixErr) && svixErr.Status() == http.StatusConflict {
 			// UID uniqueness survives lost responses and the provider's idempotency
 			// window. Finish reconciliation when an earlier create already succeeded.
