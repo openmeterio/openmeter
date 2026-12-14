@@ -1,18 +1,13 @@
 package svix
 
 import (
-	"encoding/json"
 	"maps"
 	"math"
-	"net/http"
 	"testing"
 	"time"
 
-	"github.com/oklog/ulid/v2"
 	"github.com/stretchr/testify/require"
-	svixmodels "github.com/svix/svix-webhooks/v2/go/models"
 
-	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	notificationprovider "github.com/openmeterio/openmeter/openmeter/notification/v4/provider"
 )
 
@@ -166,116 +161,6 @@ func TestResolveResendBaseline(t *testing.T) {
 
 			require.NoError(t, err)
 			require.Equal(t, tc.baseline, baseline.Format(time.RFC3339Nano))
-		})
-	}
-}
-
-func TestGetEventResendTimestampBoundary(t *testing.T) {
-	boundary := time.Date(2026, time.October, 22, 0, 0, 0, 123456000, time.UTC)
-
-	type test struct {
-		name                string
-		offsets             []time.Duration
-		persistedGeneration string
-		wantState           v4.EventDeliveryStatusState
-	}
-
-	cases := []test{
-		{
-			name:                "empty observation remains sending",
-			persistedGeneration: "2",
-			wantState:           v4.EventDeliveryStatusStateSending,
-		},
-		{
-			name:                "older and equal timestamps cannot complete resend",
-			offsets:             []time.Duration{-time.Second, 0, 0},
-			persistedGeneration: "2",
-			wantState:           v4.EventDeliveryStatusStateSending,
-		},
-		{
-			name:                "strictly newer timestamp completes resend regardless of list order",
-			offsets:             []time.Duration{time.Microsecond, -time.Second, 0},
-			persistedGeneration: "2",
-			wantState:           v4.EventDeliveryStatusStateSuccess,
-		},
-		{
-			name:                "lost resend response uses previous observation",
-			offsets:             []time.Duration{0, time.Second},
-			persistedGeneration: "1",
-			wantState:           v4.EventDeliveryStatusStateSuccess,
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			// Given a terminal previous dispatch and its persisted provider timestamp.
-			fixture := newEventCancellationFixture(t, ulid.Make().String())
-			destination := fixture.destinations[0]
-			destination.DispatchGeneration = 2
-			destination.EventDeliveryStatusProviderData = map[string]string{
-				providerDataDispatchGeneration:    tc.persistedGeneration,
-				providerDataLastObservedAttemptAt: boundary.Format(time.RFC3339Nano),
-			}
-			if tc.persistedGeneration == "2" {
-				destination.EventDeliveryStatusProviderData[providerDataResendBaselineAt] = boundary.Format(time.RFC3339Nano)
-			}
-
-			original := maps.Clone(destination.EventDeliveryStatusProviderData)
-			attempts := svixmodels.ListResponseMessageAttemptOut{Done: true}
-			latest := boundary
-
-			for _, offset := range tc.offsets {
-				timestamp := boundary.Add(offset)
-				if timestamp.After(latest) {
-					latest = timestamp
-				}
-
-				attempts.Data = append(attempts.Data, svixmodels.MessageAttemptOut{
-					Id:                 ulid.Make().String(),
-					MsgId:              "msg_test",
-					EndpointId:         "ep_a",
-					Status:             svixmodels.MESSAGESTATUS_SUCCESS,
-					StatusText:         svixmodels.MESSAGESTATUSTEXT_SUCCESS,
-					Timestamp:          timestamp,
-					ResponseStatusCode: http.StatusNoContent,
-					Url:                "https://example.com/a",
-				})
-			}
-
-			encoded, err := json.Marshal(attempts)
-			require.NoError(t, err)
-
-			transport := &cancellationTransport{
-				responses: []cancellationResponse{
-					fixture.message,
-					fixture.endpoints,
-					{
-						status: http.StatusOK,
-						body:   string(encoded),
-					},
-				},
-			}
-			p := newCancellationTestProvider(t, transport)
-
-			// When observing the resend, keep history but classify only strictly newer attempts.
-			result, err := p.GetEvent(t.Context(), notificationprovider.GetEventInput{
-				Event:        fixture.event,
-				Destinations: []notificationprovider.GetEventDestination{destination},
-			})
-			require.NoError(t, err)
-			require.Len(t, result.Destinations, 1)
-
-			// Then the boundary remains fixed, even when newer attempts are observed.
-			actual := result.Destinations[0]
-			require.NoError(t, actual.Error)
-			require.Equal(t, tc.wantState, actual.State)
-			require.Len(t, actual.Attempts, len(tc.offsets))
-			require.Equal(t, map[string]string{
-				providerDataDispatchGeneration:    "2",
-				providerDataLastObservedAttemptAt: latest.Format(time.RFC3339Nano),
-				providerDataResendBaselineAt:      boundary.Format(time.RFC3339Nano),
-			}, actual.EventDeliveryStatusProviderData)
-			require.Equal(t, original, destination.EventDeliveryStatusProviderData)
 		})
 	}
 }

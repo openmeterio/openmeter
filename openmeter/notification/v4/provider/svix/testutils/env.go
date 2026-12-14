@@ -1,9 +1,12 @@
 package testutils
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"net/url"
 	"os"
+	"syscall"
 	"testing"
 	"time"
 
@@ -45,7 +48,8 @@ type TestEnv struct {
 func NewTestEnv(t *testing.T) *TestEnv {
 	t.Helper()
 
-	svixAPIURL := lo.CoalesceOrEmpty(os.Getenv("SVIX_API_URL"), DefaultSvixAPIURL)
+	configuredURL := os.Getenv("SVIX_API_URL")
+	svixAPIURL := lo.CoalesceOrEmpty(configuredURL, DefaultSvixAPIURL)
 
 	signingSecret := lo.CoalesceOrEmpty(os.Getenv("SVIX_JWT_SECRET"), DefaultSvixJWTSecret)
 
@@ -55,18 +59,37 @@ func NewTestEnv(t *testing.T) *TestEnv {
 	require.NoError(t, err, "generating Svix API token must succeed")
 
 	serverURL, err := url.Parse(svixAPIURL)
-	require.NoError(t, err, "parsing Svix server URL must succeed")
+	if err != nil || serverURL.Host == "" || (serverURL.Scheme != "http" && serverURL.Scheme != "https") {
+		t.Fatal("invalid SVIX_API_URL: expected an absolute HTTP or HTTPS URL")
+	}
 
 	client, err := svix.New(apiKey, &svix.SvixOptions{
 		ServerUrl: serverURL,
 	})
 	require.NoError(t, err, "initializing Svix API client must succeed")
 
-	require.Eventuallyf(t, func() bool {
-		err := client.Health().Get(t.Context())
+	// Only an absent, unconfigured local server is optional. CI and explicitly
+	// configured servers must fail loudly if the integration suite cannot run.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
 
-		return err == nil
-	}, 10*time.Second, 100*time.Millisecond, "failed to connect to Svix server [url=%s]", serverURL.String())
+	for {
+		err := client.Health().Get(ctx)
+		if err == nil {
+			break
+		}
+
+		if ctx.Err() != nil {
+			t.Fatalf("failed to initialize Svix test environment at %s: check the server and SVIX_API_URL", serverURL.Host)
+		}
+
+		if errors.Is(err, syscall.ECONNREFUSED) && configuredURL == "" &&
+			os.Getenv("SVIX_JWT_SECRET") == "" && os.Getenv("CI") == "" {
+			t.Skipf("WARNING: skipping live Svix tests: no server at %s. Start the Compose Svix service or set SVIX_API_URL and SVIX_JWT_SECRET", serverURL.Host)
+		}
+
+		time.Sleep(100 * time.Millisecond)
+	}
 
 	logger := slog.New(slog.NewTextHandler(t.Output(), nil))
 

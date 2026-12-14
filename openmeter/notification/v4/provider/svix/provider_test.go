@@ -43,6 +43,10 @@ func TestProvider(t *testing.T) {
 		ResendMode:  notificationprovider.ProviderResendModeNative,
 	}, provider.Capabilities())
 
+	t.Run("Cancellation", func(t *testing.T) {
+		testOperationCancellation(t, provider)
+	})
+
 	t.Run("Namespace", func(t *testing.T) {
 		t.Run("Create", func(t *testing.T) {
 			t.Parallel()
@@ -638,6 +642,39 @@ func TestProvider(t *testing.T) {
 					}
 				})
 
+				t.Run("ResendTimestampBoundary", func(t *testing.T) {
+					// Given a completed delivery, use its latest Svix timestamp as the next baseline.
+					before := waitForDelivery(t, getInput)
+					previous := before.Destinations[0]
+					baseline := previous.EventDeliveryStatusProviderData[providerDataLastObservedAttemptAt]
+					require.NotEmpty(t, baseline)
+
+					destination := getInput.Destinations[0]
+					destination.DispatchGeneration = 2
+					destination.EventDeliveryStatusProviderData = previous.EventDeliveryStatusProviderData
+					original := maps.Clone(destination.EventDeliveryStatusProviderData)
+
+					// When observing generation two before a new attempt exists.
+					result, err := provider.GetEvent(t.Context(), notificationprovider.GetEventInput{
+						Event:        event,
+						Destinations: []notificationprovider.GetEventDestination{destination},
+					})
+					require.NoError(t, err)
+					require.Len(t, result.Destinations, 1)
+
+					// Then the previous success is still visible but cannot complete the resend.
+					current := result.Destinations[0]
+					require.NoError(t, current.Error)
+					require.Equal(t, v4.EventDeliveryStatusStateSending, current.State)
+					require.ElementsMatch(t, previous.Attempts, current.Attempts)
+					require.Equal(t, original, destination.EventDeliveryStatusProviderData)
+					require.Equal(t, map[string]string{
+						providerDataDispatchGeneration:    "2",
+						providerDataResendBaselineAt:      baseline,
+						providerDataLastObservedAttemptAt: baseline,
+					}, current.EventDeliveryStatusProviderData)
+				})
+
 				t.Run("RetryWithSameIdempotencyKey", func(t *testing.T) {
 					// Given a completed initial delivery.
 					before := waitForDelivery(t, getInput)
@@ -1079,6 +1116,31 @@ func TestProvider(t *testing.T) {
 					require.Positive(t, matchingRequests)
 				}
 
+				t.Run("GetCanceledAfterFirstDestination", func(t *testing.T) {
+					// Given both endpoints have received the message.
+					ctx, interrupted := cancelAfterDestination(t, env)
+
+					// When the caller cancels after the first successful observation.
+					result, err := interrupted.GetEvent(ctx, getInput)
+					require.NoError(t, err)
+					require.ErrorIs(t, ctx.Err(), context.Canceled)
+					require.Len(t, result.Destinations, 2)
+					require.Equal(t, sent.EventProviderData, result.EventProviderData)
+
+					// Then the first observation survives and the second reports cancellation.
+					first, second := result.Destinations[0], result.Destinations[1]
+					require.Equal(t, getInput.Destinations[0].ChannelID, first.ChannelID)
+					require.NoError(t, first.Error)
+					require.Equal(t, v4.EventDeliveryStatusStateSuccess, first.State)
+					require.ElementsMatch(t, deliveries[first.ChannelID].Attempts, first.Attempts)
+
+					require.Equal(t, getInput.Destinations[1].ChannelID, second.ChannelID)
+					require.ErrorIs(t, second.Error, context.Canceled)
+					require.NotErrorAs(t, second.Error, new(*notificationprovider.ProviderError))
+					require.Empty(t, second.Attempts)
+					require.Equal(t, getInput.Destinations[1].EventDeliveryStatusProviderData, second.EventDeliveryStatusProviderData)
+				})
+
 				t.Run("GetWithMissingDestination", func(t *testing.T) {
 					// Given two completed deliveries and an unknown channel.
 					missingID := ulid.Make().String()
@@ -1447,6 +1509,54 @@ func TestProvider(t *testing.T) {
 							require.Equal(t, requestCounts[id], len(messageRequests(webhook)))
 						}
 					})
+				})
+
+				t.Run("ResendCanceledAfterFirstDestination", func(t *testing.T) {
+					// Given two completed destinations and a new dispatch generation.
+					before := waitForDelivery(t, getInput)
+					destinations := make([]notificationprovider.GetEventDestination, 0, len(before.Destinations))
+
+					for _, destination := range before.Destinations {
+						destinations = append(destinations, notificationprovider.GetEventDestination{
+							ChannelID:                       destination.ChannelID,
+							ChannelProviderData:             channelData[destination.ChannelID],
+							EventDeliveryStatusProviderData: destination.EventDeliveryStatusProviderData,
+							DispatchGeneration:              2,
+						})
+					}
+
+					ctx, interrupted := cancelAfterDestination(t, env)
+
+					// When the caller cancels after Svix accepts the first resend.
+					result, err := interrupted.ResendEvent(ctx, notificationprovider.ResendEventInput{
+						Event:        event,
+						Destinations: destinations,
+					})
+					require.NoError(t, err)
+					require.ErrorIs(t, ctx.Err(), context.Canceled)
+					require.Len(t, result.Destinations, 2)
+					require.Equal(t, sent.EventProviderData, result.EventProviderData)
+
+					// Then only the accepted destination receives a new generation and baseline.
+					first, second := result.Destinations[0], result.Destinations[1]
+					require.Equal(t, destinations[0].ChannelID, first.ChannelID)
+					require.NoError(t, first.Error)
+					require.Equal(t, "2", first.EventDeliveryStatusProviderData[providerDataDispatchGeneration])
+					require.Equal(t, destinations[0].EventDeliveryStatusProviderData[providerDataLastObservedAttemptAt],
+						first.EventDeliveryStatusProviderData[providerDataResendBaselineAt])
+
+					require.Equal(t, destinations[1].ChannelID, second.ChannelID)
+					require.ErrorIs(t, second.Error, context.Canceled)
+					require.NotErrorAs(t, second.Error, new(*notificationprovider.ProviderError))
+					require.Empty(t, second.EventDeliveryStatusProviderData)
+
+					destination := destinations[0]
+					destination.EventDeliveryStatusProviderData = first.EventDeliveryStatusProviderData
+					after := waitForDelivery(t, notificationprovider.GetEventInput{
+						Event:        event,
+						Destinations: []notificationprovider.GetEventDestination{destination},
+					})
+					require.Greater(t, len(after.Destinations[0].Attempts), len(before.Destinations[0].Attempts))
 				})
 			})
 
