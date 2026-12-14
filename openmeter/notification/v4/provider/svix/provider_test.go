@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -477,6 +478,70 @@ func TestProvider(t *testing.T) {
 						AssertChannelWithEndpoint(t, endpoint, channel)
 					}
 				})
+			})
+
+			t.Run("CreateConcurrentlyWithMissingApplication", func(t *testing.T) {
+				// Given multiple Channels in a namespace with no Svix application.
+				ctx := t.Context()
+				namespaceID := ulid.Make().String()
+				receiver := testutils.NewWebhookServer(t, env.WebhookHost)
+
+				t.Cleanup(func() {
+					cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+					defer cancel()
+
+					err := provider.DeleteNamespace(cleanupCtx, notificationprovider.DeleteNamespaceInput{ID: namespaceID})
+					require.NoError(t, err, "failed to clean up implicitly created application")
+				})
+
+				type channel struct {
+					input  notificationprovider.CreateChannelInput[v4.WebhookConfig]
+					result *notificationprovider.CreateChannelResult
+					err    error
+				}
+
+				channels := make([]channel, 4)
+				start := make(chan struct{})
+				var wg sync.WaitGroup
+
+				for i := range channels {
+					ch := &channels[i]
+					id := ulid.Make().String()
+					ch.input = notificationprovider.CreateChannelInput[v4.WebhookConfig]{
+						Namespace: namespaceID,
+						ChannelID: id,
+						Name:      id,
+						Config: v4.WebhookConfig{
+							URL: receiver.URL + "/" + id,
+						},
+					}
+
+					wg.Go(func() {
+						<-start
+						ch.result, ch.err = provider.CreateChannel(ctx, ch.input)
+					})
+				}
+
+				// When the Channels race to provision their shared application.
+				close(start)
+				wg.Wait()
+
+				// Then every endpoint exists under the same application.
+				app, err := env.Client.Application().Get(ctx, namespaceID)
+				require.NoError(t, err)
+				require.NotNil(t, app)
+
+				for _, ch := range channels {
+					require.NoError(t, ch.err)
+					require.NotNil(t, ch.result)
+					require.Equal(t, notificationprovider.ChannelOperationStateInSync, ch.result.State)
+
+					ch.input.ProviderData = ch.result.ProviderData
+					endpoint, err := env.Client.Endpoint().Get(ctx, app.Id, ch.input.ChannelID)
+					require.NoError(t, err)
+
+					AssertChannelWithEndpoint(t, endpoint, ch.input)
+				}
 			})
 		})
 

@@ -87,6 +87,13 @@ func (p *Provider) CreateNamespace(ctx context.Context, input notificationprovid
 			Name:     input.Name,
 			Metadata: &metadata,
 		}, &svix.ApplicationCreateOptions{IdempotencyKey: input.IdempotencyKey})
+
+		// Another caller can create the application between Svix's UID lookup and insert.
+		var svixErr *svix.Error
+		if errors.As(err, &svixErr) && svixErr.Status() == http.StatusConflict {
+			app, err = p.client.Application().Get(ctx, input.ID)
+		}
+
 		if err != nil {
 			if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 				err = normalizeError(err)
