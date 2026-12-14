@@ -1,5 +1,15 @@
 # Svix provider
 
+Hosted Svix environments must have `enableChannels: true`,
+`requireEndpointChannel: false`, and `requireEndpointFilterTypes: false`.
+Channels support the no-forwarding sentinel; nonempty subscriptions use
+Event-type filters without Svix channels. Configure these prerequisites when
+provisioning the environment; the provider does not check or modify them at startup.
+
+OSS Svix v1.105.0 supports channels and Event-type filters as optional endpoint
+attributes, but does not expose these environment settings or the environment-export
+API. Initialization therefore does not depend on that API.
+
 A Notification namespace is a Svix application. Its Notification ID is the
 application UID; the generated application ID is returned separately as
 `ProviderData["application_id"]`. User metadata never carries provider data.
@@ -72,9 +82,10 @@ message. Acceptance is not delivery success.
 
 Application composition supplies Svix through `provider.RegistryConfig.Webhook`.
 `provider.NewRegistry` rejects missing dependencies before exposing providers
-through accessors such as `Webhook()`. Consumers must use a constructed registry,
-not its zero value. `RoutingMode()` reports `event_type` for initial sends;
-targeted resends are unaffected by that mode.
+through accessors such as `Webhook()`. Use a constructed registry.
+`Capabilities()` reports `event_type` routing for initial sends and `native`
+resend. Svix targets individual endpoints using the original message, so a
+resend does not repeat the initial fan-out.
 
 The webhook envelope contains `id`, `event_type`, `created_at`, raw JSON
 `payload`, `annotations`, and an optional root-level `rule_snapshot`. Provider

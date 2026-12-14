@@ -38,6 +38,11 @@ func TestProvider(t *testing.T) {
 	require.NoError(t, err, "failed to create svix provider")
 	require.NotNil(t, provider, "provider should not be nil")
 
+	require.Equal(t, notificationprovider.Capabilities{
+		RoutingMode: notificationprovider.ProviderRoutingModeEventType,
+		ResendMode:  notificationprovider.ProviderResendModeNative,
+	}, provider.Capabilities())
+
 	t.Run("Namespace", func(t *testing.T) {
 		t.Run("Create", func(t *testing.T) {
 			t.Parallel()

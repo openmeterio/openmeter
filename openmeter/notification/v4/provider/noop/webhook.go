@@ -30,9 +30,12 @@ func NewWebhookProvider(logger *slog.Logger) (*WebhookProvider, error) {
 	}, nil
 }
 
-// RoutingMode selects explicit destinations; the no-op provider never routes or sends them.
-func (*WebhookProvider) RoutingMode() notificationprovider.ProviderRoutingMode {
-	return notificationprovider.ProviderRoutingModeExplicit
+// Capabilities declares explicit routing with delivery and resend disabled.
+func (*WebhookProvider) Capabilities() notificationprovider.Capabilities {
+	return notificationprovider.Capabilities{
+		RoutingMode: notificationprovider.ProviderRoutingModeExplicit,
+		ResendMode:  notificationprovider.ProviderResendModeUnsupported,
+	}
 }
 
 // GetNamespace reports disabled provisioning rather than inventing namespace state.

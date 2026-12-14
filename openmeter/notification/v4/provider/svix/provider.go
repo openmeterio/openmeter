@@ -49,10 +49,12 @@ type Provider struct {
 
 var _ notificationprovider.WebhookProvider = (*Provider)(nil)
 
-// RoutingMode reports endpoint event-type filtering for initial sends.
-// Resends target individual endpoints independently of this routing mode.
-func (*Provider) RoutingMode() notificationprovider.ProviderRoutingMode {
-	return notificationprovider.ProviderRoutingModeEventType
+// Capabilities reports subscription-based fan-out and native endpoint resends.
+func (*Provider) Capabilities() notificationprovider.Capabilities {
+	return notificationprovider.Capabilities{
+		RoutingMode: notificationprovider.ProviderRoutingModeEventType,
+		ResendMode:  notificationprovider.ProviderResendModeNative,
+	}
 }
 
 func New(config Config) (notificationprovider.WebhookProvider, error) {
