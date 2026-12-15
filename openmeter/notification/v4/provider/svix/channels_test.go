@@ -354,12 +354,14 @@ func testChannels(t *testing.T, env *testutils.TestEnv, provider notificationpro
 				type test struct {
 					name              string
 					initiallyDisabled bool
+					expectNoUpdate    bool
 					modifyExpected    func(*notificationprovider.CreateChannelInput[v4.WebhookConfig])
 				}
 
 				cases := []test{
 					{
-						name: "NoChanges",
+						name:           "NoChanges",
+						expectNoUpdate: true,
 					},
 					{
 						name: "NameOnly",
@@ -380,7 +382,8 @@ func testChannels(t *testing.T, env *testutils.TestEnv, provider notificationpro
 						},
 					},
 					{
-						name: "EquivalentSecretPrefix",
+						name:           "EquivalentSecretPrefix",
+						expectNoUpdate: true,
 						modifyExpected: func(want *notificationprovider.CreateChannelInput[v4.WebhookConfig]) {
 							want.Config.SigningSecret = strings.TrimPrefix(want.Config.SigningSecret, webhooksecret.SigningSecretPrefix)
 						},
@@ -451,6 +454,16 @@ func testChannels(t *testing.T, env *testutils.TestEnv, provider notificationpro
 						_, err := provider.UpdateChannel(t.Context(), ToUpdateChannelInput(seed))
 						require.NoError(t, err)
 
+						var updatedAt time.Time
+						if tt.expectNoUpdate {
+							before, err := env.Client.Endpoint().Get(t.Context(), seed.Namespace, endpointID)
+							require.NoError(t, err)
+							require.NotNil(t, before)
+							require.False(t, before.UpdatedAt.IsZero())
+
+							updatedAt = before.UpdatedAt
+						}
+
 						want := seed
 						if tt.modifyExpected != nil {
 							tt.modifyExpected(&want)
@@ -466,6 +479,11 @@ func testChannels(t *testing.T, env *testutils.TestEnv, provider notificationpro
 						endpoint, err := env.Client.Endpoint().Get(t.Context(), want.Namespace, endpointID)
 						require.NoError(t, err)
 						AssertChannelWithEndpoint(t, endpoint, want)
+
+						// Rotating to the same key preserves its value but still updates the endpoint.
+						if tt.expectNoUpdate {
+							require.True(t, endpoint.UpdatedAt.Equal(updatedAt), "equivalent configuration must leave the endpoint unchanged")
+						}
 
 						headers, err := env.Client.Endpoint().GetHeaders(t.Context(), want.Namespace, endpointID)
 						require.NoError(t, err)
@@ -877,6 +895,7 @@ func testChannels(t *testing.T, env *testutils.TestEnv, provider notificationpro
 				updatedEndpoint, err := env.Client.Endpoint().Get(t.Context(), input.Namespace, endpointID)
 				require.NoError(t, err)
 				AssertChannelWithEndpoint(t, updatedEndpoint, input)
+				require.True(t, updatedEndpoint.UpdatedAt.After(seededEndpoint.UpdatedAt), "secret rotation must advance the endpoint timestamp")
 
 				updatedHeaders, err := env.Client.Endpoint().GetHeaders(t.Context(), input.Namespace, endpointID)
 				require.NoError(t, err)
@@ -916,6 +935,7 @@ func testChannels(t *testing.T, env *testutils.TestEnv, provider notificationpro
 					repeatedEndpoint, err := env.Client.Endpoint().Get(t.Context(), input.Namespace, endpointID)
 					require.NoError(t, err)
 					AssertChannelWithEndpoint(t, repeatedEndpoint, input)
+					require.True(t, repeatedEndpoint.UpdatedAt.Equal(updatedEndpoint.UpdatedAt), "retry must not rotate the secret again")
 
 					repeatedHeaders, err := env.Client.Endpoint().GetHeaders(t.Context(), input.Namespace, endpointID)
 					require.NoError(t, err)
