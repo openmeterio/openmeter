@@ -12,70 +12,76 @@ import (
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
-func TestCreateEventDeliveryStatusesInputValidation(t *testing.T) {
+func TestCreateEventDeliveryStatusInputValidation(t *testing.T) {
 	type test struct {
 		name       string
-		input      v4.CreateEventDeliveryStatusesInput
+		input      v4.CreateEventDeliveryStatusInput
 		wantErrors []string
 	}
 
 	tests := []test{
 		{
-			name: "explicit destinations",
-			input: v4.CreateEventDeliveryStatusesInput{
+			name: "explicit destination",
+			input: v4.CreateEventDeliveryStatusInput{
+				DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 				Namespace:          "ns-test",
 				EventID:            "event-test",
-				ChannelIDs:         []string{"channel-a", "channel-b"},
+				ChannelID:          "channel-a",
 				State:              v4.EventDeliveryStatusStatePending,
 				DispatchGeneration: 1,
 			},
 		},
 		{
-			name: "nil destinations",
-			input: v4.CreateEventDeliveryStatusesInput{
+			name: "omitted channel id",
+			input: v4.CreateEventDeliveryStatusInput{
+				DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 				Namespace:          "ns-test",
 				EventID:            "event-test",
 				State:              v4.EventDeliveryStatusStatePending,
 				DispatchGeneration: 1,
 			},
+			wantErrors: []string{"channel id"},
 		},
 		{
-			name: "empty destinations",
-			input: v4.CreateEventDeliveryStatusesInput{
+			name: "empty channel id",
+			input: v4.CreateEventDeliveryStatusInput{
+				DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 				Namespace:          "ns-test",
 				EventID:            "event-test",
-				ChannelIDs:         []string{},
+				ChannelID:          "",
 				State:              v4.EventDeliveryStatusStatePending,
 				DispatchGeneration: 1,
 			},
+			wantErrors: []string{"channel id"},
 		},
 		{
 			name: "caller owns state and generation",
-			input: v4.CreateEventDeliveryStatusesInput{
+			input: v4.CreateEventDeliveryStatusInput{
+				DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 				Namespace:          "ns-test",
 				EventID:            "event-test",
-				ChannelIDs:         []string{"channel-a"},
+				ChannelID:          "channel-a",
 				State:              v4.EventDeliveryStatusStateFailed,
 				DispatchGeneration: 7,
 			},
 		},
 		{
 			name:       "missing fields are not defaulted",
-			input:      v4.CreateEventDeliveryStatusesInput{},
-			wantErrors: []string{"namespace", "event id", "state", "dispatch generation"},
+			input:      v4.CreateEventDeliveryStatusInput{},
+			wantErrors: []string{"namespace", "event id", "state", "dispatch generation", "dispatch queued at"},
 		},
 		{
 			name: "aggregate invalid fields",
-			input: v4.CreateEventDeliveryStatusesInput{
+			input: v4.CreateEventDeliveryStatusInput{
+				DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 				Namespace:          " \t",
 				EventID:            " ",
-				ChannelIDs:         []string{"", " \t", "channel-a", "channel-a"},
+				ChannelID:          " \t",
 				State:              "unsupported",
 				DispatchGeneration: 0,
 			},
 			wantErrors: []string{
-				"namespace", "event id", "channel ids[0] must not be blank", "channel ids[1] must not be blank",
-				"channel ids[3] is duplicated", "state", "dispatch generation",
+				"namespace", "event id", "channel id", "state", "dispatch generation",
 			},
 		},
 	}
@@ -114,6 +120,28 @@ func TestUpdateEventDeliveryStatusInputValidation(t *testing.T) {
 	}
 
 	tests := []test{
+		{
+			name: "set dispatch timestamp",
+			input: v4.UpdateEventDeliveryStatusInput{
+				NamespacedID:     id,
+				DispatchQueuedAt: new(at),
+			},
+		},
+		{
+			name: "reject zero dispatch timestamp",
+			input: v4.UpdateEventDeliveryStatusInput{
+				NamespacedID:     id,
+				DispatchQueuedAt: new(time.Time{}),
+			},
+			wantErrors: []string{"dispatch queued at"},
+		},
+		{
+			name: "clear retry schedule only",
+			input: v4.UpdateEventDeliveryStatusInput{
+				NamespacedID:     id,
+				ClearNextAttempt: true,
+			},
+		},
 		{
 			name: "omitted updates",
 			input: v4.UpdateEventDeliveryStatusInput{
@@ -357,10 +385,11 @@ func TestDeliveryStatusDispatchGenerationBounds(t *testing.T) {
 			inputs := []test{
 				{
 					name: "create",
-					input: v4.CreateEventDeliveryStatusesInput{
+					input: v4.CreateEventDeliveryStatusInput{
+						DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 						Namespace:          "namespace",
 						EventID:            "event",
-						ChannelIDs:         []string{"channel"},
+						ChannelID:          "channel",
 						State:              v4.EventDeliveryStatusStatePending,
 						DispatchGeneration: tt.generation,
 					},

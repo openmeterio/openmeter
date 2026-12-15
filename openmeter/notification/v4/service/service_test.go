@@ -2904,10 +2904,11 @@ func TestEventReadService(t *testing.T) {
 				first = event
 			}
 
-			if err := adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusesInput{
+			if err := adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusInput{
+				DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 				Namespace:          namespace,
 				EventID:            event.ID,
-				ChannelIDs:         []string{channelID},
+				ChannelID:          channelID,
 				State:              state,
 				DispatchGeneration: 1,
 			}); err != nil {
@@ -3180,8 +3181,8 @@ func (p *recordingPublisher) eventSnapshot() []recordedResourceEvent {
 // failingDeliveryAdapter writes real deliveries before failing to verify aggregate rollback.
 type failingDeliveryAdapter struct{ v4.Adapter }
 
-func (a failingDeliveryAdapter) CreateEventDeliveryStatuses(ctx context.Context, input v4.CreateEventDeliveryStatusesInput) error {
-	if err := a.Adapter.CreateEventDeliveryStatuses(ctx, input); err != nil {
+func (a failingDeliveryAdapter) CreateEventDeliveryStatuses(ctx context.Context, inputs ...v4.CreateEventDeliveryStatusInput) error {
+	if err := a.Adapter.CreateEventDeliveryStatuses(ctx, inputs...); err != nil {
 		return err
 	}
 
@@ -4065,6 +4066,99 @@ func TestResendEventService(t *testing.T) {
 
 		return result
 	}
+
+	t.Run("DispatchScheduling", func(t *testing.T) {
+		// Given a service-created Event, every destination starts the same dispatch window.
+		createdAt := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+		clock.FreezeTime(createdAt)
+		defer clock.UnFreeze()
+
+		f := createFixture(t, v4.EventDeliveryStatusStateSuccess, v4.EventDeliveryStatusStateFailed)
+		for _, status := range f.statuses {
+			stored, err := client.NotificationEventDeliveryStatus.Get(t.Context(), status.ID)
+			require.NoError(t, err)
+			require.NotNil(t, stored.DispatchQueuedAt)
+			require.True(t, stored.DispatchQueuedAt.Equal(createdAt))
+			require.Nil(t, stored.NextAttemptAt)
+
+			// Seed stale scheduling to prove ordinary updates preserve it and resend clears it.
+			require.NoError(t, client.NotificationEventDeliveryStatus.UpdateOneID(status.ID).
+				SetNextAttemptAt(createdAt.Add(time.Hour)).Exec(t.Context()))
+
+			_, err = adapter.UpdateEventDeliveryStatus(t.Context(), v4.UpdateEventDeliveryStatusInput{
+				NamespacedID: status.NamespacedID,
+				Reason:       new("unchanged schedule"),
+			})
+			require.NoError(t, err)
+
+			stored, err = client.NotificationEventDeliveryStatus.Get(t.Context(), status.ID)
+			require.NoError(t, err)
+			require.NotNil(t, stored.DispatchQueuedAt)
+			require.True(t, stored.DispatchQueuedAt.Equal(createdAt))
+			require.NotNil(t, stored.NextAttemptAt)
+			require.True(t, stored.NextAttemptAt.Equal(createdAt.Add(time.Hour)))
+		}
+
+		resendAt := createdAt.Add(30 * time.Minute)
+		clock.FreezeTime(resendAt)
+		defer clock.UnFreeze()
+
+		selected := []string{f.channels[0].ID}
+		input := v4.ResendEventInput{
+			NamespacedID: f.event.NamespacedID,
+			ChannelIDs:   &selected,
+		}
+
+		// When the outer transaction rolls back, neither dispatch window nor schedule changes.
+		rollback := errors.New("rollback resend scheduling")
+		err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+			if err := service.ResendEvent(ctx, input); err != nil {
+				return err
+			}
+
+			return rollback
+		})
+		require.ErrorIs(t, err, rollback)
+
+		stored, err := client.NotificationEventDeliveryStatus.Get(t.Context(), f.statuses[0].ID)
+		require.NoError(t, err)
+		require.NotNil(t, stored.DispatchQueuedAt)
+		require.True(t, stored.DispatchQueuedAt.Equal(createdAt))
+		require.NotNil(t, stored.NextAttemptAt)
+		require.True(t, stored.NextAttemptAt.Equal(createdAt.Add(time.Hour)))
+
+		// Then a committed resend resets only the selected destination.
+		require.NoError(t, service.ResendEvent(t.Context(), input))
+
+		stored, err = client.NotificationEventDeliveryStatus.Get(t.Context(), f.statuses[0].ID)
+		require.NoError(t, err)
+		require.NotNil(t, stored.DispatchQueuedAt)
+		require.True(t, stored.DispatchQueuedAt.Equal(resendAt))
+		require.Nil(t, stored.NextAttemptAt)
+
+		untouched, err := client.NotificationEventDeliveryStatus.Get(t.Context(), f.statuses[1].ID)
+		require.NoError(t, err)
+		require.NotNil(t, untouched.DispatchQueuedAt)
+		require.True(t, untouched.DispatchQueuedAt.Equal(createdAt))
+		require.NotNil(t, untouched.NextAttemptAt)
+		require.True(t, untouched.NextAttemptAt.Equal(createdAt.Add(time.Hour)))
+
+		// An active resend rejects the whole selection without extending its dispatch window.
+		clock.FreezeTime(resendAt.Add(time.Minute))
+		defer clock.UnFreeze()
+
+		require.Error(t, service.ResendEvent(t.Context(), v4.ResendEventInput{
+			NamespacedID: f.event.NamespacedID,
+		}))
+
+		for idx, expected := range []*entdb.NotificationEventDeliveryStatus{stored, untouched} {
+			actual, err := client.NotificationEventDeliveryStatus.Get(t.Context(), f.statuses[idx].ID)
+			require.NoError(t, err)
+			require.Equal(t, expected.DispatchQueuedAt, actual.DispatchQueuedAt)
+			require.Equal(t, expected.NextAttemptAt, actual.NextAttemptAt)
+			require.Equal(t, expected.DispatchGeneration, actual.DispatchGeneration)
+		}
+	})
 
 	t.Run("LastValidGeneration", func(t *testing.T) {
 		// Given a terminal delivery one generation below the storage limit.

@@ -346,12 +346,15 @@ legacy payloads. No payload-format marker or payload backfill is required.
 Activation still requires compatible readers and coordinated worker ownership,
 separately from these persistence changes.
 
-The service selects delivery destinations and supplies explicit Channel IDs,
-state, and dispatch generation to the adapter. The adapter stores exactly that
-set atomically without evaluating routing or Channel eligibility. An empty
-destination set is valid. The database selects enabled, non-deleted Channels
-subscribed to the Event type before decoding configuration. The service does
-not check provider readiness. Initial deliveries use `pending` and dispatch generation 1.
+The service selects delivery destinations and passes one explicit input per
+Event–Channel pair to the adapter's variadic creation method, including state,
+reason, dispatch generation, and dispatch timestamp. The adapter validates all
+inputs and references before bulk-inserting exactly those rows; it does not
+evaluate routing or Channel eligibility. No inputs is a no-op. The service
+queries enabled, non-deleted Channels subscribed to the Event type. The database
+filters subscriptions before pagination or configuration decoding. The service
+does not check provider readiness. Initial deliveries share one
+`dispatch_queued_at` timestamp and start at generation 1 in state `pending`.
 The service wraps Event creation and initial delivery statuses in the same
 transaction.
 
@@ -387,7 +390,10 @@ rejects the whole selection. Nonterminal deliveries produce one conflict listing
 every blocking Channel ID and state; unselected active destinations do not block
 a targeted resend. No generation advances or wakeups occur on rejection.
 Successful resend increments each selected generation, sets `resending`, and
-clears its reason while preserving attempts, provider data, and annotations.
+clears its reason and retry schedule, and resets `dispatch_queued_at` to one timestamp
+for the selected destinations while preserving attempts, provider data, and annotations.
+Ordinary updates and reconciliation retries preserve the dispatch timestamp so
+retries cannot extend the dispatch timeout.
 Dispatch generations use Go `int` and PostgreSQL `integer` within `1..MaxInt32`.
 Resend rejects the entire selection if any destination is already at the limit. The
 `event.resend_requested` wakeup contains the selected Channel IDs and runs after
@@ -530,8 +536,10 @@ Delivery statuses use the shared `notification_event_delivery_status` table.
 Creation validates Event and Channel namespace ownership and maintains the legacy
 Event–delivery join in the same transaction. The shared unique destination index
 rejects duplicates created by either adapter. Partial updates preserve
-`dispatch_queued_at` and `next_attempt_at`. Reads expose `next_attempt_at` as the
-optional `NextAttempt` timestamp in UTC; lifecycle scheduling remains separate.
+`dispatch_queued_at` and `next_attempt_at` unless explicitly changed. Resend
+resets the dispatch timestamp and clears the retry schedule only for selected
+destinations. Reads expose `next_attempt_at` as the optional `NextAttempt`
+timestamp in UTC.
 
 The adapter uses the shared attempt envelope (`state`, `timestamp`, `response`,
 `provider_data`). V4 states are lowercase internally; attempt writes retain the

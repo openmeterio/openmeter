@@ -241,10 +241,11 @@ func TestAdapter(t *testing.T) {
 				return nil, err
 			}
 
-			err = adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusesInput{
+			err = adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusInput{
+				DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 				Namespace:          namespace,
 				EventID:            event.ID,
-				ChannelIDs:         []string{channelID.ID},
+				ChannelID:          channelID.ID,
 				State:              v4.EventDeliveryStatusStateSuccess,
 				DispatchGeneration: 1,
 			})
@@ -291,10 +292,11 @@ func TestAdapter(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		err = adapter.CreateEventDeliveryStatuses(t.Context(), v4.CreateEventDeliveryStatusesInput{
+		err = adapter.CreateEventDeliveryStatuses(t.Context(), v4.CreateEventDeliveryStatusInput{
+			DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 			Namespace:          secondNamespace,
 			EventID:            secondEvent.ID,
-			ChannelIDs:         []string{secondChannel.ManagedFields().ID},
+			ChannelID:          secondChannel.ManagedFields().ID,
 			State:              v4.EventDeliveryStatusStatePending,
 			DispatchGeneration: 1,
 		})
@@ -1208,10 +1210,11 @@ func TestAdapter(t *testing.T) {
 			t.Run("V4DestinationsVisibleToV1", func(t *testing.T) {
 				// Given an existing Event, when V4 adds an explicit destination, then V1's Event expansion sees the join.
 				err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
-					return adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusesInput{
+					return adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusInput{
+						DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 						Namespace:          namespace,
 						EventID:            legacyEvent.ID,
-						ChannelIDs:         []string{currentChannel.ID},
+						ChannelID:          currentChannel.ID,
 						State:              v4.EventDeliveryStatusStatePending,
 						DispatchGeneration: 1,
 					})
@@ -1247,10 +1250,11 @@ func TestAdapter(t *testing.T) {
 			t.Run("ExistingV1DestinationConflicts", func(t *testing.T) {
 				// When V4 repeats a V1-created pair, then the shared unique index prevents a second delivery.
 				err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
-					return adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusesInput{
+					return adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusInput{
+						DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 						Namespace:          namespace,
 						EventID:            legacyEvent.ID,
-						ChannelIDs:         []string{legacyChannel.ID},
+						ChannelID:          legacyChannel.ID,
 						State:              v4.EventDeliveryStatusStatePending,
 						DispatchGeneration: 1,
 					})
@@ -1300,10 +1304,11 @@ func TestAdapter(t *testing.T) {
 			channels = append(channels, channel.(*v4.WebhookChannel))
 		}
 
-		create := v4.CreateEventDeliveryStatusesInput{
+		create := v4.CreateEventDeliveryStatusInput{
+			DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 			Namespace:          namespace,
 			EventID:            event.ID,
-			ChannelIDs:         []string{channels[0].ID, channels[1].ID},
+			ChannelID:          channels[0].ID,
 			State:              v4.EventDeliveryStatusStateSending,
 			DispatchGeneration: 7,
 		}
@@ -1314,10 +1319,47 @@ func TestAdapter(t *testing.T) {
 			ChannelID: channels[0].ID,
 		}
 
+		t.Run("InvalidBatch", func(t *testing.T) {
+			// Given a valid destination followed by invalid input, validation must precede all writes.
+			type test struct {
+				name   string
+				inputs []v4.CreateEventDeliveryStatusInput
+			}
+
+			cases := []test{
+				{
+					name:   "DuplicateDestinations",
+					inputs: []v4.CreateEventDeliveryStatusInput{create, create},
+				},
+				{
+					name:   "InvalidSecondInput",
+					inputs: []v4.CreateEventDeliveryStatusInput{create, {}},
+				},
+			}
+
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+						return adapter.CreateEventDeliveryStatuses(ctx, tc.inputs...)
+					})
+					require.True(t, models.IsGenericValidationError(err))
+
+					_, err = adapter.GetEventDeliveryStatus(t.Context(), identity)
+					require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+				})
+			}
+		})
+
 		t.Run("Create", func(t *testing.T) {
 			// When destinations are persisted, then the supplied state and generation are retained.
 			require.NoError(t, transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
-				return adapter.CreateEventDeliveryStatuses(ctx, create)
+				other := create
+				other.ChannelID = channels[1].ID
+				other.State = v4.EventDeliveryStatusStateFailed
+				other.Reason = "channel_in_error"
+				other.DispatchGeneration = 2
+
+				return adapter.CreateEventDeliveryStatuses(ctx, create, other)
 			}))
 
 			status, err := adapter.GetEventDeliveryStatus(t.Context(), identity)
@@ -1330,17 +1372,28 @@ func TestAdapter(t *testing.T) {
 			require.False(t, status.CreatedAt.IsZero())
 			require.False(t, status.UpdatedAt.IsZero())
 
+			failed, err := adapter.GetEventDeliveryStatus(t.Context(), v4.GetEventDeliveryStatusInput{
+				Namespace: namespace,
+				EventID:   event.ID,
+				ChannelID: channels[1].ID,
+			})
+			require.NoError(t, err)
+			require.Equal(t, v4.EventDeliveryStatusStateFailed, failed.State)
+			require.Equal(t, "channel_in_error", failed.Reason)
+			require.Equal(t, 2, failed.DispatchGeneration)
+			require.Empty(t, failed.Attempts)
+
 			joined, err := client.NotificationEvent.Query().Where(eventdb.ID(event.ID)).QueryDeliveryStatuses().IDs(t.Context())
 			require.NoError(t, err)
-			require.Len(t, joined, len(create.ChannelIDs))
+			require.Len(t, joined, 2)
 			require.Contains(t, joined, status.ID)
 
 			t.Run("DuplicateRollsBackBatch", func(t *testing.T) {
 				// Given one new and one existing pair, when inserted together, then neither existing state nor the set changes.
 				input := create
-				input.ChannelIDs = []string{channels[2].ID, channels[0].ID}
+				input.ChannelID = channels[2].ID
 				err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
-					return adapter.CreateEventDeliveryStatuses(ctx, input)
+					return adapter.CreateEventDeliveryStatuses(ctx, input, create)
 				})
 				require.ErrorAs(t, err, new(*models.GenericConflictError))
 
@@ -1364,7 +1417,7 @@ func TestAdapter(t *testing.T) {
 				// Given an existing Event, when destination creation is rolled back, its legacy join must also disappear.
 				abort := errors.New("abort destination creation")
 				input := create
-				input.ChannelIDs = []string{channels[2].ID}
+				input.ChannelID = channels[2].ID
 				err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
 					if err := adapter.CreateEventDeliveryStatuses(ctx, input); err != nil {
 						return err
@@ -1692,7 +1745,7 @@ func TestAdapter(t *testing.T) {
 					},
 					EventID:   &filter.FilterULID{Eq: new(event.ID)},
 					ChannelID: &filter.FilterULID{Eq: new(channels[1].ID)},
-					State:     &filter.FilterString{Eq: new("sending")},
+					State:     &filter.FilterString{Eq: new("failed")},
 				})
 				require.NoError(t, err)
 				require.Len(t, result.Items, 1)
@@ -1748,9 +1801,7 @@ func TestAdapter(t *testing.T) {
 				ctx, parent := tracerProvider.Tracer("test").Start(t.Context(), "delivery caller")
 				defer parent.End()
 				start := len(recorder.Ended())
-				noop := create
-				noop.ChannelIDs = nil
-				require.NoError(t, adapter.CreateEventDeliveryStatuses(ctx, noop))
+				require.NoError(t, adapter.CreateEventDeliveryStatuses(ctx))
 
 				_, err := adapter.GetEventDeliveryStatus(ctx, identity)
 				require.NoError(t, err)
@@ -1936,46 +1987,50 @@ func TestAdapter(t *testing.T) {
 
 			type test struct {
 				name  string
-				input v4.CreateEventDeliveryStatusesInput
+				input v4.CreateEventDeliveryStatusInput
 			}
 
 			cases := []test{
 				{
 					name: "MissingEvent",
-					input: v4.CreateEventDeliveryStatusesInput{
+					input: v4.CreateEventDeliveryStatusInput{
+						DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 						Namespace:          namespace,
 						EventID:            ulid.Make().String(),
-						ChannelIDs:         []string{channels[2].ID},
+						ChannelID:          channels[2].ID,
 						State:              "pending",
 						DispatchGeneration: 1,
 					},
 				},
 				{
 					name: "ForeignEvent",
-					input: v4.CreateEventDeliveryStatusesInput{
+					input: v4.CreateEventDeliveryStatusInput{
+						DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 						Namespace:          foreignNamespace,
 						EventID:            event.ID,
-						ChannelIDs:         []string{foreign.(*v4.WebhookChannel).ID},
+						ChannelID:          foreign.(*v4.WebhookChannel).ID,
 						State:              "pending",
 						DispatchGeneration: 1,
 					},
 				},
 				{
 					name: "MissingChannel",
-					input: v4.CreateEventDeliveryStatusesInput{
+					input: v4.CreateEventDeliveryStatusInput{
+						DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 						Namespace:          namespace,
 						EventID:            event.ID,
-						ChannelIDs:         []string{channels[2].ID, ulid.Make().String()},
+						ChannelID:          ulid.Make().String(),
 						State:              "pending",
 						DispatchGeneration: 1,
 					},
 				},
 				{
 					name: "ForeignChannel",
-					input: v4.CreateEventDeliveryStatusesInput{
+					input: v4.CreateEventDeliveryStatusInput{
+						DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 						Namespace:          namespace,
 						EventID:            event.ID,
-						ChannelIDs:         []string{channels[2].ID, foreign.(*v4.WebhookChannel).ID},
+						ChannelID:          foreign.(*v4.WebhookChannel).ID,
 						State:              "pending",
 						DispatchGeneration: 1,
 					},
@@ -1984,7 +2039,12 @@ func TestAdapter(t *testing.T) {
 
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) {
-					err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error { return adapter.CreateEventDeliveryStatuses(ctx, tc.input) })
+					err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+						valid := create
+						valid.ChannelID = channels[2].ID
+
+						return adapter.CreateEventDeliveryStatuses(ctx, valid, tc.input)
+					})
 					require.ErrorAs(t, err, new(*models.GenericNotFoundError))
 
 					_, err = adapter.GetEventDeliveryStatus(t.Context(), v4.GetEventDeliveryStatusInput{
@@ -2012,10 +2072,11 @@ func TestAdapter(t *testing.T) {
 					return err
 				}
 
-				if err := adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusesInput{
+				if err := adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusInput{
+					DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 					Namespace:          namespace,
 					EventID:            created.ID,
-					ChannelIDs:         []string{channels[2].ID},
+					ChannelID:          channels[2].ID,
 					State:              "pending",
 					DispatchGeneration: 1,
 				}); err != nil {
@@ -4253,7 +4314,7 @@ func TestAdapterValidation(t *testing.T) {
 			{
 				name: "Create",
 				call: func() error {
-					return adapter.CreateEventDeliveryStatuses(t.Context(), v4.CreateEventDeliveryStatusesInput{})
+					return adapter.CreateEventDeliveryStatuses(t.Context(), v4.CreateEventDeliveryStatusInput{})
 				},
 			},
 			{
@@ -4602,7 +4663,6 @@ func TestFromDBNotificationEventDeliveryStatus(t *testing.T) {
 }
 
 func TestAdapterEmptyDestinations(t *testing.T) {
-	// Given no database connection, an empty destination set performs no resource lookup or write.
 	adapter, err := notificationadapter.New(notificationadapter.Config{
 		Client: entdb.NewClient(),
 		Logger: testutils.NewDiscardLogger(t),
@@ -4611,30 +4671,21 @@ func TestAdapterEmptyDestinations(t *testing.T) {
 	require.NoError(t, err)
 
 	type test struct {
-		name     string
-		channels []string
+		name   string
+		inputs []v4.CreateEventDeliveryStatusInput
 	}
 
 	cases := []test{
+		{name: "Nil"},
 		{
-			name:     "Nil",
-			channels: nil,
-		},
-		{
-			name:     "Empty",
-			channels: []string{},
+			name:   "Empty",
+			inputs: []v4.CreateEventDeliveryStatusInput{},
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			require.NoError(t, adapter.CreateEventDeliveryStatuses(t.Context(), v4.CreateEventDeliveryStatusesInput{
-				Namespace:          ulid.Make().String(),
-				EventID:            ulid.Make().String(),
-				ChannelIDs:         tc.channels,
-				State:              v4.EventDeliveryStatusStatePending,
-				DispatchGeneration: 1,
-			}))
+			require.NoError(t, adapter.CreateEventDeliveryStatuses(t.Context(), tc.inputs...))
 		})
 	}
 }
