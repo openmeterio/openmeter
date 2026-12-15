@@ -62,15 +62,19 @@ payment, or invoiced usage takes the typed charge.
 - **Run ID.** A realization run keeps the `RealizationRunID` type, so
   `CorrectsRunID` on detailed lines and `CurrentRealizationRunID` on the
   charge state stay valid as they are.
-- **`StoredAtLT` and `MeteredQuantity`** exist only on recognized revenue. The
-  invoice line's collection-period end, its metered quantity, and the API
-  realization quantity reach them through the run. Charge validation
-  therefore requires every realization run to include exactly one recognized
-  revenue record, present on the charge and included by no other run. The
-  run's service period must contain the record's period, bounds included. A
-  period starts at the end of the record's predecessor, or at the charge's
-  service period start. "Exactly one" loosens once a run includes several
-  records.
+- **`StoredAtLT` and `MeteredQuantity`** exist on both the realization run and
+  the recognized revenue record. The run's pair is the usage snapshot reported
+  to the customer; the record's pair is the snapshot taken when the revenue
+  was recognized. The difference to the previous run is the usage since the
+  last run, and the difference to the previous record is the usage since the
+  last recognition. The invoice line's collection-period end, its metered
+  quantity, and the API realization quantity read the run's pair.
+- **Pairing.** Charge validation requires every realization run to include
+  exactly one recognized revenue record, present on the charge and included by
+  no other run, so in step one the two pairs are equal. The run's service
+  period must contain the record's period, bounds included. A period starts at
+  the end of the record's predecessor, or at the charge's service period
+  start. "Exactly one" loosens once a run includes several records.
 - **Fiat overage credits** sit on the credit-then-invoice realization run,
   next to `FiatOverageCreditAllocationCompleted`. They are allocated once at
   invoice finalization against the gross fiat amount.

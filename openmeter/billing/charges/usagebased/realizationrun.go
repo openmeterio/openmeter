@@ -330,6 +330,19 @@ type RealizationRunV2Base struct {
 	// for the first effective run.
 	PriorRunID *RealizationRunID `json:"priorRunId,omitempty"`
 
+	// StoredAtLT and MeteredQuantity are the usage snapshot behind this run:
+	// what was reported to the customer. A recognized revenue record keeps its
+	// own pair, taken when the revenue was recognized. The difference to the
+	// previous run's quantity is the usage since the last run; on a recognized
+	// revenue record it is the usage since the last recognition.
+	//
+	// StoredAtLT is the snapshot's cutoff: only events stored before it count.
+	StoredAtLT time.Time `json:"storedAtLT"`
+	// MeteredQuantity is the metered quantity for time IN [intent.servicePeriod.from, servicePeriodTo) capped by stored_at < StoredAtLT.
+	// Warning: this raw value can be negative. Rating clamps negative cumulative
+	// quantities to zero before deriving billable usage.
+	MeteredQuantity alpacadecimal.Decimal `json:"meteredQuantity"`
+
 	IncludesRecognizedRevenueFrom []RecognizedRevenueID
 
 	// Totals includes credit allocations and excludes taxes.
@@ -383,6 +396,10 @@ func (r RealizationRunV2Base) Validate() error {
 		if *r.PriorRunID == r.ID {
 			errs = append(errs, fmt.Errorf("prior realization run id cannot reference the realization run itself"))
 		}
+	}
+
+	if r.StoredAtLT.IsZero() {
+		errs = append(errs, fmt.Errorf("stored at lt must be set"))
 	}
 
 	for idx, recognizedRevenueID := range r.IncludesRecognizedRevenueFrom {
@@ -491,9 +508,6 @@ func (r CreditsOnlyRealizationRun) Validate() error {
 // and the charge's recognized revenue records: every run includes exactly one
 // record, no record is included by two runs, and the run's service period
 // contains the record's period.
-//
-// The invoice line, the API and re-rating read StoredAtLT and MeteredQuantity
-// through that record, so a run without one must not pass.
 //
 // Neither record stores its period start. It is the end of the record's
 // predecessor, or servicePeriodFrom for the first one, so a predecessor that

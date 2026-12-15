@@ -40,6 +40,13 @@ type RecognizedRevenueBase struct {
 	// It is nil while no realization run has reported the record yet.
 	RealizationRunID *RealizationRunID
 
+	// StoredAtLT and MeteredQuantity are the usage snapshot behind this record,
+	// taken when the revenue was recognized. The realization run keeps its own
+	// pair for what was reported to the customer. The difference to the
+	// previous record's quantity is the usage since the last recognition; on a
+	// realization run it is the usage since the last run.
+	//
+	// StoredAtLT is the snapshot's cutoff: only events stored before it count.
 	StoredAtLT time.Time `json:"storedAtLT"`
 	// MeteredQuantity is the metered quantity for time IN [intent.servicePeriod.from, servicePeriodTo) capped by stored_at < StoredAtLT.
 	// Warning: this raw value can be negative. Rating clamps negative cumulative
