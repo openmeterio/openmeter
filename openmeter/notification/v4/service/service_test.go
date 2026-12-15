@@ -361,6 +361,10 @@ func TestChannelService(t *testing.T) {
 	})
 
 	t.Run("ReconciliationDeletionAndRollback", func(t *testing.T) {
+		now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+		clock.FreezeTime(now)
+		defer clock.UnFreeze()
+
 		// Given a disabled Channel, provisioning still needs reconciliation.
 		create := input
 		create.Namespace = ulid.Make().String()
@@ -373,6 +377,13 @@ func TestChannelService(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, 1, before.Generation)
 		require.NotNil(t, before.ReconcileNextAt)
+		require.True(t, before.ReconcileNextAt.Equal(now))
+
+		next := now.Add(time.Hour)
+		require.NoError(t, client.NotificationChannel.UpdateOneID(id.ID).
+			SetReconcileStatus(notification.ChannelReconcileStatusPending).
+			SetReconcileNextAt(next).
+			Exec(t.Context()))
 
 		// When deletion rolls back, scheduling and generation roll back with desired state.
 		rollback := errors.New("rollback channel deletion")
@@ -391,7 +402,9 @@ func TestChannelService(t *testing.T) {
 		require.NoError(t, err)
 		require.Nil(t, after.DeletedAt)
 		require.Equal(t, before.Generation, after.Generation)
-		require.Equal(t, before.ReconcileNextAt, after.ReconcileNextAt)
+		require.Equal(t, notification.ChannelReconcileStatusPending, after.ReconcileStatus)
+		require.NotNil(t, after.ReconcileNextAt)
+		require.True(t, after.ReconcileNextAt.Equal(next))
 
 		// Then committed deletion schedules cleanup once, even after repeated requests.
 		require.NoError(t, service.DeleteChannel(t.Context(), v4.DeleteChannelInput{
@@ -401,9 +414,13 @@ func TestChannelService(t *testing.T) {
 		deleted, err := client.NotificationChannel.Get(t.Context(), id.ID)
 		require.NoError(t, err)
 		require.Equal(t, 2, deleted.Generation)
-		require.Equal(t, "unknown", string(deleted.ReconcileStatus))
+		require.Equal(t, notification.ChannelReconcileStatusUnknown, deleted.ReconcileStatus)
 		require.NotNil(t, deleted.DeletedAt)
 		require.NotNil(t, deleted.ReconcileNextAt)
+		require.True(t, deleted.ReconcileNextAt.Equal(now))
+
+		clock.FreezeTime(now.Add(time.Minute))
+		defer clock.UnFreeze()
 
 		require.NoError(t, service.DeleteChannel(t.Context(), v4.DeleteChannelInput{
 			NamespacedID: id,
@@ -412,6 +429,7 @@ func TestChannelService(t *testing.T) {
 		repeated, err := client.NotificationChannel.Get(t.Context(), id.ID)
 		require.NoError(t, err)
 		require.Equal(t, deleted.Generation, repeated.Generation)
+		require.Equal(t, deleted.ReconcileStatus, repeated.ReconcileStatus)
 		require.Equal(t, deleted.ReconcileNextAt, repeated.ReconcileNextAt)
 	})
 

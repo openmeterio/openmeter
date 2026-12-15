@@ -506,6 +506,10 @@ func channelEventTypePredicate(f filter.FilterString, field string) *sql.Predica
 
 		predicates := make([]*sql.Predicate, 0, len(*children))
 		for _, child := range *children {
+			if child.IsEmpty() {
+				continue
+			}
+
 			predicates = append(predicates, channelEventTypePredicate(child, field))
 		}
 

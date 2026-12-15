@@ -139,6 +139,29 @@ func TestAdapter(t *testing.T) {
 				want:   ids,
 			},
 			{
+				name: "OrSkipsEmptyChild",
+				filter: &filter.FilterString{
+					Or: new([]filter.FilterString{
+						{},
+						{Eq: new("v1.invoice.created")},
+					}),
+				},
+				want: ids[:2],
+			},
+			{
+				name: "NestedOrSkipsEmptyChild",
+				filter: &filter.FilterString{
+					And: new([]filter.FilterString{
+						{Eq: new("v1.invoice.created")},
+						{Or: new([]filter.FilterString{
+							{Eq: new("v1.invoice.updated")},
+							{},
+						})},
+					}),
+				},
+				want: ids[1:2],
+			},
+			{
 				name: "Nested",
 				filter: &filter.FilterString{
 					And: new([]filter.FilterString{
