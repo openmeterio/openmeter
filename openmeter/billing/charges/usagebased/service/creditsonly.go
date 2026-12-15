@@ -465,7 +465,7 @@ func (s *CreditsOnlyStateMachine) FinalizeRealizationRun(ctx context.Context) er
 		return fmt.Errorf("get current recognized revenue: %w", err)
 	}
 
-	storedAtLT := meta.NormalizeTimestamp(recognizedRevenue.StoredAtLT)
+	storedAtLT := meta.NormalizeTimestamp(currentRun.GetStoredAtLT())
 
 	featureMeter, err := s.FeatureMeters.Get(s.Charge)
 	if err != nil {

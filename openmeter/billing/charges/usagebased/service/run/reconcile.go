@@ -9,7 +9,6 @@ import (
 	"github.com/samber/mo"
 
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/creditreconciliation"
-	"github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
 	usagebasedrating "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/service/rating"
 	"github.com/openmeterio/openmeter/openmeter/billing/models/totals"
@@ -178,7 +177,7 @@ func (s *Service) ReconcileRatedRun(ctx context.Context, in ReconcileRatedRunInp
 
 	runBase, err := s.adapter.UpdateRealizationRun(ctx, usagebased.UpdateRealizationRunInput{
 		ID:                        run.ID,
-		StoredAtLT:                mo.Some(recognizedRevenue.StoredAtLT),
+		StoredAtLT:                mo.Some(run.GetStoredAtLT()),
 		MeteredQuantity:           mo.Some(in.Rating.Quantity),
 		Totals:                    mo.Some(totals.DeltaTotals{Totals: runTotals}),
 		NoFiatTransactionRequired: mo.Some(noFiatTransactionRequired),
@@ -192,8 +191,9 @@ func (s *Service) ReconcileRatedRun(ctx context.Context, in ReconcileRatedRunInp
 	runBase.IncludesRecognizedRevenueFrom = run.IncludesRecognizedRevenueFrom
 	runBase.DetailedLines = mo.Some(detailedLines)
 
-	recognizedRevenue.StoredAtLT = meta.NormalizeTimestamp(recognizedRevenue.StoredAtLT)
-	recognizedRevenue.MeteredQuantity = in.Rating.Quantity
+	// The run includes only this record, so the record holds the same snapshot.
+	recognizedRevenue.StoredAtLT = runBase.GetStoredAtLT()
+	recognizedRevenue.MeteredQuantity = runBase.GetMeteredQuantity()
 
 	if _, err := in.Charge.UpdateRealizationRunByID(run.ID, func(mutableRun usagebased.MutableRealizationRun) (usagebased.MutableRealizationRun, error) {
 		if settlementMode == productcatalog.CreditThenInvoiceSettlementMode {

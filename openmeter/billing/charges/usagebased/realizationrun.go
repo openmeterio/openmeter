@@ -329,6 +329,14 @@ func (r RealizationRunBase) GetRunID() RealizationRunID {
 	return r.ID
 }
 
+func (r RealizationRunBase) GetStoredAtLT() time.Time {
+	return r.StoredAtLT
+}
+
+func (r RealizationRunBase) GetMeteredQuantity() alpacadecimal.Decimal {
+	return r.MeteredQuantity
+}
+
 func (r RealizationRunBase) GetIncludesRecognizedRevenueFrom() []RecognizedRevenueID {
 	return r.IncludesRecognizedRevenueFrom
 }
@@ -456,6 +464,14 @@ func (r *CreditThenInvoiceRealizationRun) WithDetailedLines(detailedLines mo.Opt
 	return r
 }
 
+func (r *CreditThenInvoiceRealizationRun) SetStoredAtLT(storedAtLT time.Time) {
+	r.StoredAtLT = storedAtLT
+}
+
+func (r *CreditThenInvoiceRealizationRun) SetMeteredQuantity(meteredQuantity alpacadecimal.Decimal) {
+	r.MeteredQuantity = meteredQuantity
+}
+
 func (r CreditThenInvoiceRealizationRun) GetDetailedLinesIncludeCreditAllocations() bool {
 	return r.DetailedLinesIncludeCreditAllocations
 }
@@ -556,6 +572,14 @@ func (r *CreditsOnlyRealizationRun) WithDetailedLines(detailedLines mo.Option[De
 	r.DetailedLines = detailedLines
 
 	return r
+}
+
+func (r *CreditsOnlyRealizationRun) SetStoredAtLT(storedAtLT time.Time) {
+	r.StoredAtLT = storedAtLT
+}
+
+func (r *CreditsOnlyRealizationRun) SetMeteredQuantity(meteredQuantity alpacadecimal.Decimal) {
+	r.MeteredQuantity = meteredQuantity
 }
 
 type CreditsOnlyRealizationRuns []CreditsOnlyRealizationRun

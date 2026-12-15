@@ -243,6 +243,8 @@ type RealizationRunAccessor interface {
 	GetID() string
 	GetRunID() RealizationRunID
 	GetIncludesRecognizedRevenueFrom() []RecognizedRevenueID
+	GetStoredAtLT() time.Time
+	GetMeteredQuantity() alpacadecimal.Decimal
 }
 
 var (
@@ -254,6 +256,8 @@ type MutableRealizationRun interface {
 	RealizationRunAccessor
 	WithBase(RealizationRunBase) MutableRealizationRun
 	WithDetailedLines(mo.Option[DetailedLines]) MutableRealizationRun
+	SetStoredAtLT(time.Time)
+	SetMeteredQuantity(alpacadecimal.Decimal)
 }
 
 var _ CreditThenInvoiceRealizationRunMutator = (*CreditThenInvoiceRealizationRun)(nil)
@@ -545,17 +549,10 @@ func (c CreditThenInvoiceCharge) BisectRealizationRunsByTimestamp(at time.Time) 
 }
 
 // MapToBillingMeteredQuantity maps the run's cumulative metered quantity to
-// the invoice line's quantities. The current run and its record are passed in
-// because a gathering preview pair is not stored on the charge; only the prior
-// pair is looked up.
-func (c CreditThenInvoiceCharge) MapToBillingMeteredQuantity(current CreditThenInvoiceRealizationRevenueRecord) (BillingMeteredQuantity, error) {
-	if err := current.Validate(); err != nil {
-		return BillingMeteredQuantity{}, err
-	}
-
-	currentRun := current.RealizationRun
-	currentRevenue := current.RecognizedRevenue
-
+// the invoice line's quantities. The current run is passed in because a
+// gathering preview run is not stored on the charge; only the prior run is
+// looked up.
+func (c CreditThenInvoiceCharge) MapToBillingMeteredQuantity(currentRun RealizationRunBase) (BillingMeteredQuantity, error) {
 	preLinePeriod := alpacadecimal.Zero
 	if currentRun.PriorRunID != nil {
 		priorRun, err := c.GetRealizationBases().GetByID(currentRun.PriorRunID.ID)
@@ -571,26 +568,21 @@ func (c CreditThenInvoiceCharge) MapToBillingMeteredQuantity(current CreditThenI
 			return BillingMeteredQuantity{}, fmt.Errorf("prior realization run cannot reference run %s itself", currentRun.ID.ID)
 		}
 
-		priorRevenue, err := c.RevenueRecognitions.GetByRealizationRun(priorRun)
-		if err != nil {
-			return BillingMeteredQuantity{}, fmt.Errorf("resolve prior realization run %s for run %s: %w", currentRun.PriorRunID.ID, currentRun.ID.ID, err)
-		}
-
 		// Standard invoice line quantities intentionally use the prior run's
 		// persisted cumulative quantity. That value may have been captured with
 		// an older StoredAtLT than the current run. Period-preserving rating may
 		// still freshly snapshot prior event-time periods with the current
 		// StoredAtLT for correction calculation, but the invoice line's raw
 		// metered fields retain the persisted prior snapshot.
-		preLinePeriod = priorRevenue.MeteredQuantity
+		preLinePeriod = priorRun.GetMeteredQuantity()
 	}
 
-	clampedCurrent := alpacadecimal.Max(alpacadecimal.Zero, currentRevenue.MeteredQuantity)
+	clampedCurrent := alpacadecimal.Max(alpacadecimal.Zero, currentRun.GetMeteredQuantity())
 	clampedPreLinePeriod := alpacadecimal.Max(alpacadecimal.Zero, preLinePeriod)
 
 	return BillingMeteredQuantity{
 		PreLinePeriod: preLinePeriod,
-		LinePeriod:    currentRevenue.MeteredQuantity.Sub(preLinePeriod),
+		LinePeriod:    currentRun.GetMeteredQuantity().Sub(preLinePeriod),
 		// The invoice retains the signed meter interval, while its billable quantity
 		// reflects the difference between clamped cumulative snapshots.
 		//

@@ -258,6 +258,8 @@ func fromDBRunBase(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.RealizationRun
 		InitialType:     dbRun.InitialType,
 		ServicePeriodTo: dbRun.ServicePeriodTo.UTC(),
 		PriorRunID:      priorRunID,
+		StoredAtLT:      dbRun.StoredAtLt.UTC(),
+		MeteredQuantity: dbRun.MeteredQuantity,
 		Totals:          totals.DeltaTotals{Totals: totals.FromDB(dbRun)},
 	}, nil
 }

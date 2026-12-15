@@ -233,16 +233,13 @@ func populateStandardLineFromRun(stdLine *billing.StandardLine, input populateSt
 
 	// Wait until StoredAtLT plus the internal collection period before collecting the line.
 	// This ensures the usage snapshot bounded by StoredAtLT is no longer changing when billing reads it.
-	stdLine.OverrideCollectionPeriodEnd = lo.ToPtr(input.RecognizedRevenue.StoredAtLT.Add(usagebased.InternalCollectionPeriod))
+	stdLine.OverrideCollectionPeriodEnd = lo.ToPtr(input.Run.GetStoredAtLT().Add(usagebased.InternalCollectionPeriod))
 
 	if input.Charge.Intent.GetCurrency().IsCustom() {
 		return populateCustomCurrencyOverageFromRun(stdLine, input)
 	}
 
-	billingMeteredQuantity, err := input.Charge.MapToBillingMeteredQuantity(usagebased.CreditThenInvoiceRealizationRevenueRecord{
-		RealizationRun:    input.Run,
-		RecognizedRevenue: input.RecognizedRevenue,
-	})
+	billingMeteredQuantity, err := input.Charge.MapToBillingMeteredQuantity(input.Run.RealizationRunBase)
 	if err != nil {
 		return fmt.Errorf("mapping run metered quantity to billing: %w", err)
 	}

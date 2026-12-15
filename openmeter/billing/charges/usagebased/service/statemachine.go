@@ -400,10 +400,5 @@ func (s *stateMachine[C]) getCurrentRunSnapshotAfter() (time.Time, error) {
 		return time.Time{}, fmt.Errorf("get current realization run: %w", err)
 	}
 
-	recognizedRevenue, err := s.Charge.GetRevenueRecognitionBases().GetByRealizationRun(currentRun)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("get current realization run: %w", err)
-	}
-
-	return meta.NormalizeTimestamp(recognizedRevenue.StoredAtLT.Add(usagebased.InternalCollectionPeriod)), nil
+	return meta.NormalizeTimestamp(currentRun.GetStoredAtLT().Add(usagebased.InternalCollectionPeriod)), nil
 }

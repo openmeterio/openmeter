@@ -1221,7 +1221,7 @@ func (s *CreditThenInvoiceStateMachine) SnapshotInvoiceUsage(ctx context.Context
 		return fmt.Errorf("get current recognized revenue: %w", err)
 	}
 
-	storedAtLT := meta.NormalizeTimestamp(recognizedRevenue.StoredAtLT)
+	storedAtLT := meta.NormalizeTimestamp(currentRun.GetStoredAtLT())
 
 	featureMeter, err := s.FeatureMeters.Get(s.Charge)
 	if err != nil {
@@ -1240,7 +1240,6 @@ func (s *CreditThenInvoiceStateMachine) SnapshotInvoiceUsage(ctx context.Context
 		return fmt.Errorf("get detailed rating for usage: %w", err)
 	}
 
-	recognizedRevenue.StoredAtLT = storedAtLT
 	if _, err := s.Runs.ReconcileRatedRun(ctx, usagebasedrun.ReconcileRatedRunInput{
 		Charge:             &s.Charge,
 		Run:                currentRun.RealizationRunBase,
