@@ -191,8 +191,9 @@ func (i ResourceInput) Validate() error {
 type ListChannelsInput struct {
 	ListInput
 
-	Type     *filter.FilterString
-	Disabled *filter.FilterBoolean
+	ChannelType *filter.FilterString
+	EventType   *filter.FilterString
+	Disabled    *filter.FilterBoolean
 
 	// Nil or empty includes all resources; Eq selects deleted or active resources.
 	Deleted *filter.FilterBoolean
@@ -207,9 +208,15 @@ func (i ListChannelsInput) Validate() error {
 		errs = append(errs, err)
 	}
 
-	if i.Type != nil {
-		if err := i.Type.Validate(); err != nil {
+	if i.ChannelType != nil {
+		if err := i.ChannelType.Validate(); err != nil {
 			errs = append(errs, fmt.Errorf("invalid channel type filter: %w", err))
+		}
+	}
+
+	if i.EventType != nil {
+		if err := validateEventTypeQueryFilter(i.EventType); err != nil {
+			errs = append(errs, fmt.Errorf("invalid event type filter: %w", err))
 		}
 	}
 
@@ -234,7 +241,7 @@ type GetChannelInput = ResourceInput
 
 type CreateChannelInput struct {
 	Namespace       string
-	Type            ChannelType
+	ChannelType     ChannelType
 	Name            string
 	Metadata        models.Metadata
 	Disabled        bool
@@ -257,7 +264,7 @@ func (i CreateChannelInput) Validate() error {
 		errs = append(errs, errors.New("name is required"))
 	}
 
-	if i.Type != ChannelTypeWebhook {
+	if i.ChannelType != ChannelTypeWebhook {
 		errs = append(errs, errors.New("invalid channel type"))
 	}
 
@@ -685,7 +692,7 @@ func validateEventTypeQueryFilter(f *filter.FilterString) error {
 	}
 
 	var errs []error
-	if f.Like != nil || f.Nlike != nil || f.Ilike != nil || f.Nilike != nil ||
+	if f.Exists != nil || f.Like != nil || f.Nlike != nil || f.Ilike != nil || f.Nilike != nil ||
 		f.Contains != nil || f.Ncontains != nil || f.Gt != nil || f.Gte != nil || f.Lt != nil || f.Lte != nil {
 		errs = append(errs, errors.New("event type filters require exact comparisons or resolved sets"))
 	}

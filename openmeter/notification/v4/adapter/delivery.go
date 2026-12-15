@@ -3,9 +3,11 @@ package adapter
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,60 +28,103 @@ import (
 )
 
 // CreateEventDeliveryStatuses stores explicit destinations in the caller's Event-creation transaction.
-func (a *adapter) CreateEventDeliveryStatuses(ctx context.Context, input v4.CreateEventDeliveryStatusesInput) error {
+func (a *adapter) CreateEventDeliveryStatuses(ctx context.Context, inputs ...v4.CreateEventDeliveryStatusInput) error {
 	return tracexv2.NewSpan(
 		a.tracer,
 		"notification.adapter.create_event_delivery_statuses",
-		trace.WithAttributes(
-			attribute.String("namespace", input.Namespace),
-			attribute.String("notification.event.id", input.EventID),
-		),
 	).Do(ctx, func(ctx context.Context) error {
-		if err := input.Validate(); err != nil {
-			return fmt.Errorf("invalid create event delivery statuses input: %w", err)
+		var errs []error
+		type destination struct {
+			namespace string
+			eventID   string
+			channelID string
+		}
+
+		seen := make(map[destination]struct{}, len(inputs))
+		for idx, input := range inputs {
+			if err := input.Validate(); err != nil {
+				errs = append(errs, fmt.Errorf("invalid delivery input[%d]: %w", idx, err))
+			}
+
+			key := destination{
+				namespace: input.Namespace,
+				eventID:   input.EventID,
+				channelID: input.ChannelID,
+			}
+			if _, ok := seen[key]; ok {
+				errs = append(errs, fmt.Errorf("invalid delivery input[%d]: duplicate destination", idx))
+			}
+
+			seen[key] = struct{}{}
+		}
+
+		if err := models.NewNillableGenericValidationError(errors.Join(errs...)); err != nil {
+			return err
+		}
+
+		if len(inputs) == 0 {
+			return nil
 		}
 
 		fn := func(ctx context.Context, a *adapter) error {
-			if len(input.ChannelIDs) == 0 {
-				return nil
+			// Validate references in batches without loading Channel configuration or applying routing rules.
+			byNamespace := make(map[string][]v4.CreateEventDeliveryStatusInput)
+			for _, input := range inputs {
+				byNamespace[input.Namespace] = append(byNamespace[input.Namespace], input)
 			}
 
-			// Check namespace ownership explicitly; Events and Channels use shared tables.
-			exists, err := a.db.NotificationEvent.Query().Where(
-				eventdb.Namespace(input.Namespace), eventdb.ID(input.EventID),
-			).Exist(ctx)
-			switch {
-			case err != nil:
-				return fmt.Errorf("failed to get event [namespace=%s id=%s]: %w", input.Namespace, input.EventID, err)
-			case !exists:
-				return models.NewGenericNotFoundError(fmt.Errorf("event not found [namespace=%s id=%s]", input.Namespace, input.EventID))
+			for namespace, group := range byNamespace {
+				eventIDs := make([]string, 0, len(group))
+				channelIDs := make([]string, 0, len(group))
+				for _, input := range group {
+					eventIDs = append(eventIDs, input.EventID)
+					channelIDs = append(channelIDs, input.ChannelID)
+				}
+
+				slices.Sort(eventIDs)
+				eventIDs = slices.Compact(eventIDs)
+				slices.Sort(channelIDs)
+				channelIDs = slices.Compact(channelIDs)
+
+				count, err := a.db.NotificationEvent.Query().Where(
+					eventdb.Namespace(namespace), eventdb.IDIn(eventIDs...),
+				).Count(ctx)
+				if err != nil {
+					return fmt.Errorf("failed to get delivery events [namespace=%s]: %w", namespace, err)
+				}
+
+				if count != len(eventIDs) {
+					return models.NewGenericNotFoundError(fmt.Errorf("delivery event not found [namespace=%s]", namespace))
+				}
+
+				count, err = a.db.NotificationChannel.Query().Where(
+					channeldb.Namespace(namespace), channeldb.IDIn(channelIDs...),
+				).Count(ctx)
+				if err != nil {
+					return fmt.Errorf("failed to get delivery channels [namespace=%s]: %w", namespace, err)
+				}
+
+				if count != len(channelIDs) {
+					return models.NewGenericNotFoundError(fmt.Errorf("delivery channel not found [namespace=%s]", namespace))
+				}
 			}
 
-			count, err := a.db.NotificationChannel.Query().Where(
-				channeldb.Namespace(input.Namespace), channeldb.IDIn(input.ChannelIDs...),
-			).Count(ctx)
-			switch {
-			case err != nil:
-				return fmt.Errorf("failed to get delivery channels [namespace=%s event.id=%s]: %w", input.Namespace, input.EventID, err)
-			case count != len(input.ChannelIDs):
-				return models.NewGenericNotFoundError(fmt.Errorf("delivery channel not found [namespace=%s event.id=%s]", input.Namespace, input.EventID))
-			}
-
-			// TODO(notification-v4): retain the legacy join until all Event readers use scalar IDs.
-			creates := make([]*entdb.NotificationEventDeliveryStatusCreate, 0, len(input.ChannelIDs))
-			for _, channelID := range input.ChannelIDs {
+			creates := make([]*entdb.NotificationEventDeliveryStatusCreate, 0, len(inputs))
+			for _, input := range inputs {
+				// TODO(notification-v4): retain the legacy join until all Event readers use scalar IDs.
 				creates = append(creates, a.db.NotificationEventDeliveryStatus.Create().
-					SetNamespace(input.Namespace).SetEventID(input.EventID).SetChannelID(channelID).
-					SetState(string(input.State)).SetDispatchGeneration(input.DispatchGeneration).
+					SetNamespace(input.Namespace).SetEventID(input.EventID).SetChannelID(input.ChannelID).
+					SetState(string(input.State)).SetReason(input.Reason).SetDispatchGeneration(input.DispatchGeneration).
+					SetDispatchQueuedAt(input.DispatchQueuedAt.UTC()).
 					AddEventIDs(input.EventID))
 			}
 
-			err = a.db.NotificationEventDeliveryStatus.CreateBulk(creates...).Exec(ctx)
+			err := a.db.NotificationEventDeliveryStatus.CreateBulk(creates...).Exec(ctx)
 			switch {
 			case sqlgraph.IsUniqueConstraintError(err):
-				return models.NewGenericConflictError(fmt.Errorf("failed to create event delivery statuses: duplicate destination [namespace=%s event.id=%s]: %w", input.Namespace, input.EventID, err))
+				return models.NewGenericConflictError(fmt.Errorf("failed to create event delivery statuses: duplicate destination: %w", err))
 			case err != nil:
-				return fmt.Errorf("failed to create event delivery statuses [namespace=%s event.id=%s]: %w", input.Namespace, input.EventID, err)
+				return fmt.Errorf("failed to create event delivery statuses: %w", err)
 			}
 
 			return nil
@@ -297,6 +342,14 @@ func (a *adapter) UpdateEventDeliveryStatus(ctx context.Context, input v4.Update
 
 			if input.DispatchGeneration != nil {
 				update.SetDispatchGeneration(*input.DispatchGeneration)
+			}
+
+			if input.DispatchQueuedAt != nil {
+				update.SetDispatchQueuedAt(input.DispatchQueuedAt.UTC())
+			}
+
+			if input.ClearNextAttempt {
+				update.ClearNextAttemptAt()
 			}
 
 			if input.Attempts != nil {
