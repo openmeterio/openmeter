@@ -114,6 +114,16 @@ payment, or invoiced usage takes the typed charge.
 - **Customer balance** sums `CreditsAllocated` over non-voided runs. It has to
   read recognized revenue records instead.
 
+### Acceptance criteria for step one
+
+- **No data race in the realtime usage expansion.** `expandChargesUsage` in
+  `usagebased/service/get.go` rates the charges in parallel and writes the
+  realtime usage into the loaded charges in place, through `MutableCharge`.
+  It no longer works on a copy per goroutine, so a race is possible if two
+  goroutines ever reach the same charge. This must be checked with the race
+  detector (`go test -race`), including a request that repeats a charge ID,
+  before step one is done.
+
 ### Open for the full restructure
 
 - **When is a record created, and can it change?** Options: a new delta record

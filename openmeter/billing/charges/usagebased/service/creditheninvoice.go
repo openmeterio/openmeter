@@ -1158,8 +1158,8 @@ func (s *CreditThenInvoiceStateMachine) StartInvoiceRun(
 		return err
 	}
 
-	result, err := s.Runs.CreateRatedRun(ctx, usagebasedrun.CreateRatedRunInput{
-		Charge:                 s.Charge.AsCharge(),
+	_, err = s.Runs.CreateRatedRun(ctx, usagebasedrun.CreateRatedRunInput{
+		Charge:                 &s.Charge,
 		CustomerBillingProfile: s.CustomerBillingProfile,
 		FeatureMeter:           featureMeter,
 		Type:                   runType,
@@ -1170,11 +1170,6 @@ func (s *CreditThenInvoiceStateMachine) StartInvoiceRun(
 		CurrencyCalculator:     s.CurrencyCalculator,
 	})
 	ratingIssues, err := billing.ToValidationIssues(err, billing.RequireWarningsOnly())
-	if err != nil {
-		return err
-	}
-
-	s.Charge, err = result.Charge.AsCreditThenInvoice()
 	if err != nil {
 		return err
 	}
@@ -1246,20 +1241,14 @@ func (s *CreditThenInvoiceStateMachine) SnapshotInvoiceUsage(ctx context.Context
 	}
 
 	recognizedRevenue.StoredAtLT = storedAtLT
-	reconciled, err := s.Runs.ReconcileRatedRun(ctx, usagebasedrun.ReconcileRatedRunInput{
-		Charge:             s.Charge.AsCharge(),
+	if _, err := s.Runs.ReconcileRatedRun(ctx, usagebasedrun.ReconcileRatedRunInput{
+		Charge:             &s.Charge,
 		Run:                currentRun.RealizationRunBase,
 		RecognizedRevenue:  recognizedRevenue.RecognizedRevenueBase,
 		Rating:             ratingResult,
 		CurrencyCalculator: s.CurrencyCalculator,
-	})
-	if err != nil {
+	}); err != nil {
 		return fmt.Errorf("reconcile rated run: %w", err)
-	}
-
-	s.Charge, err = reconciled.Charge.AsCreditThenInvoice()
-	if err != nil {
-		return err
 	}
 
 	s.Charge.ValidationIssues, _ = replaceValidationIssueComponent(

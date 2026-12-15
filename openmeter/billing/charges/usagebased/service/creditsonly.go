@@ -427,8 +427,8 @@ func (s *CreditsOnlyStateMachine) StartFinalRealizationRun(ctx context.Context) 
 		return err
 	}
 
-	result, err := s.Runs.CreateRatedRun(ctx, usagebasedrun.CreateRatedRunInput{
-		Charge:                 s.Charge.AsCharge(),
+	_, err = s.Runs.CreateRatedRun(ctx, usagebasedrun.CreateRatedRunInput{
+		Charge:                 &s.Charge,
 		CustomerBillingProfile: s.CustomerBillingProfile,
 		FeatureMeter:           featureMeter,
 		Type:                   usagebased.RealizationRunTypeFinalRealization,
@@ -437,11 +437,6 @@ func (s *CreditsOnlyStateMachine) StartFinalRealizationRun(ctx context.Context) 
 		CurrencyCalculator:     s.CurrencyCalculator,
 	})
 	ratingIssues, err := billing.ToValidationIssues(err, billing.RequireWarningsOnly())
-	if err != nil {
-		return err
-	}
-
-	s.Charge, err = result.Charge.AsCreditsOnly()
 	if err != nil {
 		return err
 	}

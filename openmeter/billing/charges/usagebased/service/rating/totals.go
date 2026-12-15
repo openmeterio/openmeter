@@ -15,7 +15,7 @@ import (
 )
 
 type GetTotalsForUsageInput struct {
-	Charge                  usagebased.Charge
+	Charge                  usagebased.ChargeAccessor
 	Customer                billing.CustomerBillingProfile
 	FeatureMeter            billingfeaturemeter.FeatureMeter
 	StoredAtLT              time.Time
@@ -23,6 +23,10 @@ type GetTotalsForUsageInput struct {
 }
 
 func (i GetTotalsForUsageInput) Validate() error {
+	if i.Charge == nil {
+		return fmt.Errorf("charge is required")
+	}
+
 	if err := i.Charge.Validate(); err != nil {
 		return fmt.Errorf("charge: %w", err)
 	}
@@ -56,11 +60,7 @@ func (s *service) GetTotalsForUsage(ctx context.Context, in GetTotalsForUsageInp
 		return GetTotalsForUsageResult{}, err
 	}
 
-	chargeAccessor, err := in.Charge.AsChargeAccessor()
-	if err != nil {
-		return GetTotalsForUsageResult{}, err
-	}
-	intent := chargeAccessor.GetIntent()
+	intent := in.Charge.GetIntent()
 
 	snapshotQuantity, err := s.snapshotQuantity(ctx, snapshotQuantityInput{
 		Customer:      in.Customer.Customer,

@@ -54,7 +54,7 @@ func (s *service) GetCurrentTotals(ctx context.Context, input usagebased.GetCurr
 	now := clock.Now()
 
 	dueTotals, err := s.rater.GetTotalsForUsage(ctx, usagebasedrating.GetTotalsForUsageInput{
-		Charge:                  charge,
+		Charge:                  chargeAccessor,
 		Customer:                customerOverride,
 		FeatureMeter:            featureMeter,
 		StoredAtLT:              now,

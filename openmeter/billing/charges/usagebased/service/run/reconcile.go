@@ -19,7 +19,8 @@ import (
 )
 
 type ReconcileRatedRunInput struct {
-	Charge             usagebased.Charge
+	// Charge is updated in place with the reconciled run and recognized revenue.
+	Charge             usagebased.MutableCharge
 	Run                usagebased.RealizationRunBase
 	RecognizedRevenue  usagebased.RecognizedRevenueBase
 	Rating             usagebasedrating.GetDetailedRatingForUsageResult
@@ -28,6 +29,10 @@ type ReconcileRatedRunInput struct {
 
 func (i ReconcileRatedRunInput) Validate() error {
 	var errs []error
+
+	if i.Charge == nil {
+		return models.NewGenericValidationError(errors.New("charge is required"))
+	}
 
 	if err := i.Charge.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("charge: %w", err))
@@ -45,28 +50,25 @@ func (i ReconcileRatedRunInput) Validate() error {
 		errs = append(errs, errors.New("run does not include the recognized revenue"))
 	}
 
-	// Charge.Validate above already reports a charge that cannot be read.
-	if chargeAccessor, err := i.Charge.AsChargeAccessor(); err == nil {
-		currentRunID := chargeAccessor.GetState().CurrentRealizationRunID
-		if currentRunID == nil {
-			errs = append(errs, errors.New("charge has no current realization run"))
-		} else if *currentRunID != i.Run.ID.ID {
-			errs = append(errs, fmt.Errorf(
-				"run is not the charge's current realization run [current_run_id=%s run_id=%s]",
-				*currentRunID,
-				i.Run.ID.ID,
-			))
-		}
+	currentRunID := i.Charge.GetState().CurrentRealizationRunID
+	if currentRunID == nil {
+		errs = append(errs, errors.New("charge has no current realization run"))
+	} else if *currentRunID != i.Run.ID.ID {
+		errs = append(errs, fmt.Errorf(
+			"run is not the charge's current realization run [current_run_id=%s run_id=%s]",
+			*currentRunID,
+			i.Run.ID.ID,
+		))
+	}
 
-		if _, err := chargeAccessor.GetRealizationBases().GetByID(i.Run.ID.ID); err != nil {
-			errs = append(errs, fmt.Errorf("charge: %w", err))
-		}
+	if _, err := i.Charge.GetRealizationBases().GetByID(i.Run.ID.ID); err != nil {
+		errs = append(errs, fmt.Errorf("charge: %w", err))
+	}
 
-		if !slices.ContainsFunc(chargeAccessor.GetRevenueRecognitionBases(), func(revenue usagebased.RecognizedRevenueBase) bool {
-			return revenue.ID == i.RecognizedRevenue.ID
-		}) {
-			errs = append(errs, fmt.Errorf("charge: recognized revenue not found [id=%s]", i.RecognizedRevenue.ID.ID))
-		}
+	if !slices.ContainsFunc(i.Charge.GetRevenueRecognitionBases(), func(revenue usagebased.RecognizedRevenueBase) bool {
+		return revenue.ID == i.RecognizedRevenue.ID
+	}) {
+		errs = append(errs, fmt.Errorf("charge: recognized revenue not found [id=%s]", i.RecognizedRevenue.ID.ID))
 	}
 
 	if err := i.Rating.Totals.Validate(); err != nil {
@@ -91,7 +93,6 @@ func (i ReconcileRatedRunInput) Validate() error {
 }
 
 type ReconcileRatedRunResult struct {
-	Charge            usagebased.Charge
 	Run               usagebased.RealizationRunAccessor
 	RecognizedRevenue usagebased.RecognizedRevenueAccessor
 }
@@ -104,18 +105,13 @@ func (s *Service) ReconcileRatedRun(ctx context.Context, in ReconcileRatedRunInp
 		return ReconcileRatedRunResult{}, err
 	}
 
-	mutableCharge, err := in.Charge.AsMutableCharge()
-	if err != nil {
-		return ReconcileRatedRunResult{}, err
-	}
-
 	run := in.Run
 	recognizedRevenue := in.RecognizedRevenue
 	runTotals := in.Rating.Totals.RoundToPrecision(in.CurrencyCalculator)
-	settlementMode := mutableCharge.GetSettlementMode()
+	settlementMode := in.Charge.GetSettlementMode()
 	isCreditsOnlySettlementMode := settlementMode == productcatalog.CreditOnlySettlementMode
 	creditReconciliationHandlerInput := CreditReconciliationHandlerInput{
-		Charge:            mutableCharge,
+		Charge:            in.Charge,
 		Run:               run,
 		RecognizedRevenue: recognizedRevenue,
 		AllocateAt:        run.ServicePeriodTo,
@@ -135,7 +131,7 @@ func (s *Service) ReconcileRatedRun(ctx context.Context, in ReconcileRatedRunInp
 	if allocated.GreaterThan(runTotals.Total) {
 		return ReconcileRatedRunResult{}, fmt.Errorf(
 			"credit allocations exceed rated total [charge_id=%s total=%s allocated=%s]",
-			mutableCharge.GetChargeID().ID,
+			in.Charge.GetChargeID().ID,
 			runTotals.Total,
 			allocated,
 		)
@@ -145,8 +141,8 @@ func (s *Service) ReconcileRatedRun(ctx context.Context, in ReconcileRatedRunInp
 	runTotals.Total = in.CurrencyCalculator.RoundToPrecision(runTotals.Total.Sub(allocated))
 
 	noFiatTransactionRequired := isCreditsOnlySettlementMode || runTotals.Total.IsZero()
-	if settlementMode == productcatalog.CreditThenInvoiceSettlementMode && mutableCharge.GetCurrency().IsCustom() {
-		fiatOverage, err := mutableCharge.GetBase().ConvertCustomCurrencyOverageToFiat(runTotals)
+	if settlementMode == productcatalog.CreditThenInvoiceSettlementMode && in.Charge.GetCurrency().IsCustom() {
+		fiatOverage, err := in.Charge.GetBase().ConvertCustomCurrencyOverageToFiat(runTotals)
 		if err != nil {
 			return ReconcileRatedRunResult{}, fmt.Errorf("convert custom currency overage to fiat: %w", err)
 		}
@@ -172,7 +168,7 @@ func (s *Service) ReconcileRatedRun(ctx context.Context, in ReconcileRatedRunInp
 	}
 
 	if err := s.adapter.UpsertRunDetailedLines(ctx, usagebased.UpsertRunDetailedLinesInput{
-		ChargeID:                              mutableCharge.GetChargeID(),
+		ChargeID:                              in.Charge.GetChargeID(),
 		RunID:                                 run.ID,
 		DetailedLines:                         detailedLines,
 		DetailedLinesIncludeCreditAllocations: detailedLinesIncludeCreditAllocations,
@@ -199,7 +195,7 @@ func (s *Service) ReconcileRatedRun(ctx context.Context, in ReconcileRatedRunInp
 	recognizedRevenue.StoredAtLT = meta.NormalizeTimestamp(recognizedRevenue.StoredAtLT)
 	recognizedRevenue.MeteredQuantity = in.Rating.Quantity
 
-	mutableCharge, err = mutableCharge.UpdateRealizationRunByID(run.ID, func(mutableRun usagebased.MutableRealizationRun) (usagebased.MutableRealizationRun, error) {
+	if _, err := in.Charge.UpdateRealizationRunByID(run.ID, func(mutableRun usagebased.MutableRealizationRun) (usagebased.MutableRealizationRun, error) {
 		if settlementMode == productcatalog.CreditThenInvoiceSettlementMode {
 			creditThenInvoiceRun, ok := mutableRun.(usagebased.CreditThenInvoiceRealizationRunMutator)
 			if !ok {
@@ -211,20 +207,17 @@ func (s *Service) ReconcileRatedRun(ctx context.Context, in ReconcileRatedRunInp
 		}
 
 		return mutableRun.WithBase(runBase), nil
-	})
-	if err != nil {
+	}); err != nil {
 		return ReconcileRatedRunResult{}, fmt.Errorf("update realization run in charge: %w", err)
 	}
 
-	mutableCharge, err = mutableCharge.UpdateRecognizedRevenueByID(recognizedRevenue.ID, func(mutableRevenue usagebased.MutableRecognizedRevenue) (usagebased.MutableRecognizedRevenue, error) {
+	if _, err := in.Charge.UpdateRecognizedRevenueByID(recognizedRevenue.ID, func(mutableRevenue usagebased.MutableRecognizedRevenue) (usagebased.MutableRecognizedRevenue, error) {
 		return mutableRevenue.WithBase(recognizedRevenue), nil
-	})
-	if err != nil {
+	}); err != nil {
 		return ReconcileRatedRunResult{}, fmt.Errorf("update recognized revenue in charge: %w", err)
 	}
 
 	return ReconcileRatedRunResult{
-		Charge:            mutableCharge.AsCharge(),
 		Run:               runBase,
 		RecognizedRevenue: recognizedRevenue,
 	}, nil
