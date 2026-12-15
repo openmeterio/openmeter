@@ -157,24 +157,32 @@ func convertUsageBasedChargeToAPI(charge billingcharges.CustomerCharge, expands 
 		return apiv3models.BillingChargeUsageBased{}, fmt.Errorf("converting usage based charge: %w", err)
 	}
 
-	status, err := ConvertUsageBasedStatusToAPI(usageBasedFee.ChargeBase.Status)
+	usageBased, err := usageBasedFee.AsChargeAccessor()
+	if err != nil {
+		return apiv3models.BillingChargeUsageBased{}, fmt.Errorf("converting usage based charge: %w", err)
+	}
+
+	status, err := ConvertUsageBasedStatusToAPI(usageBased.GetStatus())
 	if err != nil {
 		return apiv3models.BillingChargeUsageBased{}, fmt.Errorf("converting usage based charge status: %w", err)
 	}
 
-	intent := usageBasedFee.ChargeBase.Intent.GetEffectiveIntent()
+	layeredIntent := usageBased.GetIntent()
+	intent := layeredIntent.GetEffectiveIntent()
+	state := usageBased.GetState()
+	managedModel := usageBased.GetManagedModel()
 
 	ratingConfiguration, err := toAPIBillingUsageBasedRatingConfiguration(intent.IntentMutableFields)
 	if err != nil {
 		return apiv3models.BillingChargeUsageBased{}, fmt.Errorf("converting rating configuration: %w", err)
 	}
 
-	systemIntent, err := toAPIBillingChargeUsageBasedSystemIntent(usageBasedFee.ChargeBase.Intent)
+	systemIntent, err := toAPIBillingChargeUsageBasedSystemIntent(layeredIntent)
 	if err != nil {
 		return apiv3models.BillingChargeUsageBased{}, fmt.Errorf("converting system intent: %w", err)
 	}
 
-	feature, err := convertExpandedChargeFeatureToAPI(&usageBasedFee.State.FeatureID, charge.Feature)
+	feature, err := convertExpandedChargeFeatureToAPI(&state.FeatureID, charge.Feature)
 	if err != nil {
 		return apiv3models.BillingChargeUsageBased{}, err
 	}
@@ -183,17 +191,17 @@ func convertUsageBasedChargeToAPI(charge billingcharges.CustomerCharge, expands 
 		return apiv3models.BillingChargeUsageBased{}, fmt.Errorf("feature reference is required for usage-based charges")
 	}
 
-	customer, err := convertChargeCustomerToAPI(usageBasedFee.ChargeBase.Intent.GetCustomerID(), charge.Customer)
+	customer, err := convertChargeCustomerToAPI(layeredIntent.GetCustomerID(), charge.Customer)
 	if err != nil {
 		return apiv3models.BillingChargeUsageBased{}, err
 	}
 
-	subscription, err := convertChargeSubscriptionToAPI(usageBasedFee.ChargeBase.Intent.GetSubscription(), charge.Subscription)
+	subscription, err := convertChargeSubscriptionToAPI(layeredIntent.GetSubscription(), charge.Subscription)
 	if err != nil {
 		return apiv3models.BillingChargeUsageBased{}, err
 	}
 
-	realizations, err := convertUsageBasedRealizationsToAPI(charge.UsageBasedRealizations, expands)
+	realizations, err := convertUsageBasedRealizationsToAPI(charge.UsageBasedRealizations, usageBased.GetSettlementMode(), expands)
 	if err != nil {
 		return apiv3models.BillingChargeUsageBased{}, fmt.Errorf("converting realizations: %w", err)
 	}
@@ -203,7 +211,7 @@ func convertUsageBasedChargeToAPI(charge billingcharges.CustomerCharge, expands 
 		return apiv3models.BillingChargeUsageBased{}, fmt.Errorf("resolving cost basis: %w", err)
 	}
 
-	resolvedCostBasis, err := toAPIChargeResolvedCostBasis(usageBasedFee.ChargeBase.Intent.GetCostBasisIntent(), resolvedCostBasisState)
+	resolvedCostBasis, err := toAPIChargeResolvedCostBasis(layeredIntent.GetCostBasisIntent(), resolvedCostBasisState)
 	if err != nil {
 		return apiv3models.BillingChargeUsageBased{}, fmt.Errorf("converting resolved cost basis: %w", err)
 	}
@@ -212,43 +220,43 @@ func convertUsageBasedChargeToAPI(charge billingcharges.CustomerCharge, expands 
 	// expand; the domain carries the live cumulative read alongside the rated
 	// realtime totals.
 	var usage *apiv3models.Numeric
-	if usageBasedFee.Expands.RealtimeQuantity != nil {
-		usage = lo.ToPtr(usageBasedFee.Expands.RealtimeQuantity.String())
+	if realtimeQuantity := usageBased.GetExpands().RealtimeQuantity; realtimeQuantity != nil {
+		usage = lo.ToPtr(realtimeQuantity.String())
 	}
 
 	return apiv3models.BillingChargeUsageBased{
-		AdvanceAfter:        usageBasedFee.State.AdvanceAfter,
+		AdvanceAfter:        state.AdvanceAfter,
 		BillingPeriod:       ConvertClosedPeriodToAPI(intent.BillingPeriod),
 		Commitments:         ratingConfiguration.Commitments,
-		CreatedAt:           usageBasedFee.ChargeBase.ManagedResource.ManagedModel.CreatedAt,
-		Currency:            apiv3models.CurrencyCode(usageBasedFee.ChargeBase.Intent.GetCurrency().GetCode()),
+		CreatedAt:           managedModel.CreatedAt,
+		Currency:            apiv3models.CurrencyCode(usageBased.GetCurrency().GetCode()),
 		Customer:            customer,
-		DeletedAt:           usageBasedFee.ChargeBase.ManagedResource.ManagedModel.DeletedAt,
+		DeletedAt:           managedModel.DeletedAt,
 		Description:         intent.Description,
 		Discounts:           convertUsageBasedDiscounts(intent.Discounts),
 		Feature:             lo.FromPtr(feature),
 		FullServicePeriod:   ConvertClosedPeriodToAPI(intent.FullServicePeriod),
-		Id:                  usageBasedFee.ChargeBase.ManagedResource.ID,
+		Id:                  usageBased.GetChargeID().ID,
 		InvoiceAt:           intent.InvoiceAt,
 		Labels:              ConvertMetadataToLabels(intent.Metadata),
-		LifecycleController: ConvertLifecycleControllerToAPI(intent.ManagedBy, WithManualOverride(usageBasedFee.ChargeBase.Intent.HasOverrideLayer())),
+		LifecycleController: ConvertLifecycleControllerToAPI(intent.ManagedBy, WithManualOverride(layeredIntent.HasOverrideLayer())),
 		Name:                intent.Name,
 		Price:               ratingConfiguration.Price,
 		Realizations:        realizations,
 		ResolvedCostBasis:   resolvedCostBasis,
 		ServicePeriod:       ConvertClosedPeriodToAPI(intent.ServicePeriod),
-		SettlementMode:      apiv3models.BillingSettlementMode(usageBasedFee.ChargeBase.Intent.GetSettlementMode()),
+		SettlementMode:      apiv3models.BillingSettlementMode(layeredIntent.GetSettlementMode()),
 		Status:              lo.FromPtr(status),
 		Subscription:        subscription,
 		SystemIntent:        systemIntent,
 		TaxConfig:           convertTaxCodeConfigToAPI(intent.TaxConfig),
-		Totals:              convertUsageBasedChargeTotals(usageBasedFee),
+		Totals:              convertUsageBasedChargeTotals(usageBased),
 		Type:                apiv3models.BillingChargeUsageBasedTypeUsageBased,
 		UnitConfig:          ratingConfiguration.UnitConfig,
-		UniqueReferenceId:   usageBasedFee.ChargeBase.Intent.GetUniqueReferenceID(),
-		UpdatedAt:           usageBasedFee.ChargeBase.ManagedResource.ManagedModel.UpdatedAt,
+		UniqueReferenceId:   layeredIntent.GetUniqueReferenceID(),
+		UpdatedAt:           managedModel.UpdatedAt,
 		Usage:               usage,
-		ValidationIssues:    billingcommon.ToAPIValidationIssues(usageBasedFee.ValidationIssues),
+		ValidationIssues:    billingcommon.ToAPIValidationIssues(usageBased.GetValidationIssues()),
 	}, nil
 }
 
@@ -455,7 +463,7 @@ func convertFlatFeeRealizationsToAPI(realizations []billingcharges.CustomerCharg
 	return out, nil
 }
 
-func convertUsageBasedRealizationsToAPI(realizations []billingcharges.CustomerChargeUsageBasedRealization, expands meta.Expands) ([]apiv3models.BillingChargeRealization, error) {
+func convertUsageBasedRealizationsToAPI(realizations []billingcharges.CustomerChargeUsageBasedRealization, settlementMode productcatalog.SettlementMode, expands meta.Expands) ([]apiv3models.BillingChargeRealization, error) {
 	out := make([]apiv3models.BillingChargeRealization, 0, len(realizations))
 
 	for _, resolved := range realizations {
@@ -478,34 +486,52 @@ func convertUsageBasedRealizationsToAPI(realizations []billingcharges.CustomerCh
 
 		run := resolved.Run
 
-		realizationType, err := convertUsageBasedRealizationTypeToAPI(run.Type, resolved.Voided)
+		realizationType, err := convertUsageBasedRealizationTypeToAPI(run.GetType(), resolved.Voided)
 		if err != nil {
-			return nil, fmt.Errorf("realization run %s: %w", run.ID.ID, err)
+			return nil, fmt.Errorf("realization run %s: %w", run.GetID(), err)
 		}
 
-		invoice, err := convertRealizationInvoiceToAPI(run.InvoiceID, resolved.Invoice)
-		if err != nil {
-			return nil, fmt.Errorf("realization run %s: %w", run.ID.ID, err)
+		// Only a credit-then-invoice run has an invoice line and a payment.
+		var (
+			lineID     *string
+			invoiceID  *string
+			runPayment *payment.Invoiced
+		)
+
+		if settlementMode == productcatalog.CreditThenInvoiceSettlementMode {
+			creditThenInvoiceRun, err := run.AsCreditThenInvoice()
+			if err != nil {
+				return nil, err
+			}
+
+			lineID = creditThenInvoiceRun.LineID
+			invoiceID = creditThenInvoiceRun.InvoiceID
+			runPayment = creditThenInvoiceRun.Payment
 		}
 
-		detailedLines, err := convertUsageBasedDetailedLinesToAPI(run.DetailedLines)
+		invoice, err := convertRealizationInvoiceToAPI(invoiceID, resolved.Invoice)
 		if err != nil {
-			return nil, fmt.Errorf("realization run %s: %w", run.ID.ID, err)
+			return nil, fmt.Errorf("realization run %s: %w", run.GetID(), err)
+		}
+
+		detailedLines, err := convertUsageBasedDetailedLinesToAPI(run.GetDetailedLines())
+		if err != nil {
+			return nil, fmt.Errorf("realization run %s: %w", run.GetID(), err)
 		}
 
 		realization := apiv3models.BillingChargeRealization{
 			DetailedLines: detailedLines,
-			Id:            lo.ToPtr(run.ID.ID),
+			Id:            lo.ToPtr(run.GetID()),
 			Invoice:       invoice,
-			LineId:        run.LineID,
-			Payment:       convertRealizationPaymentToAPI(run.Payment),
+			LineId:        lineID,
+			Payment:       convertRealizationPaymentToAPI(runPayment),
 			ServicePeriod: ConvertClosedPeriodToAPI(resolved.ServicePeriod),
 			Type:          realizationType,
 			Usage:         usage,
 		}
 
 		if expands.Has(meta.ExpandRealizationTotals) {
-			realization.Totals = lo.ToPtr(ToAPIBillingTotals(run.Totals.Totals))
+			realization.Totals = lo.ToPtr(ToAPIBillingTotals(run.GetTotals().Totals))
 		}
 
 		out = append(out, realization)
@@ -736,13 +762,13 @@ func convertChargeToAPI(charge billingcharges.CustomerCharge, expands meta.Expan
 }
 
 // convertUsageBasedChargeTotals aggregates booked totals from persisted realization runs.
-func convertUsageBasedChargeTotals(charge usagebased.Charge) apiv3models.BillingChargeTotals {
+func convertUsageBasedChargeTotals(charge usagebased.ChargeAccessor) apiv3models.BillingChargeTotals {
 	out := apiv3models.BillingChargeTotals{
-		Booked: ToAPIBillingTotals(charge.Realizations.Sum()),
+		Booked: ToAPIBillingTotals(charge.GetRealizationBases().Sum()),
 	}
 
-	if charge.Expands.RealtimeUsage != nil {
-		out.Realtime = lo.ToPtr(ToAPIBillingTotals(*charge.Expands.RealtimeUsage))
+	if realtimeUsage := charge.GetExpands().RealtimeUsage; realtimeUsage != nil {
+		out.Realtime = lo.ToPtr(ToAPIBillingTotals(*realtimeUsage))
 	}
 
 	return out

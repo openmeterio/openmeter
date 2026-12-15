@@ -133,6 +133,10 @@ func (c ChargeBase) GetState() State {
 	return c.State
 }
 
+func (c ChargeBase) GetManagedModel() models.ManagedModel {
+	return c.ManagedModel
+}
+
 func (c ChargeBase) GetValidationIssues() billing.ValidationIssues {
 	return c.ValidationIssues
 }
@@ -197,6 +201,7 @@ type ChargeAccessor interface {
 
 	GetSettlementMode() productcatalog.SettlementMode
 	GetBase() ChargeBase
+	GetManagedModel() models.ManagedModel
 	GetIntent() OverridableIntent
 	GetState() State
 	GetStatus() Status
@@ -243,9 +248,18 @@ var (
 type RealizationRunAccessor interface {
 	GetID() string
 	GetRunID() RealizationRunID
+	GetType() RealizationRunType
 	GetIncludesRecognizedRevenueFrom() []RecognizedRevenueID
 	GetStoredAtLT() time.Time
 	GetMeteredQuantity() alpacadecimal.Decimal
+	GetTotals() totals.DeltaTotals
+	GetDetailedLines() mo.Option[DetailedLines]
+
+	// AsCreditThenInvoice and AsCreditsOnly return the typed run of that
+	// settlement mode, for the fields the shared getters do not cover. They
+	// fail for a run of the other mode and for a bare RealizationRunBase.
+	AsCreditThenInvoice() (CreditThenInvoiceRealizationRun, error)
+	AsCreditsOnly() (CreditsOnlyRealizationRun, error)
 }
 
 var (
@@ -484,15 +498,22 @@ func (c CreditThenInvoiceCharge) GetCurrentRealizationRunBase() (RealizationRunB
 // A run starts at its referenced predecessor's persisted end, or at the
 // effective intent's service-period start when it has no predecessor.
 func (c CreditThenInvoiceCharge) ServicePeriodFor(currentRun RealizationRunBase) (timeutil.ClosedPeriod, error) {
+	return c.GetRealizationBases().ServicePeriodFor(c.Intent.GetEffectiveServicePeriod().From, currentRun)
+}
+
+// ServicePeriodFor returns the nominal service period of a realization run.
+// A run starts at its referenced predecessor's persisted end, or at
+// servicePeriodFrom when it has no predecessor.
+func (r RealizationRunBases) ServicePeriodFor(servicePeriodFrom time.Time, currentRun RealizationRunBase) (timeutil.ClosedPeriod, error) {
 	periodTo := meta.NormalizeTimestamp(currentRun.ServicePeriodTo)
 	if currentRun.PriorRunID == nil {
 		return timeutil.ClosedPeriod{
-			From: meta.NormalizeTimestamp(c.Intent.GetEffectiveServicePeriod().From),
+			From: meta.NormalizeTimestamp(servicePeriodFrom),
 			To:   periodTo,
 		}, nil
 	}
 
-	priorRun, err := c.Realizations.GetByID(currentRun.PriorRunID.ID)
+	priorRun, err := r.GetByID(currentRun.PriorRunID.ID)
 	if err != nil {
 		return timeutil.ClosedPeriod{}, fmt.Errorf("resolve prior realization run %s for run %s: %w", currentRun.PriorRunID.ID, currentRun.ID.ID, err)
 	}

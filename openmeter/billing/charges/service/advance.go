@@ -93,37 +93,44 @@ func (s *service) AdvanceCharges(ctx context.Context, input charges.AdvanceCharg
 				return nil, fmt.Errorf("get customer override: %w", err)
 			}
 
-			featureMeters := s.featureMeterResolver.ResolveLazy(ctx, input.Customer.Namespace, chargesByType.usageBased...)
+			usageBasedCharges, err := chargesByType.usageBased.GetAccessors()
+			if err != nil {
+				return nil, err
+			}
 
-			for _, charge := range chargesByType.usageBased {
+			featureMeters := s.featureMeterResolver.ResolveLazy(ctx, input.Customer.Namespace, usageBasedCharges...)
+
+			for _, charge := range usageBasedCharges {
+				chargeID := charge.GetChargeID()
+
 				result, err := s.usageBasedService.AdvanceCharge(ctx, usagebased.AdvanceChargeInput{
-					ChargeID:               charge.GetChargeID(),
+					ChargeID:               chargeID,
 					CustomerBillingProfile: mo.Some(customerOverride),
 					FeatureMeters:          mo.Some(featureMeters),
 				})
 				if err != nil {
-					if isPersistedProductCatalogValidationError(err, charge.ValidationIssues) {
+					if isPersistedProductCatalogValidationError(err, charge.GetValidationIssues()) {
 						continue
 					}
 
-					return nil, fmt.Errorf("advance usage based charge %s: %w", charge.ID, err)
+					return nil, fmt.Errorf("advance usage based charge %s: %w", chargeID.ID, err)
 				}
 
 				mappedResult := mapTriggerPatchResult(result)
 				if err := mappedResult.requireInvoicePatchesIfAdvanceable(); err != nil {
-					return nil, fmt.Errorf("usage based charge %s: %w", charge.ID, err)
+					return nil, fmt.Errorf("usage based charge %s: %w", chargeID.ID, err)
 				}
 
 				if mappedResult.Charge != nil {
-					advancedChargesByID[charge.ID] = *mappedResult.Charge
-					advancedChargeIDs = append(advancedChargeIDs, charge.ID)
+					advancedChargesByID[chargeID.ID] = *mappedResult.Charge
+					advancedChargeIDs = append(advancedChargeIDs, chargeID.ID)
 				}
 
 				invoicePatches = append(invoicePatches, mappedResult.InvoicePatches...)
 
 				if mappedResult.CanAdvance {
-					pendingAdvancement[charge.ID] = &usageBasedInvocableCharge{
-						chargeID:          charge.GetChargeID(),
+					pendingAdvancement[chargeID.ID] = &usageBasedInvocableCharge{
+						chargeID:          chargeID,
 						usageBasedService: s.usageBasedService,
 						customerOverride:  mo.Some(customerOverride),
 						featureMeters:     mo.Some(featureMeters),
