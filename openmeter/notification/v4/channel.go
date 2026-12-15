@@ -21,11 +21,14 @@ type ChannelMeta struct {
 	Annotations     models.Annotations `json:"annotations,omitempty"`
 }
 
-// Channel exposes common metadata independently of delivery configuration.
+// Channel exposes common metadata and its type-specific configuration.
 type Channel interface {
 	// AsMeta returns a read-only view. Maps and slices share the resource's data;
 	// callers must clone them before mutation or retaining an event snapshot.
 	AsMeta() ChannelMeta
+
+	// GetConfig returns an independent snapshot of the type-specific configuration.
+	GetConfig() ChannelConfig
 }
 
 // ChannelManagedFields identifies a persisted Channel and its lifecycle state.
@@ -90,4 +93,14 @@ func (f EventTypeFilter) Validate() error {
 // Matches applies routing filters to a canonical versioned Event type.
 func (f EventTypeFilter) Matches(eventType EventType) bool {
 	return slices.Contains(f, eventType.String())
+}
+
+// ToChannelConfig recovers a concrete configuration without validating its contents.
+func ToChannelConfig[C ChannelConfig](config ChannelConfig) (C, error) {
+	typed, ok := config.(C)
+	if !ok {
+		return typed, fmt.Errorf("invalid channel configuration type: expected %T, got %T", typed, config)
+	}
+
+	return typed, nil
 }

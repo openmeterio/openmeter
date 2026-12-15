@@ -196,6 +196,13 @@ filters match nothing; wildcard patterns and unversioned names are rejected.
 Validation does not consult the registry, so a resolved type can be retained even
 when it is unknown to the current process. Different versions match separately.
 
+`Channel.GetConfig()` returns an independent configuration snapshot.
+`ToChannelConfig` recovers the concrete type without validating its contents;
+a mismatched type is an error. Webhook snapshots clone header maps so mapping
+cannot mutate stored configuration. Service updates remain partial. Providers
+receive complete desired configuration and reconcile their remote settings,
+avoiding unnecessary mutations when actual state already matches.
+
 Webhook configuration updates preserve omitted attributes. Supplied headers
 replace the whole map; a pointer to a nil or empty map clears it. `WithUpdate`
 returns configuration that does not share header maps with either input, allowing
@@ -327,9 +334,9 @@ separately from these persistence changes.
 The service selects delivery destinations and supplies explicit Channel IDs,
 state, and dispatch generation to the adapter. The adapter stores exactly that
 set atomically without evaluating routing or Channel eligibility. An empty
-destination set is valid. The service selects active Channels in one unbounded
-query and applies exact Event-type routing in memory, without consulting
-provider readiness. Initial deliveries use `pending` and dispatch generation 1.
+destination set is valid. The database selects enabled, non-deleted Channels
+subscribed to the Event type before decoding configuration. The service does
+not check provider readiness. Initial deliveries use `pending` and dispatch generation 1.
 The service wraps Event creation and initial delivery statuses in the same
 transaction.
 
@@ -395,6 +402,12 @@ after the outer commit; rollback discards them, and publication failures are
 logged without undoing committed state. Consumers read current state. These notifications do not evaluate domain inputs.
 Read inputs identify resources within one namespace; list inputs
 use cursor pagination. Deleted Channels remain readable by ID.
+
+Channel create/list inputs use `ChannelType` to distinguish the delivery type
+from `EventType`. Channel lists interpret `EventType` as subscription membership:
+`Eq`/`In` match one/any supplied type, and `Ne`/`Nin` exclude those memberships,
+including Channels with empty subscriptions. Nested AND/OR filters combine these
+predicates; omitted filters impose no restriction.
 
 List inputs use `pkg/filter` and its standard `Validate()` methods.
 Omitted or empty filters impose no restriction, and different fields combine

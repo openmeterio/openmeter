@@ -153,6 +153,14 @@ func (w *WebhookChannel) AsMeta() ChannelMeta {
 	return w.ChannelMeta
 }
 
+// GetConfig returns a snapshot that can be mapped without mutating the Channel's headers.
+func (w *WebhookChannel) GetConfig() ChannelConfig {
+	config := w.Config
+	config.CustomHeaders = maps.Clone(config.CustomHeaders)
+
+	return config
+}
+
 // ManagedFields returns the Channel identity and an independent lifecycle snapshot.
 func (w *WebhookChannel) ManagedFields() ChannelManagedFields {
 	if w == nil {

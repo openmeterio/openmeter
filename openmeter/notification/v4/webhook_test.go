@@ -541,3 +541,44 @@ func TestWebhookConfigUpdateIsEmpty(t *testing.T) {
 		})
 	}
 }
+
+func TestWebhookChannelGetConfig(t *testing.T) {
+	type test struct {
+		name    string
+		headers map[string]string
+	}
+
+	cases := []test{
+		{
+			name:    "NilHeaders",
+			headers: nil,
+		},
+		{
+			name:    "IndependentHeaders",
+			headers: map[string]string{"X-Test": "original"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			channel := &v4.WebhookChannel{
+				Config: v4.WebhookConfig{
+					URL:           "https://example.com/webhook",
+					CustomHeaders: tc.headers,
+				},
+			}
+
+			config, err := v4.ToChannelConfig[v4.WebhookConfig](channel.GetConfig())
+			require.NoError(t, err)
+			require.Equal(t, channel.Config, config)
+
+			config.URL = "https://changed.example.com"
+			if config.CustomHeaders != nil {
+				config.CustomHeaders["X-Test"] = "changed"
+				require.Equal(t, "original", channel.Config.CustomHeaders["X-Test"])
+			}
+
+			require.Equal(t, "https://example.com/webhook", channel.Config.URL)
+		})
+	}
+}

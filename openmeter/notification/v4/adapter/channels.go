@@ -7,6 +7,8 @@ import (
 	"maps"
 	"slices"
 
+	"entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
@@ -171,7 +173,7 @@ func (a *adapter) CreateChannel(ctx context.Context, input v4.CreateChannelInput
 
 			entity, err := a.db.NotificationChannel.Create().
 				SetNamespace(input.Namespace).
-				SetType(notification.ChannelType(input.Type)).
+				SetType(notification.ChannelType(input.ChannelType)).
 				SetName(input.Name).
 				SetDisabled(input.Disabled).
 				SetMetadata(input.Metadata).
@@ -360,7 +362,13 @@ func (a *adapter) ListChannels(ctx context.Context, input v4.ListChannelsInput) 
 
 			query = filter.ApplyToQuery(query, input.Disabled, notificationchannel.FieldDisabled)
 
-			query = filter.ApplyToQuery(query, input.Type, notificationchannel.FieldType)
+			query = filter.ApplyToQuery(query, input.ChannelType, notificationchannel.FieldType)
+
+			if input.EventType != nil {
+				query.Where(func(selector *sql.Selector) {
+					selector.Where(channelEventTypePredicate(*input.EventType, selector.C(notificationchannel.FieldEventTypeFilter)))
+				})
+			}
 
 			if input.Deleted != nil && input.Deleted.Eq != nil {
 				switch *input.Deleted.Eq {
@@ -442,4 +450,66 @@ func FromDBNotificationChannel(entity *entdb.NotificationChannel) (v4.ManagedCha
 		ProviderData: v4.ProviderDataCollection(entity.ProviderData),
 		Config:       config,
 	}, nil
+}
+
+// channelEventTypePredicate applies exact comparisons to subscription membership,
+// rather than comparing the JSON array itself. NULL subscriptions match no types.
+func channelEventTypePredicate(f filter.FilterString, field string) *sql.Predicate {
+	contains := func(value string) *sql.Predicate {
+		return sql.And(sql.NotNull(field), sqljson.ValueContains(field, value))
+	}
+
+	switch {
+	case f.Eq != nil:
+		return contains(*f.Eq)
+	case f.Ne != nil:
+		return sql.Not(contains(*f.Ne))
+	case f.In != nil, f.Nin != nil:
+		values := f.In
+		if f.Nin != nil {
+			values = f.Nin
+		}
+
+		predicates := make([]*sql.Predicate, 0, len(*values))
+		for _, value := range *values {
+			predicates = append(predicates, contains(value))
+		}
+
+		matched := sql.False()
+		if len(predicates) > 0 {
+			matched = sql.Or(predicates...)
+		}
+
+		if f.Nin != nil {
+			return sql.Not(matched)
+		}
+
+		return matched
+	case f.And != nil, f.Or != nil:
+		children := f.And
+		if f.Or != nil {
+			children = f.Or
+		}
+
+		predicates := make([]*sql.Predicate, 0, len(*children))
+		for _, child := range *children {
+			predicates = append(predicates, channelEventTypePredicate(child, field))
+		}
+
+		if len(predicates) == 0 {
+			if f.Or != nil {
+				return sql.False()
+			}
+
+			return sql.Not(sql.False())
+		}
+
+		if f.Or != nil {
+			return sql.Or(predicates...)
+		}
+
+		return sql.And(predicates...)
+	default:
+		return sql.Not(sql.False())
+	}
 }

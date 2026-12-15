@@ -182,7 +182,7 @@ func TestChannelService(t *testing.T) {
 
 	input := v4.CreateChannelInput{
 		Namespace:       ulid.Make().String(),
-		Type:            v4.ChannelTypeWebhook,
+		ChannelType:     v4.ChannelTypeWebhook,
 		Name:            "webhook",
 		Metadata:        models.Metadata{"owner": "billing"},
 		EventTypeFilter: v4.EventTypeFilter{"v1.invoice.created", "v1.invoice.updated"},
@@ -872,9 +872,9 @@ func TestChannelService(t *testing.T) {
 				Namespace: input.Namespace,
 				Limit:     new(200),
 			},
-			Deleted:  &filter.FilterBoolean{Eq: new(false)},
-			Type:     &filter.FilterString{Eq: new("webhook")},
-			Disabled: &filter.FilterBoolean{Eq: new(false)},
+			Deleted:     &filter.FilterBoolean{Eq: new(false)},
+			ChannelType: &filter.FilterString{Eq: new("webhook")},
+			Disabled:    &filter.FilterBoolean{Eq: new(false)},
 		})
 		require.NoError(t, err)
 		require.Len(t, page.Items, 100)
@@ -1112,10 +1112,10 @@ func TestChannelServiceValidation(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
 				result, err := service.CreateChannel(t.Context(), v4.CreateChannelInput{
-					Namespace: "ns-test",
-					Type:      v4.ChannelTypeWebhook,
-					Name:      "webhook",
-					Config:    tc.config,
+					Namespace:   "ns-test",
+					ChannelType: v4.ChannelTypeWebhook,
+					Name:        "webhook",
+					Config:      tc.config,
 				})
 				require.Nil(t, result)
 				require.ErrorAs(t, err, new(*models.GenericValidationError))
@@ -1134,9 +1134,9 @@ func TestChannelServiceValidation(t *testing.T) {
 			name: "CreateChannelWildcard",
 			call: func() error {
 				_, err := service.CreateChannel(t.Context(), v4.CreateChannelInput{
-					Namespace: "ns",
-					Name:      "webhook",
-					Type:      v4.ChannelTypeWebhook,
+					Namespace:   "ns",
+					Name:        "webhook",
+					ChannelType: v4.ChannelTypeWebhook,
 					Config: v4.WebhookConfig{
 						URL: "https://example.com",
 					},
@@ -2597,10 +2597,10 @@ func TestEventReadService(t *testing.T) {
 	// Given persisted Events and deliveries, reads must work without registered schemas or live Channels.
 	namespace := ulid.Make().String()
 	channel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
-		Namespace: namespace,
-		Type:      v4.ChannelTypeWebhook,
-		Name:      "webhook",
-		Config:    v4.WebhookConfig{URL: "https://example.com"},
+		Namespace:   namespace,
+		ChannelType: v4.ChannelTypeWebhook,
+		Name:        "webhook",
+		Config:      v4.WebhookConfig{URL: "https://example.com"},
 	})
 	require.NoError(t, err)
 
@@ -3077,7 +3077,7 @@ func TestCreateEventService(t *testing.T) {
 				channel, err := service.CreateChannel(t.Context(), v4.CreateChannelInput{
 					Namespace:       namespace,
 					Name:            tc.name,
-					Type:            v4.ChannelTypeWebhook,
+					ChannelType:     v4.ChannelTypeWebhook,
 					Disabled:        tc.disabled,
 					EventTypeFilter: tc.filter,
 					Config:          v4.WebhookConfig{URL: "https://example.com"},
@@ -3128,7 +3128,7 @@ func TestCreateEventService(t *testing.T) {
 		_, err = service.CreateChannel(t.Context(), v4.CreateChannelInput{
 			Namespace:       namespace,
 			Name:            "late",
-			Type:            v4.ChannelTypeWebhook,
+			ChannelType:     v4.ChannelTypeWebhook,
 			EventTypeFilter: v4.EventTypeFilter{"v1.invoice.created"},
 			Config:          v4.WebhookConfig{URL: "https://example.com"},
 		})
@@ -3164,7 +3164,7 @@ func TestCreateEventService(t *testing.T) {
 		channel, err := service.CreateChannel(t.Context(), v4.CreateChannelInput{
 			Namespace:       namespace,
 			Name:            "subscription",
-			Type:            v4.ChannelTypeWebhook,
+			ChannelType:     v4.ChannelTypeWebhook,
 			EventTypeFilter: selected,
 			Config:          v4.WebhookConfig{URL: "https://example.com"},
 		})
@@ -3266,7 +3266,7 @@ func TestCreateEventService(t *testing.T) {
 			_, err := service.CreateChannel(t.Context(), v4.CreateChannelInput{
 				Namespace:       namespace,
 				Name:            fmt.Sprintf("channel-%d", i),
-				Type:            v4.ChannelTypeWebhook,
+				ChannelType:     v4.ChannelTypeWebhook,
 				EventTypeFilter: v4.EventTypeFilter{"v1.invoice.created"},
 				Config:          v4.WebhookConfig{URL: "https://example.com"},
 			})
@@ -3323,7 +3323,7 @@ func TestCreateEventService(t *testing.T) {
 		channel, err := service.CreateChannel(t.Context(), v4.CreateChannelInput{
 			Namespace:       input.Namespace,
 			Name:            "destination",
-			Type:            v4.ChannelTypeWebhook,
+			ChannelType:     v4.ChannelTypeWebhook,
 			EventTypeFilter: v4.EventTypeFilter{"v1.invoice.created"},
 			Config:          v4.WebhookConfig{URL: "https://example.com"},
 		})
@@ -3490,7 +3490,7 @@ func TestCreateEventService(t *testing.T) {
 		_, err := service.CreateChannel(t.Context(), v4.CreateChannelInput{
 			Namespace:       input.Namespace,
 			Name:            "channel",
-			Type:            v4.ChannelTypeWebhook,
+			ChannelType:     v4.ChannelTypeWebhook,
 			EventTypeFilter: v4.EventTypeFilter{"v1.invoice.created"},
 			Config:          v4.WebhookConfig{URL: "https://example.com"},
 		})
@@ -3724,7 +3724,7 @@ func TestResendEventService(t *testing.T) {
 		for idx := range states {
 			channel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
 				Namespace:       namespace,
-				Type:            v4.ChannelTypeWebhook,
+				ChannelType:     v4.ChannelTypeWebhook,
 				Name:            fmt.Sprintf("channel-%d", idx),
 				EventTypeFilter: v4.EventTypeFilter{"v1.invoice.created"},
 				Config:          v4.WebhookConfig{URL: "https://example.com"},
@@ -4955,7 +4955,7 @@ func TestServiceLifecycleHooks(t *testing.T) {
 	namespace := ulid.Make().String()
 	channel, err := service.CreateChannel(t.Context(), v4.CreateChannelInput{
 		Namespace:       namespace,
-		Type:            v4.ChannelTypeWebhook,
+		ChannelType:     v4.ChannelTypeWebhook,
 		Name:            "original",
 		EventTypeFilter: v4.EventTypeFilter{"v1.invoice.created"},
 		Config:          v4.WebhookConfig{URL: "https://example.com"},
@@ -5008,7 +5008,7 @@ func TestServiceLifecycleHooks(t *testing.T) {
 
 	_, err = adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
 		Namespace:       namespace,
-		Type:            v4.ChannelTypeWebhook,
+		ChannelType:     v4.ChannelTypeWebhook,
 		Name:            "unselected destination",
 		EventTypeFilter: v4.EventTypeFilter{"v1.invoice.created"},
 		Config:          v4.WebhookConfig{URL: "https://example.com"},
@@ -5216,4 +5216,8 @@ func TestServiceLifecycleHooks(t *testing.T) {
 	}))
 
 	require.Len(t, observed, count)
+}
+
+func (alternateChannel) GetConfig() v4.ChannelConfig {
+	return v4.WebhookConfig{}
 }

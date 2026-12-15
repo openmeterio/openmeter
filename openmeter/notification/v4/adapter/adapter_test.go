@@ -57,14 +57,153 @@ func TestAdapter(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	t.Run("ChannelEventTypeFiltering", func(t *testing.T) {
+		// Given Channels with overlapping, empty and NULL subscriptions, queries select exact memberships before paging.
+		namespace := ulid.Make().String()
+		var ids []string
+		for idx, subscriptions := range []v4.EventTypeFilter{
+			{"v1.invoice.created"},
+			{"v1.invoice.created", "v1.invoice.updated"},
+			{"v2.invoice.created"},
+			{},
+			nil,
+		} {
+			channel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
+				Namespace:       namespace,
+				ChannelType:     v4.ChannelTypeWebhook,
+				Name:            fmt.Sprintf("filter-%d", idx),
+				EventTypeFilter: subscriptions,
+				Config:          v4.WebhookConfig{URL: "https://example.com"},
+			})
+			require.NoError(t, err)
+
+			ids = append(ids, channel.ManagedFields().ID)
+		}
+
+		require.NoError(t, client.NotificationChannel.UpdateOneID(ids[4]).ClearEventTypeFilter().Exec(t.Context()))
+
+		type test struct {
+			name   string
+			filter *filter.FilterString
+			want   []string
+		}
+
+		cases := []test{
+			{
+				name: "Omitted",
+				want: ids,
+			},
+			{
+				name:   "Empty",
+				filter: &filter.FilterString{},
+				want:   ids,
+			},
+			{
+				name:   "Equal",
+				filter: &filter.FilterString{Eq: new("v1.invoice.created")},
+				want:   ids[:2],
+			},
+			{
+				name:   "DifferentVersion",
+				filter: &filter.FilterString{Eq: new("v2.invoice.created")},
+				want:   ids[2:3],
+			},
+			{
+				name:   "NotEqualIncludesEmpty",
+				filter: &filter.FilterString{Ne: new("v1.invoice.created")},
+				want:   ids[2:],
+			},
+			{
+				name:   "In",
+				filter: &filter.FilterString{In: new([]string{"v1.invoice.updated", "v2.invoice.created"})},
+				want:   ids[1:3],
+			},
+			{
+				name:   "NotIn",
+				filter: &filter.FilterString{Nin: new([]string{"v1.invoice.created", "v2.invoice.created"})},
+				want:   ids[3:],
+			},
+			{
+				name:   "EmptyIn",
+				filter: &filter.FilterString{In: new([]string{})},
+			},
+			{
+				name:   "EmptyNotIn",
+				filter: &filter.FilterString{Nin: new([]string{})},
+				want:   ids,
+			},
+			{
+				name: "Nested",
+				filter: &filter.FilterString{
+					And: new([]filter.FilterString{
+						{Eq: new("v1.invoice.created")},
+						{Or: new([]filter.FilterString{
+							{Eq: new("v1.invoice.updated")},
+							{Eq: new("v2.invoice.created")},
+						})},
+					}),
+				},
+				want: ids[1:2],
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				// When querying one result per page, then only matching subscriptions appear across every page.
+				input := v4.ListChannelsInput{
+					ListInput: v4.ListInput{
+						Namespace: namespace,
+						Limit:     new(1),
+					},
+
+					ChannelType: &filter.FilterString{Eq: new("webhook")},
+					EventType:   tc.filter,
+				}
+
+				var actual []string
+				for range len(ids) + 1 {
+					page, err := adapter.ListChannels(t.Context(), input)
+					require.NoError(t, err)
+
+					for _, item := range page.Items {
+						actual = append(actual, item.ManagedFields().ID)
+					}
+
+					if page.NextCursor == nil {
+						break
+					}
+
+					input.Cursor = page.NextCursor
+				}
+
+				require.ElementsMatch(t, tc.want, actual)
+			})
+		}
+
+		t.Run("UnrelatedConfigIsNotDecoded", func(t *testing.T) {
+			// Given malformed configuration on an unrelated subscription, filtering must exclude it before mapping.
+			require.NoError(t, client.NotificationChannel.UpdateOneID(ids[2]).SetConfig(json.RawMessage(`[1]`)).Exec(t.Context()))
+
+			page, err := adapter.ListChannels(t.Context(), v4.ListChannelsInput{
+				ListInput: v4.ListInput{
+					Namespace: namespace,
+				},
+
+				EventType: &filter.FilterString{Eq: new("v1.invoice.created")},
+			})
+			require.NoError(t, err)
+			require.Len(t, page.Items, 2)
+		})
+	})
+
 	t.Run("LockedReads", func(t *testing.T) {
 		// Given persisted resources, locked reads protect them from writers that do not use advisory locks.
 		namespace := ulid.Make().String()
 		channel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
-			Namespace: namespace,
-			Type:      v4.ChannelTypeWebhook,
-			Name:      "locked reads",
-			Config:    v4.WebhookConfig{URL: "https://example.com"},
+			Namespace:   namespace,
+			ChannelType: v4.ChannelTypeWebhook,
+			Name:        "locked reads",
+			Config:      v4.WebhookConfig{URL: "https://example.com"},
 		})
 		require.NoError(t, err)
 
@@ -112,10 +251,10 @@ func TestAdapter(t *testing.T) {
 		secondNamespace := ulid.Make().String()
 
 		secondChannel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
-			Namespace: secondNamespace,
-			Type:      v4.ChannelTypeWebhook,
-			Name:      "second locked channel",
-			Config:    v4.WebhookConfig{URL: "https://example.com"},
+			Namespace:   secondNamespace,
+			ChannelType: v4.ChannelTypeWebhook,
+			Name:        "second locked channel",
+			Config:      v4.WebhookConfig{URL: "https://example.com"},
 		})
 		require.NoError(t, err)
 
@@ -637,10 +776,10 @@ func TestAdapter(t *testing.T) {
 				switch tc.name {
 				case "channel":
 					created, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
-						Namespace: namespace,
-						Type:      v4.ChannelTypeWebhook,
-						Name:      "original",
-						Config:    v4.WebhookConfig{URL: "https://example.com"},
+						Namespace:   namespace,
+						ChannelType: v4.ChannelTypeWebhook,
+						Name:        "original",
+						Config:      v4.WebhookConfig{URL: "https://example.com"},
 					})
 					require.NoError(t, err)
 
@@ -762,10 +901,10 @@ func TestAdapter(t *testing.T) {
 		require.NoError(t, err)
 
 		channel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
-			Namespace: namespace,
-			Name:      "current",
-			Type:      v4.ChannelTypeWebhook,
-			Config:    v4.WebhookConfig{URL: "https://example.com/current"},
+			Namespace:   namespace,
+			Name:        "current",
+			ChannelType: v4.ChannelTypeWebhook,
+			Config:      v4.WebhookConfig{URL: "https://example.com/current"},
 		})
 		require.NoError(t, err)
 
@@ -1111,10 +1250,10 @@ func TestAdapter(t *testing.T) {
 		channels := make([]*v4.WebhookChannel, 0, 3)
 		for range 3 {
 			channel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
-				Namespace: namespace,
-				Name:      "delivery",
-				Type:      v4.ChannelTypeWebhook,
-				Config:    v4.WebhookConfig{URL: "https://example.com/webhook"},
+				Namespace:   namespace,
+				Name:        "delivery",
+				ChannelType: v4.ChannelTypeWebhook,
+				Config:      v4.WebhookConfig{URL: "https://example.com/webhook"},
 			})
 			require.NoError(t, err)
 
@@ -1736,10 +1875,10 @@ func TestAdapter(t *testing.T) {
 			// Given valid IDs in another namespace, when used as destinations, then no partial batch is persisted.
 			foreignNamespace := ulid.Make().String()
 			foreign, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
-				Namespace: foreignNamespace,
-				Name:      "foreign",
-				Type:      v4.ChannelTypeWebhook,
-				Config:    v4.WebhookConfig{URL: "https://example.com/foreign"},
+				Namespace:   foreignNamespace,
+				Name:        "foreign",
+				ChannelType: v4.ChannelTypeWebhook,
+				Config:      v4.WebhookConfig{URL: "https://example.com/foreign"},
 			})
 			require.NoError(t, err)
 
@@ -2463,7 +2602,7 @@ func TestAdapter(t *testing.T) {
 			// Given a webhook Channel with configuration and user metadata.
 			input := v4.CreateChannelInput{
 				Namespace:       ulid.Make().String(),
-				Type:            v4.ChannelTypeWebhook,
+				ChannelType:     v4.ChannelTypeWebhook,
 				Name:            "billing",
 				Metadata:        models.Metadata{"team": "billing"},
 				EventTypeFilter: v4.EventTypeFilter{"v1.billing.invoice.created", "v1.billing.invoice.updated"},
@@ -2673,11 +2812,11 @@ func TestAdapter(t *testing.T) {
 			var channels []*v4.WebhookChannel
 			for i := range 4 {
 				input := v4.CreateChannelInput{
-					Namespace: namespace,
-					Type:      v4.ChannelTypeWebhook,
-					Name:      "list",
-					Disabled:  i == 1,
-					Config:    v4.WebhookConfig{URL: "https://example.com"},
+					Namespace:   namespace,
+					ChannelType: v4.ChannelTypeWebhook,
+					Name:        "list",
+					Disabled:    i == 1,
+					Config:      v4.WebhookConfig{URL: "https://example.com"},
 				}
 				if i == 3 {
 					input.Namespace = ulid.Make().String()
@@ -2701,7 +2840,7 @@ func TestAdapter(t *testing.T) {
 					ListInput: v4.ListInput{
 						Namespace: namespace,
 					},
-					Type: &filter.FilterString{And: new([]filter.FilterString{
+					ChannelType: &filter.FilterString{And: new([]filter.FilterString{
 						{Like: new("web%")}, {Ne: new("unknown")},
 					})},
 					Disabled: &filter.FilterBoolean{Eq: new(false)},
@@ -2725,7 +2864,7 @@ func TestAdapter(t *testing.T) {
 					ListInput: v4.ListInput{
 						Namespace: namespace,
 					},
-					Type: &filter.FilterString{Eq: new("WEBHOOK")},
+					ChannelType: &filter.FilterString{Eq: new("WEBHOOK")},
 				})
 				require.NoError(t, err)
 				require.Empty(t, unknown.Items)
@@ -2771,10 +2910,10 @@ func TestAdapter(t *testing.T) {
 			var identity v4.GetChannelInput
 			err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
 				result, err := adapter.CreateChannel(ctx, v4.CreateChannelInput{
-					Namespace: ulid.Make().String(),
-					Type:      v4.ChannelTypeWebhook,
-					Name:      "rollback",
-					Config:    v4.WebhookConfig{URL: "https://example.com"},
+					Namespace:   ulid.Make().String(),
+					ChannelType: v4.ChannelTypeWebhook,
+					Name:        "rollback",
+					Config:      v4.WebhookConfig{URL: "https://example.com"},
 				})
 				require.NoError(t, err)
 
@@ -2793,10 +2932,10 @@ func TestAdapter(t *testing.T) {
 		t.Run("ConcurrentConfigurationUpdates", func(t *testing.T) {
 			// Given a transaction holding the Channel lock after changing its URL.
 			result, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
-				Namespace: ulid.Make().String(),
-				Type:      v4.ChannelTypeWebhook,
-				Name:      "concurrent",
-				Config:    v4.WebhookConfig{URL: "https://example.com"},
+				Namespace:   ulid.Make().String(),
+				ChannelType: v4.ChannelTypeWebhook,
+				Name:        "concurrent",
+				Config:      v4.WebhookConfig{URL: "https://example.com"},
 			})
 			require.NoError(t, err)
 
@@ -3666,10 +3805,10 @@ func TestAdapter(t *testing.T) {
 		start := len(recorder.Ended())
 
 		result, err := adapter.CreateChannel(ctx, v4.CreateChannelInput{
-			Namespace: ulid.Make().String(),
-			Type:      v4.ChannelTypeWebhook,
-			Name:      "tracing",
-			Config:    v4.WebhookConfig{URL: "https://example.com"},
+			Namespace:   ulid.Make().String(),
+			ChannelType: v4.ChannelTypeWebhook,
+			Name:        "tracing",
+			Config:      v4.WebhookConfig{URL: "https://example.com"},
 		})
 		require.NoError(t, err)
 
@@ -3759,10 +3898,10 @@ func TestAdapterValidation(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
 				result, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
-					Namespace: "ns-test",
-					Type:      v4.ChannelTypeWebhook,
-					Name:      "webhook",
-					Config:    tc.config,
+					Namespace:   "ns-test",
+					ChannelType: v4.ChannelTypeWebhook,
+					Name:        "webhook",
+					Config:      tc.config,
 				})
 				require.Nil(t, result)
 				require.ErrorAs(t, err, new(*models.GenericValidationError))

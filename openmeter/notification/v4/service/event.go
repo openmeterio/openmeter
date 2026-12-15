@@ -107,9 +107,13 @@ func (s *Service) CreateEvent(ctx context.Context, input v4.CreateEventInput) (*
 			// One unbounded query defines the routing snapshot; service list defaults
 			// or paging could omit destinations or mix different committed states.
 			channels, err := s.adapter.ListChannels(ctx, v4.ListChannelsInput{
-				ListInput: v4.ListInput{Namespace: input.Namespace},
+				ListInput: v4.ListInput{
+					Namespace: input.Namespace,
+				},
+
 				Disabled:  &filter.FilterBoolean{Eq: new(false)},
 				Deleted:   &filter.FilterBoolean{Eq: new(false)},
+				EventType: &filter.FilterString{Eq: new(input.EventType.String())},
 			})
 			if err != nil {
 				return nil, err
@@ -125,9 +129,7 @@ func (s *Service) CreateEvent(ctx context.Context, input v4.CreateEventInput) (*
 					return nil, fmt.Errorf("invalid channel: missing resource")
 				}
 
-				if channel.AsMeta().EventTypeFilter.Matches(input.EventType) {
-					channelIDs = append(channelIDs, channel.ManagedFields().ID)
-				}
+				channelIDs = append(channelIDs, channel.ManagedFields().ID)
 			}
 
 			event, err := s.adapter.CreateEvent(ctx, input)
