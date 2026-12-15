@@ -806,6 +806,7 @@ func (s *CreditThenInvoiceStateMachine) correctReversibleInvoicePreparation(ctx 
 		return nil
 	}
 
+	// TODO[revrecog-split]: for custom currencies, reverse both the recognized revenue's accrual and the run's fiat overage accrual once they are stored separately.
 	recognizedRevenue, err := s.Charge.RevenueRecognitions.GetByRealizationRun(currentRun)
 	if err != nil {
 		return fmt.Errorf("getting current recognized revenue before %s: %w", op, err)
