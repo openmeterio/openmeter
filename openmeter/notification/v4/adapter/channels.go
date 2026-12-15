@@ -9,6 +9,7 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqljson"
+	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
@@ -59,13 +60,12 @@ func (a *adapter) GetChannelsForUpdate(ctx context.Context, input v4.GetResource
 		}
 
 		fn := func(ctx context.Context, a *adapter) ([]v4.ManagedChannel, error) {
-			predicates := make([]predicate.NotificationChannel, 0, len(input.IDs))
-			for _, id := range input.IDs {
-				predicates = append(predicates, notificationchannel.And(
+			predicates := lo.Map(input.IDs, func(id models.NamespacedID, _ int) predicate.NotificationChannel {
+				return notificationchannel.And(
 					notificationchannel.Namespace(id.Namespace),
 					notificationchannel.ID(id.ID),
-				))
-			}
+				)
+			})
 
 			entities, err := a.db.NotificationChannel.Query().
 				Where(
@@ -129,7 +129,7 @@ func (a *adapter) getChannel(ctx context.Context, input getChannelInput) (v4.Man
 				)
 
 			if input.ForUpdate {
-				query.ForUpdate(toLockOptions(input.LockBehavior)...)
+				query = query.ForUpdate(toLockOptions(input.LockBehavior)...)
 			}
 
 			entity, err := query.Only(ctx)
@@ -377,7 +377,7 @@ func (a *adapter) ListChannels(ctx context.Context, input v4.ListChannelsAdapter
 			query = filter.ApplyToQuery(query, input.ChannelType, notificationchannel.FieldType)
 
 			if input.EventType != nil {
-				query.Where(func(selector *sql.Selector) {
+				query = query.Where(func(selector *sql.Selector) {
 					selector.Where(channelEventTypePredicate(*input.EventType, selector.C(notificationchannel.FieldEventTypeFilter)))
 				})
 			}
@@ -385,14 +385,14 @@ func (a *adapter) ListChannels(ctx context.Context, input v4.ListChannelsAdapter
 			if input.Deleted != nil && input.Deleted.Eq != nil {
 				switch *input.Deleted.Eq {
 				case true:
-					query.Where(notificationchannel.DeletedAtNotNil())
+					query = query.Where(notificationchannel.DeletedAtNotNil())
 				case false:
-					query.Where(notificationchannel.DeletedAtIsNil())
+					query = query.Where(notificationchannel.DeletedAtIsNil())
 				}
 			}
 
 			if input.Limit != nil {
-				query.Limit(*input.Limit)
+				query = query.Limit(*input.Limit)
 			}
 
 			page, err := query.Cursor(ctx, input.Cursor)
@@ -483,10 +483,9 @@ func channelEventTypePredicate(f filter.FilterString, field string) *sql.Predica
 			values = f.Nin
 		}
 
-		predicates := make([]*sql.Predicate, 0, len(*values))
-		for _, value := range *values {
-			predicates = append(predicates, contains(value))
-		}
+		predicates := lo.Map(*values, func(value string, _ int) *sql.Predicate {
+			return contains(value)
+		})
 
 		matched := sql.False()
 		if len(predicates) > 0 {
