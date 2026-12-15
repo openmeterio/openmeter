@@ -131,7 +131,7 @@ func areAllRealizationRunsSettled(charge usagebased.CreditThenInvoiceCharge) (bo
 			continue
 		}
 
-		recognizedRevenue, err := charge.RevenueRecognitions.GetByRealizationRun(run)
+		hasInvoiceUsage, err := charge.HasInvoiceUsage(run)
 		if err != nil {
 			return false, err
 		}
@@ -146,7 +146,7 @@ func areAllRealizationRunsSettled(charge usagebased.CreditThenInvoiceCharge) (bo
 		if isFinalRunInPeriod(charge, timeutil.ClosedPeriod{
 			From: charge.Intent.GetEffectiveServicePeriod().From,
 			To:   run.ServicePeriodTo,
-		}) && (recognizedRevenue.InvoiceUsage != nil || fiatOverage.ShouldOmitInvoiceLine) {
+		}) && (hasInvoiceUsage || fiatOverage.ShouldOmitInvoiceLine) {
 			hasFinalRealization = true
 		}
 
@@ -154,7 +154,7 @@ func areAllRealizationRunsSettled(charge usagebased.CreditThenInvoiceCharge) (bo
 			continue
 		}
 
-		if recognizedRevenue.InvoiceUsage == nil {
+		if !hasInvoiceUsage {
 			continue
 		}
 

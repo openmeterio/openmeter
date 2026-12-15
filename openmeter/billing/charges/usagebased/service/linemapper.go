@@ -184,7 +184,8 @@ func calculateFiatOverageForRun(charge usagebased.CreditThenInvoiceCharge, run u
 // by invoice preparation. This keeps retries from repeating conversion after
 // the durable accounting boundary has been crossed.
 func resolveFiatOverageForLinePopulation(input populateStandardLineFromRunInput) (calculateFiatOverageForRunResult, error) {
-	if input.Stage != standardLinePopulationStageInvoiceFinalizing || input.RecognizedRevenue.InvoiceUsage == nil {
+	// TODO[revrecog-split]: the gross fiat amount comes from the run's fiat overage, review after the split.
+	if input.Stage != standardLinePopulationStageInvoiceFinalizing || input.Run.FiatOverageInvoiceUsage == nil {
 		return calculateFiatOverageForRun(input.Charge, input.Run)
 	}
 
@@ -198,7 +199,7 @@ func resolveFiatOverageForLinePopulation(input populateStandardLineFromRunInput)
 		return calculateFiatOverageForRunResult{}, err
 	}
 
-	grossFiatAmount := input.RecognizedRevenue.InvoiceUsage.Totals.Total
+	grossFiatAmount := input.Run.FiatOverageInvoiceUsage.Totals.Total
 
 	return calculateFiatOverageForRunResult{
 		FiatCurrency:          fiatCurrency,

@@ -382,7 +382,7 @@ func (i AllocateFiatOverageCreditsInput) Validate() error {
 		errs = append(errs, errors.New("run does not include the recognized revenue"))
 	}
 
-	if i.RecognizedRevenue.InvoiceUsage == nil {
+	if i.Run.FiatOverageInvoiceUsage == nil {
 		errs = append(errs, errors.New("run must have prepared invoice usage before fiat allocation"))
 	}
 
@@ -419,7 +419,8 @@ func (s *Service) AllocateFiatOverageCredits(
 		return AllocateFiatOverageCreditsResult{}, fmt.Errorf("get invoice currency: %w", err)
 	}
 
-	grossFiatAmount := in.RecognizedRevenue.InvoiceUsage.Totals.Total
+	// TODO[revrecog-split]: fiat credits are allocated against the run's fiat overage, review after the split.
+	grossFiatAmount := in.Run.FiatOverageInvoiceUsage.Totals.Total
 
 	run := in.Run
 	if in.AllowFiatCredits && len(run.FiatOverageCreditRealizations) == 0 {
@@ -536,7 +537,7 @@ func (s *Service) CorrectPreparedCustomCurrencyInvoiceRealizations(
 		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), err
 	}
 
-	recognizedRevenue, err = s.CorrectAccruedUsage(ctx, accruedUsageInput)
+	run, err = s.CorrectAccruedUsage(ctx, accruedUsageInput)
 	if err != nil {
 		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), err
 	}

@@ -313,13 +313,13 @@ func (s *CreditThenInvoiceStateMachine) HasTerminalCompletedRealizationWithoutCu
 		return false
 	}
 
-	recognizedRevenue, err := s.Charge.RevenueRecognitions.GetByRealizationRun(latestRun)
+	hasInvoiceUsage, err := s.Charge.HasInvoiceUsage(latestRun)
 	if err != nil {
 		// Stateless guards cannot return errors.
 		return false
 	}
 
-	if recognizedRevenue.InvoiceUsage == nil {
+	if !hasInvoiceUsage {
 		fiatOverage, err := calculateFiatOverageForRun(s.Charge, latestRun)
 		if err != nil || !fiatOverage.ShouldOmitInvoiceLine {
 			// Stateless guards cannot return errors. Conversion failures are
@@ -462,6 +462,7 @@ func (s *CreditThenInvoiceStateMachine) DeleteCharge(ctx context.Context, patch 
 // current realization slot.
 func (s *CreditThenInvoiceStateMachine) cancelRealizationRun(ctx context.Context, run usagebased.CreditThenInvoiceRealizationRun) error {
 	shouldCorrect := false
+	hasInvoiceUsage := false
 
 	var recognizedRevenue usagebased.CreditThenInvoiceRecognizedRevenue
 	if !run.Immutable {
@@ -474,6 +475,11 @@ func (s *CreditThenInvoiceStateMachine) cancelRealizationRun(ctx context.Context
 		recognizedRevenue, err = s.Charge.RevenueRecognitions.GetByRealizationRun(run)
 		if err != nil {
 			return fmt.Errorf("getting recognized revenue for realization run[%s]: %w", run.ID.ID, err)
+		}
+
+		hasInvoiceUsage, err = s.Charge.HasInvoiceUsage(run)
+		if err != nil {
+			return fmt.Errorf("checking invoice usage for realization run[%s]: %w", run.ID.ID, err)
 		}
 
 		fiatOverage, err := calculateFiatOverageForRun(s.Charge, run)
@@ -491,7 +497,7 @@ func (s *CreditThenInvoiceStateMachine) cancelRealizationRun(ctx context.Context
 			RecognizedRevenue: recognizedRevenue.RecognizedRevenueBase,
 			AllocateAt:        run.ServicePeriodTo,
 		}
-		if recognizedRevenue.InvoiceUsage != nil {
+		if hasInvoiceUsage {
 			if !s.Charge.Intent.GetCurrency().IsCustom() {
 				return fmt.Errorf("cannot cancel mutable regular-fiat realization run[%s] with invoice usage", run.ID.ID)
 			}
@@ -812,7 +818,12 @@ func (s *CreditThenInvoiceStateMachine) correctReversibleInvoicePreparation(ctx 
 		return fmt.Errorf("getting current recognized revenue before %s: %w", op, err)
 	}
 
-	if recognizedRevenue.InvoiceUsage == nil {
+	hasInvoiceUsage, err := s.Charge.HasInvoiceUsage(currentRun)
+	if err != nil {
+		return fmt.Errorf("checking invoice usage before %s: %w", op, err)
+	}
+
+	if !hasInvoiceUsage {
 		return nil
 	}
 
@@ -1339,7 +1350,8 @@ func (s *CreditThenInvoiceStateMachine) FinalizeInvoice(ctx context.Context, inp
 			return fmt.Errorf("get current recognized revenue: %w", err)
 		}
 
-		if recognizedRevenue.InvoiceUsage == nil && (len(currentRun.FiatOverageCreditRealizations) > 0 || currentRun.FiatOverageCreditAllocationCompleted) {
+		// TODO[revrecog-split]: the prepared fiat overage is read from the run, review once recognized revenue accrues in custom currencies too.
+		if currentRun.FiatOverageInvoiceUsage == nil && (len(currentRun.FiatOverageCreditRealizations) > 0 || currentRun.FiatOverageCreditAllocationCompleted) {
 			return fmt.Errorf("realization run[%s] has fiat overage allocation state without prepared invoice usage", currentRun.ID.ID)
 		}
 
@@ -1348,7 +1360,7 @@ func (s *CreditThenInvoiceStateMachine) FinalizeInvoice(ctx context.Context, inp
 			return fmt.Errorf("cloning finalizing line[%s]: %w", input.Line.ID, err)
 		}
 
-		if recognizedRevenue.InvoiceUsage == nil {
+		if currentRun.FiatOverageInvoiceUsage == nil {
 			if err := populateStandardLineFromRun(line, populateStandardLineFromRunInput{
 				Charge:            s.Charge,
 				Run:               currentRun,
@@ -1368,9 +1380,9 @@ func (s *CreditThenInvoiceStateMachine) FinalizeInvoice(ctx context.Context, inp
 				return fmt.Errorf("preparing custom-currency overage for finalizing line[%s]: %w", line.ID, err)
 			}
 
-			recognizedRevenue = prepared.RecognizedRevenue
-			if err := s.Charge.RevenueRecognitions.SetRecognizedRevenue(recognizedRevenue); err != nil {
-				return fmt.Errorf("updating prepared recognized revenue[%s]: %w", recognizedRevenue.ID.ID, err)
+			currentRun = prepared.Run
+			if err := s.Charge.Realizations.SetRealizationRun(currentRun); err != nil {
+				return fmt.Errorf("updating prepared realization run[%s]: %w", currentRun.ID.ID, err)
 			}
 		}
 
@@ -1428,7 +1440,8 @@ func (s *CreditThenInvoiceStateMachine) InvoiceIssued(ctx context.Context, input
 	}
 
 	if s.Charge.Intent.GetCurrency().IsCustom() {
-		if recognizedRevenue.InvoiceUsage == nil {
+		// TODO[revrecog-split]: only the run's fiat overage is checked, review once recognized revenue accrues in custom currencies too.
+		if currentRun.FiatOverageInvoiceUsage == nil {
 			return fmt.Errorf("realization run[%s] has not been prepared for invoice issuance", currentRun.ID.ID)
 		}
 

@@ -728,11 +728,42 @@ func (c CreditThenInvoiceCharge) Validate() error {
 		errs = append(errs, err)
 	}
 
+	// TODO[revrecog-split]: a custom-currency charge will accrue invoice usage on recognized revenue too, so this check has to loosen.
+	isCustomCurrency := c.Intent.GetCurrency().IsCustom()
+	for _, run := range c.Realizations {
+		if !isCustomCurrency && run.FiatOverageInvoiceUsage != nil {
+			errs = append(errs, fmt.Errorf("realization run %s: fiat overage invoice usage requires a custom-currency charge", run.ID.ID))
+		}
+	}
+
+	for _, recognizedRevenue := range c.RevenueRecognitions {
+		if isCustomCurrency && recognizedRevenue.InvoiceUsage != nil {
+			errs = append(errs, fmt.Errorf("recognized revenue %s: a custom-currency charge keeps its invoice usage on the realization run", recognizedRevenue.ID.ID))
+		}
+	}
+
 	if err := c.Expands.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("expands: %w", err))
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+// HasInvoiceUsage reports whether the usage of the run's invoice line has been
+// accrued: the fiat overage on the run for a custom-currency charge, the
+// invoice usage on the run's recognized revenue for a fiat charge.
+func (c CreditThenInvoiceCharge) HasInvoiceUsage(run CreditThenInvoiceRealizationRun) (bool, error) {
+	// TODO[revrecog-split]: a custom-currency charge will accrue invoice usage on recognized revenue too, review which side this reads.
+	if c.Intent.GetCurrency().IsCustom() {
+		return run.FiatOverageInvoiceUsage != nil, nil
+	}
+
+	recognizedRevenue, err := c.RevenueRecognitions.GetByRealizationRun(run)
+	if err != nil {
+		return false, err
+	}
+
+	return recognizedRevenue.InvoiceUsage != nil, nil
 }
 
 // CreditsOnlyCharge is a usage-based charge settled from credits alone. It

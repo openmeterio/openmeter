@@ -54,7 +54,7 @@ func fromDBWithMeta(entity *entdb.ChargeUsageBased, chargeMeta meta.Charge, expa
 		var realizations usagebased.CreditThenInvoiceRealizationRevenueRecords
 		if expands.Has(meta.ExpandRealizations) {
 			var err error
-			realizations, err = fromDBCreditThenInvoiceRuns(entity)
+			realizations, err = fromDBCreditThenInvoiceRuns(entity, base.GetCurrency().IsCustom())
 			if err != nil {
 				return usagebased.Charge{}, fmt.Errorf("mapping usage based credit then invoice charge [id=%s]: %w", entity.ID, err)
 			}
@@ -150,14 +150,14 @@ func fromDBBase(entity *entdb.ChargeUsageBased, chargeMeta meta.Charge) (usageba
 	}, nil
 }
 
-func fromDBCreditThenInvoiceRuns(entity *entdb.ChargeUsageBased) (usagebased.CreditThenInvoiceRealizationRevenueRecords, error) {
+func fromDBCreditThenInvoiceRuns(entity *entdb.ChargeUsageBased, isCustomCurrency bool) (usagebased.CreditThenInvoiceRealizationRevenueRecords, error) {
 	dbRuns, err := entity.Edges.RunsOrErr()
 	if err != nil {
 		return nil, fmt.Errorf("mapping usage based credit then invoice charge [id=%s]: %w", entity.ID, err)
 	}
 
 	runs, err := slicesx.MapWithErr(dbRuns, func(run *entdb.ChargeUsageBasedRuns) (usagebased.CreditThenInvoiceRealizationRevenueRecord, error) {
-		return fromDBCreditThenInvoiceRun(run)
+		return fromDBCreditThenInvoiceRun(run, isCustomCurrency)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("mapping usage based credit then invoice charge [id=%s]: %w", entity.ID, err)
@@ -264,7 +264,7 @@ func fromDBRunBase(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.RealizationRun
 	}, nil
 }
 
-func fromDBCreditThenInvoiceRun(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.CreditThenInvoiceRealizationRevenueRecord, error) {
+func fromDBCreditThenInvoiceRun(dbRun *entdb.ChargeUsageBasedRuns, isCustomCurrency bool) (usagebased.CreditThenInvoiceRealizationRevenueRecord, error) {
 	run, err := fromDBCreditThenInvoiceRunBase(dbRun)
 	if err != nil {
 		return lo.Empty[usagebased.CreditThenInvoiceRealizationRevenueRecord](), err
@@ -286,7 +286,14 @@ func fromDBCreditThenInvoiceRun(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.C
 	}
 
 	if dbInvoiceUsage != nil {
-		run.RecognizedRevenue.InvoiceUsage = lo.ToPtr(invoicedusage.MapAccruedUsageFromDB(dbInvoiceUsage))
+		invoiceUsage := lo.ToPtr(invoicedusage.MapAccruedUsageFromDB(dbInvoiceUsage))
+
+		// TODO[revrecog-split]: one stored row backs both fields today, a custom-currency charge will need a row for each.
+		if isCustomCurrency {
+			run.RealizationRun.FiatOverageInvoiceUsage = invoiceUsage
+		} else {
+			run.RecognizedRevenue.InvoiceUsage = invoiceUsage
+		}
 	}
 
 	dbPayment, err := dbRun.Edges.PaymentOrErr()
