@@ -330,14 +330,12 @@ func (s *service) getStateMachineConfigForCharge(ctx context.Context, charge usa
 // getStateMachineConfigForChargeWithHints resolves omitted state-machine dependencies
 // while treating supplied advancement hints as authoritative snapshots.
 func (s *service) getStateMachineConfigForChargeWithHints(ctx context.Context, charge usagebased.ChargeAccessor, hints usagebased.AdvanceChargeInput) (StateMachineConfig, error) {
-	chargeBase := charge.GetBase()
-
 	customerOverride, hasCustomerOverrideHint := hints.CustomerBillingProfile.Get()
 	if !hasCustomerOverrideHint {
 		var err error
 
 		customerOverride, err = s.customerOverrideService.GetCustomerBillingProfile(ctx, billing.GetCustomerBillingProfileInput{
-			Customer: chargeBase.GetCustomerID(),
+			Customer: charge.GetCustomerID(),
 			Expand: billing.CustomerBillingProfileExpand{
 				Customer: true,
 			},
@@ -349,10 +347,8 @@ func (s *service) getStateMachineConfigForChargeWithHints(ctx context.Context, c
 
 	featureMeters, hasFeatureMetersHint := hints.FeatureMeters.Get()
 	if !hasFeatureMetersHint {
-		featureMeters = s.featureMeterResolver.ResolveLazy(ctx, chargeBase.Namespace, chargeBase)
+		featureMeters = s.featureMeterResolver.ResolveLazy(ctx, charge.GetChargeID().Namespace, charge)
 	}
-
-	currency := chargeBase.Intent.GetCurrency()
 
 	return StateMachineConfig{
 		Charge:                 charge.AsCharge(),
@@ -361,7 +357,7 @@ func (s *service) getStateMachineConfigForChargeWithHints(ctx context.Context, c
 		Runs:                   s.runs,
 		CustomerBillingProfile: customerOverride,
 		FeatureMeters:          featureMeters,
-		CurrencyCalculator:     currency,
+		CurrencyCalculator:     charge.GetCurrency(),
 		CostBasisResolver:      s.costbasisResolver,
 	}, nil
 }

@@ -29,10 +29,8 @@ func (s *service) GetCurrentTotals(ctx context.Context, input usagebased.GetCurr
 		return usagebased.GetCurrentTotalsResult{}, err
 	}
 
-	chargeBase := chargeAccessor.GetBase()
-
 	customerOverride, err := s.customerOverrideService.GetCustomerBillingProfile(ctx, billing.GetCustomerBillingProfileInput{
-		Customer: chargeBase.GetCustomerID(),
+		Customer: chargeAccessor.GetCustomerID(),
 		Expand: billing.CustomerBillingProfileExpand{
 			Customer: true,
 		},
@@ -41,12 +39,12 @@ func (s *service) GetCurrentTotals(ctx context.Context, input usagebased.GetCurr
 		return usagebased.GetCurrentTotalsResult{}, fmt.Errorf("get customer override: %w", err)
 	}
 
-	featureMeters, err := s.featureMeterResolver.Resolve(ctx, chargeBase.Namespace, chargeBase)
+	featureMeters, err := s.featureMeterResolver.Resolve(ctx, chargeAccessor.GetChargeID().Namespace, chargeAccessor)
 	if err != nil {
 		return usagebased.GetCurrentTotalsResult{}, fmt.Errorf("resolve feature meters: %w", err)
 	}
 
-	featureMeter, err := featureMeters.Get(chargeBase)
+	featureMeter, err := featureMeters.Get(chargeAccessor)
 	if err != nil {
 		return usagebased.GetCurrentTotalsResult{}, fmt.Errorf("resolve feature meter: %w", err)
 	}
@@ -58,7 +56,7 @@ func (s *service) GetCurrentTotals(ctx context.Context, input usagebased.GetCurr
 		Customer:                customerOverride,
 		FeatureMeter:            featureMeter,
 		StoredAtLT:              now,
-		IgnoreMinimumCommitment: now.Before(chargeBase.Intent.GetEffectiveServicePeriod().To),
+		IgnoreMinimumCommitment: now.Before(chargeAccessor.GetIntent().GetEffectiveServicePeriod().To),
 	})
 	issues, err := billing.ToValidationIssues(err, billing.RequireWarningsOnly())
 	if err != nil {

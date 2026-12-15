@@ -85,18 +85,18 @@ func (s *service) expandChargesUsage(ctx context.Context, namespace string, char
 			return nil, err
 		}
 
-		chargeBase := mutableCharge.GetBase()
-		if chargeBase.GetIntentDeletedAt() != nil {
+		intent := mutableCharge.GetIntent()
+		if intent.GetDeletedAt() != nil {
 			continue
 		}
 
-		status, err := chargeBase.Status.ToMetaChargeStatus()
+		status, err := mutableCharge.GetStatus().ToMetaChargeStatus()
 		if err != nil {
-			return nil, fmt.Errorf("get status for charge %s: %w", chargeBase.ID, err)
+			return nil, fmt.Errorf("get status for charge %s: %w", mutableCharge.GetChargeID().ID, err)
 		}
 
 		if status == meta.ChargeStatusActive ||
-			(status == meta.ChargeStatusCreated && chargeBase.Intent.GetEffectiveServicePeriod().Contains(storedAt)) {
+			(status == meta.ChargeStatusCreated && intent.GetEffectiveServicePeriod().Contains(storedAt)) {
 			eligible = append(eligible, mutableCharge)
 		}
 	}
@@ -125,9 +125,7 @@ func (s *service) expandChargesUsage(ctx context.Context, namespace string, char
 	}
 
 	// Fetch all referenced feature meters in bulk.
-	featureMeters, err := s.featureMeterResolver.Resolve(ctx, namespace, lo.Map(eligible, func(charge usagebased.MutableCharge, _ int) usagebased.ChargeBase {
-		return charge.GetBase()
-	})...)
+	featureMeters, err := s.featureMeterResolver.Resolve(ctx, namespace, eligible...)
 	if err != nil {
 		return nil, err
 	}
@@ -138,9 +136,9 @@ func (s *service) expandChargesUsage(ctx context.Context, namespace string, char
 	var wg sync.WaitGroup
 
 	for _, mutableCharge := range eligible {
-		chargeBase := mutableCharge.GetBase()
+		chargeID := mutableCharge.GetChargeID().ID
 
-		featureMeter, err := featureMeters.Get(chargeBase)
+		featureMeter, err := featureMeters.Get(mutableCharge)
 		if err != nil {
 			errCh <- fmt.Errorf("resolving feature meter: %w", err)
 			break
@@ -164,20 +162,20 @@ func (s *service) expandChargesUsage(ctx context.Context, namespace string, char
 
 			defer func() {
 				if r := recover(); r != nil {
-					err = fmt.Errorf("rating charge %s: %v", chargeBase.ID, r)
+					err = fmt.Errorf("rating charge %s: %v", chargeID, r)
 				}
 			}()
 
 			ratedUsage, err := s.rater.GetTotalsForUsage(ctx, usagebasedrating.GetTotalsForUsageInput{
 				Charge:                  mutableCharge,
-				Customer:                customerOverridesById[chargeBase.GetCustomerID()],
+				Customer:                customerOverridesById[mutableCharge.GetCustomerID()],
 				FeatureMeter:            featureMeter,
 				StoredAtLT:              storedAt,
-				IgnoreMinimumCommitment: storedAt.Before(chargeBase.Intent.GetEffectiveServicePeriod().To),
+				IgnoreMinimumCommitment: storedAt.Before(mutableCharge.GetIntent().GetEffectiveServicePeriod().To),
 			})
 			issues, err := billing.ToValidationIssues(err, billing.RequireWarningsOnly())
 			if err != nil {
-				err = fmt.Errorf("get totals for charge %s: %w", chargeBase.ID, err)
+				err = fmt.Errorf("get totals for charge %s: %w", chargeID, err)
 				return
 			}
 

@@ -199,6 +199,7 @@ type ChargeAccessor interface {
 	GetBase() ChargeBase
 	GetIntent() OverridableIntent
 	GetState() State
+	GetStatus() Status
 	GetValidationIssues() billing.ValidationIssues
 	GetExpands() Expands
 
