@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
@@ -68,10 +69,9 @@ func (a *adapter) CreateEventDeliveryStatuses(ctx context.Context, inputs ...v4.
 
 		fn := func(ctx context.Context, a *adapter) error {
 			// Validate references in batches without loading Channel configuration or applying routing rules.
-			byNamespace := make(map[string][]v4.CreateEventDeliveryStatusInput)
-			for _, input := range inputs {
-				byNamespace[input.Namespace] = append(byNamespace[input.Namespace], input)
-			}
+			byNamespace := lo.GroupBy(inputs, func(input v4.CreateEventDeliveryStatusInput) string {
+				return input.Namespace
+			})
 
 			for namespace, group := range byNamespace {
 				eventIDs := make([]string, 0, len(group))
@@ -109,15 +109,18 @@ func (a *adapter) CreateEventDeliveryStatuses(ctx context.Context, inputs ...v4.
 				}
 			}
 
-			creates := make([]*entdb.NotificationEventDeliveryStatusCreate, 0, len(inputs))
-			for _, input := range inputs {
+			creates := lo.Map(inputs, func(input v4.CreateEventDeliveryStatusInput, _ int) *entdb.NotificationEventDeliveryStatusCreate {
 				// TODO(notification-v4): retain the legacy join until all Event readers use scalar IDs.
-				creates = append(creates, a.db.NotificationEventDeliveryStatus.Create().
-					SetNamespace(input.Namespace).SetEventID(input.EventID).SetChannelID(input.ChannelID).
-					SetState(string(input.State)).SetReason(input.Reason).SetDispatchGeneration(input.DispatchGeneration).
+				return a.db.NotificationEventDeliveryStatus.Create().
+					SetNamespace(input.Namespace).
+					SetEventID(input.EventID).
+					SetChannelID(input.ChannelID).
+					SetState(string(input.State)).
+					SetReason(input.Reason).
+					SetDispatchGeneration(input.DispatchGeneration).
 					SetDispatchQueuedAt(input.DispatchQueuedAt.UTC()).
-					AddEventIDs(input.EventID))
-			}
+					AddEventIDs(input.EventID)
+			})
 
 			err := a.db.NotificationEventDeliveryStatus.CreateBulk(creates...).Exec(ctx)
 			switch {
@@ -169,13 +172,12 @@ func (a *adapter) GetEventDeliveryStatusesForUpdate(ctx context.Context, input v
 		}
 
 		fn := func(ctx context.Context, a *adapter) ([]*v4.EventDeliveryStatus, error) {
-			predicates := make([]predicate.NotificationEventDeliveryStatus, 0, len(input.IDs))
-			for _, id := range input.IDs {
-				predicates = append(predicates, statusdb.And(
+			predicates := lo.Map(input.IDs, func(id models.NamespacedID, _ int) predicate.NotificationEventDeliveryStatus {
+				return statusdb.And(
 					statusdb.Namespace(id.Namespace),
 					statusdb.ID(id.ID),
-				))
-			}
+				)
+			})
 
 			entities, err := a.db.NotificationEventDeliveryStatus.Query().
 				Where(
@@ -237,7 +239,7 @@ func (a *adapter) getEventDeliveryStatus(ctx context.Context, input getEventDeli
 			)
 
 			if input.ForUpdate {
-				query.ForUpdate(toLockOptions(input.LockBehavior)...)
+				query = query.ForUpdate(toLockOptions(input.LockBehavior)...)
 			}
 
 			entity, err := query.Only(ctx)
@@ -278,7 +280,7 @@ func (a *adapter) ListEventDeliveryStatuses(ctx context.Context, input v4.ListEv
 			query = filter.ApplyToQuery(query, input.State, statusdb.FieldState)
 
 			if input.Limit != nil {
-				query.Limit(*input.Limit)
+				query = query.Limit(*input.Limit)
 			}
 
 			page, err := query.Cursor(ctx, input.Cursor)
@@ -357,20 +359,19 @@ func (a *adapter) UpdateEventDeliveryStatus(ctx context.Context, input v4.Update
 				case len(*input.Attempts) == 0:
 					update.ClearAttempts()
 				default:
-					stored := make([]deliveryAttempt, 0, len(*input.Attempts))
-					for _, attempt := range *input.Attempts {
+					stored := lo.Map(*input.Attempts, func(attempt v4.EventDeliveryAttempt, _ int) deliveryAttempt {
 						if len(attempt.Response) == 0 {
 							attempt.Response = nil
 						}
 
-						stored = append(stored, deliveryAttempt{
+						return deliveryAttempt{
 							// TODO(notification-v4): use lowercase once V1 readers no longer require uppercase attempt states.
 							State:        strings.ToUpper(string(attempt.State)),
 							Timestamp:    attempt.Timestamp,
 							Response:     attempt.Response,
 							ProviderData: attempt.ProviderData,
-						})
-					}
+						}
+					})
 
 					attempts, err := json.Marshal(stored)
 					if err != nil {

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
@@ -143,17 +144,16 @@ func (s *Service) CreateEvent(ctx context.Context, input v4.CreateEventInput) (*
 			}
 
 			queuedAt := clock.Now().UTC()
-			deliveriesToCreate := make([]v4.CreateEventDeliveryStatusInput, 0, len(channelIDs))
-			for _, channelID := range channelIDs {
-				deliveriesToCreate = append(deliveriesToCreate, v4.CreateEventDeliveryStatusInput{
+			deliveriesToCreate := lo.Map(channelIDs, func(channelID string, _ int) v4.CreateEventDeliveryStatusInput {
+				return v4.CreateEventDeliveryStatusInput{
 					Namespace:          event.Namespace,
 					EventID:            event.ID,
 					ChannelID:          channelID,
 					State:              v4.EventDeliveryStatusStatePending,
 					DispatchGeneration: 1,
 					DispatchQueuedAt:   queuedAt,
-				})
-			}
+				}
+			})
 
 			if err := s.adapter.CreateEventDeliveryStatuses(ctx, deliveriesToCreate...); err != nil {
 				return nil, err
