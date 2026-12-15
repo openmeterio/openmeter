@@ -65,7 +65,18 @@ func TestNewRegistry(t *testing.T) {
 			},
 			wantErrors: []string{"invalid webhook provider name", "provider name is required"},
 		},
-
+		{
+			name: "missing webhook provider capabilities",
+			config: notificationprovider.RegistryConfig{
+				Logger:  logger,
+				Webhook: unconfiguredProvider{WebhookProvider: provider},
+			},
+			wantErrors: []string{
+				"invalid webhook provider capabilities",
+				"invalid provider routing mode",
+				"invalid provider resend mode",
+			},
+		},
 		{
 			name: "missing logger",
 			config: notificationprovider.RegistryConfig{
@@ -106,7 +117,6 @@ func TestNewRegistry(t *testing.T) {
 				require.NotNil(t, registry)
 				require.Same(t, provider, registry.Webhook())
 				require.Equal(t, v4.ProviderName("noop"), registry.Webhook().Name())
-				require.Equal(t, notificationprovider.ProviderRoutingModeExplicit, registry.Webhook().RoutingMode())
 
 				// Changing construction inputs must not replace stored dependencies.
 				config.Webhook = nil
@@ -124,4 +134,12 @@ type unnamedProvider struct {
 
 func (unnamedProvider) Name() v4.ProviderName {
 	return " "
+}
+
+type unconfiguredProvider struct {
+	notificationprovider.WebhookProvider
+}
+
+func (unconfiguredProvider) Capabilities() notificationprovider.Capabilities {
+	return notificationprovider.Capabilities{}
 }

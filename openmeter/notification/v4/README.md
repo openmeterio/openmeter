@@ -238,6 +238,27 @@ operation against an external system. These are separate types even when they
 share a name: `v4.GetEventInput` identifies a stored Event, while
 `provider.GetEventInput` supplies the Event and destinations to observe.
 
+**Provider capabilities**
+
+Each [Provider](provider/provider.go) declares two independent modes through
+`Capabilities()`. The registry validates both at startup. They must remain
+stable for the lifetime of the provider instance. Both enums reserve zero for
+an unset, invalid mode. Providers without targeted resend support must
+explicitly return `ProviderResendModeUnsupported`.
+
+| Capability | Mode | Implementation requirement |
+|---|---|---|
+| Initial routing | `explicit` | Send only to the supplied destinations. |
+| Initial routing | `event_type` | Remote subscriptions determine fan-out. The supplied list cannot restrict it. |
+| Targeted resend | `native` | Reuse the original remote message for the selected destinations. |
+| Targeted resend | `resubmit` | Submit a new message only to the selected destinations. Store its identity on those deliveries so other Channels retain the original message. |
+| Targeted resend | `unsupported` | Reject the operation without sending. Use this mode if resubmission could reach unselected Channels. |
+
+Both supported resend modes use `ResendEvent`. Retrying the same generation
+must preserve its identity. A new generation must remain distinguishable from
+earlier attempts. The noop provider declares `explicit` and `unsupported` and
+rejects all delivery operations.
+
 Channel service and adapter results expose `ManagedChannel`, including list
 items. `Channel.AsMeta()` exposes type, name, disabled state, subscriptions,
 metadata and annotations through `ChannelMeta`; `ManagedFields()` separately

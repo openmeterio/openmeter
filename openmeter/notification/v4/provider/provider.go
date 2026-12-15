@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"encoding"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,19 +14,56 @@ import (
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
-// Provider owns external Namespace and Channel state and asynchronous delivery. Implementations
-// must be safe for concurrent use, honor context deadlines, and make mutations
-// idempotent. Notification owns persistence and reconciliation scheduling.
+// Provider manages remote Namespaces and Channels and delivers Events for one
+// Channel configuration type. Notification owns desired state, persistence and
+// reconciliation scheduling. Implementations must be safe for concurrent use.
 //
-// Provider receives and returns only its own unprefixed operational metadata.
-// Notification owns the collection and isolates data using Name().
+// # Identity and retries
+//
+// Scope lookups to the supplied namespace. Keep Name and Capabilities stable for
+// the lifetime of the instance. Use Notification IDs to recover remote resources
+// when a previous call may have succeeded without returning a response.
+//
+// Validate inputs before making requests and propagate the caller's context.
+// Make mutations idempotent. Honor a supplied idempotency key across retries of
+// the same operation. If one call fans out into several requests, ensure their
+// keys cannot suppress work for a different destination.
+//
+// # Provider data
+//
+// Notification passes only the data owned by Name(). Use unprefixed keys and
+// keep secrets out of provider data. Return the complete provider-owned map for
+// each updated resource. Notification replaces that entry on persistence, so
+// omitted keys are lost. Preserve the metadata needed to observe future attempts.
+//
+// # Channel reconciliation
+//
+// CreateChannel and UpdateChannel receive the complete desired configuration.
+// An empty Event type filter must prevent forwarding, even when the remote
+// system treats an empty filter as a wildcard. Disabled Channels never forward.
+// Report ChannelOperationStatePending while a remote change is in progress.
+// GetChannel must return observed state so reconciliation can detect drift.
+//
+// # Delivery and errors
+//
+// Send and resend report acceptance. GetEvent observes delivery without sending.
+// Use the stored Event snapshot. Preserve attempt history, but only use attempts
+// from the requested dispatch generation to determine its outcome. A targeted
+// resend must never reach unselected Channels.
+//
+// Return a method error when the entire result is unusable. Otherwise report
+// one outcome per requested destination so successful outcomes survive partial
+// failures. A failed delivery is a valid observation, not an error fetching it.
+// Wrap remote failures in ProviderError and preserve the original cause. Keep
+// cancellation and deadline errors detectable with errors.Is. A timeout alone
+// cannot establish whether the remote system accepted a request.
 type Provider[C v4.ChannelConfig] interface {
 	// Name is the stable implementation identity used for persisted provider data.
 	Name() v4.ProviderName
 
-	// RoutingMode describes how destinations are selected for initial sends,
-	// not targeted resends. It is fixed for the lifetime of the provider instance.
-	RoutingMode() ProviderRoutingMode
+	// Capabilities describes initial routing and targeted resend support.
+	// Registry construction reads it synchronously without a request context.
+	Capabilities() Capabilities
 
 	// GetNamespace retrieves the provider-side namespace by its Notification ID.
 	GetNamespace(context.Context, GetNamespaceInput) (*GetNamespaceResult, error)
@@ -68,19 +106,174 @@ type Provider[C v4.ChannelConfig] interface {
 	// A nil destination Error means acceptance, not successful delivery.
 	SendEvent(context.Context, SendEventInput) (*SendEventResult, error)
 
-	// ResendEvent resubmits the same Event for the supplied dispatch generations.
-	// As with SendEvent, successful submission indicates acceptance only.
+	// ResendEvent targets only the supplied destinations for their new dispatch
+	// generations. A provider that cannot guarantee this must advertise
+	// ProviderResendModeUnsupported and reject the call without sending.
 	ResendEvent(context.Context, ResendEventInput) (*ResendEventResult, error)
 }
 
 type ProviderType string
 
-type ProviderRoutingMode string
+// Capabilities describes independent strategies for initial sends and resends.
+type Capabilities struct {
+	RoutingMode ProviderRoutingMode
+	ResendMode  ProviderResendMode
+}
+
+var _ models.Validator = Capabilities{}
+
+// Validate requires an explicit strategy for both operations.
+func (c Capabilities) Validate() error {
+	var errs []error
+
+	if err := c.RoutingMode.Validate(); err != nil {
+		errs = append(errs, err)
+	}
+
+	if err := c.ResendMode.Validate(); err != nil {
+		errs = append(errs, err)
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+// ProviderRoutingMode determines how SendEvent selects destinations.
+// The zero value is invalid so providers must declare their routing strategy.
+type ProviderRoutingMode int8
 
 const (
-	ProviderRoutingModeExplicit  ProviderRoutingMode = "explicit"
-	ProviderRoutingModeEventType ProviderRoutingMode = "event_type"
+	// ProviderRoutingModeExplicit sends only to the supplied destinations.
+	ProviderRoutingModeExplicit ProviderRoutingMode = iota + 1
+
+	// ProviderRoutingModeEventType delegates fan-out to remote subscriptions.
+	// The supplied destinations cannot restrict the provider's routing.
+	ProviderRoutingModeEventType
 )
+
+var (
+	_ encoding.TextMarshaler   = ProviderRoutingMode(0)
+	_ encoding.TextUnmarshaler = (*ProviderRoutingMode)(nil)
+	_ fmt.Stringer             = ProviderRoutingMode(0)
+	_ models.Validator         = ProviderRoutingMode(0)
+)
+
+// String returns the routing mode name or "unknown" for invalid values.
+func (m ProviderRoutingMode) String() string {
+	switch m {
+	case ProviderRoutingModeExplicit:
+		return "explicit"
+	case ProviderRoutingModeEventType:
+		return "event_type"
+	default:
+		return "unknown"
+	}
+}
+
+// MarshalText encodes a valid routing mode using its canonical name.
+func (m ProviderRoutingMode) MarshalText() ([]byte, error) {
+	if err := m.Validate(); err != nil {
+		return nil, err
+	}
+
+	return []byte(m.String()), nil
+}
+
+// UnmarshalText accepts only canonical routing mode names.
+func (m *ProviderRoutingMode) UnmarshalText(text []byte) error {
+	switch string(text) {
+	case ProviderRoutingModeExplicit.String():
+		*m = ProviderRoutingModeExplicit
+	case ProviderRoutingModeEventType.String():
+		*m = ProviderRoutingModeEventType
+	default:
+		return models.NewGenericValidationError(fmt.Errorf("invalid provider routing mode: %s", text))
+	}
+
+	return nil
+}
+
+// Validate rejects missing or unknown routing modes.
+func (m ProviderRoutingMode) Validate() error {
+	switch m {
+	case ProviderRoutingModeExplicit, ProviderRoutingModeEventType:
+		return nil
+	default:
+		return models.NewGenericValidationError(fmt.Errorf("invalid provider routing mode: %s", m))
+	}
+}
+
+// ProviderResendMode determines how ResendEvent targets selected destinations.
+// The zero value is invalid so providers must declare their resend support.
+type ProviderResendMode int8
+
+const (
+	// ProviderResendModeNative reuses the original remote message.
+	ProviderResendModeNative ProviderResendMode = iota + 1
+
+	// ProviderResendModeResubmit creates a new remote message for the selected
+	// destinations. Keep its identity in delivery-specific provider data so
+	// GetEvent can still observe the original message for other destinations.
+	ProviderResendModeResubmit
+
+	// ProviderResendModeUnsupported means targeted resend is unavailable.
+	ProviderResendModeUnsupported
+)
+
+var (
+	_ encoding.TextMarshaler   = ProviderResendMode(0)
+	_ encoding.TextUnmarshaler = (*ProviderResendMode)(nil)
+	_ fmt.Stringer             = ProviderResendMode(0)
+	_ models.Validator         = ProviderResendMode(0)
+)
+
+// String returns the resend mode name or "unknown" for invalid values.
+func (m ProviderResendMode) String() string {
+	switch m {
+	case ProviderResendModeNative:
+		return "native"
+	case ProviderResendModeResubmit:
+		return "resubmit"
+	case ProviderResendModeUnsupported:
+		return "unsupported"
+	default:
+		return "unknown"
+	}
+}
+
+// MarshalText encodes a valid resend mode using its canonical name.
+func (m ProviderResendMode) MarshalText() ([]byte, error) {
+	if err := m.Validate(); err != nil {
+		return nil, err
+	}
+
+	return []byte(m.String()), nil
+}
+
+// UnmarshalText accepts only canonical resend mode names.
+func (m *ProviderResendMode) UnmarshalText(text []byte) error {
+	switch string(text) {
+	case ProviderResendModeNative.String():
+		*m = ProviderResendModeNative
+	case ProviderResendModeResubmit.String():
+		*m = ProviderResendModeResubmit
+	case ProviderResendModeUnsupported.String():
+		*m = ProviderResendModeUnsupported
+	default:
+		return models.NewGenericValidationError(fmt.Errorf("invalid provider resend mode: %s", text))
+	}
+
+	return nil
+}
+
+// Validate rejects missing or unknown resend modes.
+func (m ProviderResendMode) Validate() error {
+	switch m {
+	case ProviderResendModeNative, ProviderResendModeResubmit, ProviderResendModeUnsupported:
+		return nil
+	default:
+		return models.NewGenericValidationError(fmt.Errorf("invalid provider resend mode: %s", m))
+	}
+}
 
 type Namespace struct {
 	ID           string
