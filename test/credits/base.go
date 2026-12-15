@@ -862,9 +862,9 @@ func (s *BaseSuite) RequireChargeStatus(chargeID meta.ChargeID, status any) char
 	var actualStatus string
 	switch charge.Type() {
 	case meta.ChargeTypeUsageBased:
-		usageBasedCharge, err := charge.AsUsageBasedCharge()
+		usageBasedCharge, err := charge.UsageBasedAccessor()
 		s.NoError(err)
-		actualStatus = string(usageBasedCharge.Status)
+		actualStatus = string(usageBasedCharge.GetStatus())
 	case meta.ChargeTypeFlatFee:
 		flatFeeCharge, err := charge.AsFlatFeeCharge()
 		s.NoError(err)
