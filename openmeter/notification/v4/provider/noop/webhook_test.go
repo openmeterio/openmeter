@@ -46,7 +46,11 @@ func TestNewWebhookProvider(t *testing.T) {
 			default:
 				require.NoError(t, err)
 				require.NotNil(t, provider)
-				require.Equal(t, notificationprovider.ProviderRoutingModeExplicit, provider.RoutingMode())
+
+				require.Equal(t, notificationprovider.Capabilities{
+					RoutingMode: notificationprovider.ProviderRoutingModeExplicit,
+					ResendMode:  notificationprovider.ProviderResendModeUnsupported,
+				}, provider.Capabilities())
 
 				registry, err := notificationprovider.NewRegistry(notificationprovider.RegistryConfig{
 					Logger:  tt.logger,
