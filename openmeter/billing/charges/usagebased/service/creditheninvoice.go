@@ -1216,7 +1216,7 @@ func (s *CreditThenInvoiceStateMachine) SnapshotInvoiceUsage(ctx context.Context
 		return fmt.Errorf("get current realization run: %w", err)
 	}
 
-	recognizedRevenue, err := s.Charge.RevenueRecognitions.GetByRealizationRun(currentRun)
+	recognizedRevenue, err := s.Charge.GetRevenueRecognitionBases().GetByRealizationRun(currentRun)
 	if err != nil {
 		return fmt.Errorf("get current recognized revenue: %w", err)
 	}
@@ -1243,7 +1243,7 @@ func (s *CreditThenInvoiceStateMachine) SnapshotInvoiceUsage(ctx context.Context
 	if _, err := s.Runs.ReconcileRatedRun(ctx, usagebasedrun.ReconcileRatedRunInput{
 		Charge:             &s.Charge,
 		Run:                currentRun.RealizationRunBase,
-		RecognizedRevenue:  recognizedRevenue.RecognizedRevenueBase,
+		RecognizedRevenue:  recognizedRevenue,
 		Rating:             ratingResult,
 		CurrencyCalculator: s.CurrencyCalculator,
 	}); err != nil {
