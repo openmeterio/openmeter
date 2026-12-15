@@ -443,6 +443,12 @@ type CreditThenInvoiceRealizationRun struct {
 	Payment                       *payment.Invoiced              `json:"payment"`
 	FiatOverageCreditRealizations creditrealization.Realizations `json:"fiatOverageCreditRealizations"`
 
+	// FiatOverageInvoiceUsage is the fiat overage accrued for the invoice line
+	// of a custom-currency charge. A fiat charge accrues its invoice usage in
+	// the charge currency instead, so that one sits on recognized revenue as
+	// InvoiceUsage. A run has at most one of the two.
+	FiatOverageInvoiceUsage *invoicedusage.AccruedUsage `json:"fiatOverageInvoiceUsage"`
+
 	NoFiatTransactionRequired bool `json:"noFiatTransactionRequired"`
 	// Immutable means the backing invoice crossed the external issuance boundary.
 	Immutable bool `json:"immutable"`
@@ -478,6 +484,12 @@ func (r CreditThenInvoiceRealizationRun) Validate() error {
 
 	if err := r.FiatOverageCreditRealizations.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("fiat overage credit realizations: %w", err))
+	}
+
+	if r.FiatOverageInvoiceUsage != nil {
+		if err := r.FiatOverageInvoiceUsage.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("fiat overage invoice usage: %w", err))
+		}
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))

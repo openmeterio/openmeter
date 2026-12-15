@@ -78,6 +78,13 @@ payment, or invoiced usage takes the typed charge.
 - **Fiat overage credits** sit on the credit-then-invoice realization run,
   next to `FiatOverageCreditAllocationCompleted`. They are allocated once at
   invoice finalization against the gross fiat amount.
+- **Invoice usage** follows the currency it is accrued in. A custom-currency
+  charge accrues the fiat overage of its invoice line, which belongs to the
+  realization run as `FiatOverageInvoiceUsage`. A fiat charge accrues in the
+  charge currency, which belongs to recognized revenue as `InvoiceUsage`. A
+  run has at most one of the two. This is reviewed again after the split:
+  once recognized revenue is booked in custom currencies too, a
+  custom-currency charge will need both.
 - **Settlement mode.** The charge carries the mode, not its records. Charge
   validation rejects an intent whose settlement mode differs from the
   charge's variant.
@@ -92,9 +99,6 @@ payment, or invoiced usage takes the typed charge.
 - **`DetailedLinesIncludeCreditAllocations`** exists only on the realization
   run. Delta rating strips credits from already-booked lines, which will be
   the recognized revenue lines. Does the flag move, or exist on both?
-- **`InvoiceUsage`** sits on recognized revenue, but it is booked once per
-  invoice line at issuance and checked against the line total. Does it stay
-  there in step one?
 - **Mutable window.** A run is created at invoice creation and re-rated in
   place at collection completion. In step one, is the recognized revenue
   record updated in place together with its realization run?

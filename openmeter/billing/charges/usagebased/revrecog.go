@@ -123,6 +123,9 @@ func (r RecognizedRevenueBase) Validate() error {
 type CreditThenInvoiceRecognizedRevenue struct {
 	RecognizedRevenueBase
 
+	// InvoiceUsage is the usage accrued in the charge currency for the invoice
+	// line of a fiat charge. A custom-currency charge accrues the fiat overage
+	// instead, which sits on the realization run as FiatOverageInvoiceUsage.
 	InvoiceUsage *invoicedusage.AccruedUsage `json:"invoicedUsage"`
 }
 
