@@ -152,12 +152,7 @@ func convertFlatFeeChargeToAPI(charge billingcharges.CustomerCharge, expands met
 // to the API representation. Expanded entities select the full union branches,
 // references are used otherwise.
 func convertUsageBasedChargeToAPI(charge billingcharges.CustomerCharge, expands meta.Expands) (apiv3models.BillingChargeUsageBased, error) {
-	usageBasedFee, err := charge.AsUsageBasedCharge()
-	if err != nil {
-		return apiv3models.BillingChargeUsageBased{}, fmt.Errorf("converting usage based charge: %w", err)
-	}
-
-	usageBased, err := usageBasedFee.AsChargeAccessor()
+	usageBased, err := charge.UsageBasedAccessor()
 	if err != nil {
 		return apiv3models.BillingChargeUsageBased{}, fmt.Errorf("converting usage based charge: %w", err)
 	}

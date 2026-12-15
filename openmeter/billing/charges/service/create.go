@@ -416,12 +416,7 @@ func (s *service) autoAdvanceCreatedCharges(ctx context.Context, created charges
 	for _, c := range created {
 		switch c.Type() {
 		case meta.ChargeTypeUsageBased:
-			ub, err := c.AsUsageBasedCharge()
-			if err != nil {
-				return nil, err
-			}
-
-			usageBased, err := ub.AsChargeAccessor()
+			usageBased, err := c.UsageBasedAccessor()
 			if err != nil {
 				return nil, err
 			}
