@@ -150,7 +150,7 @@ func TestOnUsageBasedCustomCurrencyOverageAccruedCorrection(t *testing.T) {
 		Run:    run,
 	})
 	require.NoError(t, err)
-	run.InvoiceUsage = &invoicedusage.AccruedUsage{
+	run.FiatOverageInvoiceUsage = &invoicedusage.AccruedUsage{
 		ServicePeriod:     charge.Intent.GetEffectiveServicePeriod(),
 		Totals:            totals.DeltaTotals{Amount: result.TotalFiatAmount, Total: result.TotalFiatAmount},
 		LedgerTransaction: &result.TransactionGroup,
@@ -208,7 +208,7 @@ func TestOnUsageBasedCustomCurrencyOverageAccruedCorrection_NoLedgerTransaction(
 		Amount: alpacadecimal.NewFromInt(1),
 		Total:  alpacadecimal.NewFromInt(1),
 	})
-	run.InvoiceUsage = &invoicedusage.AccruedUsage{
+	run.FiatOverageInvoiceUsage = &invoicedusage.AccruedUsage{
 		ServicePeriod: charge.Intent.GetEffectiveServicePeriod(),
 		Totals:        totals.DeltaTotals{},
 	}
@@ -569,9 +569,9 @@ func TestOnUsageBasedCreditsOnlyUsageAccruedCorrection_CustomCurrency(t *testing
 	require.NoError(t, err)
 	require.Len(t, allocations, 1)
 
-	run.CreditsAllocated = env.realizationsFromAllocations(allocations)
+	revenue := chargeusagebased.RecognizedRevenueBase{CreditsAllocated: env.realizationsFromAllocations(allocations)}
 
-	correctionsRequest, err := run.CreditsAllocated.CreateCorrectionRequest(alpacadecimal.NewFromInt(-30), customCurrencyValue)
+	correctionsRequest, err := revenue.CreditsAllocated.CreateCorrectionRequest(alpacadecimal.NewFromInt(-30), customCurrencyValue)
 	require.NoError(t, err)
 
 	corrections, err := env.handler.OnCreditsOnlyUsageAccruedCorrection(t.Context(), chargeusagebased.CreditsOnlyUsageAccruedCorrectionInput{
@@ -619,9 +619,9 @@ func TestOnUsageBasedCreditThenInvoiceCreditAllocationCorrection_CustomCurrency(
 	require.Len(t, allocations, 1)
 	require.True(t, allocations[0].Amount.Equal(alpacadecimal.NewFromInt(60)))
 
-	run.CreditsAllocated = env.realizationsFromAllocations(allocations)
+	revenue := chargeusagebased.RecognizedRevenueBase{CreditsAllocated: env.realizationsFromAllocations(allocations)}
 
-	correctionsRequest, err := run.CreditsAllocated.CreateCorrectionRequest(alpacadecimal.NewFromInt(-20), customCurrencyValue)
+	correctionsRequest, err := revenue.CreditsAllocated.CreateCorrectionRequest(alpacadecimal.NewFromInt(-20), customCurrencyValue)
 	require.NoError(t, err)
 
 	corrections, err := env.handler.OnCreditsOnlyUsageAccruedCorrection(t.Context(), chargeusagebased.CreditsOnlyUsageAccruedCorrectionInput{
@@ -777,7 +777,7 @@ func (e *usageBasedHandlerTestEnv) createAdvanceLineage(t *testing.T, chargeID s
 	return realizationID
 }
 
-func (e *usageBasedHandlerTestEnv) newCustomCurrencyCreditsOnlyCharge(t *testing.T, customCurrencyValue currencies.Currency) chargeusagebased.Charge {
+func (e *usageBasedHandlerTestEnv) newCustomCurrencyCreditsOnlyCharge(t *testing.T, customCurrencyValue currencies.Currency) chargeusagebased.CreditsOnlyCharge {
 	t.Helper()
 
 	now := time.Now().UTC()
@@ -787,7 +787,7 @@ func (e *usageBasedHandlerTestEnv) newCustomCurrencyCreditsOnlyCharge(t *testing
 		To:   now,
 	}
 
-	return chargeusagebased.Charge{
+	return chargeusagebased.CreditsOnlyCharge{
 		ChargeBase: chargeusagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{
 				NamespacedModel: models.NamespacedModel{
@@ -832,7 +832,7 @@ func (e *usageBasedHandlerTestEnv) newCustomCurrencyCreditsOnlyCharge(t *testing
 // newCustomCurrencyCreditThenInvoiceCharge builds a credit_then_invoice charge
 // with a manually resolved and persisted cost basis, the shape a real charge
 // has once ResolveDynamicCostBasis has run and snapshotted a rate.
-func (e *usageBasedHandlerTestEnv) newCustomCurrencyCreditThenInvoiceCharge(t *testing.T, customCurrencyValue currencies.Currency, costBasis alpacadecimal.Decimal) chargeusagebased.Charge {
+func (e *usageBasedHandlerTestEnv) newCustomCurrencyCreditThenInvoiceCharge(t *testing.T, customCurrencyValue currencies.Currency, costBasis alpacadecimal.Decimal) chargeusagebased.CreditThenInvoiceCharge {
 	t.Helper()
 
 	usd, err := currencyx.NewFiatCurrency("USD")
@@ -849,7 +849,7 @@ func (e *usageBasedHandlerTestEnv) newCustomCurrencyCreditThenInvoiceCharge(t *t
 		Rate:         costBasis,
 	})
 
-	return chargeusagebased.Charge{
+	return chargeusagebased.CreditThenInvoiceCharge{
 		ChargeBase: chargeusagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{
 				NamespacedModel: models.NamespacedModel{
@@ -897,8 +897,8 @@ func (e *usageBasedHandlerTestEnv) newCustomCurrencyCreditThenInvoiceCharge(t *t
 	}
 }
 
-func (e *usageBasedHandlerTestEnv) newCustomOverageRun(overageTotals totals.Totals) chargeusagebased.RealizationRun {
-	run := e.newRun()
+func (e *usageBasedHandlerTestEnv) newCustomOverageRun(overageTotals totals.Totals) chargeusagebased.CreditThenInvoiceRealizationRun {
+	run := e.newCreditThenInvoiceRun()
 	run.Totals = totals.DeltaTotals{Totals: overageTotals}
 
 	return run

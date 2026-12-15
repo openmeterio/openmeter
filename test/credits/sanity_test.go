@@ -354,7 +354,9 @@ func (s *SanitySuite) TestExpiringCreditBreakageImmediatelyReleasesAdvanceBackfi
 	s.Require().NoError(err)
 	s.Require().Len(chargeRes, 1)
 
-	usageCharge, err := chargeRes[0].AsUsageBasedCharge()
+	usageBasedUsageCharge, err := chargeRes[0].AsUsageBasedCharge()
+	s.Require().NoError(err)
+	usageCharge, err := usageBasedUsageCharge.AsCreditsOnly()
 	s.Require().NoError(err)
 	s.Equal(meta.ChargeStatusFinal, meta.ChargeStatus(usageCharge.Status))
 	s.AssertDecimalEqual(advanceAmount.Neg(), s.MustCustomerReceivableBalance(customerID, USD, mo.Some[*alpacadecimal.Decimal](nil), ledger.TransactionAuthorizationStatusOpen), "advance receivable before backfill")
@@ -464,7 +466,9 @@ func (s *SanitySuite) TestExpiringCreditBreakageReopensAdvanceBackfillReleaseOnU
 	s.Require().NoError(err)
 	s.Require().Len(chargeRes, 1)
 
-	usageCharge, err := chargeRes[0].AsUsageBasedCharge()
+	usageBasedUsageCharge, err := chargeRes[0].AsUsageBasedCharge()
+	s.Require().NoError(err)
+	usageCharge, err := usageBasedUsageCharge.AsCreditsOnly()
 	s.Require().NoError(err)
 	s.Equal(meta.ChargeStatusFinal, meta.ChargeStatus(usageCharge.Status))
 
@@ -1819,13 +1823,16 @@ func (s *SanitySuite) createFinalizedUsageBasedCreditOnlyCharge(setup creditOnly
 	s.NoError(err)
 	s.Len(res, 1)
 
-	usageBasedCharge, err := res[0].AsUsageBasedCharge()
+	usageBasedChargeUnion, err := res[0].AsUsageBasedCharge()
+	s.NoError(err)
+	usageBasedCharge, err := usageBasedChargeUnion.AsCreditsOnly()
 	s.NoError(err)
 	s.Equal(meta.ChargeStatusFinal, meta.ChargeStatus(usageBasedCharge.Status))
 	s.Len(usageBasedCharge.Realizations, 1)
-	s.True(usageBasedCharge.Realizations[0].NoFiatTransactionRequired)
-	s.Len(usageBasedCharge.Realizations[0].CreditsAllocated, 1)
-	s.True(usageBasedCharge.Realizations[0].CreditsAllocated[0].Amount.Equal(setup.amount))
+	revenue, err := usageBasedCharge.GetRevenueRecognitionBases().GetByRealizationRun(usageBasedCharge.Realizations[0])
+	s.NoError(err)
+	s.Len(revenue.CreditsAllocated, 1)
+	s.True(revenue.CreditsAllocated[0].Amount.Equal(setup.amount))
 
 	return usageBasedCharge.ID
 }
@@ -1998,12 +2005,16 @@ func (s *SanitySuite) TestUsageBasedCreditOnlyDeleteCorrectionWithPartialBackfil
 	s.NoError(err)
 	s.Len(res, 1)
 
-	usageBasedCharge, err := res[0].AsUsageBasedCharge()
+	usageBasedChargeUnion, err := res[0].AsUsageBasedCharge()
+	s.NoError(err)
+	usageBasedCharge, err := usageBasedChargeUnion.AsCreditsOnly()
 	s.NoError(err)
 	s.Equal(meta.ChargeStatusFinal, meta.ChargeStatus(usageBasedCharge.Status))
 	s.Len(usageBasedCharge.Realizations, 1)
-	s.Len(usageBasedCharge.Realizations[0].CreditsAllocated, 1)
-	allocatedAmount := usageBasedCharge.Realizations[0].CreditsAllocated[0].Amount
+	revenue, err := usageBasedCharge.GetRevenueRecognitionBases().GetByRealizationRun(usageBasedCharge.Realizations[0])
+	s.NoError(err)
+	s.Len(revenue.CreditsAllocated, 1)
+	allocatedAmount := revenue.CreditsAllocated[0].Amount
 	purchaseAmount := alpacadecimal.NewFromInt(20)
 	remainingUncovered := allocatedAmount.Sub(purchaseAmount)
 
@@ -2200,19 +2211,27 @@ func (s *SanitySuite) TestUsageBasedCreditOnlyDeleteCorrectionWithMixedFeatureAd
 	s.NoError(err)
 	s.Len(res, 2)
 
-	apiRequestsCharge, err := res[0].AsUsageBasedCharge()
+	usageBasedApiRequestsCharge, err := res[0].AsUsageBasedCharge()
 	s.NoError(err)
-	storageCharge, err := res[1].AsUsageBasedCharge()
+	apiRequestsCharge, err := usageBasedApiRequestsCharge.AsCreditsOnly()
+	s.NoError(err)
+	usageBasedStorageCharge, err := res[1].AsUsageBasedCharge()
+	s.NoError(err)
+	storageCharge, err := usageBasedStorageCharge.AsCreditsOnly()
 	s.NoError(err)
 
 	s.Equal(meta.ChargeStatusFinal, meta.ChargeStatus(apiRequestsCharge.Status))
 	s.Equal(meta.ChargeStatusFinal, meta.ChargeStatus(storageCharge.Status))
 	s.Len(apiRequestsCharge.Realizations, 1)
 	s.Len(storageCharge.Realizations, 1)
-	s.Len(apiRequestsCharge.Realizations[0].CreditsAllocated, 1)
-	s.Len(storageCharge.Realizations[0].CreditsAllocated, 1)
-	s.AssertDecimalEqual(apiRequestsAmount, apiRequestsCharge.Realizations[0].CreditsAllocated[0].Amount, "feature A allocated amount")
-	s.AssertDecimalEqual(storageAmount, storageCharge.Realizations[0].CreditsAllocated[0].Amount, "feature B allocated amount")
+	apiRequestsRevenue, err := apiRequestsCharge.GetRevenueRecognitionBases().GetByRealizationRun(apiRequestsCharge.Realizations[0])
+	s.NoError(err)
+	storageRevenue, err := storageCharge.GetRevenueRecognitionBases().GetByRealizationRun(storageCharge.Realizations[0])
+	s.NoError(err)
+	s.Len(apiRequestsRevenue.CreditsAllocated, 1)
+	s.Len(storageRevenue.CreditsAllocated, 1)
+	s.AssertDecimalEqual(apiRequestsAmount, apiRequestsRevenue.CreditsAllocated[0].Amount, "feature A allocated amount")
+	s.AssertDecimalEqual(storageAmount, storageRevenue.CreditsAllocated[0].Amount, "feature B allocated amount")
 
 	s.AssertDecimalEqual(
 		apiRequestsAmount.Add(storageAmount),
@@ -2982,12 +3001,16 @@ func (s *SanitySuite) TestUsageBasedCreditThenInvoicePaymentLifecycle() {
 		s.Equal(billing.StandardInvoiceStatusPaymentProcessingPending, invoice.Status)
 
 		usageBasedCharge := s.MustGetChargeByID(usageBasedChargeID)
-		updatedCharge, err := usageBasedCharge.AsUsageBasedCharge()
+		usageBasedUpdatedCharge, err := usageBasedCharge.AsUsageBasedCharge()
+		s.NoError(err)
+		updatedCharge, err := usageBasedUpdatedCharge.AsCreditThenInvoice()
 		s.NoError(err)
 		s.Equal(usagebased.StatusActiveAwaitingPaymentSettlement, updatedCharge.Status)
 		s.Len(updatedCharge.Realizations, 1)
-		s.NotNil(updatedCharge.Realizations[0].InvoiceUsage)
-		s.Equal(expectedInvoiceBackedUsageAmount, updatedCharge.Realizations[0].InvoiceUsage.Totals.Total.InexactFloat64())
+		revenue, err := updatedCharge.RevenueRecognitions.GetByRealizationRun(updatedCharge.Realizations[0])
+		s.NoError(err)
+		s.NotNil(revenue.InvoiceUsage)
+		s.Equal(expectedInvoiceBackedUsageAmount, revenue.InvoiceUsage.Totals.Total.InexactFloat64())
 
 		// Promotional grants settle immediately through wash, so only the
 		// invoice-backed receivable remains open at this point.
@@ -3025,7 +3048,9 @@ func (s *SanitySuite) TestUsageBasedCreditThenInvoicePaymentLifecycle() {
 		s.Equal(billing.StandardInvoiceStatusPaymentProcessingAuthorized, invoice.Status)
 
 		usageBasedCharge := s.MustGetChargeByID(usageBasedChargeID)
-		updatedCharge, err := usageBasedCharge.AsUsageBasedCharge()
+		usageBasedUpdatedCharge, err := usageBasedCharge.AsUsageBasedCharge()
+		s.NoError(err)
+		updatedCharge, err := usageBasedUpdatedCharge.AsCreditThenInvoice()
 		s.NoError(err)
 		s.Equal(usagebased.StatusActiveAwaitingPaymentSettlement, updatedCharge.Status)
 		s.NotNil(updatedCharge.Realizations[0].Payment)
@@ -3068,7 +3093,9 @@ func (s *SanitySuite) TestUsageBasedCreditThenInvoicePaymentLifecycle() {
 		s.Equal(billing.StandardInvoiceStatusPaid, invoice.Status)
 
 		usageBasedCharge := s.MustGetChargeByID(usageBasedChargeID)
-		updatedCharge, err := usageBasedCharge.AsUsageBasedCharge()
+		usageBasedUpdatedCharge, err := usageBasedCharge.AsUsageBasedCharge()
+		s.NoError(err)
+		updatedCharge, err := usageBasedUpdatedCharge.AsCreditThenInvoice()
 		s.NoError(err)
 		s.Equal(usagebased.StatusFinal, updatedCharge.Status)
 		s.NotNil(updatedCharge.Realizations[0].Payment)
@@ -4293,7 +4320,9 @@ func (s *SanitySuite) TestUsageBasedCreditOnlyTaxConfigFlowsToEarnings() {
 	s.NoError(err)
 	s.Len(advancedCharges, 1)
 
-	advancedCharge, err := advancedCharges[0].AsUsageBasedCharge()
+	usageBasedAdvancedCharge, err := advancedCharges[0].AsUsageBasedCharge()
+	s.NoError(err)
+	advancedCharge, err := usageBasedAdvancedCharge.AsCreditsOnly()
 	s.NoError(err)
 	s.Equal(usagebased.StatusActiveRealizationWaitingForCollection, advancedCharge.Status)
 	s.Require().NotNil(advancedCharge.State.AdvanceAfter)
@@ -4305,12 +4334,16 @@ func (s *SanitySuite) TestUsageBasedCreditOnlyTaxConfigFlowsToEarnings() {
 	s.NoError(err)
 	s.Len(advancedCharges, 1)
 
-	advancedCharge, err = advancedCharges[0].AsUsageBasedCharge()
+	usageBasedAdvancedCharge, err = advancedCharges[0].AsUsageBasedCharge()
+	s.NoError(err)
+	advancedCharge, err = usageBasedAdvancedCharge.AsCreditsOnly()
 	s.NoError(err)
 	s.Equal(usagebased.StatusFinal, advancedCharge.Status)
 	s.requireChargeTaxConfig(advancedCharge.Intent.GetTaxConfig(), tc.ID, productcatalog.InclusiveTaxBehavior)
 	s.Len(advancedCharge.Realizations, 1)
-	s.Len(advancedCharge.Realizations[0].CreditsAllocated, 1)
+	revenue, err := advancedCharge.GetRevenueRecognitionBases().GetByRealizationRun(advancedCharge.Realizations[0])
+	s.NoError(err)
+	s.Len(revenue.CreditsAllocated, 1)
 
 	costBasis := alpacadecimal.Zero
 	ledgerTaxBehavior := ledger.TaxBehaviorInclusive
@@ -4459,12 +4492,16 @@ func (s *SanitySuite) TestUsageBasedCreditThenInvoiceTaxConfigFlowsThroughCredit
 	s.NoError(err)
 	s.Equal(billing.StandardInvoiceStatusPaid, invoice.Status)
 
-	finalCharge, err := s.MustGetChargeByID(chargeID).AsUsageBasedCharge()
+	usageBasedFinalCharge, err := s.MustGetChargeByID(chargeID).AsUsageBasedCharge()
+	s.NoError(err)
+	finalCharge, err := usageBasedFinalCharge.AsCreditThenInvoice()
 	s.NoError(err)
 	s.Equal(usagebased.StatusFinal, finalCharge.Status)
 	s.requireChargeTaxConfig(finalCharge.Intent.GetTaxConfig(), tc.ID, productcatalog.InclusiveTaxBehavior)
 	s.Len(finalCharge.Realizations, 1)
-	s.Len(finalCharge.Realizations[0].CreditsAllocated, 1)
+	revenue, err := finalCharge.RevenueRecognitions.GetByRealizationRun(finalCharge.Realizations[0])
+	s.NoError(err)
+	s.Len(revenue.CreditsAllocated, 1)
 	// Native-fiat CTI uses charge-currency credits directly; the second-stage
 	// settlement-fiat overage allocation is reserved for custom-currency CTI.
 	s.False(finalCharge.Realizations[0].FiatOverageCreditAllocationCompleted)

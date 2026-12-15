@@ -181,7 +181,9 @@ func (s *SanityLifecycleSuite) TestUsageBasedCreditOnlyLifecycleTwoChargesTwoPur
 	s.NoError(err)
 	s.Len(res, 1)
 
-	chargeA, err := res[0].AsUsageBasedCharge()
+	usageBasedChargeA, err := res[0].AsUsageBasedCharge()
+	s.NoError(err)
+	chargeA, err := usageBasedChargeA.AsCreditsOnly()
 	s.NoError(err)
 	s.Equal(meta.ChargeStatusFinal, meta.ChargeStatus(chargeA.Status))
 	s.Equal(alpacadecimal.NewFromInt(-20), s.MustCustomerReceivableBalance(cust.GetID(), USD, mo.None[*alpacadecimal.Decimal](), ledger.TransactionAuthorizationStatusOpen))
@@ -227,7 +229,9 @@ func (s *SanityLifecycleSuite) TestUsageBasedCreditOnlyLifecycleTwoChargesTwoPur
 	s.NoError(err)
 	s.Len(res, 1)
 
-	chargeB, err := res[0].AsUsageBasedCharge()
+	usageBasedChargeB, err := res[0].AsUsageBasedCharge()
+	s.NoError(err)
+	chargeB, err := usageBasedChargeB.AsCreditsOnly()
 	s.NoError(err)
 	s.Equal(meta.ChargeStatusActive, meta.ChargeStatus(chargeB.Status))
 	s.Equal(alpacadecimal.NewFromInt(-20), s.MustCustomerReceivableBalance(cust.GetID(), USD, mo.None[*alpacadecimal.Decimal](), ledger.TransactionAuthorizationStatusOpen))
@@ -491,7 +495,9 @@ func (s *SanityLifecycleSuite) setupUsageBasedCreditOnlyLifecyclePartialBackfill
 	s.NoError(err)
 	s.Len(res, 1)
 
-	usageCharge, err := res[0].AsUsageBasedCharge()
+	usageBasedCharge, err := res[0].AsUsageBasedCharge()
+	s.NoError(err)
+	usageCharge, err := usageBasedCharge.AsCreditsOnly()
 	s.NoError(err)
 
 	// Then the first advance at service period start only moves the charge into Active.
@@ -608,7 +614,7 @@ func (s *SanityLifecycleSuite) mustSettleExternalCreditPurchase(ctx context.Cont
 
 // Use this helper when one advance call may return multiple usage-based charges
 // and the test cares about the transition for one specific charge.
-func (s *SanityLifecycleSuite) mustAdvanceUsageBasedChargeByID(ctx context.Context, customerID customer.CustomerID, chargeID meta.ChargeID) *usagebased.Charge {
+func (s *SanityLifecycleSuite) mustAdvanceUsageBasedChargeByID(ctx context.Context, customerID customer.CustomerID, chargeID meta.ChargeID) *usagebased.CreditsOnlyCharge {
 	s.T().Helper()
 
 	advancedCharges, err := s.Charges.AdvanceCharges(ctx, charges.AdvanceChargesInput{
@@ -621,7 +627,9 @@ func (s *SanityLifecycleSuite) mustAdvanceUsageBasedChargeByID(ctx context.Conte
 			continue
 		}
 
-		advancedCharge, err := charge.AsUsageBasedCharge()
+		usageBasedCharge, err := charge.AsUsageBasedCharge()
+		s.NoError(err)
+		advancedCharge, err := usageBasedCharge.AsCreditsOnly()
 		s.NoError(err)
 
 		if advancedCharge.GetChargeID() == chargeID {
@@ -633,7 +641,7 @@ func (s *SanityLifecycleSuite) mustAdvanceUsageBasedChargeByID(ctx context.Conte
 }
 
 // Use this helper when the test expects exactly one usage-based charge to advance.
-func (s *SanityLifecycleSuite) mustAdvanceSingleUsageBasedCharge(ctx context.Context, customerID customer.CustomerID) *usagebased.Charge {
+func (s *SanityLifecycleSuite) mustAdvanceSingleUsageBasedCharge(ctx context.Context, customerID customer.CustomerID) *usagebased.CreditsOnlyCharge {
 	s.T().Helper()
 
 	advancedCharges, err := s.Charges.AdvanceCharges(ctx, charges.AdvanceChargesInput{
@@ -648,7 +656,9 @@ func (s *SanityLifecycleSuite) mustAdvanceSingleUsageBasedCharge(ctx context.Con
 	s.Len(advancedCharges, 1)
 	s.Equal(meta.ChargeTypeUsageBased, advancedCharges[0].Type())
 
-	advancedCharge, err := advancedCharges[0].AsUsageBasedCharge()
+	usageBasedCharge, err := advancedCharges[0].AsUsageBasedCharge()
+	s.NoError(err)
+	advancedCharge, err := usageBasedCharge.AsCreditsOnly()
 	s.NoError(err)
 
 	return &advancedCharge

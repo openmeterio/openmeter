@@ -489,7 +489,9 @@ func (s *TaxCodePersistenceTestSuite) TestUsageBasedChargePersistsTaxConfig() {
 		s.NoError(err)
 
 		readBack := s.mustGetChargeByID(chargeID)
-		usageBased, err := readBack.AsUsageBasedCharge()
+		usageBasedUnion, err := readBack.AsUsageBasedCharge()
+		s.NoError(err)
+		usageBased, err := usageBasedUnion.AsCreditsOnly()
 		s.NoError(err)
 
 		s.Require().NotNil(usageBased.Intent.GetTaxConfig().Behavior, "TaxBehavior must be persisted")
@@ -525,7 +527,9 @@ func (s *TaxCodePersistenceTestSuite) TestUsageBasedChargePersistsTaxConfig() {
 		s.NoError(err)
 
 		readBack := s.mustGetChargeByID(chargeID)
-		usageBased, err := readBack.AsUsageBasedCharge()
+		usageBasedUnion, err := readBack.AsUsageBasedCharge()
+		s.NoError(err)
+		usageBased, err := usageBasedUnion.AsCreditsOnly()
 		s.NoError(err)
 
 		// nil TaxConfig intents get the namespace default invoicing TaxCodeID stamped.
@@ -969,7 +973,7 @@ func (s *TaxCodePersistenceTestSuite) TestUsageBasedCreditOnlyHandlerReceivesTax
 
 		return creditrealization.CreateAllocationInputs{
 			{
-				ServicePeriod: input.Charge.Intent.GetEffectiveServicePeriod(),
+				ServicePeriod: input.Charge.GetIntent().GetEffectiveServicePeriod(),
 				Amount:        input.AmountToAllocate,
 				LedgerTransaction: ledgertransaction.GroupReference{
 					TransactionGroupID: ulid.Make().String(),
@@ -983,10 +987,10 @@ func (s *TaxCodePersistenceTestSuite) TestUsageBasedCreditOnlyHandlerReceivesTax
 	_, err = s.Charges.AdvanceCharges(ctx, charges.AdvanceChargesInput{Customer: cust.GetID()})
 	s.NoError(err)
 
-	s.Require().NotNil(capturedInput.Charge.Intent.GetTaxConfig().Behavior)
-	s.Equal(productcatalog.ExclusiveTaxBehavior, *capturedInput.Charge.Intent.GetTaxConfig().Behavior)
-	s.Require().NotEmpty(capturedInput.Charge.Intent.GetTaxConfig().TaxCodeID)
-	s.Equal(tc.ID, capturedInput.Charge.Intent.GetTaxConfig().TaxCodeID)
+	s.Require().NotNil(capturedInput.Charge.GetIntent().GetTaxConfig().Behavior)
+	s.Equal(productcatalog.ExclusiveTaxBehavior, *capturedInput.Charge.GetIntent().GetTaxConfig().Behavior)
+	s.Require().NotEmpty(capturedInput.Charge.GetIntent().GetTaxConfig().TaxCodeID)
+	s.Equal(tc.ID, capturedInput.Charge.GetIntent().GetTaxConfig().TaxCodeID)
 }
 
 // TestFlatFeeInvoiceSettlementPopulatesStripeCodeOnStandardInvoice verifies that for
@@ -1217,12 +1221,12 @@ func (s *TaxCodePersistenceTestSuite) TestTaxConfigInListCharges() {
 			}
 
 		case meta.ChargeTypeUsageBased:
-			ub, err := charge.AsUsageBasedCharge()
+			ub, err := charge.UsageBasedAccessor()
 			s.Require().NoError(err)
-			s.Require().NotNil(ub.Intent.GetTaxConfig().Behavior)
-			s.Equal(productcatalog.InclusiveTaxBehavior, *ub.Intent.GetTaxConfig().Behavior)
-			s.Require().NotEmpty(ub.Intent.GetTaxConfig().TaxCodeID)
-			s.Equal(tc.ID, ub.Intent.GetTaxConfig().TaxCodeID)
+			s.Require().NotNil(ub.GetIntent().GetTaxConfig().Behavior)
+			s.Equal(productcatalog.InclusiveTaxBehavior, *ub.GetIntent().GetTaxConfig().Behavior)
+			s.Require().NotEmpty(ub.GetIntent().GetTaxConfig().TaxCodeID)
+			s.Equal(tc.ID, ub.GetIntent().GetTaxConfig().TaxCodeID)
 
 		default:
 			s.Failf("unexpected charge type", "type=%s", string(charge.Type()))

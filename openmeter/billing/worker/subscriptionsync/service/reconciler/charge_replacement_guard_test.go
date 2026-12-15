@@ -120,10 +120,10 @@ func TestChargeReplacementGuard(t *testing.T) {
 		existing := newUsageBasedComparisonTestItem(t, target, "usage-based-charge", existingIntent)
 		invoiceID := "paid-invoice"
 		chargeService := &chargeReplacementGuardChargesServiceStub{byID: map[string]charges.Charge{
-			"usage-based-charge": charges.NewCharge(chargesusagebased.Charge{Realizations: chargesusagebased.RealizationRuns{
+			"usage-based-charge": charges.NewCharge(chargesusagebased.NewCharge(chargesusagebased.CreditThenInvoiceCharge{Realizations: chargesusagebased.CreditThenInvoiceRealizationRuns{
 				{RealizationRunBase: chargesusagebased.RealizationRunBase{}},
-				{RealizationRunBase: chargesusagebased.RealizationRunBase{InvoiceID: &invoiceID}},
-			}}),
+				{RealizationRunBase: chargesusagebased.RealizationRunBase{}, InvoiceID: &invoiceID},
+			}})),
 		}}
 		billingService := &chargeReplacementGuardBillingServiceStub{byID: map[string]billing.StandardInvoice{
 			invoiceID: {StandardInvoiceBase: billing.StandardInvoiceBase{Status: billing.StandardInvoiceStatusPaid, StatusDetails: billing.StandardInvoiceStatusDetails{Immutable: true}}},

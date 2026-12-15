@@ -366,12 +366,12 @@ func (s *SyncStateTestSuite) requireMonthlyUsage(view subscription.SubscriptionV
 		})
 		s.Require().NoError(err)
 		for _, item := range result.Items {
-			charge, err := item.AsUsageBasedCharge()
+			charge, err := item.UsageBasedAccessor()
 			s.Require().NoError(err)
 			reference, err := item.GetUniqueReferenceID()
 			s.Require().NoError(err)
 			s.Require().NotNil(reference)
-			actual[*reference] = charge.Intent.GetBaseIntent().ServicePeriod
+			actual[*reference] = charge.GetIntent().GetBaseIntent().ServicePeriod
 		}
 	} else {
 		for _, line := range s.gatheringInvoice(ctx, s.Namespace, s.Customer.ID).Lines.OrEmpty() {
@@ -677,9 +677,9 @@ func (s *SyncStateTestSuite) TestBillingStartInsideBillingPeriod() {
 					FeeAmount:         charge.State.AmountAfterProration.InexactFloat64(),
 				}
 			case chargesmeta.ChargeTypeUsageBased:
-				charge, err := item.AsUsageBasedCharge()
+				charge, err := item.UsageBasedAccessor()
 				s.Require().NoError(err)
-				intent := charge.Intent.GetBaseIntent()
+				intent := charge.GetIntent().GetBaseIntent()
 				billed[*reference] = billedCharge{
 					ServicePeriod:     intent.ServicePeriod,
 					FullServicePeriod: intent.FullServicePeriod,

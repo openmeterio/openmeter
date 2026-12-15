@@ -18,7 +18,7 @@ import (
 
 type fiatOverageAllocationPolicyAdapter struct {
 	usagebased.Adapter
-	run usagebased.RealizationRunBase
+	run usagebased.CreditThenInvoiceRealizationRun
 }
 
 func (a *fiatOverageAllocationPolicyAdapter) UpdateRealizationRun(
@@ -33,15 +33,17 @@ func (a *fiatOverageAllocationPolicyAdapter) UpdateRealizationRun(
 		a.run.FiatOverageCreditAllocationCompleted = input.FiatOverageCreditAllocationCompleted.OrEmpty()
 	}
 
-	return a.run, nil
+	return a.run.RealizationRunBase, nil
 }
 
 func TestChargeCurrencyCreditReconciliationHandlerOwnsCurrencyCalculator(t *testing.T) {
 	service := Service{}
+	run := newUsageBasedRun("line-1")
 	handler := service.NewChargeCurrencyCreditReconciliationHandler(CreditReconciliationHandlerInput{
-		Charge:     newUsageBasedCharge(t),
-		Run:        newUsageBasedRun("line-1"),
-		AllocateAt: time.Now().UTC(),
+		Charge:            newUsageBasedCharge(t),
+		Run:               run.RealizationRunBase,
+		RecognizedRevenue: newUsageBasedRecognizedRevenue(run).RecognizedRevenueBase,
+		AllocateAt:        time.Now().UTC(),
 	})
 
 	require.NoError(t, handler.Validate())
@@ -68,7 +70,7 @@ func TestAllocateFiatOverageCreditsInputRejectsCompletedAllocation(t *testing.T)
 	run := newUsageBasedRun("line-1")
 	currentRunID := run.ID.ID
 	charge.State.CurrentRealizationRunID = &currentRunID
-	run.InvoiceUsage = &invoicedusage.AccruedUsage{
+	run.FiatOverageInvoiceUsage = &invoicedusage.AccruedUsage{
 		ServicePeriod: charge.Intent.GetEffectiveServicePeriod(),
 		Totals: totals.DeltaTotals{
 			Amount: alpacadecimal.NewFromInt(5),
@@ -80,8 +82,9 @@ func TestAllocateFiatOverageCreditsInputRejectsCompletedAllocation(t *testing.T)
 	// when:
 	// - invoice finalization attempts the completed allocation again
 	err = (AllocateFiatOverageCreditsInput{
-		Charge: charge,
-		Run:    run,
+		Charge:            charge,
+		Run:               run,
+		RecognizedRevenue: newUsageBasedRecognizedRevenue(run),
 	}).Validate()
 
 	// then:
@@ -110,16 +113,18 @@ func TestAllocateFiatOverageCreditsSkipsHandlerWhenDisabled(t *testing.T) {
 	run := newUsageBasedRun("line-1")
 	currentRunID := run.ID.ID
 	charge.State.CurrentRealizationRunID = &currentRunID
-	run.InvoiceUsage = &invoicedusage.AccruedUsage{
+	run.FiatOverageInvoiceUsage = &invoicedusage.AccruedUsage{
 		ServicePeriod: charge.Intent.GetEffectiveServicePeriod(),
 		Totals: totals.DeltaTotals{
 			Amount: alpacadecimal.NewFromInt(5),
 			Total:  alpacadecimal.NewFromInt(5),
 		},
 	}
-	charge.Realizations = usagebased.RealizationRuns{run}
+	recognizedRevenue := newUsageBasedRecognizedRevenue(run)
+	charge.Realizations = usagebased.CreditThenInvoiceRealizationRuns{run}
+	charge.RevenueRecognitions = usagebased.CreditThenInvoiceRecognizedRevenues{recognizedRevenue}
 
-	adapter := &fiatOverageAllocationPolicyAdapter{run: run.RealizationRunBase}
+	adapter := &fiatOverageAllocationPolicyAdapter{run: run}
 	service := Service{
 		adapter: adapter,
 		handler: usagebased.UnimplementedHandler{},
@@ -128,9 +133,10 @@ func TestAllocateFiatOverageCreditsSkipsHandlerWhenDisabled(t *testing.T) {
 	// when:
 	// - charge orchestration completes the allocation phase without allowing fiat credits
 	result, err := service.AllocateFiatOverageCredits(t.Context(), AllocateFiatOverageCreditsInput{
-		Charge:           charge,
-		Run:              run,
-		AllowFiatCredits: false,
+		Charge:            charge,
+		Run:               run,
+		RecognizedRevenue: recognizedRevenue,
+		AllowFiatCredits:  false,
 	})
 
 	// then:

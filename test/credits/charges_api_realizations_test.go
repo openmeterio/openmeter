@@ -173,7 +173,7 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedRealizationsWireShapeAcrossLi
 		s.NoError(err)
 		s.Len(res, 1)
 
-		usageBasedCharge, err := res[0].AsUsageBasedCharge()
+		usageBasedCharge, err := res[0].UsageBasedAccessor()
 		s.NoError(err)
 		usageBasedChargeID = usageBasedCharge.GetChargeID()
 
@@ -213,7 +213,7 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedRealizationsWireShapeAcrossLi
 		s.NoError(err)
 		s.Equal(billing.StandardInvoiceStatusDraftManualApprovalNeeded, invoice.Status)
 
-		charge := s.RequireUsageBasedChargeStatus(usageBasedChargeID, usagebased.StatusActiveRealizationProcessing)
+		charge := s.RequireCreditThenInvoiceChargeStatus(usageBasedChargeID, usagebased.StatusActiveRealizationProcessing)
 		currentRun, err := charge.GetCurrentRealizationRun()
 		s.NoError(err)
 		voidedRunID = currentRun.ID.ID

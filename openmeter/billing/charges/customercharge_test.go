@@ -43,7 +43,7 @@ func TestCustomerChargeGetResolvedCostBasis(t *testing.T) {
 	}
 
 	newUsageBased := func(intent *costbasis.Intent, state *costbasis.State) CustomerCharge {
-		return CustomerCharge{Charge: NewCharge(usagebased.Charge{
+		return CustomerCharge{Charge: NewCharge(usagebased.NewCharge(usagebased.CreditThenInvoiceCharge{
 			ChargeBase: usagebased.ChargeBase{
 				State: usagebased.State{ResolvedCostBasis: state},
 				Intent: usagebased.NewOverridableIntent(usagebased.Intent{
@@ -53,7 +53,7 @@ func TestCustomerChargeGetResolvedCostBasis(t *testing.T) {
 					CostBasis: intent,
 				}, nil),
 			},
-		})}
+		}))}
 	}
 
 	tests := []struct {

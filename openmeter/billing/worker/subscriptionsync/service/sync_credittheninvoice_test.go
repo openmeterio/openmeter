@@ -873,8 +873,10 @@ func (s *CreditThenInvoiceTestSuite) TestSubscriptionHappyPath() {
 		s.Equal(line.ID, lo.FromPtr(currentRun.LineID))
 		s.Equal(invoice.ID, lo.FromPtr(currentRun.InvoiceID))
 		s.Equal(alpacadecimal.NewFromInt(100), currentRun.MeteredQuantity)
-		s.Equal(promotionalCreditAmount, currentRun.CreditsAllocated.Sum())
-		s.Nil(currentRun.InvoiceUsage)
+		currentRevenue, err := charge.RevenueRecognitions.GetByRealizationRun(currentRun)
+		s.NoError(err)
+		s.Equal(promotionalCreditAmount, currentRevenue.CreditsAllocated.Sum())
+		s.Nil(currentRevenue.InvoiceUsage)
 		s.Nil(currentRun.Payment)
 		s.assertTotals(currentRun.Totals.Totals, expectedTotalsInput{
 			Amount:       5 * 100,
@@ -882,7 +884,7 @@ func (s *CreditThenInvoiceTestSuite) TestSubscriptionHappyPath() {
 			Total:        5*100 - 100,
 		})
 
-		creditAllocationAmount := currentRun.CreditsAllocated.Sum().InexactFloat64()
+		creditAllocationAmount := currentRevenue.CreditsAllocated.Sum().InexactFloat64()
 		partialInvoiceBalances = expectedCreditThenInvoiceBalances{
 			FBOAll:             100 - creditAllocationAmount,
 			FBOPromotional:     100 - creditAllocationAmount,
@@ -5992,8 +5994,10 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedStandardInvoiceManualCreateSy
 			CreditsTotal: 2,
 			Total:        4,
 		})
-		s.Require().Len(currentRun.CreditsAllocated, 1)
-		s.Equal(float64(2), currentRun.CreditsAllocated[0].Amount.InexactFloat64())
+		currentRevenue, err := manualCharge.RevenueRecognitions.GetByRealizationRun(currentRun)
+		s.Require().NoError(err)
+		s.Require().Len(currentRevenue.CreditsAllocated, 1)
+		s.Equal(float64(2), currentRevenue.CreditsAllocated[0].Amount.InexactFloat64())
 	})
 
 	s.Run("created standard line persists", func() {
@@ -11442,7 +11446,7 @@ func (s *CreditThenInvoiceTestSuite) mustEarningsBalance(namespace string, code 
 // mustGetUsageBasedChargeByServicePeriodFrom returns the subscription's usage-based charge whose
 // service period starts at from. Sync keeps the following billing period provisioned too, so
 // tests pick a charge by its period.
-func (s *CreditThenInvoiceTestSuite) mustGetUsageBasedChargeByServicePeriodFrom(ctx context.Context, subscriptionID string, from time.Time) usagebased.Charge {
+func (s *CreditThenInvoiceTestSuite) mustGetUsageBasedChargeByServicePeriodFrom(ctx context.Context, subscriptionID string, from time.Time) usagebased.CreditThenInvoiceCharge {
 	s.T().Helper()
 
 	res, err := s.Charges.ListCharges(ctx, charges.ListChargesInput{
@@ -11453,7 +11457,9 @@ func (s *CreditThenInvoiceTestSuite) mustGetUsageBasedChargeByServicePeriodFrom(
 	s.Require().NoError(err)
 
 	for _, charge := range res.Items {
-		usageBasedCharge, err := charge.AsUsageBasedCharge()
+		usageBasedChargeUnion, err := charge.AsUsageBasedCharge()
+		s.Require().NoError(err)
+		usageBasedCharge, err := usageBasedChargeUnion.AsCreditThenInvoice()
 		s.Require().NoError(err)
 
 		if usageBasedCharge.Intent.GetBaseIntent().ServicePeriod.From.Equal(from) {
@@ -11463,7 +11469,7 @@ func (s *CreditThenInvoiceTestSuite) mustGetUsageBasedChargeByServicePeriodFrom(
 
 	s.Require().Failf("charge not found", "no usage-based charge starts at %s", from)
 
-	return usagebased.Charge{}
+	return usagebased.CreditThenInvoiceCharge{}
 }
 
 // mustGetChargeByChildID returns the charge with the given child unique reference id.
@@ -11481,7 +11487,7 @@ func (s *CreditThenInvoiceTestSuite) mustGetChargeByChildID(items []charges.Char
 	return charge
 }
 
-func (s *CreditThenInvoiceTestSuite) mustGetUsageBasedChargeByIDWithExpands(ctx context.Context, chargeID chargesmeta.ChargeID, expands chargesmeta.Expands) usagebased.Charge {
+func (s *CreditThenInvoiceTestSuite) mustGetUsageBasedChargeByIDWithExpands(ctx context.Context, chargeID chargesmeta.ChargeID, expands chargesmeta.Expands) usagebased.CreditThenInvoiceCharge {
 	s.T().Helper()
 
 	charge, err := s.Charges.GetByID(ctx, charges.GetByIDInput{
@@ -11490,13 +11496,15 @@ func (s *CreditThenInvoiceTestSuite) mustGetUsageBasedChargeByIDWithExpands(ctx 
 	})
 	s.NoError(err)
 
-	usageBasedCharge, err := charge.AsUsageBasedCharge()
+	usageBasedChargeUnion, err := charge.AsUsageBasedCharge()
+	s.NoError(err)
+	usageBasedCharge, err := usageBasedChargeUnion.AsCreditThenInvoice()
 	s.NoError(err)
 
 	return usageBasedCharge
 }
 
-func (s *CreditThenInvoiceTestSuite) mustGetUsageBasedChargeForInvoiceLine(ctx context.Context, line billing.GenericInvoiceLineReader) usagebased.Charge {
+func (s *CreditThenInvoiceTestSuite) mustGetUsageBasedChargeForInvoiceLine(ctx context.Context, line billing.GenericInvoiceLineReader) usagebased.CreditThenInvoiceCharge {
 	s.T().Helper()
 
 	s.Require().NotNil(line, "line")
@@ -11616,7 +11624,9 @@ func (s *CreditThenInvoiceTestSuite) assertCreditThenInvoiceChargeTaxConfigs(ctx
 			s.NoError(err)
 			s.assertTaxCodeConfigEqual(expectedChargeTaxConfig, flatFeeCharge.Intent.GetTaxConfig(), flatFeeCharge.ID)
 		case chargesmeta.ChargeTypeUsageBased:
-			usageBasedCharge, err := charge.AsUsageBasedCharge()
+			usageBasedChargeUnion, err := charge.AsUsageBasedCharge()
+			s.NoError(err)
+			usageBasedCharge, err := usageBasedChargeUnion.AsCreditThenInvoice()
 			s.NoError(err)
 			s.assertTaxCodeConfigEqual(expectedChargeTaxConfig, usageBasedCharge.Intent.GetTaxConfig(), usageBasedCharge.ID)
 		default:
@@ -11660,7 +11670,7 @@ type expectedUsageBasedChargeInput struct {
 	ItemID         string
 }
 
-func (s *CreditThenInvoiceTestSuite) assertCreditThenInvoiceUsageBasedCharge(charge usagebased.Charge, input expectedUsageBasedChargeInput) {
+func (s *CreditThenInvoiceTestSuite) assertCreditThenInvoiceUsageBasedCharge(charge usagebased.CreditThenInvoiceCharge, input expectedUsageBasedChargeInput) {
 	s.T().Helper()
 
 	s.Equal(input.Status, charge.Status)

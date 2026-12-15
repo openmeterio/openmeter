@@ -256,7 +256,7 @@ func (s *CreditRealizationLineageTestSuite) TestUsageBasedCreditOnlyAllocationCr
 	s.UsageBasedTestHandler.onCreditsOnlyUsageAccrued = func(ctx context.Context, input usagebased.CreditsOnlyUsageAccruedInput) (creditrealization.CreateAllocationInputs, error) {
 		return creditrealization.CreateAllocationInputs{
 			{
-				ServicePeriod: input.Charge.Intent.GetEffectiveServicePeriod(),
+				ServicePeriod: input.Charge.GetIntent().GetEffectiveServicePeriod(),
 				Amount:        input.AmountToAllocate,
 				Annotations:   creditrealization.LineageAnnotations(creditrealization.LineageOriginKindAdvance),
 				LedgerTransaction: ledgertransaction.GroupReference{
@@ -290,7 +290,9 @@ func (s *CreditRealizationLineageTestSuite) TestUsageBasedCreditOnlyAllocationCr
 	s.NoError(err)
 	s.Len(res, 1)
 
-	usageCharge, err := res[0].AsUsageBasedCharge()
+	usageChargeUnion, err := res[0].AsUsageBasedCharge()
+	s.NoError(err)
+	usageCharge, err := usageChargeUnion.AsCreditsOnly()
 	s.NoError(err)
 
 	clock.FreezeTime(firstCollectionAdvanceAt)
@@ -303,19 +305,23 @@ func (s *CreditRealizationLineageTestSuite) TestUsageBasedCreditOnlyAllocationCr
 	advancedCharge := s.mustAdvanceSingleUsageBasedCharge(ctx, cust.GetID())
 	s.Require().NotNil(advancedCharge)
 
-	charge, err := s.mustGetChargeByID(usageCharge.GetChargeID()).AsUsageBasedCharge()
+	chargeUnion, err := s.mustGetChargeByID(usageCharge.GetChargeID()).AsUsageBasedCharge()
+	s.NoError(err)
+	charge, err := chargeUnion.AsCreditsOnly()
 	s.NoError(err)
 	s.Require().NotNil(charge.State.CurrentRealizationRunID)
 
 	currentRun, err := charge.Realizations.GetByID(*charge.State.CurrentRealizationRunID)
 	s.NoError(err)
-	s.Len(currentRun.CreditsAllocated, 1)
+	currentRevenue, err := charge.GetRevenueRecognitionBases().GetByRealizationRun(currentRun)
+	s.NoError(err)
+	s.Len(currentRevenue.CreditsAllocated, 1)
 
-	lineages := s.mustListLineages(ns, realizationIDs(currentRun.CreditsAllocated))
+	lineages := s.mustListLineages(ns, realizationIDs(currentRevenue.CreditsAllocated))
 	s.Require().Len(lineages, 1)
 
-	s.assertInitialLineage(lineages[currentRun.CreditsAllocated[0].ID], usageCharge.ID, currentRun.CreditsAllocated[0].Amount, creditrealization.LineageOriginKindAdvance, creditrealization.LineageSegmentStateAdvanceUncovered)
-	s.Equal([]string{meterSlug}, []string(lineages[currentRun.CreditsAllocated[0].ID].AdvanceFeatures))
+	s.assertInitialLineage(lineages[currentRevenue.CreditsAllocated[0].ID], usageCharge.ID, currentRevenue.CreditsAllocated[0].Amount, creditrealization.LineageOriginKindAdvance, creditrealization.LineageSegmentStateAdvanceUncovered)
+	s.Equal([]string{meterSlug}, []string(lineages[currentRevenue.CreditsAllocated[0].ID].AdvanceFeatures))
 }
 
 func (s *CreditRealizationLineageTestSuite) TestBackfillAdvanceLineageSegmentsFiltersByAdvanceFeatures() {
@@ -544,7 +550,7 @@ func (s *CreditRealizationLineageTestSuite) TestCreateSegmentRejectsInvalidInput
 	s.ErrorContains(err, "backing transaction group id is required")
 }
 
-func (s *CreditRealizationLineageTestSuite) mustAdvanceSingleUsageBasedCharge(ctx context.Context, customerID customer.CustomerID) *usagebased.Charge {
+func (s *CreditRealizationLineageTestSuite) mustAdvanceSingleUsageBasedCharge(ctx context.Context, customerID customer.CustomerID) *usagebased.CreditsOnlyCharge {
 	s.T().Helper()
 
 	advancedCharges, err := s.Charges.AdvanceCharges(ctx, charges.AdvanceChargesInput{
@@ -557,7 +563,9 @@ func (s *CreditRealizationLineageTestSuite) mustAdvanceSingleUsageBasedCharge(ct
 	}
 
 	s.Require().Len(advancedCharges, 1)
-	charge, err := advancedCharges[0].AsUsageBasedCharge()
+	chargeUnion, err := advancedCharges[0].AsUsageBasedCharge()
+	s.NoError(err)
+	charge, err := chargeUnion.AsCreditsOnly()
 	s.NoError(err)
 
 	return &charge

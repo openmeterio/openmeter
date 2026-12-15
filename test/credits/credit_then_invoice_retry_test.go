@@ -181,7 +181,7 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedPaymentAuthorizationRetryPres
 		cust                                *customer.Customer
 		invoice, failed, retried            billing.StandardInvoice
 		lines                               billing.StandardLines
-		firstBeforeRetry, secondBeforeRetry usagebased.RealizationRun
+		firstBeforeRetry, secondBeforeRetry usagebased.CreditThenInvoiceRealizationRevenueRecord
 		beforeTransactionIDs                []string
 	)
 
@@ -253,8 +253,8 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedPaymentAuthorizationRetryPres
 		require.True(t, failed.HasCriticalValidationIssues())
 		firstBeforeRetry = s.requireUsageBasedInvoiceRun(lines[0])
 		secondBeforeRetry = s.requireUsageBasedInvoiceRun(lines[1])
-		require.Nil(t, firstBeforeRetry.Payment)
-		require.Nil(t, secondBeforeRetry.Payment)
+		require.Nil(t, firstBeforeRetry.RealizationRun.Payment)
+		require.Nil(t, secondBeforeRetry.RealizationRun.Payment)
 		beforeTransactionIDs = s.paymentAuthorizationTransactionIDs(ns)
 		require.Len(t, beforeTransactionIDs, 2)
 	})
@@ -271,8 +271,8 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedPaymentAuthorizationRetryPres
 		}))
 		firstBeforeRetry = s.requireUsageBasedInvoiceRun(lines[0])
 		secondBeforeRetry = s.requireUsageBasedInvoiceRun(lines[1])
-		s.requireInvoiceAuthorizationBooking(lines[0], firstBeforeRetry.Payment)
-		require.Nil(t, secondBeforeRetry.Payment)
+		s.requireInvoiceAuthorizationBooking(lines[0], firstBeforeRetry.RealizationRun.Payment)
+		require.Nil(t, secondBeforeRetry.RealizationRun.Payment)
 		beforeTransactionIDs = s.paymentAuthorizationTransactionIDs(ns)
 		require.Len(t, beforeTransactionIDs, 3)
 	})
@@ -294,10 +294,10 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedPaymentAuthorizationRetryPres
 		firstAfterRetry := s.requireUsageBasedInvoiceRun(lines[0])
 		secondAfterRetry := s.requireUsageBasedInvoiceRun(lines[1])
 		require.Equal(t, firstBeforeRetry, firstAfterRetry)
-		require.Equal(t, secondBeforeRetry.ID, secondAfterRetry.ID)
-		require.Equal(t, secondBeforeRetry.InvoiceUsage, secondAfterRetry.InvoiceUsage)
-		s.requireInvoiceAuthorizationBooking(lines[0], firstAfterRetry.Payment)
-		s.requireInvoiceAuthorizationBooking(lines[1], secondAfterRetry.Payment)
+		require.Equal(t, secondBeforeRetry.RealizationRun.ID, secondAfterRetry.RealizationRun.ID)
+		require.Equal(t, secondBeforeRetry.RecognizedRevenue.InvoiceUsage, secondAfterRetry.RecognizedRevenue.InvoiceUsage)
+		s.requireInvoiceAuthorizationBooking(lines[0], firstAfterRetry.RealizationRun.Payment)
+		s.requireInvoiceAuthorizationBooking(lines[1], secondAfterRetry.RealizationRun.Payment)
 	})
 
 	s.Run("then only the missing authorization is added to the ledger", func() {
@@ -588,7 +588,7 @@ func (s *CreditThenInvoiceTestSuite) TestPaymentAuthorizationFailureRollsBackAcr
 			require.Nil(t, run.Payment)
 		case billing.LineEngineTypeChargeUsageBased:
 			run := s.requireUsageBasedInvoiceRun(line)
-			require.Nil(t, run.Payment)
+			require.Nil(t, run.RealizationRun.Payment)
 		default:
 			require.Failf(t, "unexpected line engine", "engine=%s", line.Engine)
 		}
@@ -754,18 +754,20 @@ func (s *CreditThenInvoiceTestSuite) requireFlatFeeInvoiceRun(line *billing.Stan
 	return run
 }
 
-func (s *CreditThenInvoiceTestSuite) requireUsageBasedInvoiceRun(line *billing.StandardLine) usagebased.RealizationRun {
+func (s *CreditThenInvoiceTestSuite) requireUsageBasedInvoiceRun(line *billing.StandardLine) usagebased.CreditThenInvoiceRealizationRevenueRecord {
 	t := s.T()
 	t.Helper()
 	require.NotNil(t, line.ChargeID)
-	charge := s.RequireUsageBasedChargeStatus(meta.ChargeID{Namespace: line.Namespace, ID: *line.ChargeID}, usagebased.StatusActiveAwaitingPaymentSettlement)
+	charge := s.RequireCreditThenInvoiceChargeStatus(meta.ChargeID{Namespace: line.Namespace, ID: *line.ChargeID}, usagebased.StatusActiveAwaitingPaymentSettlement)
 	run, err := charge.Realizations.GetByLineID(line.ID)
 	require.NoError(t, err)
+	revenue, err := charge.RevenueRecognitions.GetByRealizationRun(run)
+	require.NoError(t, err)
 	require.Nil(t, run.DeletedAt)
-	require.NotNil(t, run.InvoiceUsage)
-	require.NotNil(t, run.InvoiceUsage.LedgerTransaction)
+	require.NotNil(t, revenue.InvoiceUsage)
+	require.NotNil(t, revenue.InvoiceUsage.LedgerTransaction)
 
-	return run
+	return usagebased.CreditThenInvoiceRealizationRevenueRecord{RealizationRun: run, RecognizedRevenue: revenue}
 }
 
 func (s *CreditThenInvoiceTestSuite) requireInvoiceFundedCreditPurchase(line *billing.StandardLine) creditpurchase.Charge {
@@ -1042,11 +1044,13 @@ func (s *CreditThenInvoiceTestSuite) TestUsageBasedIssuingRetryPreservesComplete
 		require.True(t, failedInvoice.HasCriticalValidationIssues())
 
 		chargeID := fixture.ChargesByLineName[issuingCompletedLineName]
-		charge := s.RequireUsageBasedChargeStatus(chargeID, usagebased.StatusActiveRealizationIssuing)
+		charge := s.RequireCreditThenInvoiceChargeStatus(chargeID, usagebased.StatusActiveRealizationIssuing)
 		require.NotNil(t, charge.State.CurrentRealizationRunID)
 		currentRun, err := charge.Realizations.GetByID(*charge.State.CurrentRealizationRunID)
 		require.NoError(t, err)
-		require.Nil(t, currentRun.InvoiceUsage)
+		currentRevenue, err := charge.RevenueRecognitions.GetByRealizationRun(currentRun)
+		require.NoError(t, err)
+		require.Nil(t, currentRevenue.InvoiceUsage)
 		require.Nil(t, currentRun.Payment)
 		s.AssertLedgerSnapshotUnchanged(fixture.ledgerSnapshotInput(), ledgerBeforeAttempt)
 	})
@@ -1289,7 +1293,7 @@ func (s *CreditThenInvoiceTestSuite) requireCompletedUsageBasedIssuingBooking(fi
 	t.Helper()
 	chargeID, ok := fixture.ChargesByLineName[issuingCompletedLineName]
 	require.True(t, ok)
-	charge := s.RequireUsageBasedChargeStatus(chargeID, usagebased.StatusActiveAwaitingPaymentSettlement)
+	charge := s.RequireCreditThenInvoiceChargeStatus(chargeID, usagebased.StatusActiveAwaitingPaymentSettlement)
 	require.Nil(t, charge.State.CurrentRealizationRunID)
 	completedLine := fixture.LinesByName[issuingCompletedLineName]
 	require.NotNil(t, completedLine)
@@ -1298,11 +1302,13 @@ func (s *CreditThenInvoiceTestSuite) requireCompletedUsageBasedIssuingBooking(fi
 	require.True(t, run.Immutable)
 	require.Nil(t, run.DeletedAt)
 	require.Nil(t, run.Payment)
+	revenue, err := charge.RevenueRecognitions.GetByRealizationRun(run)
+	require.NoError(t, err)
 	booking := completedIssuingBooking{
 		RunID:        run.ID.ID,
 		LineID:       lo.FromPtr(run.LineID),
 		InvoiceID:    lo.FromPtr(run.InvoiceID),
-		AccruedUsage: run.InvoiceUsage,
+		AccruedUsage: revenue.InvoiceUsage,
 	}
 	s.requireCompletedIssuingBooking(fixture, booking)
 
@@ -1503,13 +1509,17 @@ func (s *CreditThenInvoiceTestSuite) bookingRetryProgress(fixture chargeBookingI
 				line.UsageGroupID = run.AccruedUsage.LedgerTransaction.TransactionGroupID
 			}
 		case meta.ChargeTypeUsageBased:
-			value, err := charge.AsUsageBasedCharge()
+			usageBasedCharge, err := charge.AsUsageBasedCharge()
+			require.NoError(t, err)
+			value, err := usageBasedCharge.AsCreditThenInvoice()
 			require.NoError(t, err)
 			run, err := value.Realizations.GetByLineID(lineID)
 			require.NoError(t, err)
+			revenue, err := value.RevenueRecognitions.GetByRealizationRun(run)
+			require.NoError(t, err)
 			line.Status, line.RunID, line.Payment = string(value.Status), run.ID.ID, run.Payment
-			if run.InvoiceUsage != nil && run.InvoiceUsage.LedgerTransaction != nil {
-				line.UsageGroupID = run.InvoiceUsage.LedgerTransaction.TransactionGroupID
+			if revenue.InvoiceUsage != nil && revenue.InvoiceUsage.LedgerTransaction != nil {
+				line.UsageGroupID = revenue.InvoiceUsage.LedgerTransaction.TransactionGroupID
 			}
 		case meta.ChargeTypeCreditPurchase:
 			value, err := charge.AsCreditPurchaseCharge()

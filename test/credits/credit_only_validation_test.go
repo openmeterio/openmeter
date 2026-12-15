@@ -102,7 +102,7 @@ func (s *CreditOnlyValidationSuite) TestUsageBasedCreditOnlyAdvanceMissingMeterI
 		_, err = s.Charges.AdvanceCharges(ctx, charges.AdvanceChargesInput{Customer: cust.GetID()})
 		s.Require().NoError(err)
 
-		usageCharge := s.RequireUsageBasedChargeStatus(usageChargeID, usagebased.StatusActive)
+		usageCharge := s.RequireCreditsOnlyChargeStatus(usageChargeID, usagebased.StatusActive)
 		s.Require().NotNil(usageCharge.State.AdvanceAfter)
 		s.True(servicePeriod.To.Equal(*usageCharge.State.AdvanceAfter))
 
@@ -139,7 +139,7 @@ func (s *CreditOnlyValidationSuite) TestUsageBasedCreditOnlyAdvanceMissingMeterI
 		s.Equal(billing.ErrInvoiceLineFeatureHasNoMeters.Message, issues[0].Message)
 		s.Equal(apiRequestsTotal.Feature.Key, issues[0].Attributes["feature_key"])
 
-		usageCharge := s.RequireUsageBasedChargeStatus(usageChargeID, usagebased.StatusActive)
+		usageCharge := s.RequireCreditsOnlyChargeStatus(usageChargeID, usagebased.StatusActive)
 		s.Require().NotNil(usageCharge.State.AdvanceAfter)
 		s.True(servicePeriod.To.Equal(*usageCharge.State.AdvanceAfter))
 		s.Nil(usageCharge.State.CurrentRealizationRunID)
@@ -163,7 +163,7 @@ func (s *CreditOnlyValidationSuite) TestUsageBasedCreditOnlyAdvanceMissingMeterI
 		s.Require().NoError(err)
 		s.Require().Len(advanced, 1)
 
-		usageCharge := s.RequireUsageBasedChargeStatus(usageChargeID, usagebased.StatusActiveRealizationWaitingForCollection)
+		usageCharge := s.RequireCreditsOnlyChargeStatus(usageChargeID, usagebased.StatusActiveRealizationWaitingForCollection)
 		s.Empty(usageCharge.ValidationIssues)
 		s.Len(usageCharge.Realizations, 1)
 	})
@@ -230,11 +230,13 @@ func (s *CreditOnlyValidationSuite) TestUsageBasedCreditOnlyNegativeUsageKeepsRa
 	s.Equal(billing.ValidationIssueSeverityWarning, currentTotals.ValidationIssues[0].Severity)
 	s.Equal("-5", currentTotals.ValidationIssues[0].Attributes["original_metered_quantity"])
 
-	getCharge := func(expands meta.Expands) usagebased.Charge {
+	getCharge := func(expands meta.Expands) usagebased.CreditsOnlyCharge {
 		t.Helper()
 		result, err := s.Charges.GetByID(ctx, charges.GetByIDInput{ChargeID: chargeID, Expands: expands})
 		s.Require().NoError(err)
-		charge, err := result.AsUsageBasedCharge()
+		usageBasedCharge, err := result.AsUsageBasedCharge()
+		s.Require().NoError(err)
+		charge, err := usageBasedCharge.AsCreditsOnly()
 		s.Require().NoError(err)
 
 		return charge
@@ -273,7 +275,7 @@ func (s *CreditOnlyValidationSuite) TestUsageBasedCreditOnlyNegativeUsageKeepsRa
 	clock.SetTime(servicePeriod.To)
 	_, err = s.Charges.AdvanceCharges(ctx, charges.AdvanceChargesInput{Customer: cust.GetID()})
 	s.Require().NoError(err)
-	charge := s.RequireUsageBasedChargeStatus(chargeID, usagebased.StatusActiveRealizationWaitingForCollection)
+	charge := s.RequireCreditsOnlyChargeStatus(chargeID, usagebased.StatusActiveRealizationWaitingForCollection)
 	s.Require().Len(charge.ValidationIssues, 1)
 	s.Equal(billing.WarnNegativeMeteredQuantityClamped.Code, charge.ValidationIssues[0].Code)
 	s.Equal(billing.ValidationIssueSeverityWarning, charge.ValidationIssues[0].Severity)
@@ -283,7 +285,7 @@ func (s *CreditOnlyValidationSuite) TestUsageBasedCreditOnlyNegativeUsageKeepsRa
 	clock.SetTime(servicePeriod.To.Add(2 * time.Hour))
 	_, err = s.Charges.AdvanceCharges(ctx, charges.AdvanceChargesInput{Customer: cust.GetID()})
 	s.Require().NoError(err)
-	charge = s.RequireUsageBasedChargeStatus(chargeID, usagebased.StatusFinal)
+	charge = s.RequireCreditsOnlyChargeStatus(chargeID, usagebased.StatusFinal)
 	s.Require().Len(charge.Realizations, 1)
 	s.Equal(float64(-5), charge.Realizations[0].MeteredQuantity.InexactFloat64())
 	s.Zero(charge.Realizations[0].Totals.Total.InexactFloat64())
@@ -363,7 +365,9 @@ func (s *CreditOnlyValidationSuite) TestFlatFeeCreditOnlyAdvancesWhenSiblingUsag
 	s.Require().NoError(err)
 	s.Require().Len(created, 2)
 
-	usageCharge, err := created[0].AsUsageBasedCharge()
+	usageBasedCharge, err := created[0].AsUsageBasedCharge()
+	s.Require().NoError(err)
+	usageCharge, err := usageBasedCharge.AsCreditsOnly()
 	s.Require().NoError(err)
 	s.Equal(usagebased.StatusActive, usageCharge.Status)
 	s.Require().NotNil(usageCharge.State.AdvanceAfter)
@@ -389,7 +393,7 @@ func (s *CreditOnlyValidationSuite) TestFlatFeeCreditOnlyAdvancesWhenSiblingUsag
 	s.Equal(flatfee.StatusFinal, advancedFlatFee.Status)
 	s.RequireFlatFeeChargeStatus(flatFeeCharge.GetChargeID(), flatfee.StatusFinal)
 
-	reloadedUsageCharge := s.RequireUsageBasedChargeStatus(usageCharge.GetChargeID(), usagebased.StatusActive)
+	reloadedUsageCharge := s.RequireCreditsOnlyChargeStatus(usageCharge.GetChargeID(), usagebased.StatusActive)
 	s.Require().NotNil(reloadedUsageCharge.State.AdvanceAfter)
 	s.True(usageServicePeriod.To.Equal(*reloadedUsageCharge.State.AdvanceAfter))
 	s.Empty(reloadedUsageCharge.ValidationIssues)

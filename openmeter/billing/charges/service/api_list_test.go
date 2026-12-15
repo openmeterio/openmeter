@@ -67,11 +67,11 @@ func (s *CustomerChargeAPIListTestSuite) TestFeatureExpansionValidationPolicy() 
 		// - a usage-based charge references an existing feature without a meter
 		featureEntity := feature.Feature{ID: "feature-id", Key: "meterless-feature"}
 		service := newCustomerChargeFeatureTestService(s.T(), []feature.Feature{featureEntity}, nil)
-		reference := charges.NewCharge(usagebased.Charge{ChargeBase: usagebased.ChargeBase{
+		reference := charges.NewCharge(usagebased.NewCharge(usagebased.CreditThenInvoiceCharge{ChargeBase: usagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{ID: "charge-id"},
 			Intent:          usagebased.Intent{FeatureKey: featureEntity.Key}.AsOverridableIntent(),
 			Status:          usagebased.StatusCreated,
-		}})
+		}}))
 
 		// when:
 		// - the customer charge facade expands the feature
@@ -97,11 +97,11 @@ func (s *CustomerChargeAPIListTestSuite) TestFeatureExpansionValidationPolicy() 
 		// - the feature catalog fails while resolving a charge reference
 		resolverErr := errors.New("feature service unavailable")
 		service := newCustomerChargeFeatureTestService(s.T(), nil, resolverErr)
-		reference := charges.NewCharge(usagebased.Charge{ChargeBase: usagebased.ChargeBase{
+		reference := charges.NewCharge(usagebased.NewCharge(usagebased.CreditThenInvoiceCharge{ChargeBase: usagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{ID: "charge-id"},
 			Intent:          usagebased.Intent{FeatureKey: "feature-key"}.AsOverridableIntent(),
 			Status:          usagebased.StatusCreated,
-		}})
+		}}))
 
 		// when:
 		// - the customer charge facade expands the feature
@@ -214,7 +214,9 @@ func (s *CustomerChargeAPIListTestSuite) TestListCustomerChargesRealtimeUsage() 
 		})
 		require.NoError(t, err, fixture.name)
 		require.Len(t, created, 1, fixture.name)
-		charge, err := created[0].AsUsageBasedCharge()
+		chargeUnion, err := created[0].AsUsageBasedCharge()
+		require.NoError(t, err, fixture.name)
+		charge, err := chargeUnion.AsCreditThenInvoice()
 		require.NoError(t, err, fixture.name)
 		chargeIDs[fixture.name] = charge.GetChargeID()
 		fixturesByID[charge.ID] = fixture
@@ -288,7 +290,9 @@ func (s *CustomerChargeAPIListTestSuite) TestListCustomerChargesRealtimeUsage() 
 	require.ElementsMatch(t, wantPeriods, queriedPeriods)
 
 	for _, item := range listed.Charges.Items {
-		charge, err := item.AsUsageBasedCharge()
+		chargeUnion, err := item.AsUsageBasedCharge()
+		require.NoError(t, err)
+		charge, err := chargeUnion.AsCreditThenInvoice()
 		require.NoError(t, err)
 		fixture, ok := fixturesByID[charge.ID]
 		require.True(t, ok, charge.ID)
@@ -324,12 +328,16 @@ func (s *CustomerChargeAPIListTestSuite) TestListCustomerChargesRealtimeUsage() 
 		require.True(t, ok)
 
 		before := len(s.MockStreamingConnector.MeterQueries())
-		eligible, err := reader.GetByID(t.Context(), usagebased.GetByIDInput{ChargeID: chargeIDs["created at start"], Expands: expands})
+		eligibleUnion, err := reader.GetByID(t.Context(), usagebased.GetByIDInput{ChargeID: chargeIDs["created at start"], Expands: expands})
+		require.NoError(t, err)
+		eligible, err := eligibleUnion.AsCreditThenInvoice()
 		require.NoError(t, err)
 		require.NotNil(t, eligible.Expands.RealtimeQuantity)
 		require.Len(t, s.MockStreamingConnector.MeterQueries(), before+1)
 
-		skipped, err := reader.GetByID(t.Context(), usagebased.GetByIDInput{ChargeID: chargeIDs["created at end"], Expands: expands})
+		skippedUnion, err := reader.GetByID(t.Context(), usagebased.GetByIDInput{ChargeID: chargeIDs["created at end"], Expands: expands})
+		require.NoError(t, err)
+		skipped, err := skippedUnion.AsCreditThenInvoice()
 		require.NoError(t, err)
 		require.Nil(t, skipped.Expands.RealtimeUsage)
 		require.Nil(t, skipped.Expands.RealtimeQuantity)
@@ -493,11 +501,13 @@ func (s *CustomerChargeAPIListTestSuite) TestListCustomerChargesExpands() {
 	s.Run("a stale charge feature does not fail expansion", func() {
 		// given:
 		// - a persisted charge whose snapshotted feature ID no longer resolves
-		usageCharge, err := created[0].AsUsageBasedCharge()
+		usageChargeUnion, err := created[0].AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageCharge, err := usageChargeUnion.AsCreditThenInvoice()
 		require.NoError(s.T(), err)
 		usageCharge.Status = usagebased.StatusActive
 		usageCharge.State.FeatureID = "missing-feature-id"
-		staleCharge := charges.NewCharge(usageCharge)
+		staleCharge := charges.NewCharge(usagebased.NewCharge(usageCharge))
 
 		// when:
 		// - feature expansion resolves that charge
@@ -511,7 +521,9 @@ func (s *CustomerChargeAPIListTestSuite) TestListCustomerChargesExpands() {
 		// - the missing feature is omitted so the facade can retain its ID-only fallback
 		require.NoError(s.T(), err)
 		require.Nil(s.T(), customerCharge.Feature)
-		resolvedCharge, err := customerCharge.AsUsageBasedCharge()
+		resolvedChargeUnion, err := customerCharge.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		resolvedCharge, err := resolvedChargeUnion.AsCreditThenInvoice()
 		require.NoError(s.T(), err)
 		require.Equal(s.T(), usageCharge.State.FeatureID, resolvedCharge.State.FeatureID)
 	})

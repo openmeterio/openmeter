@@ -43,10 +43,12 @@ func (s *DetailedLineAdapterSuite) TestRunQueriesIncludeNamespace() {
 		runQueries = nil
 
 		// when: realizations are loaded through the single-charge path.
-		fetched, err := reader.GetByID(ctx, usagebased.GetByIDInput{
+		fetchedUsageBasedCharge, err := reader.GetByID(ctx, usagebased.GetByIDInput{
 			ChargeID: charge.GetChargeID(),
 			Expands:  meta.Expands{meta.ExpandRealizations},
 		})
+		s.Require().NoError(err)
+		fetched, err := fetchedUsageBasedCharge.AsCreditsOnly()
 		s.Require().NoError(err)
 
 		// then: the child query binds namespace as well as the charge ID.
@@ -77,10 +79,14 @@ func (s *DetailedLineAdapterSuite) TestRunQueriesIncludeNamespace() {
 
 		// then: deletion filtering is omitted, but namespace remains bound.
 		s.Require().Len(fetched, 2)
-		s.Require().Len(fetched[0].Realizations, 1)
-		s.Require().Len(fetched[1].Realizations, 1)
-		s.Equal(run.ID, fetched[0].Realizations[0].ID)
-		s.Equal(otherRun.ID, fetched[1].Realizations[0].ID)
+		fetchedCharge, err := fetched[0].AsCreditsOnly()
+		s.Require().NoError(err)
+		fetchedOtherCharge, err := fetched[1].AsCreditsOnly()
+		s.Require().NoError(err)
+		s.Require().Len(fetchedCharge.Realizations, 1)
+		s.Require().Len(fetchedOtherCharge.Realizations, 1)
+		s.Equal(run.ID, fetchedCharge.Realizations[0].ID)
+		s.Equal(otherRun.ID, fetchedOtherCharge.Realizations[0].ID)
 		s.Require().Len(runQueries, 1)
 		s.Contains(runQueries[0], `"charge_usage_based_runs"."namespace" = $1 AND "charge_usage_based_runs"."charge_id" IN ($2, $3) args=[`+namespace+` `)
 		s.Contains(runQueries[0], charge.ID)

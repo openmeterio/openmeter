@@ -101,7 +101,9 @@ func (s *AdvanceChargesTestSuite) TestAdvanceChargesReturnsEmptyForAlreadyActive
 	s.Equal(meta.ChargeStatusActive, meta.ChargeStatus(flatFeeCharge.Status))
 
 	// Create auto-advances credit-only usage-based charges: the returned charge is already active.
-	usageBasedCharge, err := createdCharges[1].AsUsageBasedCharge()
+	usageBasedUnion, err := createdCharges[1].AsUsageBasedCharge()
+	s.NoError(err)
+	usageBasedCharge, err := usageBasedUnion.AsCreditsOnly()
 	s.NoError(err)
 	s.Equal(meta.ChargeStatusActive, meta.ChargeStatus(usageBasedCharge.Status))
 	s.NotNil(usageBasedCharge.State.AdvanceAfter)
@@ -122,7 +124,9 @@ func (s *AdvanceChargesTestSuite) TestAdvanceChargesReturnsEmptyForAlreadyActive
 
 	// DB state matches what Create returned.
 	fetchedUsageBased := s.mustGetChargeByID(usageBasedCharge.GetChargeID())
-	usageBasedFromDB, err := fetchedUsageBased.AsUsageBasedCharge()
+	usageBasedFromDBUnion, err := fetchedUsageBased.AsUsageBasedCharge()
+	s.NoError(err)
+	usageBasedFromDB, err := usageBasedFromDBUnion.AsCreditsOnly()
 	s.NoError(err)
 	s.Equal(usageBasedCharge.Status, usageBasedFromDB.Status)
 	s.NotNil(usageBasedFromDB.State.AdvanceAfter)
@@ -226,7 +230,9 @@ func (s *AdvanceChargesTestSuite) TestAdvanceChargesActivatesCreditThenInvoiceUs
 	usageBasedChargeID, err := createdCharges[0].GetChargeID()
 	s.NoError(err)
 
-	createdCharge, err := createdCharges[0].AsUsageBasedCharge()
+	createdChargeUnion, err := createdCharges[0].AsUsageBasedCharge()
+	s.NoError(err)
+	createdCharge, err := createdChargeUnion.AsCreditThenInvoice()
 	s.NoError(err)
 	s.Equal(meta.ChargeStatusCreated, meta.ChargeStatus(createdCharge.Status))
 	s.Require().NotNil(createdCharge.State.AdvanceAfter)
@@ -241,14 +247,18 @@ func (s *AdvanceChargesTestSuite) TestAdvanceChargesActivatesCreditThenInvoiceUs
 	s.Len(advancedCharges, 1)
 	s.Equal(meta.ChargeTypeUsageBased, advancedCharges[0].Type())
 
-	advancedCharge, err := advancedCharges[0].AsUsageBasedCharge()
+	advancedChargeUnion, err := advancedCharges[0].AsUsageBasedCharge()
+	s.NoError(err)
+	advancedCharge, err := advancedChargeUnion.AsCreditThenInvoice()
 	s.NoError(err)
 	s.Equal(meta.ChargeStatusActive, meta.ChargeStatus(advancedCharge.Status))
 	s.NotNil(advancedCharge.State.AdvanceAfter)
 	s.True(servicePeriod.To.Equal(*advancedCharge.State.AdvanceAfter))
 
 	fetchedCharge := s.mustGetChargeByID(usageBasedChargeID)
-	usageBasedCharge, err := fetchedCharge.AsUsageBasedCharge()
+	usageBasedUnion, err := fetchedCharge.AsUsageBasedCharge()
+	s.NoError(err)
+	usageBasedCharge, err := usageBasedUnion.AsCreditThenInvoice()
 	s.NoError(err)
 	s.Equal(meta.ChargeStatusActive, meta.ChargeStatus(usageBasedCharge.Status))
 	s.NotNil(usageBasedCharge.State.AdvanceAfter)
@@ -342,16 +352,18 @@ func TestCollectEarningsRecognitionCurrencies(t *testing.T) {
 	})
 
 	newUsageBasedCharge := func(currency currencies.Currency, settlementMode productcatalog.SettlementMode, costBasis *costbasis.Intent) charges.Charge {
-		return charges.NewCharge(usagebased.Charge{
-			ChargeBase: usagebased.ChargeBase{
-				Intent: usagebased.Intent{
-					Intent:         meta.Intent{Currency: currency},
-					FeatureKey:     "feature",
-					SettlementMode: settlementMode,
-					CostBasis:      costBasis,
-				}.AsOverridableIntent(),
-			},
-		})
+		base := usagebased.ChargeBase{
+			Intent: usagebased.Intent{
+				Intent:         meta.Intent{Currency: currency},
+				FeatureKey:     "feature",
+				SettlementMode: settlementMode,
+				CostBasis:      costBasis,
+			}.AsOverridableIntent(),
+		}
+		if settlementMode == productcatalog.CreditOnlySettlementMode {
+			return charges.NewCharge(usagebased.NewCharge(usagebased.CreditsOnlyCharge{ChargeBase: base}))
+		}
+		return charges.NewCharge(usagebased.NewCharge(usagebased.CreditThenInvoiceCharge{ChargeBase: base}))
 	}
 
 	result, err := collectEarningsRecognitionCurrencies(charges.Charges{

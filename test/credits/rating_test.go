@@ -107,13 +107,15 @@ func (s *RatingTestSuite) TestListChargesExpandsRealtimeUsageForMultipleUsageBas
 	realtimeByReference := map[string]alpacadecimal.Decimal{}
 	bookedByReference := map[string]alpacadecimal.Decimal{}
 	for _, item := range result.Items {
-		charge, err := item.AsUsageBasedCharge()
+		usageBasedCharge, err := item.AsUsageBasedCharge()
+		s.NoError(err)
+		charge, err := usageBasedCharge.AsCreditThenInvoice()
 		s.NoError(err)
 
 		s.NotNil(charge.Expands.RealtimeUsage)
 		s.NotNil(charge.Intent.GetUniqueReferenceID())
 		realtimeByReference[*charge.Intent.GetUniqueReferenceID()] = charge.Expands.RealtimeUsage.Total
-		bookedByReference[*charge.Intent.GetUniqueReferenceID()] = charge.Realizations.Sum().Total
+		bookedByReference[*charge.Intent.GetUniqueReferenceID()] = charge.GetRealizationBases().Sum().Total
 	}
 
 	s.True(alpacadecimal.NewFromInt(7).Equal(realtimeByReference[standardRateReference]))
@@ -137,7 +139,9 @@ func (s *RatingTestSuite) TestListChargesExpandsRealtimeUsageForMultipleUsageBas
 	s.Require().NoError(err)
 	s.Require().Len(result.Items, 2)
 	for _, item := range result.Items {
-		charge, err := item.AsUsageBasedCharge()
+		usageBasedCharge, err := item.AsUsageBasedCharge()
+		s.Require().NoError(err)
+		charge, err := usageBasedCharge.AsCreditThenInvoice()
 		s.Require().NoError(err)
 		s.Require().NotNil(charge.Expands.RealtimeUsage)
 		s.Zero(charge.Expands.RealtimeUsage.Total.InexactFloat64())
@@ -155,7 +159,9 @@ func (s *RatingTestSuite) TestListChargesExpandsRealtimeUsageForMultipleUsageBas
 	s.Require().NoError(err)
 	s.Require().Len(unexpanded.Items, 2)
 	for _, item := range unexpanded.Items {
-		charge, err := item.AsUsageBasedCharge()
+		usageBasedCharge, err := item.AsUsageBasedCharge()
+		s.Require().NoError(err)
+		charge, err := usageBasedCharge.AsCreditThenInvoice()
 		s.Require().NoError(err)
 		s.Empty(charge.ValidationIssues)
 	}

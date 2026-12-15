@@ -151,7 +151,9 @@ func (s *ChargeTimestampTruncationTestSuite) TestUsageBasedAdvanceTruncatesPersi
 	s.NoError(err)
 	s.Len(created, 1)
 
-	createdUsageBased, err := created[0].AsUsageBasedCharge()
+	createdUsageBasedUnion, err := created[0].AsUsageBasedCharge()
+	s.NoError(err)
+	createdUsageBased, err := createdUsageBasedUnion.AsCreditsOnly()
 	s.NoError(err)
 	s.NotNil(createdUsageBased.State.AdvanceAfter)
 	s.True(datetime.MustParseTimeInLocation(s.T(), "2026-02-01T00:01:00Z", time.UTC).AsTime().Equal(*createdUsageBased.State.AdvanceAfter))
@@ -172,7 +174,9 @@ func (s *ChargeTimestampTruncationTestSuite) TestUsageBasedAdvanceTruncatesPersi
 	s.NoError(err)
 	s.Len(advanced, 1)
 
-	finalCharge, err := advanced[0].AsUsageBasedCharge()
+	finalChargeUnion, err := advanced[0].AsUsageBasedCharge()
+	s.NoError(err)
+	finalCharge, err := finalChargeUnion.AsCreditsOnly()
 	s.NoError(err)
 	s.Nil(finalCharge.State.AdvanceAfter)
 	s.Len(finalCharge.Realizations, 1)

@@ -440,7 +440,9 @@ func (s *CustomCurrencyLedgerIntegrationTestSuite) prepareUsageBasedCustomCurren
 	})
 	s.Require().NoError(err)
 	s.Require().Len(created, 1)
-	charge, err := created[0].AsUsageBasedCharge()
+	chargeUnion, err := created[0].AsUsageBasedCharge()
+	s.Require().NoError(err)
+	charge, err := chargeUnion.AsCreditThenInvoice()
 	s.Require().NoError(err)
 
 	s.MockStreamingConnector.AddSimpleEvent(
@@ -506,15 +508,17 @@ func (s *CustomCurrencyLedgerIntegrationTestSuite) finalizeUsageBasedCustomCurre
 	fixture.Invoice = invoice
 
 	persisted := s.mustGetChargeByID(fixture.ChargeID)
-	charge, err := persisted.AsUsageBasedCharge()
+	chargeUnion, err := persisted.AsUsageBasedCharge()
+	s.Require().NoError(err)
+	charge, err := chargeUnion.AsCreditThenInvoice()
 	s.Require().NoError(err)
 	run, err := charge.GetCurrentRealizationRun()
 	s.Require().NoError(err)
-	s.Require().NotNil(run.InvoiceUsage)
-	s.Require().NotNil(run.InvoiceUsage.LedgerTransaction)
+	s.Require().NotNil(run.FiatOverageInvoiceUsage)
+	s.Require().NotNil(run.FiatOverageInvoiceUsage.LedgerTransaction)
 	s.Require().Len(run.FiatOverageCreditRealizations, 1)
 	fixture.RunID = run.ID.ID
-	fixture.GrossTransactionGroup = run.InvoiceUsage.LedgerTransaction.TransactionGroupID
+	fixture.GrossTransactionGroup = run.FiatOverageInvoiceUsage.LedgerTransaction.TransactionGroupID
 	fixture.FiatCreditRealization = run.FiatOverageCreditRealizations[0]
 
 	s.requirePreparedCustomCurrencyLedgerOutcome(*fixture)
@@ -566,15 +570,17 @@ func (s *CustomCurrencyLedgerIntegrationTestSuite) requireUsageBasedCustomCurren
 	s.T().Helper()
 
 	persisted := s.mustGetChargeByID(fixture.ChargeID)
-	charge, err := persisted.AsUsageBasedCharge()
+	chargeUnion, err := persisted.AsUsageBasedCharge()
+	s.Require().NoError(err)
+	charge, err := chargeUnion.AsCreditThenInvoice()
 	s.Require().NoError(err)
 	s.Equal(usagebased.StatusActiveAwaitingPaymentSettlement, charge.Status)
 	s.Nil(charge.State.CurrentRealizationRunID)
 	run, err := charge.Realizations.GetByID(fixture.RunID)
 	s.Require().NoError(err)
-	s.Require().NotNil(run.InvoiceUsage)
-	s.Require().NotNil(run.InvoiceUsage.LedgerTransaction)
-	s.Equal(fixture.GrossTransactionGroup, run.InvoiceUsage.LedgerTransaction.TransactionGroupID)
+	s.Require().NotNil(run.FiatOverageInvoiceUsage)
+	s.Require().NotNil(run.FiatOverageInvoiceUsage.LedgerTransaction)
+	s.Equal(fixture.GrossTransactionGroup, run.FiatOverageInvoiceUsage.LedgerTransaction.TransactionGroupID)
 	s.Require().Len(run.FiatOverageCreditRealizations, 1)
 	s.Equal(fixture.FiatCreditRealization.ID, run.FiatOverageCreditRealizations[0].ID)
 	s.requirePreparedCustomCurrencyLedgerOutcome(fixture)
@@ -624,7 +630,9 @@ func (s *CustomCurrencyLedgerIntegrationTestSuite) requireUsageBasedCustomCurren
 	s.T().Helper()
 
 	persisted := s.mustGetChargeByID(fixture.ChargeID)
-	charge, err := persisted.AsUsageBasedCharge()
+	chargeUnion, err := persisted.AsUsageBasedCharge()
+	s.Require().NoError(err)
+	charge, err := chargeUnion.AsCreditThenInvoice()
 	s.Require().NoError(err)
 	s.Equal(usagebased.StatusFinal, charge.Status)
 	s.Nil(charge.State.CurrentRealizationRunID)
@@ -679,7 +687,9 @@ func (s *CustomCurrencyLedgerIntegrationTestSuite) requireUsageBasedCustomCurren
 	ctx := s.T().Context()
 
 	persisted := s.mustGetChargeByID(fixture.ChargeID)
-	charge, err := persisted.AsUsageBasedCharge()
+	chargeUnion, err := persisted.AsUsageBasedCharge()
+	s.Require().NoError(err)
+	charge, err := chargeUnion.AsCreditThenInvoice()
 	s.Require().NoError(err)
 	s.Equal(usagebased.StatusDeleted, charge.Status)
 	s.Nil(charge.State.CurrentRealizationRunID)

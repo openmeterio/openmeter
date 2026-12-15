@@ -144,7 +144,11 @@ func TestGetDetailedRatingForUsageIgnoresCurrentRunOnCharge(t *testing.T) {
 
 	fixture := newGetDetailedRatingForUsageFixture(t, billingrating.GenerateDetailedLinesResult{})
 	currentRun := newDetailedRatingTestRun("current", fixture.input.ServicePeriodTo, 0)
-	fixture.input.Charge.Realizations = usagebased.RealizationRuns{currentRun}
+	charge, err := fixture.input.Charge.AsCharge().AsCreditThenInvoice()
+	require.NoError(t, err)
+	charge.Realizations = usagebased.CreditThenInvoiceRealizationRuns{currentRun}
+	charge.RevenueRecognitions = newDetailedRatingTestRecognizedRevenues(charge.Realizations)
+	fixture.input.Charge = charge
 
 	svc, err := New(fixture.config)
 	require.NoError(t, err)
@@ -197,7 +201,7 @@ func TestGetDetailedRatingForUsageUsesPeriodPreservingRatingEngine(t *testing.T)
 		},
 	})
 
-	charge := newDetailedRatingTestCharge(t, servicePeriod, usagebased.RealizationRuns{priorRun})
+	charge := newDetailedRatingTestCharge(t, servicePeriod, usagebased.CreditThenInvoiceRealizationRuns{priorRun})
 	charge.State.RatingEngine = usagebased.RatingEnginePeriodPreserving
 
 	svc, err := New(Config{
@@ -251,15 +255,23 @@ func TestGetDetailedRatingForUsageLoadsPriorDetailedLines(t *testing.T) {
 	t.Parallel()
 
 	fixture := newGetDetailedRatingForUsageFixture(t, billingrating.GenerateDetailedLinesResult{})
-	priorRun := newDetailedRatingTestRun("prior", fixture.input.Charge.Intent.GetEffectiveServicePeriod().From.Add(24*time.Hour), 0)
-	fixture.input.Charge.Realizations = usagebased.RealizationRuns{priorRun}
+	priorRun := newDetailedRatingTestRun("prior", fixture.input.Charge.GetIntent().GetEffectiveServicePeriod().From.Add(24*time.Hour), 0)
+	charge, err := fixture.input.Charge.AsCharge().AsCreditThenInvoice()
+	require.NoError(t, err)
+	charge.Realizations = usagebased.CreditThenInvoiceRealizationRuns{priorRun}
+	charge.RevenueRecognitions = newDetailedRatingTestRecognizedRevenues(charge.Realizations)
+	fixture.input.Charge = charge
 
 	var called int
 	fixture.config.DetailedLinesFetcher = detailedLinesFetcherFunc(func(_ context.Context, charge usagebased.Charge) (usagebased.Charge, error) {
 		called++
-		charge.Realizations[0].DetailedLines = mo.Some(usagebased.DetailedLines{})
+		creditThenInvoiceCharge, err := charge.AsCreditThenInvoice()
+		if err != nil {
+			return usagebased.Charge{}, err
+		}
+		creditThenInvoiceCharge.Realizations[0].DetailedLines = mo.Some(usagebased.DetailedLines{})
 
-		return charge, nil
+		return usagebased.NewCharge(creditThenInvoiceCharge), nil
 	})
 
 	svc, err := New(fixture.config)
@@ -274,9 +286,13 @@ func TestGetDetailedRatingForUsageIgnoresInvalidUnsupportedCreditNotePriorRuns(t
 	t.Parallel()
 
 	fixture := newGetDetailedRatingForUsageFixture(t, billingrating.GenerateDetailedLinesResult{})
-	priorRun := newDetailedRatingTestRun("prior", fixture.input.Charge.Intent.GetEffectiveServicePeriod().From.Add(24*time.Hour), 0)
+	priorRun := newDetailedRatingTestRun("prior", fixture.input.Charge.GetIntent().GetEffectiveServicePeriod().From.Add(24*time.Hour), 0)
 	priorRun.Type = usagebased.RealizationRunTypeInvalidDueToUnsupportedCreditNote
-	fixture.input.Charge.Realizations = usagebased.RealizationRuns{priorRun}
+	charge, err := fixture.input.Charge.AsCharge().AsCreditThenInvoice()
+	require.NoError(t, err)
+	charge.Realizations = usagebased.CreditThenInvoiceRealizationRuns{priorRun}
+	charge.RevenueRecognitions = newDetailedRatingTestRecognizedRevenues(charge.Realizations)
+	fixture.input.Charge = charge
 
 	var called int
 	fixture.config.DetailedLinesFetcher = detailedLinesFetcherFunc(func(_ context.Context, charge usagebased.Charge) (usagebased.Charge, error) {
@@ -297,7 +313,11 @@ func TestGetDetailedRatingForUsageDoesNotLoadCurrentRunDetailedLines(t *testing.
 
 	fixture := newGetDetailedRatingForUsageFixture(t, billingrating.GenerateDetailedLinesResult{})
 	currentRun := newDetailedRatingTestRun("current", fixture.input.ServicePeriodTo, 0)
-	fixture.input.Charge.Realizations = usagebased.RealizationRuns{currentRun}
+	charge, err := fixture.input.Charge.AsCharge().AsCreditThenInvoice()
+	require.NoError(t, err)
+	charge.Realizations = usagebased.CreditThenInvoiceRealizationRuns{currentRun}
+	charge.RevenueRecognitions = newDetailedRatingTestRecognizedRevenues(charge.Realizations)
+	fixture.input.Charge = charge
 
 	var called int
 	fixture.config.DetailedLinesFetcher = detailedLinesFetcherFunc(func(_ context.Context, charge usagebased.Charge) (usagebased.Charge, error) {
@@ -318,8 +338,12 @@ func TestGetDetailedRatingForUsageWrapsDetailedLinesLoadError(t *testing.T) {
 	t.Parallel()
 
 	fixture := newGetDetailedRatingForUsageFixture(t, billingrating.GenerateDetailedLinesResult{})
-	priorRun := newDetailedRatingTestRun("prior", fixture.input.Charge.Intent.GetEffectiveServicePeriod().From.Add(24*time.Hour), 0)
-	fixture.input.Charge.Realizations = usagebased.RealizationRuns{priorRun}
+	priorRun := newDetailedRatingTestRun("prior", fixture.input.Charge.GetIntent().GetEffectiveServicePeriod().From.Add(24*time.Hour), 0)
+	charge, err := fixture.input.Charge.AsCharge().AsCreditThenInvoice()
+	require.NoError(t, err)
+	charge.Realizations = usagebased.CreditThenInvoiceRealizationRuns{priorRun}
+	charge.RevenueRecognitions = newDetailedRatingTestRecognizedRevenues(charge.Realizations)
+	fixture.input.Charge = charge
 	fixture.config.DetailedLinesFetcher = detailedLinesFetcherFunc(func(_ context.Context, charge usagebased.Charge) (usagebased.Charge, error) {
 		return charge, errors.New("boom")
 	})
@@ -356,7 +380,7 @@ func TestGetDetailedRatingForUsageFiltersQuantityByServicePeriodToAndStoredAtLT(
 	require.NoError(t, err)
 
 	out, err := svc.GetDetailedRatingForUsage(t.Context(), GetDetailedRatingForUsageInput{
-		Charge:          newDetailedRatingTestCharge(t, servicePeriod, usagebased.RealizationRuns{}),
+		Charge:          newDetailedRatingTestCharge(t, servicePeriod, usagebased.CreditThenInvoiceRealizationRuns{}),
 		ServicePeriodTo: servicePeriodTo,
 		StoredAtLT:      storedAtLT,
 		Customer:        newDetailedRatingTestCustomer(),
@@ -406,7 +430,7 @@ func TestGetTotalsForUsageMinimumCommitment(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			charge := newDetailedRatingTestCharge(t, servicePeriod, usagebased.RealizationRuns{})
+			charge := newDetailedRatingTestCharge(t, servicePeriod, usagebased.CreditThenInvoiceRealizationRuns{})
 			err = charge.Intent.MutateEffective(func(fields *usagebased.IntentMutableFields) error {
 				fields.Price = *productcatalog.NewPriceFrom(productcatalog.UnitPrice{
 					Amount: alpacadecimal.NewFromInt(3),
@@ -458,7 +482,7 @@ func newGetDetailedRatingForUsageFixture(t *testing.T, result billingrating.Gene
 			DetailedLinesFetcher: passthroughDetailedLinesFetcher,
 		},
 		input: GetDetailedRatingForUsageInput{
-			Charge:          newDetailedRatingTestCharge(t, servicePeriod, usagebased.RealizationRuns{}),
+			Charge:          newDetailedRatingTestCharge(t, servicePeriod, usagebased.CreditThenInvoiceRealizationRuns{}),
 			ServicePeriodTo: servicePeriod.To,
 			StoredAtLT:      currentRun.StoredAtLT,
 			Customer:        newDetailedRatingTestCustomer(),
@@ -467,15 +491,16 @@ func newGetDetailedRatingForUsageFixture(t *testing.T, result billingrating.Gene
 	}
 }
 
-func newDetailedRatingTestRun(id string, servicePeriodTo time.Time, meteredQuantity int64) usagebased.RealizationRun {
+func newDetailedRatingTestRun(id string, servicePeriodTo time.Time, meteredQuantity int64) usagebased.CreditThenInvoiceRealizationRun {
 	now := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	runID := usagebased.RealizationRunID{
+		Namespace: "ns",
+		ID:        id,
+	}
 
-	return usagebased.RealizationRun{
+	return usagebased.CreditThenInvoiceRealizationRun{
 		RealizationRunBase: usagebased.RealizationRunBase{
-			ID: usagebased.RealizationRunID{
-				Namespace: "ns",
-				ID:        id,
-			},
+			ID:              runID,
 			ManagedModel:    models.ManagedModel{CreatedAt: now, UpdatedAt: now},
 			FeatureID:       "feature-1",
 			Type:            usagebased.RealizationRunTypeFinalRealization,
@@ -487,14 +512,32 @@ func newDetailedRatingTestRun(id string, servicePeriodTo time.Time, meteredQuant
 				Amount: alpacadecimal.NewFromInt(meteredQuantity),
 				Total:  alpacadecimal.NewFromInt(meteredQuantity),
 			},
+			IncludesRecognizedRevenueFrom: []usagebased.RecognizedRevenueID{usagebased.RecognizedRevenueID(runID)},
 		},
 	}
 }
 
-func newDetailedRatingTestCharge(t testing.TB, period timeutil.ClosedPeriod, runs usagebased.RealizationRuns) usagebased.Charge {
+func newDetailedRatingTestRecognizedRevenues(runs usagebased.CreditThenInvoiceRealizationRuns) usagebased.CreditThenInvoiceRecognizedRevenues {
+	return lo.Map(runs, func(run usagebased.CreditThenInvoiceRealizationRun, _ int) usagebased.CreditThenInvoiceRecognizedRevenue {
+		return usagebased.CreditThenInvoiceRecognizedRevenue{
+			RecognizedRevenueBase: usagebased.RecognizedRevenueBase{
+				ID:               usagebased.RecognizedRevenueID(run.ID),
+				ManagedModel:     run.ManagedModel,
+				FeatureID:        run.FeatureID,
+				ServicePeriodTo:  run.ServicePeriodTo,
+				RealizationRunID: lo.ToPtr(run.ID),
+				StoredAtLT:       run.StoredAtLT,
+				MeteredQuantity:  run.MeteredQuantity,
+				Totals:           run.Totals,
+			},
+		}
+	})
+}
+
+func newDetailedRatingTestCharge(t testing.TB, period timeutil.ClosedPeriod, runs usagebased.CreditThenInvoiceRealizationRuns) usagebased.CreditThenInvoiceCharge {
 	t.Helper()
 
-	return usagebased.Charge{
+	return usagebased.CreditThenInvoiceCharge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: chargesmeta.ManagedResource{
 				NamespacedModel: models.NamespacedModel{Namespace: "ns"},
@@ -534,7 +577,8 @@ func newDetailedRatingTestCharge(t testing.TB, period timeutil.ClosedPeriod, run
 				RatingEngine: usagebased.RatingEngineDelta,
 			},
 		},
-		Realizations: runs,
+		Realizations:        runs,
+		RevenueRecognitions: newDetailedRatingTestRecognizedRevenues(runs),
 	}
 }
 

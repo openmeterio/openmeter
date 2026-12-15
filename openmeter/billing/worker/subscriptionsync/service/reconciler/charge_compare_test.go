@@ -658,16 +658,14 @@ func newFlatFeeComparisonTestItem(t *testing.T, target targetstate.StateItem, id
 func newUsageBasedComparisonTestItem(t *testing.T, target targetstate.StateItem, id string, intent chargesusagebased.Intent) persistedstate.Item {
 	t.Helper()
 
-	charge := chargesusagebased.Charge{
-		ChargeBase: chargesusagebased.ChargeBase{
-			ManagedResource: newChargePatchTestManagedResource(target.Subscription.Namespace, id),
-			Intent:          intent.AsOverridableIntent(),
-			Status:          chargesusagebased.StatusActive,
-			State: chargesusagebased.State{
-				RatingEngine: chargesusagebased.RatingEngineDelta,
-			},
+	charge := newChargePatchTestUsageBasedCharge(chargesusagebased.ChargeBase{
+		ManagedResource: newChargePatchTestManagedResource(target.Subscription.Namespace, id),
+		Intent:          intent.AsOverridableIntent(),
+		Status:          chargesusagebased.StatusActive,
+		State: chargesusagebased.State{
+			RatingEngine: chargesusagebased.RatingEngineDelta,
 		},
-	}
+	})
 
 	item, err := persistedstate.NewChargeItemFromChargeType(chargesmeta.ChargeTypeUsageBased, &charge, nil)
 	require.NoError(t, err)
