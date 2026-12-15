@@ -22,6 +22,7 @@ import (
 
 	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
 	entitlementnotification "github.com/openmeterio/openmeter/openmeter/entitlement/notification"
+	"github.com/openmeterio/openmeter/openmeter/notification"
 	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	notificationadapter "github.com/openmeterio/openmeter/openmeter/notification/v4/adapter"
 	"github.com/openmeterio/openmeter/openmeter/notification/v4/definitions"
@@ -34,6 +35,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/testutils"
 	"github.com/openmeterio/openmeter/openmeter/watermill/eventbus"
 	"github.com/openmeterio/openmeter/openmeter/watermill/marshaler"
+	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/filter"
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
 	"github.com/openmeterio/openmeter/pkg/framework/transaction"
@@ -192,6 +194,254 @@ func TestChannelService(t *testing.T) {
 		},
 	}
 
+	t.Run("ReconciliationScheduling", func(t *testing.T) {
+		now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+		clock.FreezeTime(now)
+		defer clock.UnFreeze()
+
+		secret, err := webhooksecret.NewSigningSecretWithDefaultSize()
+		require.NoError(t, err)
+
+		type test struct {
+			name    string
+			status  notification.ChannelReconcileStatus
+			update  v4.UpdateChannelInput
+			changed bool
+		}
+		cases := []test{
+			{
+				name:   "name",
+				status: notification.ChannelReconcileStatusInSync,
+				update: v4.UpdateChannelInput{
+					Name: new("renamed"),
+				},
+				changed: true,
+			},
+
+			{
+				name:   "disabled",
+				status: notification.ChannelReconcileStatusError,
+				update: v4.UpdateChannelInput{
+					Disabled: new(true),
+				},
+				changed: true,
+			},
+
+			{
+				name: "added subscription",
+				update: v4.UpdateChannelInput{
+					EventTypeFilter: &v4.EventTypeFilter{
+						"v1.invoice.created",
+						"v1.invoice.updated",
+						"v2.invoice.created",
+					},
+				},
+				changed: true,
+			},
+
+			{
+				name: "filters",
+				update: v4.UpdateChannelInput{
+					EventTypeFilter: &v4.EventTypeFilter{},
+				},
+				changed: true,
+			},
+
+			{
+				name: "url",
+				update: v4.UpdateChannelInput{
+					Config: v4.WebhookConfigUpdate{
+						URL: new("https://example.com/new"),
+					},
+				},
+				changed: true,
+			},
+
+			{
+				name: "headers",
+				update: v4.UpdateChannelInput{
+					Config: v4.WebhookConfigUpdate{
+						CustomHeaders: &map[string]string{},
+					},
+				},
+				changed: true,
+			},
+
+			{
+				name: "signing secret",
+				update: v4.UpdateChannelInput{
+					Config: v4.WebhookConfigUpdate{
+						SigningSecret: new(secret),
+					},
+				},
+				changed: true,
+			},
+
+			{
+				name: "metadata",
+				update: v4.UpdateChannelInput{
+					Metadata: &models.Metadata{"owner": "changed"},
+				},
+				changed: false,
+			},
+
+			{
+				name: "same name",
+				update: v4.UpdateChannelInput{
+					Name: new(input.Name),
+				},
+				changed: false,
+			},
+
+			{
+				name: "same config",
+				update: v4.UpdateChannelInput{
+					Config: v4.WebhookConfigUpdate{
+						URL:           new("https://example.com/hooks"),
+						CustomHeaders: &map[string]string{"X-Test": "original"},
+					},
+				},
+				changed: false,
+			},
+
+			{
+				name: "reordered filters",
+				update: v4.UpdateChannelInput{
+					EventTypeFilter: &v4.EventTypeFilter{"v1.invoice.updated", "v1.invoice.created", "v1.invoice.created"},
+				},
+				changed: false,
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				// Given a new Channel, its initial desired state is immediately eligible.
+				create := input
+				create.Namespace = ulid.Make().String()
+				channel, err := service.CreateChannel(t.Context(), create)
+				require.NoError(t, err)
+				require.Equal(t, 1, channel.ManagedFields().Generation)
+
+				id := channel.ManagedFields().NamespacedID
+				stored, err := client.NotificationChannel.Get(t.Context(), id.ID)
+				require.NoError(t, err)
+				require.Equal(t, "unknown", string(stored.ReconcileStatus))
+				require.NotNil(t, stored.ReconcileNextAt)
+				require.True(t, stored.ReconcileNextAt.Equal(now))
+
+				// When an accepted operation exists, only a new provider-relevant desired state invalidates it.
+				next := now.Add(time.Hour)
+				status := tc.status
+				if status == "" {
+					status = notification.ChannelReconcileStatusPending
+				}
+
+				require.NoError(t, client.NotificationChannel.UpdateOneID(id.ID).
+					SetGeneration(5).SetReconcileStatus(status).SetReconcileNextAt(next).Exec(t.Context()))
+
+				update := tc.update
+				update.NamespacedID = id
+				updated, err := service.UpdateChannel(t.Context(), update)
+				require.NoError(t, err)
+
+				stored, err = client.NotificationChannel.Get(t.Context(), id.ID)
+				require.NoError(t, err)
+				require.NotNil(t, stored.ReconcileNextAt)
+
+				if tc.changed {
+					require.Equal(t, 6, updated.ManagedFields().Generation)
+					require.Equal(t, "unknown", string(stored.ReconcileStatus))
+					require.True(t, stored.ReconcileNextAt.Equal(now))
+				} else {
+					require.Equal(t, 5, updated.ManagedFields().Generation)
+					require.Equal(t, "pending", string(stored.ReconcileStatus))
+					require.True(t, stored.ReconcileNextAt.Equal(next))
+				}
+			})
+		}
+	})
+
+	t.Run("ReconciliationDeletionAndRollback", func(t *testing.T) {
+		// Given a disabled Channel, provisioning still needs reconciliation.
+		create := input
+		create.Namespace = ulid.Make().String()
+		create.Disabled = true
+		channel, err := service.CreateChannel(t.Context(), create)
+		require.NoError(t, err)
+
+		id := channel.ManagedFields().NamespacedID
+		before, err := client.NotificationChannel.Get(t.Context(), id.ID)
+		require.NoError(t, err)
+		require.Equal(t, 1, before.Generation)
+		require.NotNil(t, before.ReconcileNextAt)
+
+		// When deletion rolls back, scheduling and generation roll back with desired state.
+		rollback := errors.New("rollback channel deletion")
+		err = transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+			if err := service.DeleteChannel(ctx, v4.DeleteChannelInput{
+				NamespacedID: id,
+			}); err != nil {
+				return err
+			}
+
+			return rollback
+		})
+		require.ErrorIs(t, err, rollback)
+
+		after, err := client.NotificationChannel.Get(t.Context(), id.ID)
+		require.NoError(t, err)
+		require.Nil(t, after.DeletedAt)
+		require.Equal(t, before.Generation, after.Generation)
+		require.Equal(t, before.ReconcileNextAt, after.ReconcileNextAt)
+
+		// Then committed deletion schedules cleanup once, even after repeated requests.
+		require.NoError(t, service.DeleteChannel(t.Context(), v4.DeleteChannelInput{
+			NamespacedID: id,
+		}))
+
+		deleted, err := client.NotificationChannel.Get(t.Context(), id.ID)
+		require.NoError(t, err)
+		require.Equal(t, 2, deleted.Generation)
+		require.Equal(t, "unknown", string(deleted.ReconcileStatus))
+		require.NotNil(t, deleted.DeletedAt)
+		require.NotNil(t, deleted.ReconcileNextAt)
+
+		require.NoError(t, service.DeleteChannel(t.Context(), v4.DeleteChannelInput{
+			NamespacedID: id,
+		}))
+
+		repeated, err := client.NotificationChannel.Get(t.Context(), id.ID)
+		require.NoError(t, err)
+		require.Equal(t, deleted.Generation, repeated.Generation)
+		require.Equal(t, deleted.ReconcileNextAt, repeated.ReconcileNextAt)
+	})
+
+	t.Run("ReconciliationGenerationOverflow", func(t *testing.T) {
+		// Given the maximum stored generation, provider changes and deletion must not wrap it.
+		create := input
+		create.Namespace = ulid.Make().String()
+		channel, err := service.CreateChannel(t.Context(), create)
+		require.NoError(t, err)
+
+		id := channel.ManagedFields().NamespacedID
+		require.NoError(t, client.NotificationChannel.UpdateOneID(id.ID).SetGeneration(math.MaxInt32).Exec(t.Context()))
+
+		_, err = service.UpdateChannel(t.Context(), v4.UpdateChannelInput{
+			NamespacedID: id,
+			Name:         new("must not persist"),
+		})
+		require.Error(t, err)
+
+		require.Error(t, service.DeleteChannel(t.Context(), v4.DeleteChannelInput{
+			NamespacedID: id,
+		}))
+
+		stored, err := client.NotificationChannel.Get(t.Context(), id.ID)
+		require.NoError(t, err)
+		require.Equal(t, input.Name, stored.Name)
+		require.Nil(t, stored.DeletedAt)
+		require.Equal(t, math.MaxInt32, stored.Generation)
+	})
+
 	t.Run("OtherChannelType", func(t *testing.T) {
 		// Given another concrete Channel type, common lifecycle operations must use its interface.
 		publisher := &recordingPublisher{Publisher: eventbus.NewMock(t)}
@@ -229,6 +479,17 @@ func TestChannelService(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, page.Items, 1)
 		require.Equal(t, managed, page.Items[0].ManagedFields())
+
+		// A valid webhook update must still be rejected for a different Channel type.
+		rejected, err := service.UpdateChannel(t.Context(), v4.UpdateChannelInput{
+			NamespacedID: managed.NamespacedID,
+			Config: v4.WebhookConfigUpdate{
+				URL: new("https://example.com/rejected"),
+			},
+		})
+		require.Nil(t, rejected)
+		require.ErrorAs(t, err, new(*models.GenericValidationError))
+		require.ErrorContains(t, err, "invalid channel configuration update for channel type")
 
 		updated, err := service.UpdateChannel(t.Context(), v4.UpdateChannelInput{
 			NamespacedID: managed.NamespacedID,
@@ -827,6 +1088,7 @@ func TestChannelService(t *testing.T) {
 		require.NoError(t, err)
 
 		actual := result.(*v4.WebhookChannel)
+		require.Equal(t, 3, actual.ManagedFields().Generation)
 		require.Equal(t, "https://example.com/locked", actual.Config.URL)
 		require.Equal(t, map[string]string{"X-New": "value"}, actual.Config.CustomHeaders)
 		require.Equal(t, channel.Config.SigningSecret, actual.Config.SigningSecret)
@@ -840,7 +1102,12 @@ func TestChannelService(t *testing.T) {
 		var first *v4.WebhookChannel
 
 		for range 101 {
-			created, err := adapter.CreateChannel(t.Context(), input)
+			created, err := adapter.CreateChannel(t.Context(), v4.CreateChannelAdapterInput{
+				CreateChannelInput: input,
+				Generation:         1,
+				ReconcileStatus:    v4.ChannelReconcileStatusUnknown,
+				ReconcileNextAt:    clock.Now().UTC(),
+			})
 			require.NoError(t, err)
 
 			if first == nil {
@@ -1341,7 +1608,7 @@ type alternateChannelAdapter struct {
 	v4.Adapter
 }
 
-func (a *alternateChannelAdapter) CreateChannel(ctx context.Context, input v4.CreateChannelInput) (v4.ManagedChannel, error) {
+func (a *alternateChannelAdapter) CreateChannel(ctx context.Context, input v4.CreateChannelAdapterInput) (v4.ManagedChannel, error) {
 	channel, err := a.Adapter.CreateChannel(ctx, input)
 	if err != nil {
 		return nil, err
@@ -1368,7 +1635,7 @@ func (a *alternateChannelAdapter) GetChannelForUpdate(ctx context.Context, input
 	return alternateChannel{ManagedChannel: channel}, nil
 }
 
-func (a *alternateChannelAdapter) UpdateChannel(ctx context.Context, input v4.UpdateChannelInput) (v4.ManagedChannel, error) {
+func (a *alternateChannelAdapter) UpdateChannel(ctx context.Context, input v4.UpdateChannelAdapterInput) (v4.ManagedChannel, error) {
 	channel, err := a.Adapter.UpdateChannel(ctx, input)
 	if err != nil {
 		return nil, err
@@ -2596,11 +2863,17 @@ func TestEventReadService(t *testing.T) {
 
 	// Given persisted Events and deliveries, reads must work without registered schemas or live Channels.
 	namespace := ulid.Make().String()
-	channel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
-		Namespace:   namespace,
-		ChannelType: v4.ChannelTypeWebhook,
-		Name:        "webhook",
-		Config:      v4.WebhookConfig{URL: "https://example.com"},
+	channel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelAdapterInput{
+		CreateChannelInput: v4.CreateChannelInput{
+			Namespace:   namespace,
+			ChannelType: v4.ChannelTypeWebhook,
+			Name:        "webhook",
+			Config:      v4.WebhookConfig{URL: "https://example.com"},
+		},
+
+		Generation:      1,
+		ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+		ReconcileNextAt: time.Now().UTC(),
 	})
 	require.NoError(t, err)
 
@@ -2642,11 +2915,17 @@ func TestEventReadService(t *testing.T) {
 			}
 		}
 
-		return adapter.DeleteChannel(ctx, v4.DeleteChannelInput{
-			NamespacedID: models.NamespacedID{
-				Namespace: namespace,
-				ID:        channelID,
+		return adapter.DeleteChannel(ctx, v4.DeleteChannelAdapterInput{
+			DeleteChannelInput: v4.DeleteChannelInput{
+				NamespacedID: models.NamespacedID{
+					Namespace: namespace,
+					ID:        channelID,
+				},
 			},
+
+			Generation:      1,
+			ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+			ReconcileNextAt: time.Now().UTC(),
 		})
 	})
 	require.NoError(t, err)
@@ -3722,12 +4001,18 @@ func TestResendEventService(t *testing.T) {
 		namespace := ulid.Make().String()
 		var result fixture
 		for idx := range states {
-			channel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
-				Namespace:       namespace,
-				ChannelType:     v4.ChannelTypeWebhook,
-				Name:            fmt.Sprintf("channel-%d", idx),
-				EventTypeFilter: v4.EventTypeFilter{"v1.invoice.created"},
-				Config:          v4.WebhookConfig{URL: "https://example.com"},
+			channel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelAdapterInput{
+				CreateChannelInput: v4.CreateChannelInput{
+					Namespace:       namespace,
+					ChannelType:     v4.ChannelTypeWebhook,
+					Name:            fmt.Sprintf("channel-%d", idx),
+					EventTypeFilter: v4.EventTypeFilter{"v1.invoice.created"},
+					Config:          v4.WebhookConfig{URL: "https://example.com"},
+				},
+
+				Generation:      1,
+				ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+				ReconcileNextAt: time.Now().UTC(),
 			})
 			require.NoError(t, err)
 
@@ -5006,12 +5291,18 @@ func TestServiceLifecycleHooks(t *testing.T) {
 	require.Equal(t, "updated", observed[3].Rule.After.Name)
 	require.Equal(t, observed[3].Rule.Before.Revision+1, observed[3].Rule.After.Revision)
 
-	_, err = adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
-		Namespace:       namespace,
-		ChannelType:     v4.ChannelTypeWebhook,
-		Name:            "unselected destination",
-		EventTypeFilter: v4.EventTypeFilter{"v1.invoice.created"},
-		Config:          v4.WebhookConfig{URL: "https://example.com"},
+	_, err = adapter.CreateChannel(t.Context(), v4.CreateChannelAdapterInput{
+		CreateChannelInput: v4.CreateChannelInput{
+			Namespace:       namespace,
+			ChannelType:     v4.ChannelTypeWebhook,
+			Name:            "unselected destination",
+			EventTypeFilter: v4.EventTypeFilter{"v1.invoice.created"},
+			Config:          v4.WebhookConfig{URL: "https://example.com"},
+		},
+
+		Generation:      1,
+		ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+		ReconcileNextAt: time.Now().UTC(),
 	})
 	require.NoError(t, err)
 

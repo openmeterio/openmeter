@@ -175,5 +175,6 @@ func (w *WebhookChannel) ManagedFields() ChannelManagedFields {
 	return ChannelManagedFields{
 		NamespacedID: w.NamespacedID,
 		ManagedModel: managed,
+		Generation:   w.Generation,
 	}
 }

@@ -31,10 +31,33 @@ type Channel interface {
 	GetConfig() ChannelConfig
 }
 
+// ChannelReconcileStatus describes convergence of the current desired state.
+type ChannelReconcileStatus string
+
+const (
+	ChannelReconcileStatusUnknown ChannelReconcileStatus = "unknown"
+	ChannelReconcileStatusPending ChannelReconcileStatus = "pending"
+	ChannelReconcileStatusInSync  ChannelReconcileStatus = "in_sync"
+	ChannelReconcileStatusError   ChannelReconcileStatus = "error"
+)
+
+func (s ChannelReconcileStatus) Validate() error {
+	switch s {
+	case ChannelReconcileStatusUnknown, ChannelReconcileStatusPending,
+		ChannelReconcileStatusInSync, ChannelReconcileStatusError:
+		return nil
+	default:
+		return models.NewGenericValidationError(fmt.Errorf("invalid channel reconciliation status: %q", s))
+	}
+}
+
 // ChannelManagedFields identifies a persisted Channel and its lifecycle state.
 type ChannelManagedFields struct {
 	models.NamespacedID
 	models.ManagedModel
+
+	// Generation advances only when provider-relevant desired state changes, including deletion.
+	Generation int `json:"generation"`
 }
 
 // ManagedChannel exposes persisted state independently of the delivery type.
@@ -66,6 +89,7 @@ type channel[C ChannelConfig] struct {
 	models.ManagedModel
 	ChannelMeta
 
+	Generation   int                    `json:"-"`
 	ProviderData ProviderDataCollection `json:"-"`
 
 	// Config stores the actual Channel configuration specific to the Type.

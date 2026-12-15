@@ -288,6 +288,21 @@ wildcard support must resolve types before calling the service. Patterns are
 never persisted, and newly registered types do not extend a populated filter.
 An empty resolved set remains a no-forwarding filter; it never broadens routing.
 
+The V4 service schedules Channel reconciliation in the same database write as
+the desired state. New Channels start at generation 1 with status `unknown` and
+`reconcile_next_at` set to the current time, even when disabled.
+
+On update, the service locks the Channel and validates the merged configuration.
+Changes to the name, disabled flag, configuration or subscription set advance
+the generation, reset the status to `unknown` and make reconciliation due
+immediately. Metadata changes, reordered or duplicate subscriptions and other
+unchanged values preserve the existing generation, status and schedule.
+The first soft deletion schedules provider cleanup the same way. Repeated
+deletion is a no-op. A generation overflow rejects the mutation.
+
+These writes record when work is due. The V4 worker that will poll this schedule,
+handle wakeups and synchronize provider state is not wired into the application.
+
 Rules have opaque JSON configuration and no Channel assignments. Their Event
 type is fixed; updates can change configuration, name, metadata, and disabled
 state. Domain workers own Rule evaluation. Event creation accepts a snapshot
@@ -493,10 +508,10 @@ the revision atomically; deletion preserves revision and history. Like Channels,
 update and delete require a caller-owned transaction for their row locks.
 
 Channels now use the shared `notification_channels` table. Both adapters see the
-same rows; V4 preserves existing Rule assignments, provider data and inactive
-reconciliation fields. V4 expects the canonical flat webhook configuration and
-lowercase stored type, so the writer rollout and backfill remain prerequisites
-for activation.
+same rows. V4 preserves existing Rule assignments and provider data while
+maintaining generation and reconciliation scheduling for its own mutations.
+V4 expects the canonical flat webhook configuration and lowercase stored type,
+so the writer rollout and backfill remain prerequisites for activation.
 
 Rule updates and soft deletion preserve existing Channel assignments and Event
 relationships. V4 expects canonical versioned types and does not translate Rule

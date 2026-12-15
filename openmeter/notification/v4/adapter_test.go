@@ -621,3 +621,115 @@ func TestGetResourcesForUpdateInputValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestChannelAdapterInputValidation(t *testing.T) {
+	now := time.Now().UTC()
+	id := models.NamespacedID{
+		Namespace: "namespace",
+		ID:        "channel",
+	}
+	type test struct {
+		name      string
+		input     models.Validator
+		wantError bool
+	}
+	cases := []test{
+		{
+			name: "create with reconciliation",
+			input: v4.CreateChannelAdapterInput{
+				CreateChannelInput: v4.CreateChannelInput{
+					Namespace:   id.Namespace,
+					Name:        "channel",
+					ChannelType: v4.ChannelTypeWebhook,
+					Config:      v4.WebhookConfig{URL: "https://example.com"},
+				},
+
+				Generation:      1,
+				ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+				ReconcileNextAt: now,
+			},
+		},
+		{
+			name: "create missing reconciliation",
+			input: v4.CreateChannelAdapterInput{
+				CreateChannelInput: v4.CreateChannelInput{
+					Namespace:   id.Namespace,
+					Name:        "channel",
+					ChannelType: v4.ChannelTypeWebhook,
+					Config:      v4.WebhookConfig{URL: "https://example.com"},
+				},
+			},
+			wantError: true,
+		},
+		{
+			name: "update preserves operational state",
+			input: v4.UpdateChannelAdapterInput{
+				UpdateChannelInput: v4.UpdateChannelInput{
+					NamespacedID: id,
+					Name:         new("changed"),
+				},
+			},
+		},
+		{
+			name: "partial reconciliation rejected",
+			input: v4.UpdateChannelAdapterInput{
+				UpdateChannelInput: v4.UpdateChannelInput{
+					NamespacedID: id,
+					Name:         new("changed"),
+				},
+
+				Generation: new(2),
+			},
+			wantError: true,
+		},
+		{
+			name: "invalid reconciliation values",
+			input: v4.UpdateChannelAdapterInput{
+				UpdateChannelInput: v4.UpdateChannelInput{
+					NamespacedID: id,
+					Name:         new("changed"),
+				},
+
+				Generation:      new(0),
+				ReconcileStatus: new(v4.ChannelReconcileStatus("invalid")),
+				ReconcileNextAt: new(time.Time{}),
+			},
+			wantError: true,
+		},
+		{
+			name: "delete schedules cleanup",
+			input: v4.DeleteChannelAdapterInput{
+				DeleteChannelInput: v4.DeleteChannelInput{
+					NamespacedID: id,
+				},
+
+				Generation:      2,
+				ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+				ReconcileNextAt: now,
+			},
+		},
+		{
+			name: "delete missing reconciliation",
+			input: v4.DeleteChannelAdapterInput{
+				DeleteChannelInput: v4.DeleteChannelInput{
+					NamespacedID: id,
+				},
+			},
+			wantError: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.input.Validate()
+
+			if tc.wantError {
+				require.Error(t, err)
+				require.True(t, models.IsGenericValidationError(err))
+
+				return
+			}
+
+			require.NoError(t, err)
+		})
+	}
+}

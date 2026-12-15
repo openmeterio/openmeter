@@ -25,7 +25,7 @@ import (
 )
 
 // GetChannel returns stored Channels, including soft-deleted ones.
-func (a *adapter) GetChannel(ctx context.Context, input v4.GetChannelInput) (v4.ManagedChannel, error) {
+func (a *adapter) GetChannel(ctx context.Context, input v4.GetChannelAdapterInput) (v4.ManagedChannel, error) {
 	return a.getChannel(ctx, getChannelInput{
 		GetChannelForUpdateInput: v4.GetChannelForUpdateInput{
 			GetChannelInput: input,
@@ -34,7 +34,7 @@ func (a *adapter) GetChannel(ctx context.Context, input v4.GetChannelInput) (v4.
 }
 
 // GetChannelForUpdate reads and locks the Channel in the caller's transaction.
-func (a *adapter) GetChannelForUpdate(ctx context.Context, input v4.GetChannelForUpdateInput) (v4.ManagedChannel, error) {
+func (a *adapter) GetChannelForUpdate(ctx context.Context, input v4.GetChannelForUpdateAdapterInput) (v4.ManagedChannel, error) {
 	return a.getChannel(ctx, getChannelInput{
 		GetChannelForUpdateInput: input,
 		ForUpdate:                true,
@@ -153,7 +153,7 @@ func (a *adapter) getChannel(ctx context.Context, input getChannelInput) (v4.Man
 }
 
 // CreateChannel persists desired state without contacting a provider.
-func (a *adapter) CreateChannel(ctx context.Context, input v4.CreateChannelInput) (v4.ManagedChannel, error) {
+func (a *adapter) CreateChannel(ctx context.Context, input v4.CreateChannelAdapterInput) (v4.ManagedChannel, error) {
 	return tracexv2.NewSpan(
 		a.tracer,
 		"notification.adapter.create_channel",
@@ -179,6 +179,9 @@ func (a *adapter) CreateChannel(ctx context.Context, input v4.CreateChannelInput
 				SetMetadata(input.Metadata).
 				SetEventTypeFilter([]string(input.EventTypeFilter)).
 				SetConfig(configJSON).
+				SetGeneration(input.Generation).
+				SetReconcileStatus(notification.ChannelReconcileStatus(input.ReconcileStatus)).
+				SetReconcileNextAt(input.ReconcileNextAt.UTC()).
 				Save(ctx)
 			if err != nil {
 				return nil, fmt.Errorf("failed to create channel [namespace=%s]: %w", input.Namespace, err)
@@ -194,7 +197,7 @@ func (a *adapter) CreateChannel(ctx context.Context, input v4.CreateChannelInput
 }
 
 // UpdateChannel applies supplied fields and replaces the config only when config attributes are supplied.
-func (a *adapter) UpdateChannel(ctx context.Context, input v4.UpdateChannelInput) (v4.ManagedChannel, error) {
+func (a *adapter) UpdateChannel(ctx context.Context, input v4.UpdateChannelAdapterInput) (v4.ManagedChannel, error) {
 	return tracexv2.NewSpan(
 		a.tracer,
 		"notification.adapter.update_channel",
@@ -279,6 +282,12 @@ func (a *adapter) UpdateChannel(ctx context.Context, input v4.UpdateChannelInput
 				update.SetConfig(configJSON)
 			}
 
+			if input.Generation != nil {
+				update.SetGeneration(*input.Generation).
+					SetReconcileStatus(notification.ChannelReconcileStatus(*input.ReconcileStatus)).
+					SetReconcileNextAt(input.ReconcileNextAt.UTC())
+			}
+
 			entity, err = update.Save(ctx)
 			if err != nil {
 				return nil, fmt.Errorf("failed to update channel [namespace=%s id=%s]: %w", input.Namespace, input.ID, err)
@@ -292,7 +301,7 @@ func (a *adapter) UpdateChannel(ctx context.Context, input v4.UpdateChannelInput
 }
 
 // DeleteChannel soft-deletes once, preserving identity, configuration and provider data.
-func (a *adapter) DeleteChannel(ctx context.Context, input v4.DeleteChannelInput) error {
+func (a *adapter) DeleteChannel(ctx context.Context, input v4.DeleteChannelAdapterInput) error {
 	return tracexv2.NewSpan(
 		a.tracer,
 		"notification.adapter.delete_channel",
@@ -330,6 +339,9 @@ func (a *adapter) DeleteChannel(ctx context.Context, input v4.DeleteChannelInput
 				UpdateOneID(input.ID).
 				Where(notificationchannel.Namespace(input.Namespace)).
 				SetDeletedAt(clock.Now()).
+				SetGeneration(input.Generation).
+				SetReconcileStatus(notification.ChannelReconcileStatus(input.ReconcileStatus)).
+				SetReconcileNextAt(input.ReconcileNextAt.UTC()).
 				Exec(ctx)
 			if err != nil {
 				return fmt.Errorf("failed to delete channel [namespace=%s id=%s]: %w", input.Namespace, input.ID, err)
@@ -343,7 +355,7 @@ func (a *adapter) DeleteChannel(ctx context.Context, input v4.DeleteChannelInput
 }
 
 // ListChannels filters within a namespace and orders by the existing created-at/ID cursor.
-func (a *adapter) ListChannels(ctx context.Context, input v4.ListChannelsInput) (*v4.ListChannelsResult, error) {
+func (a *adapter) ListChannels(ctx context.Context, input v4.ListChannelsAdapterInput) (*v4.ListChannelsResult, error) {
 	return tracexv2.NewSpan(
 		a.tracer,
 		"notification.adapter.list_channels",
@@ -447,6 +459,7 @@ func FromDBNotificationChannel(entity *entdb.NotificationChannel) (v4.ManagedCha
 			Annotations:     maps.Clone(entity.Annotations),
 			EventTypeFilter: slices.Clone(entity.EventTypeFilter),
 		},
+		Generation:   entity.Generation,
 		ProviderData: v4.ProviderDataCollection(entity.ProviderData),
 		Config:       config,
 	}, nil
