@@ -413,7 +413,7 @@ func (s *CreditsOnlyStateMachine) voidRealizationRun(ctx context.Context, run us
 }
 
 func (s *CreditsOnlyStateMachine) StartFinalRealizationRun(ctx context.Context) error {
-	if s.Charge.State.CurrentRealizationRunID != nil {
+	if s.Charge.GetCurrentRealizationRunID() != nil {
 		return nil
 	}
 
@@ -451,11 +451,11 @@ func (s *CreditsOnlyStateMachine) StartFinalRealizationRun(ctx context.Context) 
 }
 
 func (s *CreditsOnlyStateMachine) FinalizeRealizationRun(ctx context.Context) error {
-	if s.Charge.State.CurrentRealizationRunID == nil {
+	if s.Charge.GetCurrentRealizationRunID() == nil {
 		return fmt.Errorf("no realization run in progress [charge_id=%s]", s.Charge.ID)
 	}
 
-	currentRun, err := s.Charge.Realizations.GetByID(*s.Charge.State.CurrentRealizationRunID)
+	currentRun, err := s.Charge.Realizations.GetByID(*s.Charge.GetCurrentRealizationRunID())
 	if err != nil {
 		return fmt.Errorf("get current realization run: %w", err)
 	}

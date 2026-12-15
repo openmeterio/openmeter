@@ -24,6 +24,7 @@ import (
 	"github.com/openmeterio/openmeter/pkg/equal"
 	"github.com/openmeterio/openmeter/pkg/models"
 	"github.com/openmeterio/openmeter/pkg/ref"
+	"github.com/openmeterio/openmeter/pkg/slicesx"
 	"github.com/openmeterio/openmeter/pkg/timeutil"
 )
 
@@ -423,6 +424,10 @@ func (c CreditThenInvoiceCharge) GetStatus() Status {
 	return c.Status
 }
 
+func (c CreditThenInvoiceCharge) GetCurrentRealizationRunID() *string {
+	return c.State.CurrentRealizationRunID
+}
+
 func (c CreditThenInvoiceCharge) WithStatus(status Status) CreditThenInvoiceCharge {
 	c.Status = status
 	return c
@@ -454,11 +459,11 @@ func (c CreditThenInvoiceCharge) GetRealizationBases() RealizationRunBases {
 }
 
 func (c CreditThenInvoiceCharge) GetCurrentRealizationRun() (CreditThenInvoiceRealizationRun, error) {
-	if c.State.CurrentRealizationRunID == nil {
+	if c.GetCurrentRealizationRunID() == nil {
 		return CreditThenInvoiceRealizationRun{}, fmt.Errorf("no current realization run")
 	}
 
-	return c.Realizations.GetByID(*c.State.CurrentRealizationRunID)
+	return c.Realizations.GetByID(*c.GetCurrentRealizationRunID())
 }
 
 func (c CreditThenInvoiceCharge) GetCurrentRealizationRunBase() (RealizationRunBase, error) {
@@ -761,6 +766,10 @@ func (c CreditsOnlyCharge) GetStatus() Status {
 	return c.Status
 }
 
+func (c CreditsOnlyCharge) GetCurrentRealizationRunID() *string {
+	return c.State.CurrentRealizationRunID
+}
+
 func (c CreditsOnlyCharge) WithStatus(status Status) CreditsOnlyCharge {
 	c.Status = status
 	return c
@@ -786,11 +795,11 @@ func (c CreditsOnlyCharge) GetRealizationBases() RealizationRunBases {
 }
 
 func (c CreditsOnlyCharge) GetCurrentRealizationRunBase() (RealizationRunBase, error) {
-	if c.State.CurrentRealizationRunID == nil {
+	if c.GetCurrentRealizationRunID() == nil {
 		return RealizationRunBase{}, fmt.Errorf("no current realization run")
 	}
 
-	return c.GetRealizationBases().GetByID(*c.State.CurrentRealizationRunID)
+	return c.GetRealizationBases().GetByID(*c.GetCurrentRealizationRunID())
 }
 
 func (c CreditsOnlyCharge) GetRevenueRecognitionBases() RecognizedRevenueBases {
@@ -933,6 +942,19 @@ func (c CreditsOnlyCharge) Validate() error {
 }
 
 type Charges []Charge
+
+// GetAccessors returns the accessor of every charge, in the same order.
+func (c Charges) GetAccessors() (ChargeAccessors, error) {
+	return slicesx.MapWithErr(c, Charge.AsChargeAccessor)
+}
+
+type ChargeAccessors []ChargeAccessor
+
+func (a ChargeAccessors) GetBases() []ChargeBase {
+	return lo.Map(a, func(accessor ChargeAccessor, _ int) ChargeBase {
+		return accessor.GetBase()
+	})
+}
 
 type Intent struct {
 	meta.Intent

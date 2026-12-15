@@ -300,7 +300,7 @@ func (s *CreditThenInvoiceStateMachine) resolveStateAfterRealizationCompleted(_ 
 // when it creates the final run; API gathering-line deletes can instead make an
 // existing partial run become final while the charge is already back in active.
 func (s *CreditThenInvoiceStateMachine) HasTerminalCompletedRealizationWithoutCurrentRun() bool {
-	if s.Charge.State.CurrentRealizationRunID != nil {
+	if s.Charge.GetCurrentRealizationRunID() != nil {
 		return false
 	}
 
@@ -335,7 +335,7 @@ func (s *CreditThenInvoiceStateMachine) HasTerminalCompletedRealizationWithoutCu
 }
 
 func (s *CreditThenInvoiceStateMachine) SetOverride(ctx context.Context, patch usagebased.PatchSetOverride) error {
-	if s.Charge.State.CurrentRealizationRunID != nil || len(s.Charge.Realizations.WithoutVoidedBillingHistory()) > 0 {
+	if s.Charge.GetCurrentRealizationRunID() != nil || len(s.Charge.Realizations.WithoutVoidedBillingHistory()) > 0 {
 		// TODO: enable this once we have corrections and credit notes implemented.
 		return models.NewGenericPreConditionFailedError(
 			fmt.Errorf("cannot set override for usage-based charge %s after realization has started", s.Charge.ID),
@@ -362,7 +362,7 @@ func (s *CreditThenInvoiceStateMachine) ClearOverride(ctx context.Context, _ met
 }
 
 func (s *CreditThenInvoiceStateMachine) ActiveClearOverride(ctx context.Context) error {
-	if s.Charge.State.CurrentRealizationRunID != nil || len(s.Charge.Realizations.WithoutVoidedBillingHistory()) > 0 {
+	if s.Charge.GetCurrentRealizationRunID() != nil || len(s.Charge.Realizations.WithoutVoidedBillingHistory()) > 0 {
 		// TODO: enable this once we have corrections and credit notes implemented.
 		return models.NewGenericPreConditionFailedError(
 			fmt.Errorf("cannot clear override for usage-based charge %s after realization has started", s.Charge.ID),
@@ -526,7 +526,7 @@ func (s *CreditThenInvoiceStateMachine) cancelRealizationRun(ctx context.Context
 		))
 	}
 
-	currentRunCanceled := s.Charge.State.CurrentRealizationRunID != nil && *s.Charge.State.CurrentRealizationRunID == run.ID.ID
+	currentRunCanceled := s.Charge.GetCurrentRealizationRunID() != nil && *s.Charge.GetCurrentRealizationRunID() == run.ID.ID
 	if currentRunCanceled {
 		s.Charge.State.CurrentRealizationRunID = nil
 		if s.Charge.Status != usagebased.StatusDeleted {
@@ -793,7 +793,7 @@ func (s *CreditThenInvoiceStateMachine) applyPeriodPatch(ctx context.Context, pa
 // correctReversibleInvoicePreparation removes invoice-finalization effects so
 // mutable usage-based intent changes never retain stale custom-currency state.
 func (s *CreditThenInvoiceStateMachine) correctReversibleInvoicePreparation(ctx context.Context, op meta.PatchType) error {
-	if s.Charge.State.CurrentRealizationRunID == nil {
+	if s.Charge.GetCurrentRealizationRunID() == nil {
 		return nil
 	}
 
@@ -990,8 +990,8 @@ func (s *CreditThenInvoiceStateMachine) updateStateAfterShrink(
 		return nil
 	}
 
-	if s.Charge.State.CurrentRealizationRunID != nil {
-		currentRunID := *s.Charge.State.CurrentRealizationRunID
+	if s.Charge.GetCurrentRealizationRunID() != nil {
+		currentRunID := *s.Charge.GetCurrentRealizationRunID()
 		if _, err := runsToKeep.GetByID(currentRunID); err == nil {
 			// Billing still owns the current invoice lifecycle. Shrink may shorten
 			// future gathering, but it must not make the charge forget an in-flight
@@ -1041,11 +1041,11 @@ func (s *CreditThenInvoiceStateMachine) updateStateAfterShrink(
 // extended tail is left for a future invoice.
 func (s *CreditThenInvoiceStateMachine) handleFinalRunOnExtend(ctx context.Context, oldServicePeriod timeutil.ClosedPeriod) (mo.Option[timeutil.ClosedPeriod], error) {
 	if usagebased.IsMutableRealizationStatus(s.Charge.Status) {
-		if s.Charge.State.CurrentRealizationRunID == nil {
+		if s.Charge.GetCurrentRealizationRunID() == nil {
 			return mo.None[timeutil.ClosedPeriod](), fmt.Errorf("current invoice-backed realization run is required [charge_id=%s,status=%s]", s.Charge.ID, s.Charge.Status)
 		}
 
-		currentRun, err := s.Charge.Realizations.GetByID(*s.Charge.State.CurrentRealizationRunID)
+		currentRun, err := s.Charge.Realizations.GetByID(*s.Charge.GetCurrentRealizationRunID())
 		if err != nil {
 			return mo.None[timeutil.ClosedPeriod](), fmt.Errorf("get current realization run: %w", err)
 		}
@@ -1207,11 +1207,11 @@ func (s *CreditThenInvoiceStateMachine) AreAllRealizationRunsSettled() bool {
 }
 
 func (s *CreditThenInvoiceStateMachine) SnapshotInvoiceUsage(ctx context.Context) error {
-	if s.Charge.State.CurrentRealizationRunID == nil {
+	if s.Charge.GetCurrentRealizationRunID() == nil {
 		return fmt.Errorf("no realization run in progress [charge_id=%s]", s.Charge.ID)
 	}
 
-	currentRun, err := s.Charge.Realizations.GetByID(*s.Charge.State.CurrentRealizationRunID)
+	currentRun, err := s.Charge.Realizations.GetByID(*s.Charge.GetCurrentRealizationRunID())
 	if err != nil {
 		return fmt.Errorf("get current realization run: %w", err)
 	}
@@ -1263,11 +1263,11 @@ func (s *CreditThenInvoiceStateMachine) SnapshotInvoiceUsage(ctx context.Context
 // IsCurrentRunZeroFiatAmountOverage reports whether the current run can
 // complete without invoice issuance.
 func (s *CreditThenInvoiceStateMachine) IsCurrentRunZeroFiatAmountOverage() bool {
-	if s.Charge.State.CurrentRealizationRunID == nil {
+	if s.Charge.GetCurrentRealizationRunID() == nil {
 		return false
 	}
 
-	currentRun, err := s.Charge.Realizations.GetByID(*s.Charge.State.CurrentRealizationRunID)
+	currentRun, err := s.Charge.Realizations.GetByID(*s.Charge.GetCurrentRealizationRunID())
 	if err != nil {
 		return false
 	}
@@ -1285,7 +1285,7 @@ func (s *CreditThenInvoiceStateMachine) IsCurrentRunZeroFiatAmountOverage() bool
 // FinalizeZeroFiatAmountOverageRun releases the persisted current run while the
 // state machine is in zero-fiat-amount overage completion.
 func (s *CreditThenInvoiceStateMachine) FinalizeZeroFiatAmountOverageRun(_ context.Context) error {
-	if s.Charge.State.CurrentRealizationRunID == nil {
+	if s.Charge.GetCurrentRealizationRunID() == nil {
 		return fmt.Errorf("no realization run in progress [charge_id=%s]", s.Charge.ID)
 	}
 
@@ -1316,7 +1316,7 @@ func (s *CreditThenInvoiceStateMachine) FinalizeInvoice(ctx context.Context, inp
 		return err
 	}
 
-	if s.Charge.State.CurrentRealizationRunID == nil {
+	if s.Charge.GetCurrentRealizationRunID() == nil {
 		return fmt.Errorf("no realization run in progress [charge_id=%s]", s.Charge.ID)
 	}
 
@@ -1413,7 +1413,7 @@ func (s *CreditThenInvoiceStateMachine) InvoiceIssued(ctx context.Context, input
 		return err
 	}
 
-	if s.Charge.State.CurrentRealizationRunID == nil {
+	if s.Charge.GetCurrentRealizationRunID() == nil {
 		return fmt.Errorf("no realization run in progress [charge_id=%s]", s.Charge.ID)
 	}
 

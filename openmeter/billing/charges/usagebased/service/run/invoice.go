@@ -200,12 +200,12 @@ func (i CorrectAccruedUsageInput) Validate() error {
 		errs = append(errs, errors.New("run must have accrued usage"))
 	}
 
-	if i.Charge.State.CurrentRealizationRunID == nil {
+	if i.Charge.GetCurrentRealizationRunID() == nil {
 		errs = append(errs, errors.New("charge has no current realization run"))
-	} else if *i.Charge.State.CurrentRealizationRunID != i.Run.ID.ID {
+	} else if *i.Charge.GetCurrentRealizationRunID() != i.Run.ID.ID {
 		errs = append(errs, fmt.Errorf(
 			"run is not the charge's current realization run [current_run_id=%s run_id=%s]",
-			*i.Charge.State.CurrentRealizationRunID,
+			*i.Charge.GetCurrentRealizationRunID(),
 			i.Run.ID.ID,
 		))
 	}

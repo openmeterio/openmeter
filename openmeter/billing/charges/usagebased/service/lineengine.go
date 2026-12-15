@@ -57,17 +57,12 @@ func (e *LineEngine) AreLinesBillableAsOf(ctx context.Context, input billing.Are
 		return nil, fmt.Errorf("getting usage based charges for billability: %w", err)
 	}
 
-	chargeBases, err := slicesx.MapWithErr(charges, func(charge usagebased.Charge) (usagebased.ChargeBase, error) {
-		chargeAccessor, err := charge.AsChargeAccessor()
-		if err != nil {
-			return usagebased.ChargeBase{}, err
-		}
-
-		return chargeAccessor.GetBase(), nil
-	})
+	chargeAccessors, err := usagebased.Charges(charges).GetAccessors()
 	if err != nil {
 		return nil, err
 	}
+
+	chargeBases := chargeAccessors.GetBases()
 
 	featureMeters, err := e.service.featureMeterResolver.Resolve(ctx, input.Invoice.Namespace, chargeBases...)
 	if err != nil {
@@ -431,7 +426,7 @@ func (e *LineEngine) OnStandardInvoiceCreated(ctx context.Context, input billing
 		}
 
 		charge := stateMachine.GetCreditThenInvoiceCharge()
-		if charge.State.CurrentRealizationRunID != nil {
+		if charge.GetCurrentRealizationRunID() != nil {
 			return stdLine, usagebased.ErrActiveRealizationRunAlreadyExists.WithAttrs(models.Attributes{
 				billing.AttributeKeyLineID: stdLine.ID,
 			})
@@ -717,7 +712,7 @@ func (e *LineEngine) attachManualStandardLine(ctx context.Context, standardInvoi
 	}
 
 	creditThenInvoiceCharge = stateMachine.GetCreditThenInvoiceCharge()
-	if creditThenInvoiceCharge.State.CurrentRealizationRunID != nil {
+	if creditThenInvoiceCharge.GetCurrentRealizationRunID() != nil {
 		return nil, billing.WrapAsValidationIssue(billing.ValidationWithAttributes(
 			models.Annotations{
 				billing.AttributeKeyLineID: sourceLine.GetID(),

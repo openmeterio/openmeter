@@ -49,7 +49,7 @@ func checkFeatureMeterAvailability(featureMeters billingfeaturemeter.FeatureMete
 }
 
 func checkCurrentRealizationRun(charge usagebased.CreditThenInvoiceCharge) (invoiceAssignmentGateCheck, error) {
-	if charge.State.CurrentRealizationRunID == nil {
+	if charge.GetCurrentRealizationRunID() == nil {
 		return invoiceAssignmentGateCheck{}, nil
 	}
 
