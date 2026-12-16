@@ -206,3 +206,61 @@ func TestChannelAsMeta(t *testing.T) {
 		})
 	}
 }
+
+func (metadataOnlyChannel) GetConfig() v4.ChannelConfig {
+	return v4.WebhookConfig{}
+}
+
+// Embedded methods satisfy the closed configuration contracts while retaining a distinct concrete type.
+type otherChannelConfig struct {
+	v4.WebhookConfig
+}
+
+func TestToChannelConfig(t *testing.T) {
+	type test struct {
+		name      string
+		config    v4.ChannelConfig
+		wantError bool
+	}
+
+	cases := []test{
+		{
+			name:   "MatchingTypeWithoutContentValidation",
+			config: v4.WebhookConfig{},
+		},
+		{
+			name:      "MissingConfiguration",
+			config:    nil,
+			wantError: true,
+		},
+		{
+			name:      "PointerInsteadOfValue",
+			config:    &v4.WebhookConfig{},
+			wantError: true,
+		},
+		{
+			name:      "TypedNilInsteadOfValue",
+			config:    (*v4.WebhookConfig)(nil),
+			wantError: true,
+		},
+		{
+			name:      "DifferentConcreteType",
+			config:    otherChannelConfig{},
+			wantError: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			config, err := v4.ToChannelConfig[v4.WebhookConfig](tc.config)
+
+			if tc.wantError {
+				require.ErrorContains(t, err, "invalid channel configuration type")
+				require.Zero(t, config)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, tc.config, config)
+			}
+		})
+	}
+}

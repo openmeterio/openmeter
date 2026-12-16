@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
 	"github.com/openmeterio/openmeter/pkg/models"
@@ -143,6 +144,101 @@ type Adapter interface {
 	EventDeliveryStatusAdapter
 }
 
+type (
+	GetChannelAdapterInput           = GetChannelInput
+	ListChannelsAdapterInput         = ListChannelsInput
+	GetChannelForUpdateAdapterInput  = GetChannelForUpdateInput
+	GetChannelsForUpdateAdapterInput = GetResourcesForUpdateInput
+)
+
+// CreateChannelAdapterInput persists the initial reconciliation schedule with desired state.
+type CreateChannelAdapterInput struct {
+	CreateChannelInput
+
+	Generation      int
+	ReconcileStatus ChannelReconcileStatus
+	ReconcileNextAt time.Time
+}
+
+var _ models.Validator = CreateChannelAdapterInput{}
+
+func (i CreateChannelAdapterInput) Validate() error {
+	errs := []error{i.CreateChannelInput.Validate()}
+
+	if i.Generation < 1 || i.Generation > math.MaxInt32 {
+		errs = append(errs, errors.New("generation must be between 1 and 2147483647"))
+	}
+
+	errs = append(errs, i.ReconcileStatus.Validate())
+
+	if i.ReconcileNextAt.IsZero() {
+		errs = append(errs, errors.New("reconciliation schedule is required"))
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+// UpdateChannelAdapterInput preserves operational state unless the service supplies
+// all three reconciliation fields to invalidate a changed desired state.
+type UpdateChannelAdapterInput struct {
+	UpdateChannelInput
+
+	Generation      *int
+	ReconcileStatus *ChannelReconcileStatus
+	ReconcileNextAt *time.Time
+}
+
+var _ models.Validator = UpdateChannelAdapterInput{}
+
+func (i UpdateChannelAdapterInput) Validate() error {
+	errs := []error{i.UpdateChannelInput.Validate()}
+	supplied := i.Generation != nil || i.ReconcileStatus != nil || i.ReconcileNextAt != nil
+	if supplied && (i.Generation == nil || i.ReconcileStatus == nil || i.ReconcileNextAt == nil) {
+		errs = append(errs, errors.New("generation, reconciliation status and schedule must be supplied together"))
+	}
+
+	if i.Generation != nil && (*i.Generation < 1 || *i.Generation > math.MaxInt32) {
+		errs = append(errs, errors.New("generation must be between 1 and 2147483647"))
+	}
+
+	if i.ReconcileStatus != nil {
+		errs = append(errs, i.ReconcileStatus.Validate())
+	}
+
+	if i.ReconcileNextAt != nil && i.ReconcileNextAt.IsZero() {
+		errs = append(errs, errors.New("reconciliation schedule must not be zero"))
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+// DeleteChannelAdapterInput schedules provider cleanup in the same write as soft deletion.
+type DeleteChannelAdapterInput struct {
+	DeleteChannelInput
+
+	Generation      int
+	ReconcileStatus ChannelReconcileStatus
+	ReconcileNextAt time.Time
+}
+
+var _ models.Validator = DeleteChannelAdapterInput{}
+
+func (i DeleteChannelAdapterInput) Validate() error {
+	errs := []error{i.DeleteChannelInput.Validate()}
+
+	if i.Generation < 1 || i.Generation > math.MaxInt32 {
+		errs = append(errs, errors.New("generation must be between 1 and 2147483647"))
+	}
+
+	errs = append(errs, i.ReconcileStatus.Validate())
+
+	if i.ReconcileNextAt.IsZero() {
+		errs = append(errs, errors.New("reconciliation schedule is required"))
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
 // ChannelAdapter stores Channel state without contacting delivery providers.
 type ChannelAdapter interface {
 	// GetChannelsForUpdate locks matching rows in ID order in the caller's transaction.
@@ -150,19 +246,19 @@ type ChannelAdapter interface {
 	// the database lock error.
 	GetChannelsForUpdate(
 		ctx context.Context,
-		input GetResourcesForUpdateInput,
+		input GetChannelsForUpdateAdapterInput,
 	) ([]ManagedChannel, error)
 
 	// ListChannels applies the supplied filters, including Deleted, and cursor pagination.
 	ListChannels(
 		ctx context.Context,
-		input ListChannelsInput,
+		input ListChannelsAdapterInput,
 	) (*ListChannelsResult, error)
 
 	// GetChannel returns soft-deleted Channels so deletion differs from absence.
 	GetChannel(
 		ctx context.Context,
-		input GetChannelInput,
+		input GetChannelAdapterInput,
 	) (ManagedChannel, error)
 
 	// GetChannelForUpdate locks the row in the caller's transaction before reading
@@ -171,13 +267,13 @@ type ChannelAdapter interface {
 	// the row is absent or locked; NoWait preserves the database lock error.
 	GetChannelForUpdate(
 		ctx context.Context,
-		input GetChannelForUpdateInput,
+		input GetChannelForUpdateAdapterInput,
 	) (ManagedChannel, error)
 
 	// CreateChannel persists the desired state without provisioning it at the provider.
 	CreateChannel(
 		ctx context.Context,
-		input CreateChannelInput,
+		input CreateChannelAdapterInput,
 	) (ManagedChannel, error)
 
 	// UpdateChannel changes only supplied fields, including individual configuration
@@ -186,14 +282,14 @@ type ChannelAdapter interface {
 	// before calling this method in the same transaction and under the same resource lock.
 	UpdateChannel(
 		ctx context.Context,
-		input UpdateChannelInput,
+		input UpdateChannelAdapterInput,
 	) (ManagedChannel, error)
 
 	// DeleteChannel soft-deletes the Channel. Repeated deletion succeeds;
 	// an unknown ID returns a not-found error.
 	DeleteChannel(
 		ctx context.Context,
-		input DeleteChannelInput,
+		input DeleteChannelAdapterInput,
 	) error
 }
 
@@ -318,12 +414,12 @@ type EventDeliveryStatusAdapter interface {
 	) (*EventDeliveryStatus, error)
 
 	// CreateEventDeliveryStatuses atomically inserts exactly the supplied destinations
-	// with the supplied state and generation. An empty ChannelIDs list is a no-op.
+	// with the supplied state and generation. No inputs is a no-op.
 	// References must belong to the supplied namespace, and Event–Channel pairs must
 	// be unique. The service includes this write in the Event creation transaction.
 	CreateEventDeliveryStatuses(
 		ctx context.Context,
-		input CreateEventDeliveryStatusesInput,
+		inputs ...CreateEventDeliveryStatusInput,
 	) error
 
 	// UpdateEventDeliveryStatus atomically applies supplied fields and returns the
@@ -335,19 +431,25 @@ type EventDeliveryStatusAdapter interface {
 	) (*EventDeliveryStatus, error)
 }
 
-type CreateEventDeliveryStatusesInput struct {
-	Namespace  string
-	EventID    string
-	ChannelIDs []string
+type CreateEventDeliveryStatusInput struct {
+	Namespace string
+	EventID   string
+	ChannelID string
 
 	State              EventDeliveryStatusState
+	Reason             string
 	DispatchGeneration int
+	DispatchQueuedAt   time.Time
 }
 
-var _ models.Validator = (*CreateEventDeliveryStatusesInput)(nil)
+var _ models.Validator = (*CreateEventDeliveryStatusInput)(nil)
 
-func (i CreateEventDeliveryStatusesInput) Validate() error {
+func (i CreateEventDeliveryStatusInput) Validate() error {
 	var errs []error
+
+	if i.DispatchQueuedAt.IsZero() {
+		errs = append(errs, errors.New("dispatch queued at is required"))
+	}
 
 	if strings.TrimSpace(i.Namespace) == "" {
 		errs = append(errs, errors.New("namespace is required"))
@@ -357,17 +459,8 @@ func (i CreateEventDeliveryStatusesInput) Validate() error {
 		errs = append(errs, errors.New("event id is required"))
 	}
 
-	seen := make(map[string]struct{}, len(i.ChannelIDs))
-	for idx, id := range i.ChannelIDs {
-		if strings.TrimSpace(id) == "" {
-			errs = append(errs, fmt.Errorf("channel ids[%d] must not be blank", idx))
-		}
-
-		if _, ok := seen[id]; ok {
-			errs = append(errs, fmt.Errorf("channel ids[%d] is duplicated", idx))
-		}
-
-		seen[id] = struct{}{}
+	if strings.TrimSpace(i.ChannelID) == "" {
+		errs = append(errs, errors.New("channel id is required"))
 	}
 
 	if err := i.State.Validate(); err != nil {
@@ -387,6 +480,10 @@ type UpdateEventDeliveryStatusInput struct {
 	State              *EventDeliveryStatusState
 	Reason             *string
 	DispatchGeneration *int
+	DispatchQueuedAt   *time.Time
+
+	// ClearNextAttempt makes the delivery immediately eligible without changing its dispatch window.
+	ClearNextAttempt bool
 
 	// Supplied collections replace the stored values; nil or empty collections
 	// behind a non-nil pointer clear them. The caller merges provider data first
@@ -400,6 +497,10 @@ var _ models.Validator = (*UpdateEventDeliveryStatusInput)(nil)
 
 func (i UpdateEventDeliveryStatusInput) Validate() error {
 	var errs []error
+
+	if i.DispatchQueuedAt != nil && i.DispatchQueuedAt.IsZero() {
+		errs = append(errs, errors.New("dispatch queued at must not be zero"))
+	}
 
 	if err := (ResourceInput{NamespacedID: i.NamespacedID}).Validate(); err != nil {
 		errs = append(errs, err)
@@ -430,6 +531,7 @@ func (i UpdateEventDeliveryStatusInput) Validate() error {
 	}
 
 	if i.State == nil && i.Reason == nil && i.DispatchGeneration == nil &&
+		i.DispatchQueuedAt == nil && !i.ClearNextAttempt &&
 		i.Attempts == nil && i.ProviderData == nil && i.Annotations == nil {
 		errs = append(errs, errors.New("at least one field must be provided"))
 	}

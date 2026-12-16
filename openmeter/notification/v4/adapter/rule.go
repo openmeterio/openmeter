@@ -8,6 +8,7 @@ import (
 	"maps"
 	"math"
 
+	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
@@ -93,13 +94,12 @@ func (a *adapter) GetRulesForUpdate(ctx context.Context, input v4.GetResourcesFo
 		}
 
 		fn := func(ctx context.Context, a *adapter) ([]*v4.Rule, error) {
-			predicates := make([]predicate.NotificationRule, 0, len(input.IDs))
-			for _, id := range input.IDs {
-				predicates = append(predicates, notificationrule.And(
+			predicates := lo.Map(input.IDs, func(id models.NamespacedID, _ int) predicate.NotificationRule {
+				return notificationrule.And(
 					notificationrule.Namespace(id.Namespace),
 					notificationrule.ID(id.ID),
-				))
-			}
+				)
+			})
 
 			entities, err := a.db.NotificationRule.Query().
 				Where(
@@ -161,7 +161,7 @@ func (a *adapter) getRule(ctx context.Context, input getRuleInput) (*v4.Rule, er
 			)
 
 			if input.ForUpdate {
-				query.ForUpdate(toLockOptions(input.LockBehavior)...)
+				query = query.ForUpdate(toLockOptions(input.LockBehavior)...)
 			}
 
 			entity, err := query.Only(ctx)
@@ -317,14 +317,14 @@ func (a *adapter) ListRules(ctx context.Context, input v4.ListRulesInput) (*v4.L
 			if input.Deleted != nil && input.Deleted.Eq != nil {
 				switch *input.Deleted.Eq {
 				case true:
-					query.Where(notificationrule.DeletedAtNotNil())
+					query = query.Where(notificationrule.DeletedAtNotNil())
 				case false:
-					query.Where(notificationrule.DeletedAtIsNil())
+					query = query.Where(notificationrule.DeletedAtIsNil())
 				}
 			}
 
 			if input.Limit != nil {
-				query.Limit(*input.Limit)
+				query = query.Limit(*input.Limit)
 			}
 
 			page, err := query.Cursor(ctx, input.Cursor)

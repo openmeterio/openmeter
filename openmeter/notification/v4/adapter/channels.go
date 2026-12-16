@@ -7,6 +7,9 @@ import (
 	"maps"
 	"slices"
 
+	"entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqljson"
+	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
@@ -23,7 +26,7 @@ import (
 )
 
 // GetChannel returns stored Channels, including soft-deleted ones.
-func (a *adapter) GetChannel(ctx context.Context, input v4.GetChannelInput) (v4.ManagedChannel, error) {
+func (a *adapter) GetChannel(ctx context.Context, input v4.GetChannelAdapterInput) (v4.ManagedChannel, error) {
 	return a.getChannel(ctx, getChannelInput{
 		GetChannelForUpdateInput: v4.GetChannelForUpdateInput{
 			GetChannelInput: input,
@@ -32,7 +35,7 @@ func (a *adapter) GetChannel(ctx context.Context, input v4.GetChannelInput) (v4.
 }
 
 // GetChannelForUpdate reads and locks the Channel in the caller's transaction.
-func (a *adapter) GetChannelForUpdate(ctx context.Context, input v4.GetChannelForUpdateInput) (v4.ManagedChannel, error) {
+func (a *adapter) GetChannelForUpdate(ctx context.Context, input v4.GetChannelForUpdateAdapterInput) (v4.ManagedChannel, error) {
 	return a.getChannel(ctx, getChannelInput{
 		GetChannelForUpdateInput: input,
 		ForUpdate:                true,
@@ -57,13 +60,12 @@ func (a *adapter) GetChannelsForUpdate(ctx context.Context, input v4.GetResource
 		}
 
 		fn := func(ctx context.Context, a *adapter) ([]v4.ManagedChannel, error) {
-			predicates := make([]predicate.NotificationChannel, 0, len(input.IDs))
-			for _, id := range input.IDs {
-				predicates = append(predicates, notificationchannel.And(
+			predicates := lo.Map(input.IDs, func(id models.NamespacedID, _ int) predicate.NotificationChannel {
+				return notificationchannel.And(
 					notificationchannel.Namespace(id.Namespace),
 					notificationchannel.ID(id.ID),
-				))
-			}
+				)
+			})
 
 			entities, err := a.db.NotificationChannel.Query().
 				Where(
@@ -127,7 +129,7 @@ func (a *adapter) getChannel(ctx context.Context, input getChannelInput) (v4.Man
 				)
 
 			if input.ForUpdate {
-				query.ForUpdate(toLockOptions(input.LockBehavior)...)
+				query = query.ForUpdate(toLockOptions(input.LockBehavior)...)
 			}
 
 			entity, err := query.Only(ctx)
@@ -151,7 +153,7 @@ func (a *adapter) getChannel(ctx context.Context, input getChannelInput) (v4.Man
 }
 
 // CreateChannel persists desired state without contacting a provider.
-func (a *adapter) CreateChannel(ctx context.Context, input v4.CreateChannelInput) (v4.ManagedChannel, error) {
+func (a *adapter) CreateChannel(ctx context.Context, input v4.CreateChannelAdapterInput) (v4.ManagedChannel, error) {
 	return tracexv2.NewSpan(
 		a.tracer,
 		"notification.adapter.create_channel",
@@ -171,12 +173,15 @@ func (a *adapter) CreateChannel(ctx context.Context, input v4.CreateChannelInput
 
 			entity, err := a.db.NotificationChannel.Create().
 				SetNamespace(input.Namespace).
-				SetType(notification.ChannelType(input.Type)).
+				SetType(notification.ChannelType(input.ChannelType)).
 				SetName(input.Name).
 				SetDisabled(input.Disabled).
 				SetMetadata(input.Metadata).
 				SetEventTypeFilter([]string(input.EventTypeFilter)).
 				SetConfig(configJSON).
+				SetGeneration(input.Generation).
+				SetReconcileStatus(notification.ChannelReconcileStatus(input.ReconcileStatus)).
+				SetReconcileNextAt(input.ReconcileNextAt.UTC()).
 				Save(ctx)
 			if err != nil {
 				return nil, fmt.Errorf("failed to create channel [namespace=%s]: %w", input.Namespace, err)
@@ -192,7 +197,7 @@ func (a *adapter) CreateChannel(ctx context.Context, input v4.CreateChannelInput
 }
 
 // UpdateChannel applies supplied fields and replaces the config only when config attributes are supplied.
-func (a *adapter) UpdateChannel(ctx context.Context, input v4.UpdateChannelInput) (v4.ManagedChannel, error) {
+func (a *adapter) UpdateChannel(ctx context.Context, input v4.UpdateChannelAdapterInput) (v4.ManagedChannel, error) {
 	return tracexv2.NewSpan(
 		a.tracer,
 		"notification.adapter.update_channel",
@@ -277,6 +282,12 @@ func (a *adapter) UpdateChannel(ctx context.Context, input v4.UpdateChannelInput
 				update.SetConfig(configJSON)
 			}
 
+			if input.Generation != nil {
+				update.SetGeneration(*input.Generation).
+					SetReconcileStatus(notification.ChannelReconcileStatus(*input.ReconcileStatus)).
+					SetReconcileNextAt(input.ReconcileNextAt.UTC())
+			}
+
 			entity, err = update.Save(ctx)
 			if err != nil {
 				return nil, fmt.Errorf("failed to update channel [namespace=%s id=%s]: %w", input.Namespace, input.ID, err)
@@ -290,7 +301,7 @@ func (a *adapter) UpdateChannel(ctx context.Context, input v4.UpdateChannelInput
 }
 
 // DeleteChannel soft-deletes once, preserving identity, configuration and provider data.
-func (a *adapter) DeleteChannel(ctx context.Context, input v4.DeleteChannelInput) error {
+func (a *adapter) DeleteChannel(ctx context.Context, input v4.DeleteChannelAdapterInput) error {
 	return tracexv2.NewSpan(
 		a.tracer,
 		"notification.adapter.delete_channel",
@@ -328,6 +339,9 @@ func (a *adapter) DeleteChannel(ctx context.Context, input v4.DeleteChannelInput
 				UpdateOneID(input.ID).
 				Where(notificationchannel.Namespace(input.Namespace)).
 				SetDeletedAt(clock.Now()).
+				SetGeneration(input.Generation).
+				SetReconcileStatus(notification.ChannelReconcileStatus(input.ReconcileStatus)).
+				SetReconcileNextAt(input.ReconcileNextAt.UTC()).
 				Exec(ctx)
 			if err != nil {
 				return fmt.Errorf("failed to delete channel [namespace=%s id=%s]: %w", input.Namespace, input.ID, err)
@@ -341,7 +355,7 @@ func (a *adapter) DeleteChannel(ctx context.Context, input v4.DeleteChannelInput
 }
 
 // ListChannels filters within a namespace and orders by the existing created-at/ID cursor.
-func (a *adapter) ListChannels(ctx context.Context, input v4.ListChannelsInput) (*v4.ListChannelsResult, error) {
+func (a *adapter) ListChannels(ctx context.Context, input v4.ListChannelsAdapterInput) (*v4.ListChannelsResult, error) {
 	return tracexv2.NewSpan(
 		a.tracer,
 		"notification.adapter.list_channels",
@@ -360,19 +374,25 @@ func (a *adapter) ListChannels(ctx context.Context, input v4.ListChannelsInput) 
 
 			query = filter.ApplyToQuery(query, input.Disabled, notificationchannel.FieldDisabled)
 
-			query = filter.ApplyToQuery(query, input.Type, notificationchannel.FieldType)
+			query = filter.ApplyToQuery(query, input.ChannelType, notificationchannel.FieldType)
+
+			if input.EventType != nil {
+				query = query.Where(func(selector *sql.Selector) {
+					selector.Where(channelEventTypePredicate(*input.EventType, selector.C(notificationchannel.FieldEventTypeFilter)))
+				})
+			}
 
 			if input.Deleted != nil && input.Deleted.Eq != nil {
 				switch *input.Deleted.Eq {
 				case true:
-					query.Where(notificationchannel.DeletedAtNotNil())
+					query = query.Where(notificationchannel.DeletedAtNotNil())
 				case false:
-					query.Where(notificationchannel.DeletedAtIsNil())
+					query = query.Where(notificationchannel.DeletedAtIsNil())
 				}
 			}
 
 			if input.Limit != nil {
-				query.Limit(*input.Limit)
+				query = query.Limit(*input.Limit)
 			}
 
 			page, err := query.Cursor(ctx, input.Cursor)
@@ -439,7 +459,73 @@ func FromDBNotificationChannel(entity *entdb.NotificationChannel) (v4.ManagedCha
 			Annotations:     maps.Clone(entity.Annotations),
 			EventTypeFilter: slices.Clone(entity.EventTypeFilter),
 		},
+		Generation:   entity.Generation,
 		ProviderData: v4.ProviderDataCollection(entity.ProviderData),
 		Config:       config,
 	}, nil
+}
+
+// channelEventTypePredicate applies exact comparisons to subscription membership,
+// rather than comparing the JSON array itself. NULL subscriptions match no types.
+func channelEventTypePredicate(f filter.FilterString, field string) *sql.Predicate {
+	contains := func(value string) *sql.Predicate {
+		return sql.And(sql.NotNull(field), sqljson.ValueContains(field, value))
+	}
+
+	switch {
+	case f.Eq != nil:
+		return contains(*f.Eq)
+	case f.Ne != nil:
+		return sql.Not(contains(*f.Ne))
+	case f.In != nil, f.Nin != nil:
+		values := f.In
+		if f.Nin != nil {
+			values = f.Nin
+		}
+
+		predicates := lo.Map(*values, func(value string, _ int) *sql.Predicate {
+			return contains(value)
+		})
+
+		matched := sql.False()
+		if len(predicates) > 0 {
+			matched = sql.Or(predicates...)
+		}
+
+		if f.Nin != nil {
+			return sql.Not(matched)
+		}
+
+		return matched
+	case f.And != nil, f.Or != nil:
+		children := f.And
+		if f.Or != nil {
+			children = f.Or
+		}
+
+		predicates := make([]*sql.Predicate, 0, len(*children))
+		for _, child := range *children {
+			if child.IsEmpty() {
+				continue
+			}
+
+			predicates = append(predicates, channelEventTypePredicate(child, field))
+		}
+
+		if len(predicates) == 0 {
+			if f.Or != nil {
+				return sql.False()
+			}
+
+			return sql.Not(sql.False())
+		}
+
+		if f.Or != nil {
+			return sql.Or(predicates...)
+		}
+
+		return sql.And(predicates...)
+	default:
+		return sql.Not(sql.False())
+	}
 }

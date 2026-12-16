@@ -246,7 +246,7 @@ func TestServiceInputValidation(t *testing.T) {
 			name: "list channels",
 			input: v4.ListChannelsInput{
 				ListInput: list,
-				Type: &filter.FilterString{
+				ChannelType: &filter.FilterString{
 					Eq: new(string(v4.ChannelTypeWebhook)),
 				},
 				Disabled: &filter.FilterBoolean{
@@ -260,7 +260,7 @@ func TestServiceInputValidation(t *testing.T) {
 		{
 			name: "invalid channel list",
 			input: v4.ListChannelsInput{
-				Type: &filter.FilterString{
+				ChannelType: &filter.FilterString{
 					Eq: new("webhook"),
 					Ne: new("webhook"),
 				},
@@ -270,17 +270,17 @@ func TestServiceInputValidation(t *testing.T) {
 		{
 			name: "create channel without subscriptions",
 			input: v4.CreateChannelInput{
-				Namespace: id.Namespace,
-				Type:      v4.ChannelTypeWebhook,
-				Name:      "Webhook",
-				Config:    config,
+				Namespace:   id.Namespace,
+				ChannelType: v4.ChannelTypeWebhook,
+				Name:        "Webhook",
+				Config:      config,
 			},
 		},
 		{
 			name: "create filtered channel with value config",
 			input: v4.CreateChannelInput{
 				Namespace:       id.Namespace,
-				Type:            v4.ChannelTypeWebhook,
+				ChannelType:     v4.ChannelTypeWebhook,
 				Name:            "Webhook",
 				Config:          config,
 				EventTypeFilter: v4.EventTypeFilter{"v1.billing.invoice.created"},
@@ -294,20 +294,20 @@ func TestServiceInputValidation(t *testing.T) {
 		{
 			name: "typed nil channel config",
 			input: v4.CreateChannelInput{
-				Namespace: id.Namespace,
-				Type:      v4.ChannelTypeWebhook,
-				Name:      "Webhook",
-				Config:    (*v4.WebhookConfig)(nil),
+				Namespace:   id.Namespace,
+				ChannelType: v4.ChannelTypeWebhook,
+				Name:        "Webhook",
+				Config:      (*v4.WebhookConfig)(nil),
 			},
 			wantErrors: []string{"expected WebhookConfig value"},
 		},
 		{
 			name: "pointer channel config",
 			input: v4.CreateChannelInput{
-				Namespace: id.Namespace,
-				Type:      v4.ChannelTypeWebhook,
-				Name:      "Webhook",
-				Config:    &config,
+				Namespace:   id.Namespace,
+				ChannelType: v4.ChannelTypeWebhook,
+				Name:        "Webhook",
+				Config:      &config,
 			},
 			wantErrors: []string{"expected WebhookConfig value"},
 		},
@@ -315,7 +315,7 @@ func TestServiceInputValidation(t *testing.T) {
 			name: "create channel validates config and filter",
 			input: v4.CreateChannelInput{
 				Namespace:       id.Namespace,
-				Type:            v4.ChannelTypeWebhook,
+				ChannelType:     v4.ChannelTypeWebhook,
 				Name:            "Webhook",
 				Config:          v4.WebhookConfig{},
 				EventTypeFilter: v4.EventTypeFilter{"billing.*"},
@@ -713,8 +713,8 @@ func TestListStringFilterValidation(t *testing.T) {
 			name: "channel type",
 			input: func(f *filter.FilterString) models.Validator {
 				return v4.ListChannelsInput{
-					ListInput: list,
-					Type:      f,
+					ListInput:   list,
+					ChannelType: f,
 				}
 			},
 		},
@@ -1082,6 +1082,14 @@ func TestResolvedEventTypeQueryFilters(t *testing.T) {
 			invalid: true,
 		},
 		{
+			name: "exists is not an event type comparison",
+			value: &filter.FilterString{
+				Exists: new(true),
+			},
+			invalid: true,
+		},
+
+		{
 			name: "like",
 			value: &filter.FilterString{
 				Like: new("v1.%"),
@@ -1150,6 +1158,16 @@ func TestResolvedEventTypeQueryFilters(t *testing.T) {
 			}
 
 			cases := []test{
+				{
+					name: "channels",
+					input: v4.ListChannelsInput{
+						ListInput: v4.ListInput{
+							Namespace: "ns",
+						},
+
+						EventType: tc.value,
+					},
+				},
 				{
 					name: "rules",
 					input: v4.ListRulesInput{
