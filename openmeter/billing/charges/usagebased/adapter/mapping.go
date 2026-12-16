@@ -208,6 +208,9 @@ func fromDBCreditThenInvoiceRunBase(dbRun *entdb.ChargeUsageBasedRuns) (usagebas
 		return usagebased.CreditThenInvoiceRealizationRevenueRecord{}, err
 	}
 
+	recognizedRevenue := fromDBRecognizedRevenueBase(base)
+	base.IncludesRecognizedRevenueFrom = []usagebased.RecognizedRevenueID{recognizedRevenue.ID}
+
 	return usagebased.CreditThenInvoiceRealizationRevenueRecord{
 		RealizationRun: usagebased.CreditThenInvoiceRealizationRun{
 			RealizationRunBase: base,
@@ -220,13 +223,32 @@ func fromDBCreditThenInvoiceRunBase(dbRun *entdb.ChargeUsageBasedRuns) (usagebas
 			DetailedLinesIncludeCreditAllocations: dbRun.DetailedLinesIncludeCreditAllocations,
 		},
 		RecognizedRevenue: usagebased.CreditThenInvoiceRecognizedRevenue{
-			// TODO add missing fields
-			RecognizedRevenueBase: usagebased.RecognizedRevenueBase{
-				StoredAtLT:      dbRun.StoredAtLt.UTC(),
-				MeteredQuantity: dbRun.MeteredQuantity,
-			},
+			// TODO[revrecog-split]: add missing fields
+			RecognizedRevenueBase: recognizedRevenue,
 		},
 	}, nil
+}
+
+// One stored row backs the run and its recognized revenue record today, so
+// the record shares the run's ID and its prior record is the prior run's.
+//
+// TODO[revrecog-split]: drop it when RecognizedRevenue has it's own table
+func fromDBRecognizedRevenueBase(run usagebased.RealizationRunBase) usagebased.RecognizedRevenueBase {
+	var priorID *usagebased.RecognizedRevenueID
+	if run.PriorRunID != nil {
+		priorID = lo.ToPtr(usagebased.RecognizedRevenueID(*run.PriorRunID))
+	}
+
+	return usagebased.RecognizedRevenueBase{
+		ID:                       usagebased.RecognizedRevenueID(run.ID),
+		ManagedModel:             run.ManagedModel,
+		FeatureID:                run.FeatureID,
+		ServicePeriodTo:          run.ServicePeriodTo,
+		PriorRecognizedRevenueID: priorID,
+		RealizationRunID:         lo.ToPtr(run.ID),
+		StoredAtLT:               run.StoredAtLT,
+		MeteredQuantity:          run.MeteredQuantity,
+	}
 }
 
 func fromDBRunBase(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.RealizationRunBase, error) {
@@ -314,16 +336,16 @@ func fromDBCreditsOnlyRunBase(dbRun *entdb.ChargeUsageBasedRuns) (usagebased.Cre
 		return usagebased.CreditsOnlyRealizationRevenueRecord{}, err
 	}
 
+	recognizedRevenue := fromDBRecognizedRevenueBase(base)
+	base.IncludesRecognizedRevenueFrom = []usagebased.RecognizedRevenueID{recognizedRevenue.ID}
+
 	return usagebased.CreditsOnlyRealizationRevenueRecord{
 		RealizationRun: usagebased.CreditsOnlyRealizationRun{
 			RealizationRunBase: base,
 		},
 		RecognizedRevenue: usagebased.CreditsOnlyRecognizedRevenue{
-			// TODO add missing fields
-			RecognizedRevenueBase: usagebased.RecognizedRevenueBase{
-				StoredAtLT:      dbRun.StoredAtLt.UTC(),
-				MeteredQuantity: dbRun.MeteredQuantity,
-			},
+			// TODO[revrecog-split]: add missing fields
+			RecognizedRevenueBase: recognizedRevenue,
 		},
 	}, nil
 }
