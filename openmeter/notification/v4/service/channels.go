@@ -4,16 +4,20 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
 	"time"
 
+	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
 	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	webhooksecret "github.com/openmeterio/openmeter/openmeter/notification/webhook/secret"
 	"github.com/openmeterio/openmeter/openmeter/watermill/marshaler"
+	"github.com/openmeterio/openmeter/pkg/clock"
 	tracexv2 "github.com/openmeterio/openmeter/pkg/framework/tracex/v2"
 	"github.com/openmeterio/openmeter/pkg/framework/transaction"
+	"github.com/openmeterio/openmeter/pkg/models"
 )
 
 // CreateChannel persists a stable signing secret before asynchronous provider provisioning.
@@ -44,7 +48,12 @@ func (s *Service) CreateChannel(ctx context.Context, input v4.CreateChannelInput
 		}
 
 		fn := func(ctx context.Context) (v4.ManagedChannel, error) {
-			channel, err := s.adapter.CreateChannel(ctx, input)
+			channel, err := s.adapter.CreateChannel(ctx, v4.CreateChannelAdapterInput{
+				CreateChannelInput: input,
+				Generation:         1,
+				ReconcileStatus:    v4.ChannelReconcileStatusUnknown,
+				ReconcileNextAt:    clock.Now().UTC(),
+			})
 			if err != nil {
 				return nil, err
 			}
@@ -114,34 +123,60 @@ func (s *Service) UpdateChannel(ctx context.Context, input v4.UpdateChannelInput
 				return current, nil
 			}
 
-			if err := input.ValidateWith(func(input v4.UpdateChannelInput) error {
-				switch channel := current.(type) {
-				case *v4.WebhookChannel:
-					var update v4.WebhookConfigUpdate
-
-					switch value := input.Config.(type) {
-					case nil:
-					case v4.WebhookConfigUpdate:
-						update = value
-					default:
-						return fmt.Errorf("invalid channel configuration update: %T", input.Config)
-					}
-
-					return channel.Config.WithUpdate(update).Validate()
-				default:
-					if input.Config != nil {
-						return fmt.Errorf("invalid channel configuration update for channel type %q", current.AsMeta().Type)
-					}
-
-					return nil
-				}
-			}); err != nil {
+			if err := input.ValidateWith(validateChannelConfigUpdate(current)); err != nil {
 				return nil, fmt.Errorf("invalid channel update: %w", err)
 			}
 
-			updated, err := s.adapter.UpdateChannel(ctx, input)
+			meta := current.AsMeta()
+			requiresReconciliation := (input.Name != nil && *input.Name != meta.Name) ||
+				(input.Disabled != nil && *input.Disabled != meta.Disabled)
+
+			// Reordering or repeating a subscription does not change provider routing.
+			if !requiresReconciliation && input.EventTypeFilter != nil {
+				removed, added := lo.Difference(meta.EventTypeFilter, *input.EventTypeFilter)
+				requiresReconciliation = len(removed) > 0 || len(added) > 0
+			}
+
+			if !requiresReconciliation {
+				switch update := input.Config.(type) {
+				case nil:
+				case v4.WebhookConfigUpdate:
+					config, ok := current.GetConfig().(v4.WebhookConfig)
+					if !ok {
+						return nil, fmt.Errorf("invalid stored channel configuration: expected WebhookConfig, got %T", current.GetConfig())
+					}
+
+					desired := config.WithUpdate(update)
+					requiresReconciliation = config.URL != desired.URL ||
+						config.SigningSecret != desired.SigningSecret ||
+						!maps.Equal(config.CustomHeaders, desired.CustomHeaders)
+				default:
+					return nil, fmt.Errorf("invalid channel configuration update: %T", input.Config)
+				}
+			}
+
+			adapterInput := v4.UpdateChannelAdapterInput{
+				UpdateChannelInput: input,
+			}
+
+			if requiresReconciliation {
+				generation := current.ManagedFields().Generation
+				if generation < 1 || generation >= math.MaxInt32 {
+					return nil, models.NewGenericConflictError(fmt.Errorf("failed to update channel: generation cannot advance [namespace=%s id=%s]", input.Namespace, input.ID))
+				}
+
+				adapterInput.Generation = new(generation + 1)
+				adapterInput.ReconcileStatus = new(v4.ChannelReconcileStatusUnknown)
+				adapterInput.ReconcileNextAt = new(clock.Now().UTC())
+			}
+
+			updated, err := s.adapter.UpdateChannel(ctx, adapterInput)
 			if err != nil {
 				return nil, err
+			}
+
+			if adapterInput.Generation != nil && (updated == nil || updated.ManagedFields().Generation != *adapterInput.Generation) {
+				return nil, fmt.Errorf("invalid updated channel: unexpected generation")
 			}
 
 			if err := s.invokeLifecycleHooks(ctx, v4.LifecycleEvent{
@@ -169,6 +204,31 @@ func (s *Service) UpdateChannel(ctx context.Context, input v4.UpdateChannelInput
 
 		return transaction.Run(ctx, s.adapter, fn)
 	})
+}
+
+// Validate the full configuration against the locked Channel, including fields omitted from the update.
+func validateChannelConfigUpdate(current v4.Channel) models.ValidatorFunc[v4.UpdateChannelInput] {
+	return func(input v4.UpdateChannelInput) error {
+		switch channel := current.(type) {
+		case *v4.WebhookChannel:
+			if input.Config == nil {
+				return channel.Config.Validate()
+			}
+
+			update, ok := input.Config.(v4.WebhookConfigUpdate)
+			if !ok {
+				return fmt.Errorf("invalid channel configuration update: %T", input.Config)
+			}
+
+			return channel.Config.WithUpdate(update).Validate()
+		default:
+			if input.Config != nil {
+				return fmt.Errorf("invalid channel configuration update for channel type %q", current.AsMeta().Type)
+			}
+
+			return nil
+		}
+	}
 }
 
 // DeleteChannel preserves history and skips already-deleted Channels without publishing a wakeup.
@@ -199,7 +259,18 @@ func (s *Service) DeleteChannel(ctx context.Context, input v4.DeleteChannelInput
 				return nil
 			}
 
-			if err := s.adapter.DeleteChannel(ctx, input); err != nil {
+			generation := current.ManagedFields().Generation
+			if generation < 1 || generation >= math.MaxInt32 {
+				return models.NewGenericConflictError(fmt.Errorf("failed to delete channel: generation cannot advance [namespace=%s id=%s]", input.Namespace, input.ID))
+			}
+
+			if err := s.adapter.DeleteChannel(ctx, v4.DeleteChannelAdapterInput{
+				DeleteChannelInput: input,
+
+				Generation:      generation + 1,
+				ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+				ReconcileNextAt: clock.Now().UTC(),
+			}); err != nil {
 				return err
 			}
 

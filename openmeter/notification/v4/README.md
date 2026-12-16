@@ -196,6 +196,13 @@ filters match nothing; wildcard patterns and unversioned names are rejected.
 Validation does not consult the registry, so a resolved type can be retained even
 when it is unknown to the current process. Different versions match separately.
 
+`Channel.GetConfig()` returns an independent configuration snapshot.
+`ToChannelConfig` recovers the concrete type without validating its contents;
+a mismatched type is an error. Webhook snapshots clone header maps so mapping
+cannot mutate stored configuration. Service updates remain partial. Providers
+receive complete desired configuration and reconcile their remote settings,
+avoiding unnecessary mutations when actual state already matches.
+
 Webhook configuration updates preserve omitted attributes. Supplied headers
 replace the whole map; a pointer to a nil or empty map clears it. `WithUpdate`
 returns configuration that does not share header maps with either input, allowing
@@ -281,6 +288,21 @@ wildcard support must resolve types before calling the service. Patterns are
 never persisted, and newly registered types do not extend a populated filter.
 An empty resolved set remains a no-forwarding filter; it never broadens routing.
 
+The V4 service schedules Channel reconciliation in the same database write as
+the desired state. New Channels start at generation 1 with status `unknown` and
+`reconcile_next_at` set to the current time, even when disabled.
+
+On update, the service locks the Channel and validates the merged configuration.
+Changes to the name, disabled flag, configuration or subscription set advance
+the generation, reset the status to `unknown` and make reconciliation due
+immediately. Metadata changes, reordered or duplicate subscriptions and other
+unchanged values preserve the existing generation, status and schedule.
+The first soft deletion schedules provider cleanup the same way. Repeated
+deletion is a no-op. A generation overflow rejects the mutation.
+
+These writes record when work is due. The V4 worker that will poll this schedule,
+handle wakeups and synchronize provider state is not wired into the application.
+
 Rules have opaque JSON configuration and no Channel assignments. Their Event
 type is fixed; updates can change configuration, name, metadata, and disabled
 state. Domain workers own Rule evaluation. Event creation accepts a snapshot
@@ -324,12 +346,15 @@ legacy payloads. No payload-format marker or payload backfill is required.
 Activation still requires compatible readers and coordinated worker ownership,
 separately from these persistence changes.
 
-The service selects delivery destinations and supplies explicit Channel IDs,
-state, and dispatch generation to the adapter. The adapter stores exactly that
-set atomically without evaluating routing or Channel eligibility. An empty
-destination set is valid. The service selects active Channels in one unbounded
-query and applies exact Event-type routing in memory, without consulting
-provider readiness. Initial deliveries use `pending` and dispatch generation 1.
+The service selects delivery destinations and passes one explicit input per
+Event–Channel pair to the adapter's variadic creation method, including state,
+reason, dispatch generation, and dispatch timestamp. The adapter validates all
+inputs and references before bulk-inserting exactly those rows; it does not
+evaluate routing or Channel eligibility. No inputs is a no-op. The service
+queries enabled, non-deleted Channels subscribed to the Event type. The database
+filters subscriptions before pagination or configuration decoding. The service
+does not check provider readiness. Initial deliveries share one
+`dispatch_queued_at` timestamp and start at generation 1 in state `pending`.
 The service wraps Event creation and initial delivery statuses in the same
 transaction.
 
@@ -365,7 +390,10 @@ rejects the whole selection. Nonterminal deliveries produce one conflict listing
 every blocking Channel ID and state; unselected active destinations do not block
 a targeted resend. No generation advances or wakeups occur on rejection.
 Successful resend increments each selected generation, sets `resending`, and
-clears its reason while preserving attempts, provider data, and annotations.
+clears its reason and retry schedule, and resets `dispatch_queued_at` to one timestamp
+for the selected destinations while preserving attempts, provider data, and annotations.
+Ordinary updates and reconciliation retries preserve the dispatch timestamp so
+retries cannot extend the dispatch timeout.
 Dispatch generations use Go `int` and PostgreSQL `integer` within `1..MaxInt32`.
 Resend rejects the entire selection if any destination is already at the limit. The
 `event.resend_requested` wakeup contains the selected Channel IDs and runs after
@@ -395,6 +423,12 @@ after the outer commit; rollback discards them, and publication failures are
 logged without undoing committed state. Consumers read current state. These notifications do not evaluate domain inputs.
 Read inputs identify resources within one namespace; list inputs
 use cursor pagination. Deleted Channels remain readable by ID.
+
+Channel create/list inputs use `ChannelType` to distinguish the delivery type
+from `EventType`. Channel lists interpret `EventType` as subscription membership:
+`Eq`/`In` match one/any supplied type, and `Ne`/`Nin` exclude those memberships,
+including Channels with empty subscriptions. Nested AND/OR filters combine these
+predicates; omitted filters impose no restriction.
 
 List inputs use `pkg/filter` and its standard `Validate()` methods.
 Omitted or empty filters impose no restriction, and different fields combine
@@ -480,10 +514,10 @@ the revision atomically; deletion preserves revision and history. Like Channels,
 update and delete require a caller-owned transaction for their row locks.
 
 Channels now use the shared `notification_channels` table. Both adapters see the
-same rows; V4 preserves existing Rule assignments, provider data and inactive
-reconciliation fields. V4 expects the canonical flat webhook configuration and
-lowercase stored type, so the writer rollout and backfill remain prerequisites
-for activation.
+same rows. V4 preserves existing Rule assignments and provider data while
+maintaining generation and reconciliation scheduling for its own mutations.
+V4 expects the canonical flat webhook configuration and lowercase stored type,
+so the writer rollout and backfill remain prerequisites for activation.
 
 Rule updates and soft deletion preserve existing Channel assignments and Event
 relationships. V4 expects canonical versioned types and does not translate Rule
@@ -502,8 +536,10 @@ Delivery statuses use the shared `notification_event_delivery_status` table.
 Creation validates Event and Channel namespace ownership and maintains the legacy
 Event–delivery join in the same transaction. The shared unique destination index
 rejects duplicates created by either adapter. Partial updates preserve
-`dispatch_queued_at` and `next_attempt_at`. Reads expose `next_attempt_at` as the
-optional `NextAttempt` timestamp in UTC; lifecycle scheduling remains separate.
+`dispatch_queued_at` and `next_attempt_at` unless explicitly changed. Resend
+resets the dispatch timestamp and clears the retry schedule only for selected
+destinations. Reads expose `next_attempt_at` as the optional `NextAttempt`
+timestamp in UTC.
 
 The adapter uses the shared attempt envelope (`state`, `timestamp`, `response`,
 `provider_data`). V4 states are lowercase internally; attempt writes retain the

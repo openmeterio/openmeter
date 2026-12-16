@@ -10,11 +10,13 @@ import (
 	"slices"
 	"time"
 
+	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
 	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	"github.com/openmeterio/openmeter/openmeter/watermill/marshaler"
+	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/filter"
 	tracexv2 "github.com/openmeterio/openmeter/pkg/framework/tracex/v2"
 	"github.com/openmeterio/openmeter/pkg/framework/transaction"
@@ -107,9 +109,13 @@ func (s *Service) CreateEvent(ctx context.Context, input v4.CreateEventInput) (*
 			// One unbounded query defines the routing snapshot; service list defaults
 			// or paging could omit destinations or mix different committed states.
 			channels, err := s.adapter.ListChannels(ctx, v4.ListChannelsInput{
-				ListInput: v4.ListInput{Namespace: input.Namespace},
+				ListInput: v4.ListInput{
+					Namespace: input.Namespace,
+				},
+
 				Disabled:  &filter.FilterBoolean{Eq: new(false)},
 				Deleted:   &filter.FilterBoolean{Eq: new(false)},
+				EventType: &filter.FilterString{Eq: new(input.EventType.String())},
 			})
 			if err != nil {
 				return nil, err
@@ -125,9 +131,7 @@ func (s *Service) CreateEvent(ctx context.Context, input v4.CreateEventInput) (*
 					return nil, fmt.Errorf("invalid channel: missing resource")
 				}
 
-				if channel.AsMeta().EventTypeFilter.Matches(input.EventType) {
-					channelIDs = append(channelIDs, channel.ManagedFields().ID)
-				}
+				channelIDs = append(channelIDs, channel.ManagedFields().ID)
 			}
 
 			event, err := s.adapter.CreateEvent(ctx, input)
@@ -139,13 +143,19 @@ func (s *Service) CreateEvent(ctx context.Context, input v4.CreateEventInput) (*
 				return nil, fmt.Errorf("invalid created event: missing result")
 			}
 
-			if err := s.adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusesInput{
-				Namespace:          event.Namespace,
-				EventID:            event.ID,
-				ChannelIDs:         channelIDs,
-				State:              v4.EventDeliveryStatusStatePending,
-				DispatchGeneration: 1,
-			}); err != nil {
+			queuedAt := clock.Now().UTC()
+			deliveriesToCreate := lo.Map(channelIDs, func(channelID string, _ int) v4.CreateEventDeliveryStatusInput {
+				return v4.CreateEventDeliveryStatusInput{
+					Namespace:          event.Namespace,
+					EventID:            event.ID,
+					ChannelID:          channelID,
+					State:              v4.EventDeliveryStatusStatePending,
+					DispatchGeneration: 1,
+					DispatchQueuedAt:   queuedAt,
+				}
+			})
+
+			if err := s.adapter.CreateEventDeliveryStatuses(ctx, deliveriesToCreate...); err != nil {
 				return nil, err
 			}
 
@@ -358,6 +368,7 @@ func (s *Service) ResendEvent(ctx context.Context, input v4.ResendEventInput) er
 			}
 
 			afterStatuses := make([]v4.EventDeliveryStatus, 0, len(statuses))
+			queuedAt := clock.Now().UTC()
 
 			// Validate the whole selection before the first write. A later persistence
 			// error still rolls back every update through the service-owned transaction.
@@ -368,6 +379,8 @@ func (s *Service) ResendEvent(ctx context.Context, input v4.ResendEventInput) er
 					State:              new(v4.EventDeliveryStatusStateResending),
 					Reason:             new(""),
 					DispatchGeneration: new(generation),
+					DispatchQueuedAt:   new(queuedAt),
+					ClearNextAttempt:   true,
 				})
 				if err != nil {
 					return err
