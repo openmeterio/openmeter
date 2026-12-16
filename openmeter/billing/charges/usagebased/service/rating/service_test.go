@@ -269,6 +269,7 @@ func TestGetDetailedRatingForUsageLoadsPriorDetailedLines(t *testing.T) {
 		if err != nil {
 			return usagebased.Charge{}, err
 		}
+
 		creditThenInvoiceCharge.Realizations[0].DetailedLines = mo.Some(usagebased.DetailedLines{})
 
 		return usagebased.NewCharge(creditThenInvoiceCharge), nil

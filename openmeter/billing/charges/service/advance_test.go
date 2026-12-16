@@ -363,6 +363,7 @@ func TestCollectEarningsRecognitionCurrencies(t *testing.T) {
 		if settlementMode == productcatalog.CreditOnlySettlementMode {
 			return charges.NewCharge(usagebased.NewCharge(usagebased.CreditsOnlyCharge{ChargeBase: base}))
 		}
+
 		return charges.NewCharge(usagebased.NewCharge(usagebased.CreditThenInvoiceCharge{ChargeBase: base}))
 	}
 
