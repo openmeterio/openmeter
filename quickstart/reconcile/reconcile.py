@@ -6,6 +6,7 @@ import os
 import sys
 from collections import Counter
 from datetime import datetime, timezone
+from http.client import HTTPException
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
@@ -26,8 +27,8 @@ def timestamp(value):
 def load_manifest(path):
     with path.open(encoding="utf-8") as file:
         rows = json.load(file)
-    if not isinstance(rows, list) or not rows:
-        raise ValueError("the manifest must be a nonempty JSON array")
+    if not isinstance(rows, list):
+        raise TypeError("the manifest must be a JSON array")
     expected = {}
     fields = ("id", "subject", "type")
     for index, row in enumerate(rows, start=1):
@@ -151,7 +152,7 @@ def main(argv=None):
             os.environ.get("OPENMETER_API_KEY"),
         )
         findings = reconcile(expected, rows, args.source)
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (OSError, HTTPException, ValueError, KeyError, TypeError) as error:
         print(f"Reconciliation could not complete: {error}", file=sys.stderr)
         return 2
 

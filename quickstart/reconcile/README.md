@@ -6,8 +6,8 @@ replaying usage or finalizing an invoice.
 
 Export the intended events for that source and window as a JSON array. Preserve
 the original CloudEvents IDs, subjects, and types. Include each intended event
-once, even if the producer retried it. For example, save this as
-`expected.json`:
+once, even if the producer retried it. Use an empty array to check that a window
+has no events. For example, save this as `expected.json`:
 
 ```json
 [

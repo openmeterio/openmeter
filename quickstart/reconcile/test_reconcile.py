@@ -30,15 +30,21 @@ class ReconcileTest(unittest.TestCase):
     def setUp(self):
         pages = self.pages = []
         queries = self.queries = []
+        self.missing_bytes = 0
+        test = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
                 url = urlsplit(self.path)
                 queries.append((url.path, parse_qs(url.query)))
                 status, body = pages.pop(0) if pages else (500, {})
+                content = json.dumps(body).encode()
                 self.send_response(status)
+                self.send_header(
+                    "Content-Length", str(len(content) + test.missing_bytes)
+                )
                 self.end_headers()
-                self.wfile.write(json.dumps(body).encode())
+                self.wfile.write(content)
 
             def log_message(self, *_args):
                 pass
@@ -164,6 +170,25 @@ class ReconcileTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertEqual(result.stdout, "")
                 self.assertIn("Reconciliation could not complete", result.stderr)
+
+    def test_empty_manifest_checks_that_a_window_is_quiet(self):
+        self.pages.append((200, page([])))
+        result = self.run_cli([])
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        self.pages.append((200, page([event("unexpected")])))
+        result = self.run_cli([])
+        self.assertEqual(result.returncode, 1, result.stderr)
+        findings = json.loads(result.stdout)["findings"]
+        self.assertEqual(findings["unexpected"], ["unexpected"])
+
+    def test_truncated_response_suppresses_partial_report(self):
+        self.missing_bytes = 10
+        self.pages.append((200, page([event("matched")])))
+        result = self.run_cli(["matched"])
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("Reconciliation could not complete", result.stderr)
 
     def test_duplicate_manifest_fails_before_the_api_call(self):
         result = self.run_cli(["duplicate", "duplicate"])
