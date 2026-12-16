@@ -183,6 +183,7 @@ func (s *service) ensureDetailedLinesLoadedForRating(ctx context.Context, charge
 		if err != nil {
 			return nil, err
 		}
+
 		realizations = chargeAccessor.GetRealizationBases()
 	}
 

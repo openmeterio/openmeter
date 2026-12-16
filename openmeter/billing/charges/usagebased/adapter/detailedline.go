@@ -191,6 +191,7 @@ func populateRunDetailedLines(
 				run.GetID(),
 			)
 		}
+
 		return revenue.CreditsAllocated, nil
 	})
 	if err != nil {
