@@ -1156,6 +1156,14 @@ func (f FilterULID) validateWithComplexity(maxDepth int) error {
 		return err
 	}
 
+	// And/Or live on FilterULID itself, outside the embedded FilterString
+	// that validateSingleOperator inspects, so combinations spanning both
+	// (e.g. $eq with $and) need their own check. Select and
+	// SelectWhereExpr would otherwise silently drop one of the operators.
+	if (f.And != nil && f.Or != nil) || ((f.And != nil || f.Or != nil) && !f.FilterString.IsEmpty()) {
+		return ErrFilterMultipleOperators
+	}
+
 	for _, value := range collectStringValues(f.FilterString) {
 		_, err := ulid.ParseStrict(value)
 		if err != nil {
