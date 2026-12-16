@@ -1110,7 +1110,7 @@ func whereExprOr[T any](field string, q *sqlbuilder.SelectBuilder, children []T,
 	case len(exprs) == 0:
 		// go-sqlbuilder renders an IN without values as "0 = 1".
 		return q.In(field)
-	case lo.Contains(exprs, ""):
+	case slices.Contains(exprs, ""):
 		// go-sqlbuilder renders a NOT IN without values as "0 = 0".
 		return q.NotIn(field)
 	default:
