@@ -42,7 +42,7 @@ type SplitLineHierarchyGetter interface {
 }
 
 type UsageBasedChargeGetter interface {
-	GetUsageBasedCharge() usagebased.Charge
+	GetUsageBasedCharge() usagebased.ChargeAccessor
 }
 
 type FlatFeeChargeGetter interface {
@@ -204,7 +204,7 @@ func ItemAsSplitLineHierarchy(in Item) (*splitlinegroup.SplitLineHierarchy, erro
 }
 
 type persistedUsageBasedCharge struct {
-	charge     usagebased.Charge
+	charge     usagebased.ChargeAccessor
 	baseIntent usagebased.Intent
 }
 
@@ -221,9 +221,14 @@ func newPersistedUsageBasedCharge(charge usagebased.Charge) (persistedUsageBased
 		return persistedUsageBasedCharge{}, fmt.Errorf("usage based charge is invalid: %w", err)
 	}
 
+	accessor, err := charge.AsChargeAccessor()
+	if err != nil {
+		return persistedUsageBasedCharge{}, fmt.Errorf("getting usage based charge accessor: %w", err)
+	}
+
 	return persistedUsageBasedCharge{
-		charge:     charge,
-		baseIntent: charge.Intent.GetBaseIntent(),
+		charge:     accessor,
+		baseIntent: accessor.GetIntent().GetBaseIntent(),
 	}, nil
 }
 
@@ -241,7 +246,7 @@ func (i persistedUsageBasedCharge) Type() ItemType {
 }
 
 func (i persistedUsageBasedCharge) ChildUniqueReferenceID() *string {
-	return i.charge.Intent.GetUniqueReferenceID()
+	return i.charge.GetIntent().GetUniqueReferenceID()
 }
 
 func (i persistedUsageBasedCharge) ServicePeriod() timeutil.ClosedPeriod {
@@ -266,15 +271,15 @@ func (i persistedUsageBasedCharge) HasLastLineAnnotation(annotation string) bool
 	return i.baseIntent.Annotations.GetBool(annotation)
 }
 
-func (i persistedUsageBasedCharge) GetUsageBasedCharge() usagebased.Charge {
+func (i persistedUsageBasedCharge) GetUsageBasedCharge() usagebased.ChargeAccessor {
 	return i.charge
 }
 
 // ItemAsUsageBasedCharge returns the wrapped usage-based charge when the persisted item is usage-based.
-func ItemAsUsageBasedCharge(in Item) (usagebased.Charge, error) {
+func ItemAsUsageBasedCharge(in Item) (usagebased.ChargeAccessor, error) {
 	chargeGetter, ok := in.(UsageBasedChargeGetter)
 	if !ok {
-		return usagebased.Charge{}, fmt.Errorf("persisted item does not implement usage based charge getter: %s", getErrorDetails(in))
+		return nil, fmt.Errorf("persisted item does not implement usage based charge getter: %s", getErrorDetails(in))
 	}
 
 	return chargeGetter.GetUsageBasedCharge(), nil

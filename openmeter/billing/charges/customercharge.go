@@ -95,7 +95,12 @@ func (c CustomerCharge) GetResolvedCostBasis() (*costbasis.State, error) {
 			return ff.State.ResolvedCostBasis, nil
 		},
 		UsageBased: func(ub usagebased.Charge) (*costbasis.State, error) {
-			return ub.State.ResolvedCostBasis, nil
+			usageBased, err := ub.AsChargeAccessor()
+			if err != nil {
+				return nil, err
+			}
+
+			return usageBased.GetState().ResolvedCostBasis, nil
 		},
 	})
 }
@@ -119,8 +124,9 @@ type CustomerChargeFlatFeeRealization struct {
 // nil. Runs persist only a cumulative quantity and a period end, so each
 // entry's period start and quantity are derived from the previous live run.
 type CustomerChargeUsageBasedRealization struct {
-	// Run is the booked run; nil marks the outstanding entry.
-	Run           *usagebased.RealizationRun
+	// Run is the booked run of the charge's settlement mode; nil marks the
+	// outstanding entry.
+	Run           usagebased.RealizationRunAccessor
 	ServicePeriod timeutil.ClosedPeriod
 	// Quantity is the usage this entry realized since the previous live run.
 	// It is signed, as a downward usage correction is a valid billing event.

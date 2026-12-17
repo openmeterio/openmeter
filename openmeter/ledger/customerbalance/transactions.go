@@ -443,12 +443,12 @@ func chargeDisplayMetadataFromCharge(charge charges.Charge) (chargeDisplayMetada
 			Description: intent.Description,
 		}, nil
 	case meta.ChargeTypeUsageBased:
-		usageBasedCharge, err := charge.AsUsageBasedCharge()
+		usageBased, err := charge.UsageBasedAccessor()
 		if err != nil {
 			return chargeDisplayMetadata{}, fmt.Errorf("map usage based charge: %w", err)
 		}
 
-		intent := usageBasedCharge.Intent.GetEffectiveMetaIntentMutableFields()
+		intent := usageBased.GetIntent().GetEffectiveMetaIntentMutableFields()
 
 		return chargeDisplayMetadata{
 			Name:        intent.Name,

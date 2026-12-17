@@ -217,7 +217,7 @@ func (h *usageBasedHandler) OnCustomCurrencyOverageAccruedCorrection(ctx context
 		return err
 	}
 
-	if input.Run.InvoiceUsage == nil || input.Run.InvoiceUsage.LedgerTransaction == nil {
+	if input.Run.FiatOverageInvoiceUsage == nil || input.Run.FiatOverageInvoiceUsage.LedgerTransaction == nil {
 		return nil
 	}
 
@@ -228,7 +228,7 @@ func (h *usageBasedHandler) OnCustomCurrencyOverageAccruedCorrection(ctx context
 
 	return h.customCurrencyOverage.correct(ctx, correctCustomCurrencyOverageInput{
 		Namespace:        input.Charge.Namespace,
-		TransactionGroup: *input.Run.InvoiceUsage.LedgerTransaction,
+		TransactionGroup: *input.Run.FiatOverageInvoiceUsage.LedgerTransaction,
 		Annotations:      chargeAnnotationsForUsageBasedCharge(input.Charge),
 		BookedAt:         input.Run.ServicePeriodTo,
 		CustomAmount:     input.GetCustomCurrencyAmountAccrued(),
@@ -356,7 +356,8 @@ func (h *usageBasedHandler) OnCreditsOnlyUsageAccrued(ctx context.Context, input
 		return nil, nil
 	}
 
-	intent := input.Charge.Intent
+	chargeID := input.Charge.GetChargeID()
+	intent := input.Charge.GetIntent()
 	taxConfig := intent.GetTaxConfig()
 
 	if err := validateSettlementMode(
@@ -368,8 +369,8 @@ func (h *usageBasedHandler) OnCreditsOnlyUsageAccrued(ctx context.Context, input
 	}
 
 	realizations, err := h.collector.CollectToAccrued(ctx, collector.CollectToAccruedInput{
-		Namespace:      input.Charge.Namespace,
-		ChargeID:       input.Charge.ID,
+		Namespace:      chargeID.Namespace,
+		ChargeID:       chargeID.ID,
 		CustomerID:     intent.GetCustomerID(),
 		Annotations:    chargeAnnotationsForUsageBasedCharge(input.Charge),
 		BookedAt:       input.BookedAt,
@@ -393,7 +394,8 @@ func (h *usageBasedHandler) OnCreditsOnlyUsageAccrued(ctx context.Context, input
 }
 
 func (h *usageBasedHandler) OnCreditsOnlyUsageAccruedCorrection(ctx context.Context, input usagebased.CreditsOnlyUsageAccruedCorrectionInput) (creditrealization.CreateCorrectionInputs, error) {
-	intent := input.Charge.Intent
+	chargeID := input.Charge.GetChargeID()
+	intent := input.Charge.GetIntent()
 
 	if err := validateSettlementMode(
 		intent.GetSettlementMode(),
@@ -410,8 +412,8 @@ func (h *usageBasedHandler) OnCreditsOnlyUsageAccruedCorrection(ctx context.Cont
 	}
 
 	return h.collector.CorrectCollectedAccrued(ctx, collector.CorrectCollectedAccruedInput{
-		Namespace:                    input.Charge.Namespace,
-		ChargeID:                     input.Charge.ID,
+		Namespace:                    chargeID.Namespace,
+		ChargeID:                     chargeID.ID,
 		CustomerID:                   intent.GetCustomerID(),
 		Annotations:                  chargeAnnotationsForUsageBasedCharge(input.Charge),
 		AllocateAt:                   input.BookedAt,

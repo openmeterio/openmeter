@@ -192,7 +192,7 @@ func (s *Service) diffItem(
 		case persistedstate.FlatFeeChargeGetter:
 			err = validateMatchedChargeOwnership(charge.GetFlatFeeCharge().Intent.GetBaseIntent().Intent, *target)
 		case persistedstate.UsageBasedChargeGetter:
-			err = validateMatchedChargeOwnership(charge.GetUsageBasedCharge().Intent.GetBaseIntent().Intent, *target)
+			err = validateMatchedChargeOwnership(charge.GetUsageBasedCharge().GetIntent().GetBaseIntent().Intent, *target)
 		default:
 			return fmt.Errorf("unsupported charge item type for subscription reconciliation: %s", existing.Type())
 		}

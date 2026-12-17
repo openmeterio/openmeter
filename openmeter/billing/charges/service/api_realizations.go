@@ -12,6 +12,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/flatfee"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/pkg/timeutil"
 )
 
@@ -90,19 +91,56 @@ func resolveFlatFeeRealizations(charge flatfee.Charge, invoiceLinesByID map[stri
 // Voided runs never count as realized coverage. Final and deleted charges
 // have no outstanding entry: nothing will ever realize their remainder.
 func resolveUsageBasedRealizations(charge usagebased.Charge, invoiceLinesByID map[string]billing.StandardInvoice) ([]charges.CustomerChargeUsageBasedRealization, error) {
-	status, err := charge.Status.ToMetaChargeStatus()
+	chargeAccessor, err := charge.AsChargeAccessor()
+	if err != nil {
+		return nil, err
+	}
+
+	status, err := chargeAccessor.GetStatus().ToMetaChargeStatus()
 	if err != nil {
 		return nil, fmt.Errorf("converting charge status: %w", err)
 	}
 
-	servicePeriod := charge.Intent.GetEffectiveServicePeriod()
+	servicePeriod := chargeAccessor.GetIntent().GetEffectiveServicePeriod()
+	runBases := chargeAccessor.GetRealizationBases()
 
-	// Sorting the charge's own slice in place would mutate domain state the
-	// caller still holds.
-	runs := slices.Clone(charge.Realizations)
+	// The entry carries the typed run, so the API can still reach the invoice
+	// line and payment of a credit-then-invoice run. A run base cannot be
+	// turned back into one.
+	type realizationRun struct {
+		run  usagebased.RealizationRunAccessor
+		base usagebased.RealizationRunBase
+		// lineID is set only for a credit-then-invoice run.
+		lineID *string
+	}
 
-	slices.SortStableFunc(runs, func(a usagebased.RealizationRun, b usagebased.RealizationRun) int {
-		return a.CreatedAt.Compare(b.CreatedAt)
+	var runs []realizationRun
+
+	switch charge.SettlementMode() {
+	case productcatalog.CreditThenInvoiceSettlementMode:
+		creditThenInvoice, err := charge.AsCreditThenInvoice()
+		if err != nil {
+			return nil, err
+		}
+
+		runs = lo.Map(creditThenInvoice.Realizations, func(run usagebased.CreditThenInvoiceRealizationRun, _ int) realizationRun {
+			return realizationRun{run: run, base: run.RealizationRunBase, lineID: run.LineID}
+		})
+	case productcatalog.CreditOnlySettlementMode:
+		creditsOnly, err := charge.AsCreditsOnly()
+		if err != nil {
+			return nil, err
+		}
+
+		runs = lo.Map(creditsOnly.Realizations, func(run usagebased.CreditsOnlyRealizationRun, _ int) realizationRun {
+			return realizationRun{run: run, base: run.RealizationRunBase}
+		})
+	default:
+		return nil, fmt.Errorf("unsupported settlement mode: %s", charge.SettlementMode())
+	}
+
+	slices.SortStableFunc(runs, func(a realizationRun, b realizationRun) int {
+		return a.base.CreatedAt.Compare(b.base.CreatedAt)
 	})
 
 	out := make([]charges.CustomerChargeUsageBasedRealization, 0, len(runs)+1)
@@ -113,29 +151,28 @@ func resolveUsageBasedRealizations(charge usagebased.Charge, invoiceLinesByID ma
 	// already-realized time.
 	maxCoveredTo := meta.NormalizeTimestamp(servicePeriod.From)
 
-	for idx := range runs {
-		run := runs[idx]
-		voided := run.IsVoidedBillingHistory()
+	for _, run := range runs {
+		voided := run.base.IsVoidedBillingHistory()
 
-		runPeriod, err := charge.ServicePeriodFor(run)
+		runPeriod, err := runBases.ServicePeriodFor(servicePeriod.From, run.base)
 		if err != nil {
-			return nil, fmt.Errorf("resolving service period for run %s: %w", run.ID.ID, err)
+			return nil, fmt.Errorf("resolving service period for run %s: %w", run.base.ID.ID, err)
 		}
 
-		priorQuantity, err := charge.Realizations.PriorMeteredQuantity(run.PriorRunID)
+		priorQuantity, err := runBases.PriorMeteredQuantity(run.base.PriorRunID)
 		if err != nil {
-			return nil, fmt.Errorf("resolving prior quantity for run %s: %w", run.ID.ID, err)
+			return nil, fmt.Errorf("resolving prior quantity for run %s: %w", run.base.ID.ID, err)
 		}
 
 		entry := charges.CustomerChargeUsageBasedRealization{
-			Run:           &runs[idx],
+			Run:           run.run,
 			ServicePeriod: runPeriod,
-			Quantity:      lo.ToPtr(run.MeteredQuantity.Sub(priorQuantity)),
+			Quantity:      lo.ToPtr(run.base.GetMeteredQuantity().Sub(priorQuantity)),
 			Voided:        voided,
 		}
 
-		if run.LineID != nil {
-			if invoice, ok := invoiceLinesByID[*run.LineID]; ok {
+		if run.lineID != nil {
+			if invoice, ok := invoiceLinesByID[*run.lineID]; ok {
 				entry.Invoice = &invoice
 			}
 		}
@@ -156,13 +193,13 @@ func resolveUsageBasedRealizations(charge usagebased.Charge, invoiceLinesByID ma
 		// The unrealized remainder is the live read minus the cumulative of
 		// the run the next run would chain from, floored at zero when booked
 		// history is ahead of the read.
-		if charge.Expands.RealtimeQuantity != nil {
-			bookedQuantity, err := charge.Realizations.PriorMeteredQuantity(charge.Realizations.PriorRunIDForNextRun())
+		if realtimeQuantity := chargeAccessor.GetExpands().RealtimeQuantity; realtimeQuantity != nil {
+			bookedQuantity, err := runBases.PriorMeteredQuantity(runBases.PriorRunIDForNextRun())
 			if err != nil {
 				return nil, fmt.Errorf("resolving booked quantity for outstanding entry: %w", err)
 			}
 
-			realtimeOutstanding := charge.Expands.RealtimeQuantity.Sub(bookedQuantity)
+			realtimeOutstanding := realtimeQuantity.Sub(bookedQuantity)
 			if realtimeOutstanding.IsNegative() {
 				realtimeOutstanding = alpacadecimal.Zero
 			}

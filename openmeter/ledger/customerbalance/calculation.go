@@ -1,6 +1,8 @@
 package customerbalance
 
 import (
+	"fmt"
+
 	"github.com/alpacahq/alpacadecimal"
 
 	"github.com/openmeterio/openmeter/openmeter/billing/charges"
@@ -12,18 +14,60 @@ import (
 type Impact struct {
 	charges.Charge
 
-	amount alpacadecimal.Decimal
+	amount          alpacadecimal.Decimal
+	realizedCredits alpacadecimal.Decimal
+	creditRoute     ledger.Route
 }
 
+// NewImpact reads the realized credits and the credit route off the charge up
+// front, so a charge that cannot be read fails here instead of counting as
+// zero credits later.
 func NewImpact(charge charges.Charge, amount alpacadecimal.Decimal) (Impact, error) {
 	if _, err := charge.SettlementMode(); err != nil {
 		return Impact{}, err
 	}
 
-	return Impact{
+	impact := Impact{
 		Charge: charge,
 		amount: amount,
-	}, nil
+	}
+
+	switch charge.Type() {
+	case meta.ChargeTypeFlatFee:
+		flatFee, err := charge.AsFlatFeeCharge()
+		if err != nil {
+			return Impact{}, err
+		}
+
+		impact.creditRoute = ledger.Route{Filters: flatFee.Intent.GetCreditFilters()}
+
+		if currentRun := flatFee.Realizations.CurrentRun; currentRun != nil && !currentRun.IsVoidedBillingHistory() {
+			impact.realizedCredits = currentRun.CreditRealizations.Sum()
+		}
+	case meta.ChargeTypeUsageBased:
+		usageBased, err := charge.UsageBasedAccessor()
+		if err != nil {
+			return Impact{}, err
+		}
+
+		impact.creditRoute = ledger.Route{Filters: usageBased.GetIntent().GetCreditFilters()}
+
+		revenues := usageBased.GetRevenueRecognitionBases()
+
+		// Voided billing history either has already been reversed through billing,
+		// or should have been removed by prorating/credit-note support. In both
+		// cases it must not reduce the customer's outstanding balance.
+		for _, run := range usageBased.GetRealizationBases().WithoutVoidedBillingHistory() {
+			revenue, err := revenues.GetByRealizationRun(run)
+			if err != nil {
+				return Impact{}, fmt.Errorf("realized credits of charge %s: %w", usageBased.GetChargeID().ID, err)
+			}
+
+			impact.realizedCredits = impact.realizedCredits.Add(revenue.CreditsAllocated.Sum())
+		}
+	}
+
+	return impact, nil
 }
 
 func (i Impact) OutstandingAmount() alpacadecimal.Decimal {
@@ -36,37 +80,7 @@ func (i Impact) OutstandingAmount() alpacadecimal.Decimal {
 }
 
 func (i Impact) RealizedCredits() alpacadecimal.Decimal {
-	switch i.Type() {
-	case meta.ChargeTypeFlatFee:
-		charge, _ := i.AsFlatFeeCharge()
-		if charge.Realizations.CurrentRun == nil {
-			return alpacadecimal.Zero
-		}
-
-		if charge.Realizations.CurrentRun.IsVoidedBillingHistory() {
-			return alpacadecimal.Zero
-		}
-
-		return charge.Realizations.CurrentRun.CreditRealizations.Sum()
-	case meta.ChargeTypeUsageBased:
-		charge, _ := i.AsUsageBasedCharge()
-		total := alpacadecimal.Zero
-
-		for _, run := range charge.Realizations {
-			// Voided billing history either has already been reversed through billing,
-			// or should have been removed by prorating/credit-note support. In both
-			// cases it must not reduce the customer's outstanding balance.
-			if run.IsVoidedBillingHistory() {
-				continue
-			}
-
-			total = total.Add(run.CreditsAllocated.Sum())
-		}
-
-		return total
-	default:
-		return alpacadecimal.Zero
-	}
+	return i.realizedCredits
 }
 
 func (i Impact) BoundedAmount() alpacadecimal.Decimal {
@@ -88,16 +102,7 @@ func (i Impact) UnboundedAmount() alpacadecimal.Decimal {
 }
 
 func (i Impact) CreditRoute() ledger.Route {
-	switch i.Type() {
-	case meta.ChargeTypeFlatFee:
-		charge, _ := i.AsFlatFeeCharge()
-		return ledger.Route{Filters: charge.Intent.GetCreditFilters()}
-	case meta.ChargeTypeUsageBased:
-		charge, _ := i.AsUsageBasedCharge()
-		return ledger.Route{Filters: charge.Intent.GetCreditFilters()}
-	default:
-		return ledger.Route{}
-	}
+	return i.creditRoute
 }
 
 type chargeLiveBalanceCalculator struct{}
