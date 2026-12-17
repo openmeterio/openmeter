@@ -80,7 +80,7 @@ func (s *CustomCurrencyCreditsSuite) TestPaidBackfillRecognitionLeavesPromotiona
 			})
 			s.MockStreamingConnector.AddSimpleEvent(feature.Feature.Key, 10, start.Add(time.Hour))
 			clock.FreezeTime(end.Add(3 * 24 * time.Hour))
-			usage := s.createCustomCurrencyUsageCharge(ctx, customCurrencyUsageChargeInput{
+			usageBasedCharge := s.createCustomCurrencyUsageCharge(ctx, customCurrencyUsageChargeInput{
 				Namespace: ns,
 				Customer:  customer.GetID(),
 				Currency:  tokens,
@@ -94,6 +94,8 @@ func (s *CustomCurrencyCreditsSuite) TestPaidBackfillRecognitionLeavesPromotiona
 				Name:           "Credit-only usage",
 				TaxConfig:      productcatalog.TaxCodeConfig{TaxCodeID: defaults.InvoicingTaxCodeID},
 			})
+			usage, err := usageBasedCharge.AsCreditsOnly()
+			s.Require().NoError(err)
 
 			if tc.legacy {
 				// Seed the legacy lineage storage shape. Amounts/routes remain exactly as
@@ -124,7 +126,9 @@ func (s *CustomCurrencyCreditsSuite) TestPaidBackfillRecognitionLeavesPromotiona
 
 				s.Require().Len(usage.Realizations, 1)
 
-				realizations := usage.Realizations[0].CreditsAllocated
+				revenue, err := usage.GetRevenueRecognitionBases().GetByRealizationRun(usage.Realizations[0])
+				s.Require().NoError(err)
+				realizations := revenue.CreditsAllocated
 				s.Require().Len(realizations, 2)
 
 				for i := range realizations {

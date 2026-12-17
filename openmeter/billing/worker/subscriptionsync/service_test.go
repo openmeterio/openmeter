@@ -432,9 +432,9 @@ func (s *ReconciliationTestSuite) TestSyncKeepsDeletedTaxCodeOnLinesAndCharges()
 				s.Require().NoError(err)
 				intentTaxConfig = flatFee.Intent.GetTaxConfig()
 			case chargesmeta.ChargeTypeUsageBased:
-				usageBased, err := charge.AsUsageBasedCharge()
+				usageBased, err := charge.UsageBasedAccessor()
 				s.Require().NoError(err)
-				intentTaxConfig = usageBased.Intent.GetTaxConfig()
+				intentTaxConfig = usageBased.GetIntent().GetTaxConfig()
 			default:
 				s.Failf("unexpected charge type", "unexpected charge type: %s", charge.Type())
 			}

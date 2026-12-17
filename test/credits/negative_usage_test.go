@@ -311,7 +311,9 @@ func (s *usageBasedChargeNegativeUsageSuite) requireNegativeUsageWarning(invoice
 func (s *usageBasedChargeNegativeUsageSuite) requirePersistedChargeWarning(chargeID meta.ChargeID, code, originalQuantity, originalPrePeriodQuantity string) {
 	s.T().Helper()
 
-	charge, err := s.MustGetChargeByID(chargeID).AsUsageBasedCharge()
+	usageBasedCharge, err := s.MustGetChargeByID(chargeID).AsUsageBasedCharge()
+	s.Require().NoError(err)
+	charge, err := usageBasedCharge.AsCreditThenInvoice()
 	s.Require().NoError(err)
 	ratingIssues := lo.Filter(charge.ValidationIssues, func(issue billing.ValidationIssue, _ int) bool {
 		return issue.Component == billing.ValidationComponentBillingRating
@@ -327,7 +329,9 @@ func (s *usageBasedChargeNegativeUsageSuite) requirePersistedChargeWarning(charg
 func (s *usageBasedChargeNegativeUsageSuite) requireNoPersistedChargeRatingWarning(chargeID meta.ChargeID) {
 	s.T().Helper()
 
-	charge, err := s.MustGetChargeByID(chargeID).AsUsageBasedCharge()
+	usageBasedCharge, err := s.MustGetChargeByID(chargeID).AsUsageBasedCharge()
+	s.Require().NoError(err)
+	charge, err := usageBasedCharge.AsCreditThenInvoice()
 	s.Require().NoError(err)
 	s.False(charge.ValidationIssues.HasComponent(billing.ValidationComponentBillingRating))
 }

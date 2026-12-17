@@ -43,13 +43,13 @@ func TestChargeIntentGetFeatureMeterRef(t *testing.T) {
 func TestChargeFeatureMeterReferenceForExpansion(t *testing.T) {
 	// given:
 	// - a persisted usage-based charge whose operational workflows require a meter
-	concreteCharge := usagebased.Charge{ChargeBase: usagebased.ChargeBase{
+	concreteCharge := usagebased.CreditThenInvoiceCharge{ChargeBase: usagebased.ChargeBase{
 		ManagedResource: meta.ManagedResource{ID: "charge-id"},
 		Intent:          usagebased.Intent{FeatureKey: "feature-key"}.AsOverridableIntent(),
 		Status:          usagebased.StatusActive,
 		State:           usagebased.State{FeatureID: "feature-id"},
 	}}
-	charge := NewCharge(concreteCharge)
+	charge := NewCharge(usagebased.NewCharge(concreteCharge))
 
 	// when:
 	// - the concrete charge and the API-expansion union expose their feature dependency

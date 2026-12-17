@@ -6,6 +6,7 @@ import (
 	"time"
 
 	decimal "github.com/alpacahq/alpacadecimal"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/openmeterio/openmeter/openmeter/billing"
@@ -31,19 +32,24 @@ func TestZeroFiatAmountOverageRunCanResumeCompletionAfterPersistence(t *testing.
 		To:   time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC),
 	}
 	charge := newUsageBasedCustomCurrencyCreditThenInvoiceChargeForTest(t, servicePeriod)
-	run := usagebased.RealizationRun{
+	run := usagebased.CreditThenInvoiceRealizationRun{
 		RealizationRunBase: usagebased.RealizationRunBase{
 			ID: usagebased.RealizationRunID{
 				Namespace: "namespace",
 				ID:        "run-id",
 			},
-			Type:                      usagebased.RealizationRunTypeFinalRealization,
-			ServicePeriodTo:           servicePeriod.To,
-			NoFiatTransactionRequired: true,
+			Type:            usagebased.RealizationRunTypeFinalRealization,
+			ServicePeriodTo: servicePeriod.To,
+			IncludesRecognizedRevenueFrom: []usagebased.RecognizedRevenueID{{
+				Namespace: "namespace",
+				ID:        "run-id",
+			}},
 		},
+		NoFiatTransactionRequired: true,
 	}
 	charge.Status = usagebased.StatusActiveRealizationProcessing
-	charge.Realizations = usagebased.RealizationRuns{run}
+	charge.Realizations = usagebased.CreditThenInvoiceRealizationRuns{run}
+	charge.RevenueRecognitions = newCreditThenInvoiceRecognizedRevenuesForTest(charge.Realizations)
 	currentRunID := run.ID.ID
 	charge.State.CurrentRealizationRunID = &currentRunID
 
@@ -120,11 +126,11 @@ func TestCalculateFiatOverageForRun(t *testing.T) {
 				charge.State.ResolvedCostBasis = nil
 			}
 
-			run := usagebased.RealizationRun{
+			run := usagebased.CreditThenInvoiceRealizationRun{
 				RealizationRunBase: usagebased.RealizationRunBase{
-					Totals:                    totals.DeltaTotals{Totals: test.runTotals},
-					NoFiatTransactionRequired: test.noFiatTransactionRequired,
+					Totals: totals.DeltaTotals{Totals: test.runTotals},
 				},
+				NoFiatTransactionRequired: test.noFiatTransactionRequired,
 			}
 
 			// when: the run's fiat overage and invoice-line omission decision are calculated
@@ -153,9 +159,9 @@ func TestUnsupportedExtendOperation(t *testing.T) {
 	} {
 		t.Run(string(status), func(t *testing.T) {
 			machine := CreditThenInvoiceStateMachine{
-				stateMachine: &stateMachine{
-					Machine: &chargestatemachine.Machine[usagebased.Charge, usagebased.ChargeBase, usagebased.Status]{
-						Charge: usagebased.Charge{
+				stateMachine: &stateMachine[usagebased.CreditThenInvoiceCharge]{
+					Machine: &chargestatemachine.Machine[usagebased.CreditThenInvoiceCharge, usagebased.ChargeBase, usagebased.Status]{
+						Charge: usagebased.CreditThenInvoiceCharge{
 							ChargeBase: usagebased.ChargeBase{
 								Status: status,
 							},
@@ -198,7 +204,7 @@ func TestUnsupportedExtendOperationIsConfiguredForFinalRealizationBoundary(t *te
 			require.True(t, models.IsGenericPreConditionFailedError(err))
 			require.ErrorContains(t, err, "cannot extend usage-based charge in status "+string(status))
 			require.Empty(t, patches)
-			require.Equal(t, status, machine.GetCharge().Status)
+			require.Equal(t, status, machine.GetCreditThenInvoiceCharge().Status)
 		})
 	}
 }
@@ -212,9 +218,9 @@ func TestUnsupportedShrinkOperation(t *testing.T) {
 	} {
 		t.Run(string(status), func(t *testing.T) {
 			machine := CreditThenInvoiceStateMachine{
-				stateMachine: &stateMachine{
-					Machine: &chargestatemachine.Machine[usagebased.Charge, usagebased.ChargeBase, usagebased.Status]{
-						Charge: usagebased.Charge{
+				stateMachine: &stateMachine[usagebased.CreditThenInvoiceCharge]{
+					Machine: &chargestatemachine.Machine[usagebased.CreditThenInvoiceCharge, usagebased.ChargeBase, usagebased.Status]{
+						Charge: usagebased.CreditThenInvoiceCharge{
 							ChargeBase: usagebased.ChargeBase{
 								Status: status,
 							},
@@ -258,7 +264,7 @@ func TestUnsupportedShrinkOperationIsConfiguredForImmutableBoundaries(t *testing
 			require.True(t, models.IsGenericPreConditionFailedError(err))
 			require.ErrorContains(t, err, "cannot shrink usage-based charge in status "+string(status))
 			require.Empty(t, patches)
-			require.Equal(t, status, machine.GetCharge().Status)
+			require.Equal(t, status, machine.GetCreditThenInvoiceCharge().Status)
 		})
 	}
 }
@@ -273,7 +279,11 @@ func TestShrinkChargeKeepsCurrentRunStateWhenCurrentRunSurvivesShrink(t *testing
 	currentRunEnd := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
 	newServicePeriodTo := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 
-	machine := newCreditThenInvoiceStateMachineWithChargeForTest(t, usagebased.Charge{
+	runs := usagebased.CreditThenInvoiceRealizationRuns{
+		newUsageBasedRunForShrinkTest(currentRunID, usagebased.RealizationRunTypePartialInvoice, currentRunEnd),
+	}
+
+	machine := newCreditThenInvoiceStateMachineWithChargeForTest(t, usagebased.CreditThenInvoiceCharge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{
 				NamespacedModel: models.NamespacedModel{Namespace: "namespace"},
@@ -286,9 +296,8 @@ func TestShrinkChargeKeepsCurrentRunStateWhenCurrentRunSurvivesShrink(t *testing
 				AdvanceAfter:            &currentAdvanceAfter,
 			},
 		},
-		Realizations: usagebased.RealizationRuns{
-			newUsageBasedRunForShrinkTest(currentRunID, usagebased.RealizationRunTypePartialInvoice, currentRunEnd),
-		},
+		Realizations:        runs,
+		RevenueRecognitions: newCreditThenInvoiceRecognizedRevenuesForTest(runs),
 	})
 
 	err := machine.ShrinkCharge(t.Context(), mustNewPatchShrink(t, newServicePeriodTo))
@@ -296,7 +305,7 @@ func TestShrinkChargeKeepsCurrentRunStateWhenCurrentRunSurvivesShrink(t *testing
 	patches, err := machine.AdvanceUntilInvoicePatchesOrStable(t.Context())
 	require.NoError(t, err)
 
-	charge := machine.GetCharge()
+	charge := machine.GetCreditThenInvoiceCharge()
 	require.Equal(t, usagebased.StatusActiveRealizationProcessing, charge.Status)
 	require.Equal(t, currentRunID, *charge.State.CurrentRealizationRunID)
 	require.Equal(t, currentAdvanceAfter, *charge.State.AdvanceAfter)
@@ -319,7 +328,11 @@ func TestExtendChargeDeletesPendingGatheringLineWhenRunsCoverExtendedPeriod(t *t
 	}
 	extendedServicePeriodTo := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 
-	machine := newCreditThenInvoiceStateMachineWithChargeForTest(t, usagebased.Charge{
+	runs := usagebased.CreditThenInvoiceRealizationRuns{
+		newUsageBasedRunForShrinkTest("run-1", usagebased.RealizationRunTypePartialInvoice, extendedServicePeriodTo),
+	}
+
+	machine := newCreditThenInvoiceStateMachineWithChargeForTest(t, usagebased.CreditThenInvoiceCharge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{
 				NamespacedModel: models.NamespacedModel{Namespace: "namespace"},
@@ -328,9 +341,8 @@ func TestExtendChargeDeletesPendingGatheringLineWhenRunsCoverExtendedPeriod(t *t
 			Intent: newUsageBasedIntentForCreditThenInvoiceTest(t, servicePeriod),
 			Status: usagebased.StatusActive,
 		},
-		Realizations: usagebased.RealizationRuns{
-			newUsageBasedRunForShrinkTest("run-1", usagebased.RealizationRunTypePartialInvoice, extendedServicePeriodTo),
-		},
+		Realizations:        runs,
+		RevenueRecognitions: newCreditThenInvoiceRecognizedRevenuesForTest(runs),
 	})
 
 	err := machine.ExtendCharge(t.Context(), mustNewPatchExtend(t, extendedServicePeriodTo))
@@ -355,7 +367,11 @@ func TestShrinkChargeMovesToAwaitingPaymentWhenKeptRunCoversNewEnd(t *testing.T)
 	currentRunID := "run-1"
 	currentAdvanceAfter := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
 
-	machine := newCreditThenInvoiceStateMachineWithChargeForTest(t, usagebased.Charge{
+	runs := usagebased.CreditThenInvoiceRealizationRuns{
+		newUsageBasedRunForShrinkTest(currentRunID, usagebased.RealizationRunTypeFinalRealization, newServicePeriodTo),
+	}
+
+	machine := newCreditThenInvoiceStateMachineWithChargeForTest(t, usagebased.CreditThenInvoiceCharge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{
 				NamespacedModel: models.NamespacedModel{Namespace: "namespace"},
@@ -367,9 +383,8 @@ func TestShrinkChargeMovesToAwaitingPaymentWhenKeptRunCoversNewEnd(t *testing.T)
 				AdvanceAfter: &currentAdvanceAfter,
 			},
 		},
-		Realizations: usagebased.RealizationRuns{
-			newUsageBasedRunForShrinkTest(currentRunID, usagebased.RealizationRunTypeFinalRealization, newServicePeriodTo),
-		},
+		Realizations:        runs,
+		RevenueRecognitions: newCreditThenInvoiceRecognizedRevenuesForTest(runs),
 	})
 
 	err := machine.ShrinkCharge(t.Context(), mustNewPatchShrink(t, newServicePeriodTo))
@@ -377,7 +392,7 @@ func TestShrinkChargeMovesToAwaitingPaymentWhenKeptRunCoversNewEnd(t *testing.T)
 	patches, err := machine.AdvanceUntilInvoicePatchesOrStable(t.Context())
 	require.NoError(t, err)
 
-	charge := machine.GetCharge()
+	charge := machine.GetCreditThenInvoiceCharge()
 	require.Equal(t, usagebased.StatusActiveAwaitingPaymentSettlement, charge.Status)
 	require.Nil(t, charge.State.CurrentRealizationRunID)
 	require.Nil(t, charge.State.AdvanceAfter)
@@ -396,14 +411,17 @@ func TestShrinkChargeMovesToFinalWhenKeptRunCoversNewEndAndSettlementIsComplete(
 	currentAdvanceAfter := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
 	run := newUsageBasedRunForShrinkTest(currentRunID, usagebased.RealizationRunTypeFinalRealization, newServicePeriodTo)
 	run.NoFiatTransactionRequired = true
-	run.InvoiceUsage = &invoicedusage.AccruedUsage{
+	recognizedRevenue := usagebased.CreditThenInvoiceRecognizedRevenue{
+		RecognizedRevenueBase: newRecognizedRevenueBaseForRunTest(run.RealizationRunBase),
+	}
+	recognizedRevenue.InvoiceUsage = &invoicedusage.AccruedUsage{
 		ServicePeriod: timeutil.ClosedPeriod{
 			From: servicePeriod.From,
 			To:   newServicePeriodTo,
 		},
 	}
 
-	machine := newCreditThenInvoiceStateMachineWithChargeForTest(t, usagebased.Charge{
+	machine := newCreditThenInvoiceStateMachineWithChargeForTest(t, usagebased.CreditThenInvoiceCharge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{
 				NamespacedModel: models.NamespacedModel{Namespace: "namespace"},
@@ -415,7 +433,8 @@ func TestShrinkChargeMovesToFinalWhenKeptRunCoversNewEndAndSettlementIsComplete(
 				AdvanceAfter: &currentAdvanceAfter,
 			},
 		},
-		Realizations: usagebased.RealizationRuns{run},
+		Realizations:        usagebased.CreditThenInvoiceRealizationRuns{run},
+		RevenueRecognitions: usagebased.CreditThenInvoiceRecognizedRevenues{recognizedRevenue},
 	})
 
 	err := machine.ShrinkCharge(t.Context(), mustNewPatchShrink(t, newServicePeriodTo))
@@ -423,7 +442,7 @@ func TestShrinkChargeMovesToFinalWhenKeptRunCoversNewEndAndSettlementIsComplete(
 	patches, err := machine.AdvanceUntilInvoicePatchesOrStable(t.Context())
 	require.NoError(t, err)
 
-	charge := machine.GetCharge()
+	charge := machine.GetCreditThenInvoiceCharge()
 	require.Equal(t, usagebased.StatusFinal, charge.Status)
 	require.Nil(t, charge.State.CurrentRealizationRunID)
 	require.Nil(t, charge.State.AdvanceAfter)
@@ -441,7 +460,11 @@ func TestShrinkToRealizedPeriodFinalizesKeptPartialRunAndPreservesChargeState(t 
 	currentRunID := "run-1"
 	currentAdvanceAfter := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
 
-	charge := usagebased.Charge{
+	runs := usagebased.CreditThenInvoiceRealizationRuns{
+		newUsageBasedRunForShrinkTest(currentRunID, usagebased.RealizationRunTypePartialInvoice, newServicePeriodTo),
+	}
+
+	charge := usagebased.CreditThenInvoiceCharge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{
 				NamespacedModel: models.NamespacedModel{Namespace: "namespace"},
@@ -453,9 +476,8 @@ func TestShrinkToRealizedPeriodFinalizesKeptPartialRunAndPreservesChargeState(t 
 				AdvanceAfter: &currentAdvanceAfter,
 			},
 		},
-		Realizations: usagebased.RealizationRuns{
-			newUsageBasedRunForShrinkTest(currentRunID, usagebased.RealizationRunTypePartialInvoice, newServicePeriodTo),
-		},
+		Realizations:        runs,
+		RevenueRecognitions: newCreditThenInvoiceRecognizedRevenuesForTest(runs),
 	}
 	machine := newCreditThenInvoiceStateMachineWithChargeForTest(t, charge)
 	machine.Adapter = newCreditThenInvoiceStateMachineAdapter(charge)
@@ -465,7 +487,7 @@ func TestShrinkToRealizedPeriodFinalizesKeptPartialRunAndPreservesChargeState(t 
 	patches, err := machine.AdvanceUntilInvoicePatchesOrStable(t.Context())
 	require.NoError(t, err)
 
-	charge = machine.GetCharge()
+	charge = machine.GetCreditThenInvoiceCharge()
 	require.Equal(t, usagebased.StatusActive, charge.Status)
 	require.Nil(t, charge.State.CurrentRealizationRunID)
 	require.Equal(t, currentAdvanceAfter, *charge.State.AdvanceAfter)
@@ -493,7 +515,12 @@ func TestShrinkToRealizedPeriodRejectsPeriodNotCoveredByLatest(t *testing.T) {
 	firstRunEnd := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
 	latestRunEnd := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 
-	machine := newCreditThenInvoiceStateMachineWithChargeForTest(t, usagebased.Charge{
+	runs := usagebased.CreditThenInvoiceRealizationRuns{
+		newUsageBasedRunForShrinkTest("run-1", usagebased.RealizationRunTypePartialInvoice, firstRunEnd),
+		newUsageBasedRunForShrinkTest("run-2", usagebased.RealizationRunTypePartialInvoice, latestRunEnd),
+	}
+
+	machine := newCreditThenInvoiceStateMachineWithChargeForTest(t, usagebased.CreditThenInvoiceCharge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{
 				NamespacedModel: models.NamespacedModel{Namespace: "namespace"},
@@ -502,10 +529,8 @@ func TestShrinkToRealizedPeriodRejectsPeriodNotCoveredByLatest(t *testing.T) {
 			Intent: newUsageBasedIntentForCreditThenInvoiceTest(t, servicePeriod),
 			Status: usagebased.StatusActive,
 		},
-		Realizations: usagebased.RealizationRuns{
-			newUsageBasedRunForShrinkTest("run-1", usagebased.RealizationRunTypePartialInvoice, firstRunEnd),
-			newUsageBasedRunForShrinkTest("run-2", usagebased.RealizationRunTypePartialInvoice, latestRunEnd),
-		},
+		Realizations:        runs,
+		RevenueRecognitions: newCreditThenInvoiceRecognizedRevenuesForTest(runs),
 	})
 
 	err := machine.ShrinkToRealizedPeriod(t.Context(), mustNewPatchShrinkToRealizedPeriod(t, firstRunEnd))
@@ -522,7 +547,11 @@ func TestShrinkToRealizedPeriodFinalizesCurrentPartialRunAndPreservesChargeState
 	currentAdvanceAfter := time.Date(2026, 2, 2, 0, 0, 0, 0, time.UTC)
 	newServicePeriodTo := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
 
-	charge := usagebased.Charge{
+	runs := usagebased.CreditThenInvoiceRealizationRuns{
+		newUsageBasedRunForShrinkTest(currentRunID, usagebased.RealizationRunTypePartialInvoice, newServicePeriodTo),
+	}
+
+	charge := usagebased.CreditThenInvoiceCharge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{
 				NamespacedModel: models.NamespacedModel{Namespace: "namespace"},
@@ -535,9 +564,8 @@ func TestShrinkToRealizedPeriodFinalizesCurrentPartialRunAndPreservesChargeState
 				AdvanceAfter:            &currentAdvanceAfter,
 			},
 		},
-		Realizations: usagebased.RealizationRuns{
-			newUsageBasedRunForShrinkTest(currentRunID, usagebased.RealizationRunTypePartialInvoice, newServicePeriodTo),
-		},
+		Realizations:        runs,
+		RevenueRecognitions: newCreditThenInvoiceRecognizedRevenuesForTest(runs),
 	}
 	machine := newCreditThenInvoiceStateMachineWithChargeForTest(t, charge)
 	machine.Adapter = newCreditThenInvoiceStateMachineAdapter(charge)
@@ -547,7 +575,7 @@ func TestShrinkToRealizedPeriodFinalizesCurrentPartialRunAndPreservesChargeState
 	patches, err := machine.AdvanceUntilInvoicePatchesOrStable(t.Context())
 	require.NoError(t, err)
 
-	charge = machine.GetCharge()
+	charge = machine.GetCreditThenInvoiceCharge()
 	require.Equal(t, usagebased.StatusActiveRealizationProcessing, charge.Status)
 	require.Equal(t, currentRunID, *charge.State.CurrentRealizationRunID)
 	require.Equal(t, currentAdvanceAfter, *charge.State.AdvanceAfter)
@@ -569,7 +597,7 @@ func TestShrinkToRealizedPeriodFinalizesCurrentPartialRunAndPreservesChargeState
 func newCreditThenInvoiceStateMachineForTest(t *testing.T, status usagebased.Status) *CreditThenInvoiceStateMachine {
 	t.Helper()
 
-	charge := usagebased.Charge{
+	charge := usagebased.CreditThenInvoiceCharge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{
 				NamespacedModel: models.NamespacedModel{
@@ -581,13 +609,13 @@ func newCreditThenInvoiceStateMachineForTest(t *testing.T, status usagebased.Sta
 		},
 	}
 
-	machine, err := chargestatemachine.New(chargestatemachine.Config[usagebased.Charge, usagebased.ChargeBase, usagebased.Status]{
+	machine, err := chargestatemachine.New(chargestatemachine.Config[usagebased.CreditThenInvoiceCharge, usagebased.ChargeBase, usagebased.Status]{
 		Charge: charge,
-		Persistence: chargestatemachine.Persistence[usagebased.Charge, usagebased.ChargeBase]{
+		Persistence: chargestatemachine.Persistence[usagebased.CreditThenInvoiceCharge, usagebased.ChargeBase]{
 			UpdateBase: func(_ context.Context, base usagebased.ChargeBase) (usagebased.ChargeBase, error) {
 				return base, nil
 			},
-			Refetch: func(_ context.Context, _ meta.ChargeID) (usagebased.Charge, error) {
+			Refetch: func(_ context.Context, _ meta.ChargeID) (usagebased.CreditThenInvoiceCharge, error) {
 				return charge, nil
 			},
 		},
@@ -595,7 +623,7 @@ func newCreditThenInvoiceStateMachineForTest(t *testing.T, status usagebased.Sta
 	require.NoError(t, err)
 
 	out := &CreditThenInvoiceStateMachine{
-		stateMachine: &stateMachine{
+		stateMachine: &stateMachine[usagebased.CreditThenInvoiceCharge]{
 			Machine: machine,
 		},
 	}
@@ -633,7 +661,7 @@ func newUsageBasedIntentForCreditThenInvoiceTest(t testing.TB, servicePeriod tim
 	}.AsOverridableIntent()
 }
 
-func newUsageBasedCustomCurrencyCreditThenInvoiceChargeForTest(t testing.TB, servicePeriod timeutil.ClosedPeriod) usagebased.Charge {
+func newUsageBasedCustomCurrencyCreditThenInvoiceChargeForTest(t testing.TB, servicePeriod timeutil.ClosedPeriod) usagebased.CreditThenInvoiceCharge {
 	t.Helper()
 
 	customCurrency, err := currencyx.NewCurrencyBuilder(currencyx.CurrencyTypeCustom).
@@ -660,7 +688,7 @@ func newUsageBasedCustomCurrencyCreditThenInvoiceChargeForTest(t testing.TB, ser
 	}
 	intent.CostBasis = &costBasisIntent
 
-	return usagebased.Charge{
+	return usagebased.CreditThenInvoiceCharge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{
 				NamespacedModel: models.NamespacedModel{Namespace: "namespace"},
@@ -677,16 +705,16 @@ func newUsageBasedCustomCurrencyCreditThenInvoiceChargeForTest(t testing.TB, ser
 	}
 }
 
-func newCreditThenInvoiceStateMachineWithChargeForTest(t *testing.T, charge usagebased.Charge) *CreditThenInvoiceStateMachine {
+func newCreditThenInvoiceStateMachineWithChargeForTest(t *testing.T, charge usagebased.CreditThenInvoiceCharge) *CreditThenInvoiceStateMachine {
 	t.Helper()
 
-	machine, err := chargestatemachine.New(chargestatemachine.Config[usagebased.Charge, usagebased.ChargeBase, usagebased.Status]{
+	machine, err := chargestatemachine.New(chargestatemachine.Config[usagebased.CreditThenInvoiceCharge, usagebased.ChargeBase, usagebased.Status]{
 		Charge: charge,
-		Persistence: chargestatemachine.Persistence[usagebased.Charge, usagebased.ChargeBase]{
+		Persistence: chargestatemachine.Persistence[usagebased.CreditThenInvoiceCharge, usagebased.ChargeBase]{
 			UpdateBase: func(_ context.Context, base usagebased.ChargeBase) (usagebased.ChargeBase, error) {
 				return base, nil
 			},
-			Refetch: func(_ context.Context, _ meta.ChargeID) (usagebased.Charge, error) {
+			Refetch: func(_ context.Context, _ meta.ChargeID) (usagebased.CreditThenInvoiceCharge, error) {
 				return charge, nil
 			},
 		},
@@ -694,7 +722,7 @@ func newCreditThenInvoiceStateMachineWithChargeForTest(t *testing.T, charge usag
 	require.NoError(t, err)
 
 	out := &CreditThenInvoiceStateMachine{
-		stateMachine: &stateMachine{
+		stateMachine: &stateMachine[usagebased.CreditThenInvoiceCharge]{
 			Machine:       machine,
 			FeatureMeters: newFeatureMetersForChargeTest(charge),
 		},
@@ -707,13 +735,13 @@ func newCreditThenInvoiceStateMachineWithChargeForTest(t *testing.T, charge usag
 type creditThenInvoiceStateMachineAdapter struct {
 	usagebased.Adapter
 
-	runs map[string]usagebased.RealizationRunBase
+	runs map[string]usagebased.CreditThenInvoiceRealizationRun
 }
 
-func newCreditThenInvoiceStateMachineAdapter(charge usagebased.Charge) *creditThenInvoiceStateMachineAdapter {
-	runs := make(map[string]usagebased.RealizationRunBase, len(charge.Realizations))
+func newCreditThenInvoiceStateMachineAdapter(charge usagebased.CreditThenInvoiceCharge) *creditThenInvoiceStateMachineAdapter {
+	runs := make(map[string]usagebased.CreditThenInvoiceRealizationRun, len(charge.Realizations))
 	for _, run := range charge.Realizations {
-		runs[run.ID.ID] = run.RealizationRunBase
+		runs[run.ID.ID] = run
 	}
 
 	return &creditThenInvoiceStateMachineAdapter{
@@ -742,16 +770,18 @@ func (a *creditThenInvoiceStateMachineAdapter) UpdateRealizationRun(_ context.Co
 
 	a.runs[input.ID.ID] = run
 
-	return run, nil
+	return run.RealizationRunBase, nil
 }
 
-func newUsageBasedRunForShrinkTest(id string, typ usagebased.RealizationRunType, servicePeriodTo time.Time) usagebased.RealizationRun {
-	return usagebased.RealizationRun{
+func newUsageBasedRunForShrinkTest(id string, typ usagebased.RealizationRunType, servicePeriodTo time.Time) usagebased.CreditThenInvoiceRealizationRun {
+	runID := usagebased.RealizationRunID{
+		Namespace: "namespace",
+		ID:        id,
+	}
+
+	return usagebased.CreditThenInvoiceRealizationRun{
 		RealizationRunBase: usagebased.RealizationRunBase{
-			ID: usagebased.RealizationRunID{
-				Namespace: "namespace",
-				ID:        id,
-			},
+			ID: runID,
 			ManagedModel: models.ManagedModel{
 				CreatedAt: servicePeriodTo.Add(-time.Hour),
 				UpdatedAt: servicePeriodTo.Add(-time.Hour),
@@ -761,8 +791,31 @@ func newUsageBasedRunForShrinkTest(id string, typ usagebased.RealizationRunType,
 			FeatureID:       "feature-id",
 			StoredAtLT:      servicePeriodTo,
 			ServicePeriodTo: servicePeriodTo,
+
+			IncludesRecognizedRevenueFrom: []usagebased.RecognizedRevenueID{usagebased.RecognizedRevenueID(runID)},
 		},
 	}
+}
+
+func newRecognizedRevenueBaseForRunTest(run usagebased.RealizationRunBase) usagebased.RecognizedRevenueBase {
+	return usagebased.RecognizedRevenueBase{
+		ID:               usagebased.RecognizedRevenueID(run.ID),
+		ManagedModel:     run.ManagedModel,
+		FeatureID:        run.FeatureID,
+		ServicePeriodTo:  run.ServicePeriodTo,
+		RealizationRunID: lo.ToPtr(run.ID),
+		StoredAtLT:       run.StoredAtLT,
+		MeteredQuantity:  run.MeteredQuantity,
+		Totals:           run.Totals,
+	}
+}
+
+func newCreditThenInvoiceRecognizedRevenuesForTest(runs usagebased.CreditThenInvoiceRealizationRuns) usagebased.CreditThenInvoiceRecognizedRevenues {
+	return lo.Map(runs, func(run usagebased.CreditThenInvoiceRealizationRun, _ int) usagebased.CreditThenInvoiceRecognizedRevenue {
+		return usagebased.CreditThenInvoiceRecognizedRevenue{
+			RecognizedRevenueBase: newRecognizedRevenueBaseForRunTest(run.RealizationRunBase),
+		}
+	})
 }
 
 func mustNewPatchShrink(t *testing.T, newServicePeriodTo time.Time) meta.PatchShrink {
@@ -831,7 +884,7 @@ func TestGetInvoiceRealizationRunType(t *testing.T) {
 		To:   time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC),
 	}
 
-	charge := usagebased.Charge{
+	charge := usagebased.CreditThenInvoiceCharge{
 		ChargeBase: usagebased.ChargeBase{
 			Intent: newUsageBasedIntentForCreditThenInvoiceTest(t, servicePeriod),
 		},

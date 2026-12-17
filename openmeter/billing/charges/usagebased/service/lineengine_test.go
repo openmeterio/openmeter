@@ -39,7 +39,7 @@ func TestAreLinesBillableAsOfResolvesChargeFeatureMeters(t *testing.T) {
 		newUsageBasedBillabilityLine("namespace", "line-1", "charge-1", periods[0]),
 		newUsageBasedBillabilityLine("namespace", "line-2", "charge-2", periods[1]),
 	}
-	charges := []usagebased.Charge{
+	charges := []usagebased.CreditThenInvoiceCharge{
 		newUsageBasedBillabilityCharge("namespace", "charge-1", "feature-1"),
 		newUsageBasedBillabilityCharge("namespace", "charge-2", "feature-2"),
 	}
@@ -232,7 +232,7 @@ func TestAreLinesBillableAsOfDefersAmountDiscountsUntilPeriodEnd(t *testing.T) {
 			})
 			require.NoError(t, err)
 			engine := &LineEngine{service: &service{
-				adapter:              &usageBasedBillabilityAdapter{charges: []usagebased.Charge{charge}},
+				adapter:              &usageBasedBillabilityAdapter{charges: []usagebased.CreditThenInvoiceCharge{charge}},
 				featureMeterResolver: featureMeterResolver,
 				ratingService:        billingratingservice.New(billingratingservice.Config{}),
 			}}
@@ -286,7 +286,7 @@ func TestAreLinesBillableAsOfFallsBackWhenChargeFeatureIsMissing(t *testing.T) {
 	})
 	require.NoError(t, err)
 	engine := &LineEngine{service: &service{
-		adapter:              &usageBasedBillabilityAdapter{charges: []usagebased.Charge{charge}},
+		adapter:              &usageBasedBillabilityAdapter{charges: []usagebased.CreditThenInvoiceCharge{charge}},
 		featureMeterResolver: featureMeterResolver,
 		ratingService:        billingratingservice.New(billingratingservice.Config{}),
 	}}
@@ -353,19 +353,24 @@ func TestGateInvoiceAssignmentReconcilesFeatureMeterReadiness(t *testing.T) {
 	blockedCharge := newUsageBasedBillabilityCharge("namespace", "blocked-charge", "blocked-feature")
 	blockedCharge.ValidationIssues = billing.ValidationIssues{unrelatedIssue}
 	blockedCharge.State.CurrentRealizationRunID = lo.ToPtr("current-run")
-	blockedCharge.Realizations = usagebased.RealizationRuns{{
+	blockedCharge.Realizations = usagebased.CreditThenInvoiceRealizationRuns{{
 		RealizationRunBase: usagebased.RealizationRunBase{
 			ID: usagebased.RealizationRunID{
 				Namespace: "namespace",
 				ID:        "current-run",
 			},
-			InvoiceID: lo.ToPtr("current-invoice"),
-			LineID:    lo.ToPtr("current-line"),
+			IncludesRecognizedRevenueFrom: []usagebased.RecognizedRevenueID{{
+				Namespace: "namespace",
+				ID:        "current-run",
+			}},
 		},
+		InvoiceID: lo.ToPtr("current-invoice"),
+		LineID:    lo.ToPtr("current-line"),
 	}}
+	blockedCharge.RevenueRecognitions = newCreditThenInvoiceRecognizedRevenuesForTest(blockedCharge.Realizations)
 	readyCharge := newUsageBasedBillabilityCharge("namespace", "ready-charge", "ready-feature")
 	readyCharge.ValidationIssues = billing.ValidationIssues{unrelatedIssue, staleFeatureIssue, staleLineEngineIssue}
-	adapter := &usageBasedBillabilityAdapter{charges: []usagebased.Charge{blockedCharge, readyCharge}}
+	adapter := &usageBasedBillabilityAdapter{charges: []usagebased.CreditThenInvoiceCharge{blockedCharge, readyCharge}}
 
 	newEngine := func(meters []meter.Meter) *LineEngine {
 		featureMeterResolver, err := featuremeterservice.New(featuremeterservice.Config{
@@ -460,7 +465,7 @@ func TestGateInvoiceAssignmentRecordsMissingFeature(t *testing.T) {
 		To:   time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC),
 	}
 	line := newUsageBasedBillabilityLine("namespace", "line", "charge", period)
-	adapter := &usageBasedBillabilityAdapter{charges: []usagebased.Charge{
+	adapter := &usageBasedBillabilityAdapter{charges: []usagebased.CreditThenInvoiceCharge{
 		newUsageBasedBillabilityCharge("namespace", "charge", "missing-feature"),
 	}}
 	featureMeterResolver, err := featuremeterservice.New(featuremeterservice.Config{
@@ -497,7 +502,7 @@ func TestGateInvoiceAssignmentPropagatesFeatureResolverErrors(t *testing.T) {
 		To:   time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC),
 	}
 	line := newUsageBasedBillabilityLine("namespace", "line", "charge", period)
-	adapter := &usageBasedBillabilityAdapter{charges: []usagebased.Charge{
+	adapter := &usageBasedBillabilityAdapter{charges: []usagebased.CreditThenInvoiceCharge{
 		newUsageBasedBillabilityCharge("namespace", "charge", "feature"),
 	}}
 	resolverErr := errors.New("feature service unavailable")
@@ -525,15 +530,17 @@ func TestGateInvoiceAssignmentPropagatesFeatureResolverErrors(t *testing.T) {
 type usageBasedBillabilityAdapter struct {
 	usagebased.Adapter
 
-	charges []usagebased.Charge
+	charges []usagebased.CreditThenInvoiceCharge
 	inputs  []usagebased.GetByIDsInput
 }
 
 func (a *usageBasedBillabilityAdapter) GetByIDs(_ context.Context, input usagebased.GetByIDsInput) ([]usagebased.Charge, error) {
 	a.inputs = append(a.inputs, input)
 
-	return lo.Filter(a.charges, func(charge usagebased.Charge, _ int) bool {
+	return lo.Map(lo.Filter(a.charges, func(charge usagebased.CreditThenInvoiceCharge, _ int) bool {
 		return charge.Namespace == input.Namespace && lo.Contains(input.IDs, charge.ID)
+	}), func(charge usagebased.CreditThenInvoiceCharge, _ int) usagebased.Charge {
+		return usagebased.NewCharge(charge)
 	}), nil
 }
 
@@ -548,8 +555,8 @@ func (a *usageBasedBillabilityAdapter) UpdateChargeValidationIssues(_ context.Co
 	return fmt.Errorf("charge[%s] not found", input.ChargeID.ID)
 }
 
-func (a *usageBasedBillabilityAdapter) charge(id string) usagebased.Charge {
-	charge, _ := lo.Find(a.charges, func(charge usagebased.Charge) bool {
+func (a *usageBasedBillabilityAdapter) charge(id string) usagebased.CreditThenInvoiceCharge {
+	charge, _ := lo.Find(a.charges, func(charge usagebased.CreditThenInvoiceCharge) bool {
 		return charge.ID == id
 	})
 
@@ -608,8 +615,8 @@ func (usageBasedBillabilityTransaction) Commit() error    { return nil }
 func (usageBasedBillabilityTransaction) Rollback() error  { return nil }
 func (usageBasedBillabilityTransaction) SavePoint() error { return nil }
 
-func newUsageBasedBillabilityCharge(namespace, chargeID, featureID string) usagebased.Charge {
-	return usagebased.Charge{ChargeBase: usagebased.ChargeBase{
+func newUsageBasedBillabilityCharge(namespace, chargeID, featureID string) usagebased.CreditThenInvoiceCharge {
+	return usagebased.CreditThenInvoiceCharge{ChargeBase: usagebased.ChargeBase{
 		ManagedResource: meta.ManagedResource{
 			NamespacedModel: models.NamespacedModel{Namespace: namespace},
 			ID:              chargeID,
@@ -704,15 +711,15 @@ func TestValidateCustomCurrencyInvoiceLineDeleteAllowsDraftInvoice(t *testing.T)
 		To:   time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC),
 	}
 	line := newUsageBasedStandardLineForTest(servicePeriod)
-	run := usagebased.RealizationRun{
+	run := usagebased.CreditThenInvoiceRealizationRun{
 		RealizationRunBase: usagebased.RealizationRunBase{
 			ID: usagebased.RealizationRunID{
 				Namespace: line.Namespace,
 				ID:        "run-id",
 			},
-			LineID:    lo.ToPtr(line.ID),
-			InvoiceID: lo.ToPtr(line.InvoiceID),
 		},
+		LineID:    lo.ToPtr(line.ID),
+		InvoiceID: lo.ToPtr(line.InvoiceID),
 	}
 	invoice := &billing.StandardInvoice{
 		StandardInvoiceBase: billing.StandardInvoiceBase{

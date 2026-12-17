@@ -83,7 +83,7 @@ func (s *UsageBasedChargesTestSuite) TestUsageBasedCustomCurrencyCreditThenInvoi
 
 	clock.FreezeTime(servicePeriod.From)
 
-	var charge usagebased.Charge
+	var charge usagebased.CreditThenInvoiceCharge
 
 	s.Run("create custom currency credit then invoice charge", func() {
 		// given:
@@ -123,7 +123,9 @@ func (s *UsageBasedChargesTestSuite) TestUsageBasedCustomCurrencyCreditThenInvoi
 		s.Require().NoError(err)
 		s.Require().Len(created, 1)
 
-		charge, err = created[0].AsUsageBasedCharge()
+		chargeUnion, err := created[0].AsUsageBasedCharge()
+		s.Require().NoError(err)
+		charge, err = chargeUnion.AsCreditThenInvoice()
 		s.Require().NoError(err)
 	})
 
@@ -467,7 +469,9 @@ func (s *UsageBasedChargesTestSuite) runUsageBasedCustomCurrencyFiatOverageAfter
 		})
 		s.Require().NoError(err)
 		s.Require().Len(created, 1)
-		charge, err := created[0].AsUsageBasedCharge()
+		chargeUnion, err := created[0].AsUsageBasedCharge()
+		s.Require().NoError(err)
+		charge, err := chargeUnion.AsCreditThenInvoice()
 		s.Require().NoError(err)
 		chargeID = charge.GetChargeID()
 
@@ -531,9 +535,9 @@ func (s *UsageBasedChargesTestSuite) runUsageBasedCustomCurrencyFiatOverageAfter
 		charge := s.mustGetUsageBasedChargeByID(chargeID)
 		run, err := charge.GetCurrentRealizationRun()
 		s.Require().NoError(err)
-		s.Require().NotNil(run.InvoiceUsage)
+		s.Require().NotNil(run.FiatOverageInvoiceUsage)
 		s.False(run.Immutable)
-		s.RequireTotals(billingtest.ExpectedTotals{Amount: 5, Total: 5}, run.InvoiceUsage.Totals.Totals)
+		s.RequireTotals(billingtest.ExpectedTotals{Amount: 5, Total: 5}, run.FiatOverageInvoiceUsage.Totals.Totals)
 		s.Empty(run.FiatOverageCreditRealizations)
 		s.False(run.FiatOverageCreditAllocationCompleted)
 		s.False(run.NoFiatTransactionRequired)
@@ -570,10 +574,10 @@ func (s *UsageBasedChargesTestSuite) runUsageBasedCustomCurrencyFiatOverageAfter
 		run, err := charge.GetCurrentRealizationRun()
 		s.Require().NoError(err)
 		runID = run.ID
-		s.Require().NotNil(run.InvoiceUsage)
+		s.Require().NotNil(run.FiatOverageInvoiceUsage)
 		s.False(run.Immutable)
-		s.Require().NotNil(run.InvoiceUsage.LedgerTransaction)
-		s.RequireTotals(billingtest.ExpectedTotals{Amount: 5, Total: 5}, run.InvoiceUsage.Totals.Totals)
+		s.Require().NotNil(run.FiatOverageInvoiceUsage.LedgerTransaction)
+		s.RequireTotals(billingtest.ExpectedTotals{Amount: 5, Total: 5}, run.FiatOverageInvoiceUsage.Totals.Totals)
 		s.True(run.FiatOverageCreditAllocationCompleted)
 		s.True(run.NoFiatTransactionRequired)
 		s.requireCreditRealizations(
@@ -664,13 +668,15 @@ func (s *UsageBasedChargesTestSuite) runUsageBasedCustomCurrencyFiatOverageAfter
 			charge := s.mustGetUsageBasedChargeByID(chargeID)
 			run, err := charge.GetCurrentRealizationRun()
 			s.Require().NoError(err)
-			s.Require().NotNil(run.InvoiceUsage)
+			s.Require().NotNil(run.FiatOverageInvoiceUsage)
 			s.True(run.FiatOverageCreditAllocationCompleted)
 			s.True(run.NoFiatTransactionRequired)
 			s.Require().Len(run.FiatOverageCreditRealizations, 1)
 			s.Equal(creditrealization.TypeAllocation, run.FiatOverageCreditRealizations[0].Type)
-			s.Require().Len(run.CreditsAllocated, 1)
-			s.Equal(creditrealization.TypeAllocation, run.CreditsAllocated[0].Type)
+			runRevenue, err := charge.RevenueRecognitions.GetByRealizationRun(run)
+			s.Require().NoError(err)
+			s.Require().Len(runRevenue.CreditsAllocated, 1)
+			s.Equal(creditrealization.TypeAllocation, runRevenue.CreditsAllocated[0].Type)
 			s.Nil(run.DeletedAt)
 		})
 
@@ -881,7 +887,9 @@ func (s *UsageBasedChargesTestSuite) TestUsageBasedCustomCurrencyCreditThenInvoi
 		s.Require().NoError(err)
 		s.Require().Len(created, 1)
 
-		charge, err := created[0].AsUsageBasedCharge()
+		chargeUnion, err := created[0].AsUsageBasedCharge()
+		s.Require().NoError(err)
+		charge, err := chargeUnion.AsCreditThenInvoice()
 		s.Require().NoError(err)
 		chargeID = charge.GetChargeID()
 
@@ -917,9 +925,11 @@ func (s *UsageBasedChargesTestSuite) TestUsageBasedCustomCurrencyCreditThenInvoi
 			billingtest.ExpectedTotals{Amount: 26, CreditsTotal: 12, Total: 14},
 			initialRun.Totals.Totals,
 		)
+		initialRevenue, err := charge.RevenueRecognitions.GetByRealizationRun(initialRun)
+		s.Require().NoError(err)
 		s.requireCreditRealizations(
 			[]expectedCreditRealization{{Type: creditrealization.TypeAllocation, Amount: 12}},
-			initialRun.CreditsAllocated,
+			initialRevenue.CreditsAllocated,
 			"charge currency",
 		)
 		s.requireCreditRealizations(
@@ -1462,7 +1472,9 @@ func (s *UsageBasedChargesTestSuite) runUsageBasedCustomCurrencyCreditThenInvoic
 				s.Require().NoError(err)
 				s.Require().Len(created, 1)
 
-				charge, err := created[0].AsUsageBasedCharge()
+				chargeUnion, err := created[0].AsUsageBasedCharge()
+				s.Require().NoError(err)
+				charge, err := chargeUnion.AsCreditThenInvoice()
 				s.Require().NoError(err)
 				chargeID = charge.GetChargeID()
 
@@ -1545,7 +1557,7 @@ func (s *UsageBasedChargesTestSuite) runUsageBasedCustomCurrencyCreditThenInvoic
 
 				s.Equal(expectedStatus, charge.Status)
 
-				var collectedRun usagebased.RealizationRun
+				var collectedRun usagebased.CreditThenInvoiceRealizationRun
 				if test.expectLineDeleted {
 					s.Nil(charge.State.CurrentRealizationRunID)
 					var ok bool
@@ -1692,11 +1704,13 @@ func (s *UsageBasedChargesTestSuite) runUsageBasedCustomCurrencyCreditThenInvoic
 				s.Require().Len(charge.Realizations, 1)
 				realizedRun, ok := charge.Realizations.Latest()
 				s.Require().True(ok)
+				realizedRevenue, err := charge.RevenueRecognitions.GetByRealizationRun(realizedRun)
+				s.Require().NoError(err)
 				s.Equal(realizationVariant.expectedRunType, realizedRun.Type)
 				s.Equal(!test.expectLineDeleted, realizedRun.Immutable)
 				s.Equal(
 					test.onCollectionComplete.expectRunTotals.CreditsTotal,
-					realizedRun.CreditsAllocated.Sum().InexactFloat64(),
+					realizedRevenue.CreditsAllocated.Sum().InexactFloat64(),
 				)
 				s.requireCreditRealizations(
 					expectFiatRealizations,
@@ -1704,10 +1718,10 @@ func (s *UsageBasedChargesTestSuite) runUsageBasedCustomCurrencyCreditThenInvoic
 					"fiat overage",
 				)
 				if test.expectLineDeleted {
-					s.Nil(realizedRun.InvoiceUsage)
+					s.Nil(realizedRun.FiatOverageInvoiceUsage)
 				} else {
-					s.Require().NotNil(realizedRun.InvoiceUsage)
-					s.RequireTotals(test.onCollectionComplete.expectInvoiceTotals, realizedRun.InvoiceUsage.Totals.Totals)
+					s.Require().NotNil(realizedRun.FiatOverageInvoiceUsage)
+					s.RequireTotals(test.onCollectionComplete.expectInvoiceTotals, realizedRun.FiatOverageInvoiceUsage.Totals.Totals)
 				}
 
 				if test.expectPaymentSettled {
@@ -1828,7 +1842,7 @@ func (s *UsageBasedChargesTestSuite) runUsageBasedCustomCurrencyCreditThenInvoic
 					s.Require().True(ok)
 					s.True(run.Immutable)
 					s.Nil(run.DeletedAt)
-					s.Require().NotNil(run.InvoiceUsage)
+					s.Require().NotNil(run.FiatOverageInvoiceUsage)
 				})
 			}
 		})
@@ -1925,7 +1939,9 @@ func (s *UsageBasedChargesTestSuite) TestUsageBasedCreditThenInvoicePartialInvoi
 		s.NoError(err)
 		s.Len(res, 1)
 
-		usageBasedCharge, err := res[0].AsUsageBasedCharge()
+		usageBasedChargeUnion, err := res[0].AsUsageBasedCharge()
+		s.NoError(err)
+		usageBasedCharge, err := usageBasedChargeUnion.AsCreditThenInvoice()
 		s.NoError(err)
 		usageBasedChargeID = usageBasedCharge.GetChargeID()
 
@@ -2367,7 +2383,9 @@ func (s *UsageBasedChargesTestSuite) TestUsageBasedCreditThenInvoicePendingParti
 		s.NoError(err)
 		s.Len(res, 1)
 
-		usageBasedCharge, err := res[0].AsUsageBasedCharge()
+		usageBasedChargeUnion, err := res[0].AsUsageBasedCharge()
+		s.NoError(err)
+		usageBasedCharge, err := usageBasedChargeUnion.AsCreditThenInvoice()
 		s.NoError(err)
 		usageBasedChargeID = usageBasedCharge.GetChargeID()
 
@@ -2528,12 +2546,14 @@ func (s *UsageBasedChargesTestSuite) TestUsageBasedCreditThenInvoicePendingParti
 	})
 }
 
-func (s *UsageBasedChargesTestSuite) mustGetUsageBasedChargeByID(chargeID meta.ChargeID) usagebased.Charge {
+func (s *UsageBasedChargesTestSuite) mustGetUsageBasedChargeByID(chargeID meta.ChargeID) usagebased.CreditThenInvoiceCharge {
 	s.T().Helper()
 
 	charge := s.mustGetChargeByID(chargeID)
 	usageBasedCharge, err := charge.AsUsageBasedCharge()
 	s.NoError(err)
+	creditThenInvoiceCharge, err := usageBasedCharge.AsCreditThenInvoice()
+	s.NoError(err)
 
-	return usageBasedCharge
+	return creditThenInvoiceCharge
 }

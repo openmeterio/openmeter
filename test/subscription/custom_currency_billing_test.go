@@ -109,8 +109,9 @@ func TestSubscriptionCustomCurrencyGatheringInvoiceLivePreviewOmitsUsageBasedLin
 	require.NoError(t, err)
 	require.Len(t, chargePage.Items, 3)
 	for _, item := range chargePage.Items {
-		charge, err := item.AsUsageBasedCharge()
+		accessor, err := item.UsageBasedAccessor()
 		require.NoError(t, err)
+		charge := accessor.GetBase()
 		require.Nil(t, charge.State.ResolvedCostBasis)
 	}
 
@@ -141,8 +142,9 @@ func TestSubscriptionCustomCurrencyGatheringInvoiceLivePreviewOmitsUsageBasedLin
 	require.NoError(t, err)
 	require.Len(t, chargePage.Items, 3)
 	for _, item := range chargePage.Items {
-		charge, err := item.AsUsageBasedCharge()
+		accessor, err := item.UsageBasedAccessor()
 		require.NoError(t, err)
+		charge := accessor.GetBase()
 		require.Nil(t, charge.State.ResolvedCostBasis)
 	}
 }
@@ -745,8 +747,9 @@ func assertSubscriptionChargeCurrenciesAndCostBasis(
 	customCharges := 0
 	fiatCharges := 0
 	for _, item := range result.Items {
-		charge, err := item.AsUsageBasedCharge()
+		accessor, err := item.UsageBasedAccessor()
 		require.NoError(t, err)
+		charge := accessor.GetBase()
 		if charge.Intent.GetCurrency().IsFiat() {
 			fiatCharges++
 			require.Nil(t, charge.Intent.GetCostBasisIntent())

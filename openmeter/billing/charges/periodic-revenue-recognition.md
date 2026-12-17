@@ -126,6 +126,38 @@ settlement mode. A bare run base cannot be converted.
   detector (`go test -race`), including a request that repeats a charge ID,
   before step one is done.
 
+### Test assertions removed in step one
+
+The tests were moved to the restructured types with mechanical changes only:
+no expected value changed. Four assertions were deleted because the field
+they read no longer exists on the type under test and nothing else records
+the same fact. Each needs a decision before step one is done.
+
+- `test/credits/sanity_test.go`, `createFinalizedUsageBasedCreditOnlyCharge`:
+  `s.True(usageBasedCharge.Realizations[0].NoFiatTransactionRequired)`.
+  The charge is credit-only, and `NoFiatTransactionRequired` exists only on
+  the credit-then-invoice realization run.
+- `usagebased/adapter/detailedline_test.go`, `TestRealizationRunImmutableFlag`:
+  - `s.False(createdRun.Immutable)`: the fixture charge is credit-only, so the
+    created run is a `CreditsOnlyRealizationRun`, which has no `Immutable`.
+  - `s.True(updatedRun.Immutable)`: `UpdateRealizationRun` returns a
+    `RealizationRunBase`, which has no `Immutable`.
+  - `s.True(fetchedRun.Immutable)`: the fetched charge is a
+    `CreditsOnlyCharge`, whose runs have no `Immutable`.
+
+  The test still creates, updates and fetches the run, but it no longer checks
+  the flag. To check it again the fixture has to be a credit-then-invoice
+  charge.
+
+One comparison was kept as written but now covers less:
+
+- `test/credits/credit_then_invoice_refund_test.go`,
+  `TestCreditThenInvoiceRefundAfterThreePaidPartials`:
+  `s.Equal(collectingCharge.Realizations, reloadedCharge.Realizations)`.
+  The runs no longer carry the allocated credits, so the two loads are no
+  longer compared on them. Comparing `RevenueRecognitions` as well would
+  restore it.
+
 ### Open for the full restructure
 
 - **When is a record created, and can it change?** Options: a new delta record

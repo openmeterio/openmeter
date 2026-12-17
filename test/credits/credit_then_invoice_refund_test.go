@@ -109,7 +109,7 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundOnUsageCancellat
 					TaxCodeID: defaults.CreditGrantTaxCodeID,
 				},
 			})
-			charge := s.createCustomCurrencyUsageCharge(ctx, customCurrencyUsageChargeInput{
+			usageBasedCharge := s.createCustomCurrencyUsageCharge(ctx, customCurrencyUsageChargeInput{
 				Namespace:      ns,
 				Customer:       cust.GetID(),
 				Currency:       tokens,
@@ -123,6 +123,8 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundOnUsageCancellat
 					TaxCodeID: defaults.InvoicingTaxCodeID,
 				},
 			})
+			charge, err := usageBasedCharge.AsCreditThenInvoice()
+			s.Require().NoError(err)
 			s.MockStreamingConnector.AddSimpleEvent(feature.Feature.Key, 5, period.From.Add(time.Hour))
 			clock.FreezeTime(midPeriod)
 			defer clock.UnFreeze()
@@ -134,15 +136,19 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundOnUsageCancellat
 			s.Require().Len(invoices, 1)
 			s.Equal(billing.StandardInvoiceStatusDraftWaitingForCollection, invoices[0].Status)
 			s.Equal(tc.invoiceAmount, invoices[0].Totals.Total.InexactFloat64())
-			collectingCharge, err := s.MustGetChargeByID(charge.GetChargeID()).AsUsageBasedCharge()
+			usageBasedCollectingCharge, err := s.MustGetChargeByID(charge.GetChargeID()).AsUsageBasedCharge()
+			s.Require().NoError(err)
+			collectingCharge, err := usageBasedCollectingCharge.AsCreditThenInvoice()
 			s.Require().NoError(err)
 			s.Equal(usagebased.StatusActiveRealizationWaitingForCollection, collectingCharge.Status)
 			run, err := collectingCharge.GetCurrentRealizationRun()
 			s.Require().NoError(err)
 			s.Require().NotNil(run.LineID)
 			s.False(run.Immutable)
-			s.Nil(run.InvoiceUsage)
-			s.Equal(tc.allocated, run.CreditsAllocated.Sum().InexactFloat64())
+			s.Nil(run.FiatOverageInvoiceUsage)
+			revenue, err := collectingCharge.RevenueRecognitions.GetByRealizationRun(run)
+			s.Require().NoError(err)
+			s.Equal(tc.allocated, revenue.CreditsAllocated.Sum().InexactFloat64())
 			accounts := s.mustCustomerAccounts(cust.GetID())
 			route := ledger.RouteFilter{Currency: tokens.Reference()}
 			s.requireAccountBalance(accounts.FBOAccount, route, float64(tc.grant)-tc.allocated, "provisional available credit")
@@ -152,7 +158,9 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundOnUsageCancellat
 			s.MustRefundCharge(ctx, cust.GetID(), charge.GetChargeID())
 
 			// then: its provisional credit allocation is released in either case.
-			deletedCharge, err := s.MustGetChargeByID(charge.GetChargeID()).AsUsageBasedCharge()
+			usageBasedDeletedCharge, err := s.MustGetChargeByID(charge.GetChargeID()).AsUsageBasedCharge()
+			s.Require().NoError(err)
+			deletedCharge, err := usageBasedDeletedCharge.AsCreditThenInvoice()
 			s.Require().NoError(err)
 			s.Equal(usagebased.StatusDeleted, deletedCharge.Status)
 			s.Nil(deletedCharge.State.CurrentRealizationRunID)
@@ -172,7 +180,9 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundOnUsageCancellat
 				Expands:  meta.Expands{meta.ExpandRealizations, meta.ExpandDeletedRealizations},
 			})
 			s.Require().NoError(err)
-			chargeHistory, err := history.AsUsageBasedCharge()
+			usageBasedChargeHistory, err := history.AsUsageBasedCharge()
+			s.Require().NoError(err)
+			chargeHistory, err := usageBasedChargeHistory.AsCreditThenInvoice()
 			s.Require().NoError(err)
 			canceledRun, err := chargeHistory.Realizations.GetByID(run.ID.ID)
 			s.Require().NoError(err)
@@ -343,7 +353,9 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundOnFlatFeeCancell
 			s.Equal(1, standardInvoice.Lines.NonDeletedLineCount())
 			siblingChargeID, err := siblingCharges[0].GetChargeID()
 			s.Require().NoError(err)
-			siblingCharge, err := s.MustGetChargeByID(siblingChargeID).AsUsageBasedCharge()
+			usageBasedSiblingCharge, err := s.MustGetChargeByID(siblingChargeID).AsUsageBasedCharge()
+			s.Require().NoError(err)
+			siblingCharge, err := usageBasedSiblingCharge.AsCreditThenInvoice()
 			s.Require().NoError(err)
 			s.Equal(usagebased.StatusActiveRealizationWaitingForCollection, siblingCharge.Status)
 			siblingRun, err := siblingCharge.GetCurrentRealizationRun()
@@ -877,7 +889,7 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundOnInvoiceDeletio
 						TaxCodeID: defaults.CreditGrantTaxCodeID,
 					},
 				})
-				charge := s.createCustomCurrencyUsageCharge(ctx, customCurrencyUsageChargeInput{
+				usageBasedCharge := s.createCustomCurrencyUsageCharge(ctx, customCurrencyUsageChargeInput{
 					Namespace:      ns,
 					Customer:       cust.GetID(),
 					Currency:       tokens,
@@ -891,6 +903,8 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundOnInvoiceDeletio
 						TaxCodeID: defaults.InvoicingTaxCodeID,
 					},
 				})
+				charge, err := usageBasedCharge.AsCreditThenInvoice()
+				s.Require().NoError(err)
 				s.MockStreamingConnector.AddSimpleEvent(feature.Feature.Key, 5, period.From.Add(time.Hour))
 				clock.FreezeTime(midPeriod)
 				defer clock.UnFreeze()
@@ -902,7 +916,9 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundOnInvoiceDeletio
 				s.Require().Len(invoices, 1)
 				s.Equal(billing.StandardInvoiceStatusDraftWaitingForCollection, invoices[0].Status)
 				s.Equal(coverage.invoiceAmount, invoices[0].Totals.Total.InexactFloat64())
-				collectingCharge, err := s.MustGetChargeByID(charge.GetChargeID()).AsUsageBasedCharge()
+				usageBasedCollectingCharge, err := s.MustGetChargeByID(charge.GetChargeID()).AsUsageBasedCharge()
+				s.Require().NoError(err)
+				collectingCharge, err := usageBasedCollectingCharge.AsCreditThenInvoice()
 				s.Require().NoError(err)
 				s.Equal(usagebased.StatusActiveRealizationWaitingForCollection, collectingCharge.Status)
 				s.Require().Len(collectingCharge.Realizations, 1)
@@ -910,8 +926,10 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundOnInvoiceDeletio
 				s.Require().NoError(err)
 				s.Require().NotNil(run.LineID)
 				s.False(run.Immutable)
-				s.Nil(run.InvoiceUsage)
-				s.Equal(coverage.allocated, run.CreditsAllocated.Sum().InexactFloat64())
+				s.Nil(run.FiatOverageInvoiceUsage)
+				revenue, err := collectingCharge.RevenueRecognitions.GetByRealizationRun(run)
+				s.Require().NoError(err)
+				s.Equal(coverage.allocated, revenue.CreditsAllocated.Sum().InexactFloat64())
 				accounts := s.mustCustomerAccounts(cust.GetID())
 				route := ledger.RouteFilter{Currency: tokens.Reference()}
 				s.requireAccountBalance(accounts.FBOAccount, route, float64(coverage.grant)-coverage.allocated, "provisional available paid credit")
@@ -937,7 +955,9 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundOnInvoiceDeletio
 					Expands:  meta.Expands{meta.ExpandRealizations, meta.ExpandDeletedRealizations},
 				})
 				s.Require().NoError(err)
-				deletedCharge, err := history.AsUsageBasedCharge()
+				usageBasedDeletedCharge, err := history.AsUsageBasedCharge()
+				s.Require().NoError(err)
+				deletedCharge, err := usageBasedDeletedCharge.AsCreditThenInvoice()
 				s.Require().NoError(err)
 				s.Equal(usagebased.StatusDeleted, deletedCharge.Status)
 				s.Nil(deletedCharge.State.CurrentRealizationRunID)
@@ -1003,7 +1023,7 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundAfterThreePaidPa
 	defer s.MockStreamingConnector.Reset()
 	tokens := s.createCustomCurrency(ns, "TOKENS")
 	manualCostBasis := s.newManualCostBasis(alpacadecimal.NewFromInt(1))
-	charge := s.createCustomCurrencyUsageCharge(ctx, customCurrencyUsageChargeInput{
+	usageBasedCharge := s.createCustomCurrencyUsageCharge(ctx, customCurrencyUsageChargeInput{
 		Namespace:      ns,
 		Customer:       cust.GetID(),
 		Currency:       tokens,
@@ -1017,6 +1037,8 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundAfterThreePaidPa
 			TaxCodeID: defaults.InvoicingTaxCodeID,
 		},
 	})
+	charge, err := usageBasedCharge.AsCreditThenInvoice()
+	s.Require().NoError(err)
 	paidInvoices := make([]billing.StandardInvoice, 0, 3)
 	for checkpoint := 1; checkpoint <= 3; checkpoint++ {
 		previousCheckpoint := period.From.Add(time.Duration(checkpoint-1) * 7 * 24 * time.Hour)
@@ -1080,14 +1102,18 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundAfterThreePaidPa
 	currentInvoice := invoices[0]
 	s.Equal(billing.StandardInvoiceStatusDraftWaitingForCollection, currentInvoice.Status)
 	s.Equal(float64(0), currentInvoice.Totals.Total.InexactFloat64())
-	collectingCharge, err := s.MustGetChargeByID(charge.GetChargeID()).AsUsageBasedCharge()
+	usageBasedCollectingCharge, err := s.MustGetChargeByID(charge.GetChargeID()).AsUsageBasedCharge()
+	s.Require().NoError(err)
+	collectingCharge, err := usageBasedCollectingCharge.AsCreditThenInvoice()
 	s.Require().NoError(err)
 	s.Require().Len(collectingCharge.Realizations, 4)
 	currentRun, err := collectingCharge.GetCurrentRealizationRun()
 	s.Require().NoError(err)
 	s.Require().NotNil(currentRun.LineID)
 	s.False(currentRun.Immutable)
-	s.Equal(float64(5), currentRun.CreditsAllocated.Sum().InexactFloat64())
+	currentRevenue, err := collectingCharge.RevenueRecognitions.GetByRealizationRun(currentRun)
+	s.Require().NoError(err)
+	s.Equal(float64(5), currentRevenue.CreditsAllocated.Sum().InexactFloat64())
 	for _, run := range collectingCharge.Realizations {
 		if run.ID.ID != currentRun.ID.ID {
 			s.True(run.Immutable, "the first three runs are issued history")
@@ -1150,7 +1176,9 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundAfterThreePaidPa
 			s.Require().ErrorIs(err, billing.ErrCannotEditProgressivelyBilledUsageBasedLine)
 
 			// then: rejection preserves all prior paid history and the current allocation.
-			reloadedCharge, err := s.MustGetChargeByID(charge.GetChargeID()).AsUsageBasedCharge()
+			usageBasedReloadedCharge, err := s.MustGetChargeByID(charge.GetChargeID()).AsUsageBasedCharge()
+			s.Require().NoError(err)
+			reloadedCharge, err := usageBasedReloadedCharge.AsCreditThenInvoice()
 			s.Require().NoError(err)
 			s.Equal(collectingCharge.Status, reloadedCharge.Status)
 			s.Equal(collectingCharge.State.CurrentRealizationRunID, reloadedCharge.State.CurrentRealizationRunID)
@@ -1223,7 +1251,9 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundAfterThreePaidPa
 			Expands:  meta.Expands{meta.ExpandRealizations, meta.ExpandDeletedRealizations},
 		})
 		s.Require().NoError(err)
-		shrunkCharge, err := history.AsUsageBasedCharge()
+		usageBasedShrunkCharge, err := history.AsUsageBasedCharge()
+		s.Require().NoError(err)
+		shrunkCharge, err := usageBasedShrunkCharge.AsCreditThenInvoice()
 		s.Require().NoError(err)
 		s.Equal(thirdCheckpoint, shrunkCharge.Intent.GetEffectiveServicePeriod().To)
 		s.Nil(shrunkCharge.State.CurrentRealizationRunID)
@@ -1245,8 +1275,12 @@ func (s *CustomCurrencyCreditsSuite) TestCreditThenInvoiceRefundAfterThreePaidPa
 			s.True(preservedRun.Immutable)
 			s.Nil(preservedRun.DeletedAt)
 			s.Equal(priorRun.Totals, preservedRun.Totals)
-			s.Equal(priorRun.CreditsAllocated, preservedRun.CreditsAllocated)
-			s.Equal(priorRun.InvoiceUsage, preservedRun.InvoiceUsage)
+			priorRevenue, err := collectingCharge.RevenueRecognitions.GetByRealizationRun(priorRun)
+			s.Require().NoError(err)
+			preservedRevenue, err := shrunkCharge.RevenueRecognitions.GetByRealizationRun(preservedRun)
+			s.Require().NoError(err)
+			s.Equal(priorRevenue.CreditsAllocated, preservedRevenue.CreditsAllocated)
+			s.Equal(priorRun.FiatOverageInvoiceUsage, preservedRun.FiatOverageInvoiceUsage)
 			s.Equal(priorRun.Payment, preservedRun.Payment)
 			s.Equal(priorRun.LineID, preservedRun.LineID)
 			s.Equal(priorRun.InvoiceID, preservedRun.InvoiceID)

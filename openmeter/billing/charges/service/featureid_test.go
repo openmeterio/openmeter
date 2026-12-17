@@ -124,7 +124,9 @@ func (s *ChargeFeatureIDTestSuite) TestCreateResolvesFeatureIDsForUsageBasedAndM
 	s.NotNil(flatFeeCharge.State.FeatureID)
 	s.Equal(flatFeeFeature.ID, *flatFeeCharge.State.FeatureID)
 
-	usageBasedCharge, err := createdCharges[1].AsUsageBasedCharge()
+	usageBasedChargeUnion, err := createdCharges[1].AsUsageBasedCharge()
+	s.NoError(err)
+	usageBasedCharge, err := usageBasedChargeUnion.AsCreditsOnly()
 	s.NoError(err)
 	s.Equal(usageFeature.ID, usageBasedCharge.State.FeatureID)
 
@@ -133,7 +135,9 @@ func (s *ChargeFeatureIDTestSuite) TestCreateResolvesFeatureIDsForUsageBasedAndM
 	s.NotNil(fetchedFlatFee.State.FeatureID)
 	s.Equal(flatFeeFeature.ID, *fetchedFlatFee.State.FeatureID)
 
-	fetchedUsageBased, err := s.mustGetChargeByID(usageBasedCharge.GetChargeID()).AsUsageBasedCharge()
+	fetchedUsageBasedUnion, err := s.mustGetChargeByID(usageBasedCharge.GetChargeID()).AsUsageBasedCharge()
+	s.NoError(err)
+	fetchedUsageBased, err := fetchedUsageBasedUnion.AsCreditsOnly()
 	s.NoError(err)
 	s.Equal(usageFeature.ID, fetchedUsageBased.State.FeatureID)
 }
@@ -186,7 +190,9 @@ func (s *ChargeFeatureIDTestSuite) TestUsageBasedActivationRecalculatesFeatureID
 	s.NoError(err)
 	s.Len(createdCharges, 1)
 
-	createdCharge, err := createdCharges[0].AsUsageBasedCharge()
+	createdChargeUnion, err := createdCharges[0].AsUsageBasedCharge()
+	s.NoError(err)
+	createdCharge, err := createdChargeUnion.AsCreditsOnly()
 	s.NoError(err)
 	s.Equal(meta.ChargeStatusCreated, meta.ChargeStatus(createdCharge.Status))
 	s.Empty(createdCharge.State.FeatureID)
@@ -203,7 +209,9 @@ func (s *ChargeFeatureIDTestSuite) TestUsageBasedActivationRecalculatesFeatureID
 	s.NoError(err)
 	s.Len(advancedCharges, 1)
 
-	activatedCharge, err := s.mustGetChargeByID(createdCharge.GetChargeID()).AsUsageBasedCharge()
+	activatedChargeUnion, err := s.mustGetChargeByID(createdCharge.GetChargeID()).AsUsageBasedCharge()
+	s.NoError(err)
+	activatedCharge, err := activatedChargeUnion.AsCreditsOnly()
 	s.NoError(err)
 	s.Equal(meta.ChargeStatusActive, meta.ChargeStatus(activatedCharge.Status))
 	s.Equal(featureV2.ID, activatedCharge.State.FeatureID)
@@ -224,7 +232,7 @@ func (s *ChargeFeatureIDTestSuite) TestUsageBasedActivationRecalculatesFeatureID
 		return creditrealization.CreateAllocationInputs{
 			{
 				Amount:        input.AmountToAllocate,
-				ServicePeriod: input.Charge.Intent.GetEffectiveServicePeriod(),
+				ServicePeriod: input.Charge.GetIntent().GetEffectiveServicePeriod(),
 				LedgerTransaction: ledgertransaction.GroupReference{
 					TransactionGroupID: ulid.Make().String(),
 				},
@@ -236,7 +244,9 @@ func (s *ChargeFeatureIDTestSuite) TestUsageBasedActivationRecalculatesFeatureID
 	})
 	s.NoError(err)
 
-	finalCharge, err := s.mustGetChargeByID(createdCharge.GetChargeID()).AsUsageBasedCharge()
+	finalChargeUnion, err := s.mustGetChargeByID(createdCharge.GetChargeID()).AsUsageBasedCharge()
+	s.NoError(err)
+	finalCharge, err := finalChargeUnion.AsCreditsOnly()
 	s.NoError(err)
 	s.Equal(featureV2.ID, finalCharge.State.FeatureID)
 	s.Len(finalCharge.Realizations, 1)
@@ -355,14 +365,18 @@ func (s *ChargeFeatureIDTestSuite) TestCreateCustomerChargeResolvesFeatureByID()
 		s.Require().NoError(err)
 
 		// then:
-		usageBasedCharge, err := created.AsUsageBasedCharge()
+		usageBasedChargeUnion, err := created.AsUsageBasedCharge()
+		s.Require().NoError(err)
+		usageBasedCharge, err := usageBasedChargeUnion.AsCreditsOnly()
 		s.Require().NoError(err)
 		s.Equal(usageFeature.ID, usageBasedCharge.State.FeatureID)
 		s.Equal(usageFeature.Key, usageBasedCharge.Intent.GetFeatureKey())
 		s.Require().NotNil(usageBasedCharge.Intent.GetEffectiveIntent().Discounts.Usage)
 		s.NotEmpty(usageBasedCharge.Intent.GetEffectiveIntent().Discounts.Usage.CorrelationID)
 
-		fetched, err := s.mustGetChargeByID(usageBasedCharge.GetChargeID()).AsUsageBasedCharge()
+		fetchedUnion, err := s.mustGetChargeByID(usageBasedCharge.GetChargeID()).AsUsageBasedCharge()
+		s.Require().NoError(err)
+		fetched, err := fetchedUnion.AsCreditsOnly()
 		s.Require().NoError(err)
 		s.Equal(usageFeature.ID, fetched.State.FeatureID)
 		s.Equal(usageFeature.Key, fetched.Intent.GetFeatureKey())
@@ -761,7 +775,9 @@ func (s *ChargeFeatureIDTestSuite) TestCreateCustomerChargeByIDResolvesLatestFea
 	// - the create succeeds against the archived ID, and the intent carries the shared key
 	s.Require().NoError(err)
 
-	usageBasedCharge, err := created.AsUsageBasedCharge()
+	usageBasedChargeUnion, err := created.AsUsageBasedCharge()
+	s.Require().NoError(err)
+	usageBasedCharge, err := usageBasedChargeUnion.AsCreditsOnly()
 	s.Require().NoError(err)
 	s.Equal(featureKey, usageBasedCharge.Intent.GetFeatureKey())
 	s.Equal(featureV1.ID, usageBasedCharge.State.FeatureID)

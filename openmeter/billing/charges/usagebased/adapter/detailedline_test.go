@@ -45,7 +45,7 @@ type DetailedLineAdapterSuite struct {
 }
 
 type newDetailedLineInput struct {
-	Charge                 usagebased.Charge
+	Charge                 usagebased.CreditsOnlyCharge
 	RunID                  usagebased.RealizationRunID
 	ServicePeriod          timeutil.ClosedPeriod
 	ChildUniqueReferenceID string
@@ -133,10 +133,11 @@ func (s *DetailedLineAdapterSuite) TestUpsertRunDetailedLinesReplacesAndSoftDele
 	})
 	s.Require().NoError(err)
 	s.Require().Len(createdCharges, 1)
-	s.Require().Equal(usagebased.RatingEngineDelta, createdCharges[0].State.RatingEngine)
+	charge, err := createdCharges[0].AsCreditsOnly()
+	s.Require().NoError(err)
+	s.Require().Equal(usagebased.RatingEngineDelta, charge.State.RatingEngine)
 
-	charge := createdCharges[0]
-	correctedRunBase, err := s.adapter.CreateRealizationRun(ctx, charge.GetChargeID(), usagebased.CreateRealizationRunAdapterInput{
+	correctedRun, err := s.adapter.CreateRealizationRun(ctx, charge.GetChargeID(), usagebased.CreateRealizationRunAdapterInput{
 		CreateRealizationRunInput: usagebased.CreateRealizationRunInput{
 			FeatureID:       "feature-1",
 			Type:            usagebased.RealizationRunTypePartialInvoice,
@@ -145,10 +146,14 @@ func (s *DetailedLineAdapterSuite) TestUpsertRunDetailedLinesReplacesAndSoftDele
 			MeteredQuantity: alpacadecimal.NewFromInt(0),
 			Totals:          totals.DeltaTotals{},
 		},
+		SettlementMode: productcatalog.CreditOnlySettlementMode,
 	})
 	s.Require().NoError(err)
+	correctedRunRecord, ok := correctedRun.(usagebased.CreditsOnlyRealizationRevenueRecord)
+	s.Require().True(ok)
+	correctedRunBase := correctedRunRecord.RealizationRun.RealizationRunBase
 
-	runBase, err := s.adapter.CreateRealizationRun(ctx, charge.GetChargeID(), usagebased.CreateRealizationRunAdapterInput{
+	run, err := s.adapter.CreateRealizationRun(ctx, charge.GetChargeID(), usagebased.CreateRealizationRunAdapterInput{
 		CreateRealizationRunInput: usagebased.CreateRealizationRunInput{
 			FeatureID:       "feature-1",
 			Type:            usagebased.RealizationRunTypeFinalRealization,
@@ -161,8 +166,12 @@ func (s *DetailedLineAdapterSuite) TestUpsertRunDetailedLinesReplacesAndSoftDele
 				Total:        alpacadecimal.NewFromInt(1),
 			},
 		},
+		SettlementMode: productcatalog.CreditOnlySettlementMode,
 	})
 	s.Require().NoError(err)
+	runRecord, ok := run.(usagebased.CreditsOnlyRealizationRevenueRecord)
+	s.Require().True(ok)
+	runBase := runRecord.RealizationRun.RealizationRunBase
 
 	initialLines := usagebased.DetailedLines{
 		s.newDetailedLine(newDetailedLineInput{
@@ -255,7 +264,7 @@ func (s *DetailedLineAdapterSuite) TestUpsertRunDetailedLinesReplacesAndSoftDele
 	s.Equal(initialKeepRow.ID, replacedKeepRow.ID)
 	s.Empty(replacedKeepRow.AmountDiscounts)
 
-	fetchedCharge, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{
+	fetchedUsageBasedCharge, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{
 		ChargeID: charge.GetChargeID(),
 		Expands: chargesmeta.Expands{
 			chargesmeta.ExpandRealizations,
@@ -263,7 +272,9 @@ func (s *DetailedLineAdapterSuite) TestUpsertRunDetailedLinesReplacesAndSoftDele
 		},
 	})
 	s.Require().NoError(err)
-	fetchedRun, ok := lo.Find(fetchedCharge.Realizations, func(run usagebased.RealizationRun) bool {
+	fetchedCharge, err := fetchedUsageBasedCharge.AsCreditsOnly()
+	s.Require().NoError(err)
+	fetchedRun, ok := lo.Find(fetchedCharge.Realizations, func(run usagebased.CreditsOnlyRealizationRun) bool {
 		return run.ID.ID == runBase.ID.ID
 	})
 	s.Require().True(ok)
@@ -289,7 +300,7 @@ func (s *DetailedLineAdapterSuite) TestUpsertRunDetailedLinesReplacesAndSoftDele
 		Save(ctx)
 	s.Require().NoError(err)
 
-	fetchedCharge, err = s.adapter.GetByID(ctx, usagebased.GetByIDInput{
+	fetchedUsageBasedCharge, err = s.adapter.GetByID(ctx, usagebased.GetByIDInput{
 		ChargeID: charge.GetChargeID(),
 		Expands: chargesmeta.Expands{
 			chargesmeta.ExpandRealizations,
@@ -297,7 +308,9 @@ func (s *DetailedLineAdapterSuite) TestUpsertRunDetailedLinesReplacesAndSoftDele
 		},
 	})
 	s.Require().NoError(err)
-	fetchedRun, ok = lo.Find(fetchedCharge.Realizations, func(run usagebased.RealizationRun) bool {
+	fetchedCharge, err = fetchedUsageBasedCharge.AsCreditsOnly()
+	s.Require().NoError(err)
+	fetchedRun, ok = lo.Find(fetchedCharge.Realizations, func(run usagebased.CreditsOnlyRealizationRun) bool {
 		return run.ID.ID == runBase.ID.ID
 	})
 	s.Require().True(ok)
@@ -320,13 +333,15 @@ func (s *DetailedLineAdapterSuite) TestFetchDetailedLinesUsesDetailedLinesPresen
 	namespace := "usagebased-detailedline-adapter-fetch-flag"
 	charge, runBase, _ := s.createChargeWithRun(namespace)
 
-	fetchedWithoutMaterializedLines, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{
+	fetchedUsageBasedWithoutMaterializedLines, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{
 		ChargeID: charge.GetChargeID(),
 		Expands: chargesmeta.Expands{
 			chargesmeta.ExpandRealizations,
 			chargesmeta.ExpandDetailedLines,
 		},
 	})
+	s.Require().NoError(err)
+	fetchedWithoutMaterializedLines, err := fetchedUsageBasedWithoutMaterializedLines.AsCreditsOnly()
 	s.Require().NoError(err)
 	s.Require().Len(fetchedWithoutMaterializedLines.Realizations, 1)
 	s.False(fetchedWithoutMaterializedLines.Realizations[0].DetailedLines.IsPresent())
@@ -336,13 +351,15 @@ func (s *DetailedLineAdapterSuite) TestFetchDetailedLinesUsesDetailedLinesPresen
 		RunID:    runBase.ID,
 	}))
 
-	fetchedWithMaterializedEmptyLines, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{
+	fetchedUsageBasedWithMaterializedEmptyLines, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{
 		ChargeID: charge.GetChargeID(),
 		Expands: chargesmeta.Expands{
 			chargesmeta.ExpandRealizations,
 			chargesmeta.ExpandDetailedLines,
 		},
 	})
+	s.Require().NoError(err)
+	fetchedWithMaterializedEmptyLines, err := fetchedUsageBasedWithMaterializedEmptyLines.AsCreditsOnly()
 	s.Require().NoError(err)
 	s.Require().Len(fetchedWithMaterializedEmptyLines.Realizations, 1)
 	s.True(fetchedWithMaterializedEmptyLines.Realizations[0].DetailedLines.IsPresent())
@@ -383,13 +400,15 @@ func (s *DetailedLineAdapterSuite) TestFetchDetailedLinesDoesNotRepairDetailedLi
 		Save(ctx)
 	s.Require().NoError(err)
 
-	fetchedCharge, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{
+	fetchedUsageBasedCharge, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{
 		ChargeID: charge.GetChargeID(),
 		Expands: chargesmeta.Expands{
 			chargesmeta.ExpandRealizations,
 			chargesmeta.ExpandDetailedLines,
 		},
 	})
+	s.Require().NoError(err)
+	fetchedCharge, err := fetchedUsageBasedCharge.AsCreditsOnly()
 	s.Require().NoError(err)
 	s.Require().Len(fetchedCharge.Realizations, 1)
 	s.False(fetchedCharge.Realizations[0].DetailedLines.IsPresent())
@@ -430,7 +449,7 @@ func (s *DetailedLineAdapterSuite) TestFetchDetailedLinesUsesPersistedDetailedLi
 	s.Require().NoError(err)
 
 	staleCharge := charge
-	staleCharge.Realizations = usagebased.RealizationRuns{
+	staleCharge.Realizations = usagebased.CreditsOnlyRealizationRuns{
 		{
 			RealizationRunBase: runBase,
 		},
@@ -445,7 +464,9 @@ func (s *DetailedLineAdapterSuite) TestFetchDetailedLinesUsesPersistedDetailedLi
 		}),
 	})
 
-	fetchedCharge, err := s.adapter.FetchDetailedLines(ctx, staleCharge)
+	fetchedUsageBasedCharge, err := s.adapter.FetchDetailedLines(ctx, usagebased.NewCharge(staleCharge))
+	s.Require().NoError(err)
+	fetchedCharge, err := fetchedUsageBasedCharge.AsCreditsOnly()
 	s.Require().NoError(err)
 	s.Require().Len(fetchedCharge.Realizations, 1)
 	s.False(fetchedCharge.Realizations[0].DetailedLines.IsPresent())
@@ -460,22 +481,25 @@ func (s *DetailedLineAdapterSuite) TestFetchDetailedLinesClearsStaleDetailedLine
 	missingRunBase.ID.ID = ulid.Make().String()
 
 	staleCharge := charge
-	staleCharge.Realizations = usagebased.RealizationRuns{
+	staleRunBase := missingRunBase
+	staleRunBase.DetailedLines = mo.Some(usagebased.DetailedLines{
+		s.newDetailedLine(newDetailedLineInput{
+			Charge:                 charge,
+			RunID:                  missingRunBase.ID,
+			ServicePeriod:          servicePeriod,
+			ChildUniqueReferenceID: "stale@[2026-01-01T00:00:00Z..2026-02-01T00:00:00Z]",
+			Quantity:               1,
+		}),
+	})
+	staleCharge.Realizations = usagebased.CreditsOnlyRealizationRuns{
 		{
-			RealizationRunBase: missingRunBase,
-			DetailedLines: mo.Some(usagebased.DetailedLines{
-				s.newDetailedLine(newDetailedLineInput{
-					Charge:                 charge,
-					RunID:                  missingRunBase.ID,
-					ServicePeriod:          servicePeriod,
-					ChildUniqueReferenceID: "stale@[2026-01-01T00:00:00Z..2026-02-01T00:00:00Z]",
-					Quantity:               1,
-				}),
-			}),
+			RealizationRunBase: staleRunBase,
 		},
 	}
 
-	fetchedCharge, err := s.adapter.FetchDetailedLines(ctx, staleCharge)
+	fetchedUsageBasedCharge, err := s.adapter.FetchDetailedLines(ctx, usagebased.NewCharge(staleCharge))
+	s.Require().NoError(err)
+	fetchedCharge, err := fetchedUsageBasedCharge.AsCreditsOnly()
 	s.Require().NoError(err)
 	s.Require().Len(fetchedCharge.Realizations, 1)
 	s.False(fetchedCharge.Realizations[0].DetailedLines.IsPresent())
@@ -486,7 +510,7 @@ func (s *DetailedLineAdapterSuite) TestExpandRealizationsExcludesDeletedRuns() {
 	namespace := "usagebased-realizations-exclude-deleted-runs"
 	charge, runBase, servicePeriod := s.createChargeWithRun(namespace)
 
-	deletedRunBase, err := s.adapter.CreateRealizationRun(ctx, charge.GetChargeID(), usagebased.CreateRealizationRunAdapterInput{
+	deletedRun, err := s.adapter.CreateRealizationRun(ctx, charge.GetChargeID(), usagebased.CreateRealizationRunAdapterInput{
 		CreateRealizationRunInput: usagebased.CreateRealizationRunInput{
 			FeatureID:       runBase.FeatureID,
 			Type:            usagebased.RealizationRunTypePartialInvoice,
@@ -495,8 +519,12 @@ func (s *DetailedLineAdapterSuite) TestExpandRealizationsExcludesDeletedRuns() {
 			MeteredQuantity: alpacadecimal.Zero,
 			Totals:          totals.DeltaTotals{},
 		},
+		SettlementMode: productcatalog.CreditOnlySettlementMode,
 	})
 	s.Require().NoError(err)
+	deletedRunRecord, ok := deletedRun.(usagebased.CreditsOnlyRealizationRevenueRecord)
+	s.Require().True(ok)
+	deletedRunBase := deletedRunRecord.RealizationRun.RealizationRunBase
 
 	_, err = s.adapter.UpdateRealizationRun(ctx, usagebased.UpdateRealizationRunInput{
 		ID:        deletedRunBase.ID,
@@ -504,10 +532,12 @@ func (s *DetailedLineAdapterSuite) TestExpandRealizationsExcludesDeletedRuns() {
 	})
 	s.Require().NoError(err)
 
-	fetchedCharge, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{
+	fetchedUsageBasedCharge, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{
 		ChargeID: charge.GetChargeID(),
 		Expands:  chargesmeta.Expands{chargesmeta.ExpandRealizations},
 	})
+	s.Require().NoError(err)
+	fetchedCharge, err := fetchedUsageBasedCharge.AsCreditsOnly()
 	s.Require().NoError(err)
 	s.Require().Len(fetchedCharge.Realizations, 1)
 	s.Equal(runBase.ID, fetchedCharge.Realizations[0].ID)
@@ -517,7 +547,7 @@ func (s *DetailedLineAdapterSuite) TestRealizationRunImmutableFlag() {
 	ctx := s.T().Context()
 	charge, _, servicePeriod := s.createChargeWithRun("usagebased-run-immutable")
 
-	createdRun, err := s.adapter.CreateRealizationRun(ctx, charge.GetChargeID(), usagebased.CreateRealizationRunAdapterInput{
+	createdRunRecord, err := s.adapter.CreateRealizationRun(ctx, charge.GetChargeID(), usagebased.CreateRealizationRunAdapterInput{
 		CreateRealizationRunInput: usagebased.CreateRealizationRunInput{
 			FeatureID:       charge.State.FeatureID,
 			Type:            usagebased.RealizationRunTypePartialInvoice,
@@ -526,30 +556,33 @@ func (s *DetailedLineAdapterSuite) TestRealizationRunImmutableFlag() {
 			MeteredQuantity: alpacadecimal.Zero,
 			Totals:          totals.DeltaTotals{},
 		},
+		SettlementMode: productcatalog.CreditOnlySettlementMode,
 	})
 	s.Require().NoError(err)
-	s.False(createdRun.Immutable)
+	creditsOnlyRecord, ok := createdRunRecord.(usagebased.CreditsOnlyRealizationRevenueRecord)
+	s.Require().True(ok)
+	createdRun := creditsOnlyRecord.RealizationRun
 
-	updatedRun, err := s.adapter.UpdateRealizationRun(ctx, usagebased.UpdateRealizationRunInput{
+	_, err = s.adapter.UpdateRealizationRun(ctx, usagebased.UpdateRealizationRunInput{
 		ID:        createdRun.ID,
 		Immutable: mo.Some(true),
 	})
 	s.Require().NoError(err)
-	s.True(updatedRun.Immutable)
 
-	fetchedCharge, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{
+	fetchedUsageBasedCharge, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{
 		ChargeID: charge.GetChargeID(),
 		Expands:  chargesmeta.Expands{chargesmeta.ExpandRealizations},
 	})
 	s.Require().NoError(err)
-	fetchedRun, ok := lo.Find(fetchedCharge.Realizations, func(run usagebased.RealizationRun) bool {
+	fetchedCharge, err := fetchedUsageBasedCharge.AsCreditsOnly()
+	s.Require().NoError(err)
+	_, ok = lo.Find(fetchedCharge.Realizations, func(run usagebased.CreditsOnlyRealizationRun) bool {
 		return run.ID == createdRun.ID
 	})
 	s.Require().True(ok)
-	s.True(fetchedRun.Immutable)
 }
 
-func (s *DetailedLineAdapterSuite) createChargeWithRun(namespace string) (usagebased.Charge, usagebased.RealizationRunBase, timeutil.ClosedPeriod) {
+func (s *DetailedLineAdapterSuite) createChargeWithRun(namespace string) (usagebased.CreditsOnlyCharge, usagebased.RealizationRunBase, timeutil.ClosedPeriod) {
 	s.T().Helper()
 
 	featureID := ulid.Make().String()
@@ -598,10 +631,11 @@ func (s *DetailedLineAdapterSuite) createChargeWithRun(namespace string) (usageb
 	})
 	s.Require().NoError(err)
 	s.Require().Len(createdCharges, 1)
-	s.Require().Equal(usagebased.RatingEngineDelta, createdCharges[0].State.RatingEngine)
+	charge, err := createdCharges[0].AsCreditsOnly()
+	s.Require().NoError(err)
+	s.Require().Equal(usagebased.RatingEngineDelta, charge.State.RatingEngine)
 
-	charge := createdCharges[0]
-	runBase, err := s.adapter.CreateRealizationRun(s.T().Context(), charge.GetChargeID(), usagebased.CreateRealizationRunAdapterInput{
+	run, err := s.adapter.CreateRealizationRun(s.T().Context(), charge.GetChargeID(), usagebased.CreateRealizationRunAdapterInput{
 		CreateRealizationRunInput: usagebased.CreateRealizationRunInput{
 			FeatureID:       featureID,
 			Type:            usagebased.RealizationRunTypeFinalRealization,
@@ -614,10 +648,13 @@ func (s *DetailedLineAdapterSuite) createChargeWithRun(namespace string) (usageb
 				Total:        alpacadecimal.NewFromInt(1),
 			},
 		},
+		SettlementMode: productcatalog.CreditOnlySettlementMode,
 	})
 	s.Require().NoError(err)
+	runRecord, ok := run.(usagebased.CreditsOnlyRealizationRevenueRecord)
+	s.Require().True(ok)
 
-	return charge, runBase, servicePeriod
+	return charge, runRecord.RealizationRun.RealizationRunBase, servicePeriod
 }
 
 func (s *DetailedLineAdapterSuite) TestCreateRealizationRunPersistsPriorRunSchema() {
@@ -626,7 +663,7 @@ func (s *DetailedLineAdapterSuite) TestCreateRealizationRunPersistsPriorRunSchem
 
 	s.Require().Nil(firstRun.PriorRunID)
 
-	secondRun, err := s.adapter.CreateRealizationRun(ctx, charge.GetChargeID(), usagebased.CreateRealizationRunAdapterInput{
+	secondRunRecord, err := s.adapter.CreateRealizationRun(ctx, charge.GetChargeID(), usagebased.CreateRealizationRunAdapterInput{
 		CreateRealizationRunInput: usagebased.CreateRealizationRunInput{
 			FeatureID:       charge.State.FeatureID,
 			Type:            usagebased.RealizationRunTypeFinalRealization,
@@ -639,9 +676,13 @@ func (s *DetailedLineAdapterSuite) TestCreateRealizationRunPersistsPriorRunSchem
 				Total:        alpacadecimal.NewFromInt(1),
 			},
 		},
-		PriorRunID: &firstRun.ID,
+		SettlementMode: productcatalog.CreditOnlySettlementMode,
+		PriorRunID:     &firstRun.ID,
 	})
 	s.Require().NoError(err)
+	creditsOnlyRecord, ok := secondRunRecord.(usagebased.CreditsOnlyRealizationRevenueRecord)
+	s.Require().True(ok)
+	secondRun := creditsOnlyRecord.RealizationRun
 	s.Require().Equal(&firstRun.ID, secondRun.PriorRunID)
 
 	persisted, err := s.dbClient.ChargeUsageBasedRuns.Get(ctx, secondRun.ID.ID)

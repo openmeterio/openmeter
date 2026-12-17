@@ -142,10 +142,12 @@ func newSettlePaymentInput(t testing.TB) SettleInvoicedPaymentInput {
 	t.Helper()
 
 	authInput := newBookPaymentAuthorizedInput(t)
-	authInput.Run.InvoiceUsage = &invoicedusage.AccruedUsage{
+	recognizedRevenue := newUsageBasedRecognizedRevenue(authInput.Run)
+	recognizedRevenue.InvoiceUsage = &invoicedusage.AccruedUsage{
 		ServicePeriod: authInput.Line.Period,
 		Totals:        totals.DeltaTotals{Totals: authInput.Line.Totals},
 	}
+	authInput.Charge.RevenueRecognitions = usagebased.CreditThenInvoiceRecognizedRevenues{recognizedRevenue}
 	authInput.Run.Payment = &payment.Invoiced{
 		Payment: payment.Payment{
 			NamespacedID: models.NamespacedID{Namespace: authInput.Charge.Namespace, ID: "payment-1"},
@@ -169,13 +171,13 @@ func newSettlePaymentInput(t testing.TB) SettleInvoicedPaymentInput {
 	return SettleInvoicedPaymentInput(authInput)
 }
 
-func newUsageBasedCharge(t testing.TB) usagebased.Charge {
+func newUsageBasedCharge(t testing.TB) usagebased.CreditThenInvoiceCharge {
 	t.Helper()
 
 	now := time.Now().UTC()
 	period := timeutil.ClosedPeriod{From: now.Add(-2 * time.Hour), To: now.Add(-time.Hour)}
 
-	return usagebased.Charge{
+	return usagebased.CreditThenInvoiceCharge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{
 				NamespacedModel: models.NamespacedModel{Namespace: "ns"},
@@ -212,15 +214,15 @@ func newUsageBasedCharge(t testing.TB) usagebased.Charge {
 	}
 }
 
-func newUsageBasedRun(lineID string) usagebased.RealizationRun {
+func newUsageBasedRun(lineID string) usagebased.CreditThenInvoiceRealizationRun {
 	now := time.Now().UTC()
+	runID := usagebased.RealizationRunID(models.NamespacedID{Namespace: "ns", ID: "run-1"})
 
-	return usagebased.RealizationRun{
+	return usagebased.CreditThenInvoiceRealizationRun{
 		RealizationRunBase: usagebased.RealizationRunBase{
-			ID:              usagebased.RealizationRunID(models.NamespacedID{Namespace: "ns", ID: "run-1"}),
+			ID:              runID,
 			ManagedModel:    models.ManagedModel{CreatedAt: now, UpdatedAt: now},
 			FeatureID:       "feature-1",
-			LineID:          &lineID,
 			Type:            usagebased.RealizationRunTypeFinalRealization,
 			InitialType:     usagebased.RealizationRunTypeFinalRealization,
 			StoredAtLT:      now,
@@ -230,6 +232,23 @@ func newUsageBasedRun(lineID string) usagebased.RealizationRun {
 				Amount: alpacadecimal.NewFromInt(10),
 				Total:  alpacadecimal.NewFromInt(10),
 			},
+			IncludesRecognizedRevenueFrom: []usagebased.RecognizedRevenueID{usagebased.RecognizedRevenueID(runID)},
+		},
+		LineID: &lineID,
+	}
+}
+
+func newUsageBasedRecognizedRevenue(run usagebased.CreditThenInvoiceRealizationRun) usagebased.CreditThenInvoiceRecognizedRevenue {
+	return usagebased.CreditThenInvoiceRecognizedRevenue{
+		RecognizedRevenueBase: usagebased.RecognizedRevenueBase{
+			ID:               usagebased.RecognizedRevenueID(run.ID),
+			ManagedModel:     run.ManagedModel,
+			FeatureID:        run.FeatureID,
+			ServicePeriodTo:  run.ServicePeriodTo,
+			RealizationRunID: lo.ToPtr(run.ID),
+			StoredAtLT:       run.StoredAtLT,
+			MeteredQuantity:  run.MeteredQuantity,
+			Totals:           run.Totals,
 		},
 	}
 }

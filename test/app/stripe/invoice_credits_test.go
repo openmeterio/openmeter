@@ -161,7 +161,9 @@ func (s *StripeInvoiceTestSuite) TestUsageBasedCreditThenInvoiceProgressiveBilli
 		s.NoError(err)
 		s.Len(usageChargeRes, 1)
 
-		usageBasedCharge, err := usageChargeRes[0].AsUsageBasedCharge()
+		usageBasedChargeUnion, err := usageChargeRes[0].AsUsageBasedCharge()
+		s.NoError(err)
+		usageBasedCharge, err := usageBasedChargeUnion.AsCreditThenInvoice()
 		s.NoError(err)
 		s.Equal(usagebased.RatingEngineDelta, usageBasedCharge.State.RatingEngine)
 	})

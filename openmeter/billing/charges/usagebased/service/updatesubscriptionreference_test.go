@@ -36,7 +36,7 @@ func TestUpdateSubscriptionReference(t *testing.T) {
 	t.Run("updates the base reference and preserves the override", func(t *testing.T) {
 		// Given a subscription-managed charge with an active customer override.
 		override := usagebased.IntentMutableFields{}
-		charge := usagebased.Charge{ChargeBase: usagebased.ChargeBase{
+		charge := usagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{
 				NamespacedModel: models.NamespacedModel{Namespace: "namespace-1"},
 				ID:              "charge-1",
@@ -44,7 +44,7 @@ func TestUpdateSubscriptionReference(t *testing.T) {
 			Intent: usagebased.NewOverridableIntent(usagebased.Intent{
 				Intent: meta.Intent{Subscription: &current},
 			}, &override),
-		}}
+		}
 		updater := &subscriptionReferenceUpdaterStub{}
 		validator := &itemReferenceValidatorStub{}
 		lineReferenceInput := billing.SetLineSubscriptionReferenceByChargeIDInput{
@@ -57,7 +57,7 @@ func TestUpdateSubscriptionReference(t *testing.T) {
 		lineReferences := newLineReferenceServiceMockWithExpectedInput(t, lineReferenceInput)
 
 		// When the system repairs its subscription ownership reference.
-		err := (&service{adapter: updater, itemReferenceValidator: validator, lineSubscriptionReferenceService: lineReferences}).updateSubscriptionReference(t.Context(), &charge, patch)
+		charge, err := (&service{adapter: updater, itemReferenceValidator: validator, lineSubscriptionReferenceService: lineReferences}).updateSubscriptionReference(t.Context(), charge, patch)
 
 		// Then only the base attribution changes and the override remains present.
 		require.NoError(t, err)
@@ -81,7 +81,7 @@ func TestUpdateSubscriptionReference(t *testing.T) {
 			SubscriptionItemID: lo.ToPtr(updated.ItemID),
 		})
 		require.NoError(t, err)
-		charge := usagebased.Charge{ChargeBase: usagebased.ChargeBase{
+		charge := usagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{
 				NamespacedModel: models.NamespacedModel{Namespace: "namespace-1"},
 				ID:              "charge-1",
@@ -89,7 +89,7 @@ func TestUpdateSubscriptionReference(t *testing.T) {
 			Intent: usagebased.NewOverridableIntent(usagebased.Intent{
 				Intent: meta.Intent{Subscription: &current},
 			}, nil),
-		}}
+		}
 		updater := &subscriptionReferenceUpdaterStub{}
 		expected := current
 		expected.ItemID = updated.ItemID
@@ -102,7 +102,7 @@ func TestUpdateSubscriptionReference(t *testing.T) {
 		})
 
 		// When the item-only repair is applied.
-		err = (&service{adapter: updater, itemReferenceValidator: &itemReferenceValidatorStub{}, lineSubscriptionReferenceService: lineReferences}).updateSubscriptionReference(t.Context(), &charge, itemPatch)
+		charge, err = (&service{adapter: updater, itemReferenceValidator: &itemReferenceValidatorStub{}, lineSubscriptionReferenceService: lineReferences}).updateSubscriptionReference(t.Context(), charge, itemPatch)
 
 		// Then the current subscription and phase IDs form the final reference sent for validation.
 		require.NoError(t, err)
@@ -112,7 +112,7 @@ func TestUpdateSubscriptionReference(t *testing.T) {
 
 	t.Run("is idempotent when the update is already applied", func(t *testing.T) {
 		// Given the charge already contains the patch's target reference.
-		charge := usagebased.Charge{ChargeBase: usagebased.ChargeBase{
+		charge := usagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{
 				NamespacedModel: models.NamespacedModel{Namespace: "namespace-1"},
 				ID:              "charge-1",
@@ -120,7 +120,7 @@ func TestUpdateSubscriptionReference(t *testing.T) {
 			Intent: usagebased.NewOverridableIntent(usagebased.Intent{
 				Intent: meta.Intent{Subscription: &updated},
 			}, nil),
-		}}
+		}
 		updater := &subscriptionReferenceUpdaterStub{}
 		lineReferences := newLineReferenceServiceMockWithExpectedInput(t, billing.SetLineSubscriptionReferenceByChargeIDInput{
 			Namespace:      charge.Namespace,
@@ -131,14 +131,15 @@ func TestUpdateSubscriptionReference(t *testing.T) {
 		})
 
 		// When the same repair is retried, then it succeeds without changing the reference.
-		require.NoError(t, (&service{adapter: updater, itemReferenceValidator: &itemReferenceValidatorStub{}, lineSubscriptionReferenceService: lineReferences}).updateSubscriptionReference(t.Context(), &charge, patch))
+		charge, err := (&service{adapter: updater, itemReferenceValidator: &itemReferenceValidatorStub{}, lineSubscriptionReferenceService: lineReferences}).updateSubscriptionReference(t.Context(), charge, patch)
+		require.NoError(t, err)
 		require.Equal(t, updated, updater.input.Target)
 		require.Equal(t, updated, *charge.Intent.GetSubscription())
 	})
 
 	t.Run("rejects an invalid final relationship", func(t *testing.T) {
 		// Given persistence reports that the patched IDs do not form a valid subscription graph.
-		charge := usagebased.Charge{ChargeBase: usagebased.ChargeBase{
+		charge := usagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{
 				NamespacedModel: models.NamespacedModel{Namespace: "namespace-1"},
 				ID:              "charge-1",
@@ -146,14 +147,14 @@ func TestUpdateSubscriptionReference(t *testing.T) {
 			Intent: usagebased.NewOverridableIntent(usagebased.Intent{
 				Intent: meta.Intent{Subscription: &current},
 			}, nil),
-		}}
+		}
 		updater := &subscriptionReferenceUpdaterStub{}
 		validator := &itemReferenceValidatorStub{
 			err: models.NewGenericPreConditionFailedError(errors.New("invalid subscription reference")),
 		}
 
 		// When the repair is applied.
-		err := (&service{adapter: updater, itemReferenceValidator: validator}).updateSubscriptionReference(t.Context(), &charge, patch)
+		_, err := (&service{adapter: updater, itemReferenceValidator: validator}).updateSubscriptionReference(t.Context(), charge, patch)
 
 		// Then the precondition fails and the original reference is preserved.
 		require.Error(t, err)
@@ -164,16 +165,16 @@ func TestUpdateSubscriptionReference(t *testing.T) {
 
 	t.Run("rejects a charge without a subscription", func(t *testing.T) {
 		// Given a manually managed charge without subscription attribution.
-		charge := usagebased.Charge{ChargeBase: usagebased.ChargeBase{
+		charge := usagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{
 				NamespacedModel: models.NamespacedModel{Namespace: "namespace-1"},
 				ID:              "charge-1",
 			},
 			Intent: usagebased.NewOverridableIntent(usagebased.Intent{}, nil),
-		}}
+		}
 
 		// When a subscription repair is attempted, then the precondition fails.
-		err := (&service{adapter: &subscriptionReferenceUpdaterStub{}, itemReferenceValidator: &itemReferenceValidatorStub{}}).updateSubscriptionReference(t.Context(), &charge, patch)
+		_, err := (&service{adapter: &subscriptionReferenceUpdaterStub{}, itemReferenceValidator: &itemReferenceValidatorStub{}}).updateSubscriptionReference(t.Context(), charge, patch)
 
 		require.Error(t, err)
 		require.True(t, models.IsGenericPreConditionFailedError(err))

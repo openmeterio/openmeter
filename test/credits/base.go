@@ -891,6 +891,24 @@ func (s *BaseSuite) RequireUsageBasedChargeStatus(chargeID meta.ChargeID, status
 	return charge
 }
 
+func (s *BaseSuite) RequireCreditThenInvoiceChargeStatus(chargeID meta.ChargeID, status usagebased.Status) usagebased.CreditThenInvoiceCharge {
+	s.T().Helper()
+
+	charge, err := s.RequireUsageBasedChargeStatus(chargeID, status).AsCreditThenInvoice()
+	s.NoError(err)
+
+	return charge
+}
+
+func (s *BaseSuite) RequireCreditsOnlyChargeStatus(chargeID meta.ChargeID, status usagebased.Status) usagebased.CreditsOnlyCharge {
+	s.T().Helper()
+
+	charge, err := s.RequireUsageBasedChargeStatus(chargeID, status).AsCreditsOnly()
+	s.NoError(err)
+
+	return charge
+}
+
 func (s *BaseSuite) RequireFlatFeeChargeStatus(chargeID meta.ChargeID, status flatfee.Status) flatfee.Charge {
 	s.T().Helper()
 

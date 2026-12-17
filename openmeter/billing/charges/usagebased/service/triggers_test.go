@@ -24,7 +24,7 @@ func TestGetStateMachineConfigUsesAuthoritativeFeatureMeters(t *testing.T) {
 		From: time.Date(2026, 7, 8, 8, 45, 3, 0, time.UTC),
 		To:   time.Date(2026, 8, 8, 8, 45, 3, 0, time.UTC),
 	}
-	charge := usagebased.Charge{
+	charge := usagebased.CreditThenInvoiceCharge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: newUsageBasedChargeTestManagedResource("charge-id"),
 			Intent:          newUsageBasedIntentForCreditThenInvoiceTest(t, servicePeriod),
@@ -84,7 +84,7 @@ func TestGetStateMachineConfigUsesAuthoritativeFeatureMeters(t *testing.T) {
 	})
 }
 
-func newFeatureMetersForChargeTest(charge usagebased.Charge) billingfeaturemeter.FeatureMeters {
+func newFeatureMetersForChargeTest(charge usagebased.ChargeAccessor) billingfeaturemeter.FeatureMeters {
 	reference := charge.GetFeatureMeterRef()
 	if reference == nil {
 		return featuremeterservice.FeatureMeterCollection{
@@ -137,7 +137,7 @@ func TestSyncFeatureIDFromFeatureMeterReconcilesProductCatalogIssue(t *testing.T
 		}
 
 		t.Run(name, func(t *testing.T) {
-			charge := usagebased.Charge{ChargeBase: usagebased.ChargeBase{
+			charge := usagebased.CreditThenInvoiceCharge{ChargeBase: usagebased.ChargeBase{
 				ManagedResource: newUsageBasedChargeTestManagedResource("charge-id"),
 				Intent:          newUsageBasedIntentForCreditThenInvoiceTest(t, servicePeriod),
 				Status:          usagebased.StatusActive,
@@ -158,7 +158,7 @@ func TestSyncFeatureIDFromFeatureMeterReconcilesProductCatalogIssue(t *testing.T
 	}
 
 	t.Run("failed resolution keeps the existing issues", func(t *testing.T) {
-		charge := usagebased.Charge{ChargeBase: usagebased.ChargeBase{
+		charge := usagebased.CreditThenInvoiceCharge{ChargeBase: usagebased.ChargeBase{
 			ManagedResource: newUsageBasedChargeTestManagedResource("charge-id"),
 			Intent:          newUsageBasedIntentForCreditThenInvoiceTest(t, servicePeriod),
 			Status:          usagebased.StatusActive,
@@ -230,7 +230,7 @@ func TestApplyBaseIntentPatchForOverriddenChargeShrinksDeletedEffectiveCharge(t 
 	override := baseIntent.GetBaseIntent().IntentMutableFields.Clone()
 	override.IntentDeletedAt = &deletedAt
 
-	charge := usagebased.Charge{
+	charge := usagebased.CreditThenInvoiceCharge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: newUsageBasedChargeTestManagedResource("charge-id"),
 			Intent:          usagebased.NewOverridableIntent(baseIntent.GetBaseIntent(), &override),
@@ -251,7 +251,7 @@ func TestApplyBaseIntentPatchForOverriddenChargeShrinksDeletedEffectiveCharge(t 
 	})
 	require.NoError(t, err)
 
-	updatedCharge, err := applyBaseIntentPatchForOverriddenCharge(charge, patch)
+	updatedCharge, err := applyBaseIntentPatchForOverriddenCharge(charge.ChargeBase, patch)
 	require.NoError(t, err)
 	require.NotNil(t, updatedCharge)
 
@@ -276,7 +276,7 @@ func TestRejectHiddenIntentTargetRejectsBaseLayerWithOverride(t *testing.T) {
 	baseIntent := newUsageBasedIntentForCreditThenInvoiceTest(t, servicePeriod)
 	override := baseIntent.GetBaseIntent().IntentMutableFields.Clone()
 
-	machine := newCreditThenInvoiceStateMachineWithChargeForTest(t, usagebased.Charge{
+	machine := newCreditThenInvoiceStateMachineWithChargeForTest(t, usagebased.CreditThenInvoiceCharge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: newUsageBasedChargeTestManagedResource("charge-id"),
 			Intent:          usagebased.NewOverridableIntent(baseIntent.GetBaseIntent(), &override),
