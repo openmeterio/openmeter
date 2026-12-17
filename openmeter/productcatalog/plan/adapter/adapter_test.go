@@ -545,6 +545,28 @@ func TestPostgresAdapter(t *testing.T) {
 				"persisted settlement mode mismatch: expected=%s, actual=%s", productcatalog.CreditOnlySettlementMode, fetched.SettlementMode)
 		})
 
+		t.Run("UpdateEffectivePeriodKeepsOtherFields", func(t *testing.T) {
+			before, err := env.PlanRepository.GetPlan(t.Context(), plan.GetPlanInput{
+				NamespacedID: models.NamespacedID{Namespace: namespace, ID: planV1.ID},
+			})
+			require.NoErrorf(t, err, "getting plan by id must not fail")
+
+			effectiveFrom := time.Now().UTC().Truncate(time.Second)
+			after, err := env.PlanRepository.UpdatePlanEffectivePeriod(t.Context(), plan.UpdatePlanEffectivePeriodInput{
+				NamespacedID:    models.NamespacedID{Namespace: namespace, ID: planV1.ID},
+				EffectivePeriod: productcatalog.EffectivePeriod{EffectiveFrom: lo.ToPtr(effectiveFrom)},
+			})
+			require.NoErrorf(t, err, "updating effective period must not fail")
+
+			require.NotNil(t, after.EffectiveFrom)
+			assert.True(t, after.EffectiveFrom.Equal(effectiveFrom), "effective from must be updated")
+			assert.Equal(t, before.Name, after.Name)
+			assert.Equal(t, before.Description, after.Description)
+			assert.Equal(t, before.Metadata, after.Metadata)
+			assert.Equal(t, before.SettlementMode, after.SettlementMode)
+			assert.Equal(t, before.Phases, after.Phases)
+		})
+
 		t.Run("Delete", func(t *testing.T) {
 			err = env.PlanRepository.DeletePlan(t.Context(), plan.DeletePlanInput{
 				NamespacedID: models.NamespacedID{

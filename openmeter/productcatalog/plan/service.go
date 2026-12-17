@@ -236,6 +236,29 @@ type UpdatePlanInput struct {
 	inputOptions
 }
 
+// UpdatePlanEffectivePeriodInput changes only the effective period of a plan. Publish and
+// archive use it, so they never touch the fields a full UpdatePlanInput carries.
+type UpdatePlanEffectivePeriodInput struct {
+	models.NamespacedID
+	productcatalog.EffectivePeriod
+}
+
+func (i UpdatePlanEffectivePeriodInput) Validate() error {
+	var errs []error
+
+	if err := i.NamespacedID.Validate(); err != nil {
+		errs = append(errs, err)
+	}
+
+	if i.EffectiveFrom != nil || i.EffectiveTo != nil {
+		if err := i.EffectivePeriod.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("invalid EffectivePeriod: %w", err))
+		}
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
 func (i UpdatePlanInput) Equal(p Plan) bool {
 	if i.Namespace != p.Namespace {
 		return false

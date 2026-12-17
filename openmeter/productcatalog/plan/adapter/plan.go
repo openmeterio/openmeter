@@ -447,6 +447,31 @@ func (a *adapter) GetPlan(ctx context.Context, params plan.GetPlanInput) (*plan.
 	return entutils.TransactingRepo[*plan.Plan, *adapter](ctx, a, fn)
 }
 
+func (a *adapter) UpdatePlanEffectivePeriod(ctx context.Context, params plan.UpdatePlanEffectivePeriodInput) (*plan.Plan, error) {
+	fn := func(ctx context.Context, a *adapter) (*plan.Plan, error) {
+		if err := params.Validate(); err != nil {
+			return nil, fmt.Errorf("invalid update Plan effective period parameters: %w", err)
+		}
+
+		if _, err := a.GetPlan(ctx, plan.GetPlanInput{NamespacedID: params.NamespacedID}); err != nil {
+			return nil, fmt.Errorf("failed to get Plan: %w", err)
+		}
+
+		err := a.db.Plan.UpdateOneID(params.ID).
+			Where(plandb.Namespace(params.Namespace)).
+			SetNillableEffectiveFrom(params.EffectiveFrom).
+			SetNillableEffectiveTo(params.EffectiveTo).
+			Exec(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("failed to update Plan effective period: %w", err)
+		}
+
+		return a.GetPlan(ctx, plan.GetPlanInput{NamespacedID: params.NamespacedID})
+	}
+
+	return entutils.TransactingRepo[*plan.Plan, *adapter](ctx, a, fn)
+}
+
 func (a *adapter) UpdatePlan(ctx context.Context, params plan.UpdatePlanInput) (*plan.Plan, error) {
 	fn := func(ctx context.Context, a *adapter) (*plan.Plan, error) {
 		if err := params.Validate(); err != nil {
