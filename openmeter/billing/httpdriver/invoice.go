@@ -2,6 +2,7 @@ package httpdriver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -580,6 +581,12 @@ func (h *handler) UpdateInvoice() UpdateInvoiceHandler {
 
 			if err := commonhttp.JSONRequestBodyDecoder(r, &body); err != nil {
 				return UpdateInvoiceRequest{}, err
+			}
+
+			// lines is required by the API. An empty array replaces with no lines; an absent one is
+			// rejected rather than deleting every line.
+			if body.Lines == nil {
+				return UpdateInvoiceRequest{}, models.NewGenericValidationError(errors.New("lines is required"))
 			}
 
 			return UpdateInvoiceRequest{
