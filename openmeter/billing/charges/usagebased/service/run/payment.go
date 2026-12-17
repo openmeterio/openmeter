@@ -12,8 +12,8 @@ import (
 )
 
 type BookInvoicedPaymentAuthorizedInput struct {
-	Charge  usagebased.Charge
-	Run     usagebased.RealizationRun
+	Charge  usagebased.CreditThenInvoiceCharge
+	Run     usagebased.CreditThenInvoiceRealizationRun
 	Invoice billing.StandardInvoice
 	Line    billing.StandardLine
 }
@@ -47,7 +47,7 @@ func (i BookInvoicedPaymentAuthorizedInput) Validate() error {
 }
 
 type BookInvoicedPaymentAuthorizedResult struct {
-	Run     usagebased.RealizationRun
+	Run     usagebased.CreditThenInvoiceRealizationRun
 	Payment *payment.Invoiced
 }
 
@@ -123,8 +123,8 @@ func (s *Service) BookInvoicedPaymentAuthorized(ctx context.Context, in BookInvo
 }
 
 type SettleInvoicedPaymentInput struct {
-	Charge  usagebased.Charge
-	Run     usagebased.RealizationRun
+	Charge  usagebased.CreditThenInvoiceCharge
+	Run     usagebased.CreditThenInvoiceRealizationRun
 	Invoice billing.StandardInvoice
 	Line    billing.StandardLine
 }
@@ -174,7 +174,7 @@ func (i SettleInvoicedPaymentInput) Validate() error {
 }
 
 type SettleInvoicedPaymentResult struct {
-	Run     usagebased.RealizationRun
+	Run     usagebased.CreditThenInvoiceRealizationRun
 	Payment *payment.Invoiced
 }
 

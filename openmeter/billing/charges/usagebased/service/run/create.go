@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/samber/lo"
@@ -18,7 +19,8 @@ import (
 )
 
 type CreateRatedRunInput struct {
-	Charge                 usagebased.Charge
+	// Charge is updated in place with the created run.
+	Charge                 usagebased.MutableCharge
 	CustomerBillingProfile billing.CustomerBillingProfile
 	FeatureMeter           billingfeaturemeter.FeatureMeter
 	Type                   usagebased.RealizationRunType
@@ -30,11 +32,15 @@ type CreateRatedRunInput struct {
 }
 
 func (i CreateRatedRunInput) Validate() error {
+	if i.Charge == nil {
+		return fmt.Errorf("charge is required")
+	}
+
 	if err := i.Charge.Validate(); err != nil {
 		return fmt.Errorf("charge: %w", err)
 	}
 
-	if i.Charge.State.CurrentRealizationRunID != nil {
+	if i.Charge.GetState().CurrentRealizationRunID != nil {
 		return fmt.Errorf("charge: current realization run already exists [charge_id=%s]", i.Charge.GetChargeID())
 	}
 
@@ -58,7 +64,7 @@ func (i CreateRatedRunInput) Validate() error {
 		return fmt.Errorf("service period to is required")
 	}
 
-	period := i.Charge.Intent.GetEffectiveServicePeriod()
+	period := i.Charge.GetIntent().GetEffectiveServicePeriod()
 	if !i.ServicePeriodTo.After(period.From) {
 		return fmt.Errorf("service period to must be after charge service period from")
 	}
@@ -89,42 +95,41 @@ func (i CreateRatedRunInput) Validate() error {
 }
 
 type CreateRatedRunResult struct {
-	Charge usagebased.Charge
-	Run    usagebased.RealizationRun
+	Run    usagebased.RealizationRunAccessor
 	Rating usagebasedrating.GetDetailedRatingForUsageResult
 }
 
-func (s *Service) createNewRealizationRun(ctx context.Context, charge usagebased.Charge, in usagebased.CreateRealizationRunInput) (usagebased.Charge, error) {
+func (s *Service) createNewRealizationRun(ctx context.Context, charge usagebased.MutableCharge, in usagebased.CreateRealizationRunInput) error {
 	if err := in.Validate(); err != nil {
-		return usagebased.Charge{}, err
+		return err
 	}
 
-	if charge.State.CurrentRealizationRunID != nil {
-		return usagebased.Charge{}, fmt.Errorf("current realization run already exists [charge_id=%s]", charge.GetChargeID())
+	if charge.GetState().CurrentRealizationRunID != nil {
+		return fmt.Errorf("current realization run already exists [charge_id=%s]", charge.GetChargeID())
 	}
 
-	run, err := s.adapter.CreateRealizationRun(ctx, charge.GetChargeID(), usagebased.CreateRealizationRunAdapterInput{
+	record, err := s.adapter.CreateRealizationRun(ctx, charge.GetChargeID(), usagebased.CreateRealizationRunAdapterInput{
 		CreateRealizationRunInput: in,
-		PriorRunID:                charge.Realizations.PriorRunIDForNextRun(),
+		SettlementMode:            charge.GetSettlementMode(),
+		PriorRunID:                charge.GetRealizationBases().PriorRunIDForNextRun(),
 	})
 	if err != nil {
-		return usagebased.Charge{}, fmt.Errorf("create realization run: %w", err)
+		return fmt.Errorf("create realization run: %w", err)
 	}
 
-	charge.Realizations = append(charge.Realizations, usagebased.RealizationRun{
-		RealizationRunBase: run,
-	})
-
-	charge.State.CurrentRealizationRunID = lo.ToPtr(run.ID.ID)
-
-	updatedCharge, err := s.adapter.UpdateCharge(ctx, charge.ChargeBase)
-	if err != nil {
-		return usagebased.Charge{}, fmt.Errorf("update charge: %w", err)
+	if _, err := charge.AppendRealizationRevenueRecord(record); err != nil {
+		return fmt.Errorf("append realization run: %w", err)
 	}
 
-	charge.ChargeBase = updatedCharge
+	if _, err := charge.UpdateBase(func(base usagebased.ChargeBase) (usagebased.ChargeBase, error) {
+		base.State.CurrentRealizationRunID = lo.ToPtr(record.GetRunID().ID)
 
-	return charge, nil
+		return s.adapter.UpdateCharge(ctx, base)
+	}); err != nil {
+		return fmt.Errorf("update charge: %w", err)
+	}
+
+	return nil
 }
 
 func (s *Service) CreateRatedRun(ctx context.Context, in CreateRatedRunInput) (CreateRatedRunResult, error) {
@@ -149,15 +154,14 @@ func (s *Service) CreateRatedRun(ctx context.Context, in CreateRatedRunInput) (C
 		return CreateRatedRunResult{}, usagebased.ErrChargeTotalIsNegative.
 			WithAttrs(models.Attributes{
 				"total":     runTotals.Total.String(),
-				"charge_id": in.Charge.ID,
+				"charge_id": in.Charge.GetChargeID().ID,
 			})
 	}
 
-	settlementMode := in.Charge.Intent.GetSettlementMode()
-	isCreditsOnlySettlementMode := settlementMode == productcatalog.CreditOnlySettlementMode
+	isCreditsOnlySettlementMode := in.Charge.GetSettlementMode() == productcatalog.CreditOnlySettlementMode
 
-	updatedCharge, err := s.createNewRealizationRun(ctx, in.Charge, usagebased.CreateRealizationRunInput{
-		FeatureID:                 in.Charge.State.FeatureID,
+	if err := s.createNewRealizationRun(ctx, in.Charge, usagebased.CreateRealizationRunInput{
+		FeatureID:                 in.Charge.GetState().FeatureID,
 		Type:                      in.Type,
 		StoredAtLT:                in.StoredAtLT,
 		ServicePeriodTo:           in.ServicePeriodTo,
@@ -166,19 +170,26 @@ func (s *Service) CreateRatedRun(ctx context.Context, in CreateRatedRunInput) (C
 		MeteredQuantity:           ratingResult.Quantity,
 		Totals:                    totals.DeltaTotals{Totals: runTotals},
 		NoFiatTransactionRequired: isCreditsOnlySettlementMode,
-	})
-	if err != nil {
+	}); err != nil {
 		return CreateRatedRunResult{}, fmt.Errorf("create new realization run: %w", err)
 	}
 
-	currentRun, err := updatedCharge.GetCurrentRealizationRun()
+	currentRun, err := in.Charge.GetCurrentRealizationRunBase()
 	if err != nil {
 		return CreateRatedRunResult{}, err
 	}
 
+	recognizedRevenue, found := lo.Find(in.Charge.GetRevenueRecognitionBases(), func(revenue usagebased.RecognizedRevenueBase) bool {
+		return slices.Contains(currentRun.IncludesRecognizedRevenueFrom, revenue.ID)
+	})
+	if !found {
+		return CreateRatedRunResult{}, fmt.Errorf("current realization run includes no recognized revenue [run_id=%s]", currentRun.ID.ID)
+	}
+
 	reconciled, err := s.ReconcileRatedRun(ctx, ReconcileRatedRunInput{
-		Charge:             updatedCharge,
+		Charge:             in.Charge,
 		Run:                currentRun,
+		RecognizedRevenue:  recognizedRevenue,
 		Rating:             ratingResult,
 		CurrencyCalculator: in.CurrencyCalculator,
 	})
@@ -187,7 +198,6 @@ func (s *Service) CreateRatedRun(ctx context.Context, in CreateRatedRunInput) (C
 	}
 
 	return CreateRatedRunResult{
-		Charge: reconciled.Charge,
 		Run:    reconciled.Run,
 		Rating: ratingResult,
 	}, recorder.ErrorsOrNil()
