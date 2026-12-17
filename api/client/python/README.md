@@ -109,6 +109,44 @@ async def main():
 asyncio.run(main())
 ```
 
+### Resume Listing Events (v2)
+
+By default, iterating over `client.events_v2.list()` fetches every page. Use
+`by_page()` to read one page at a time and save the continuation token.
+
+If you used `client.events_v2.list(cursor=saved_cursor, ...)` in an older SDK,
+pass the saved cursor to `by_page(continuation_token=saved_cursor)` instead.
+
+#### Synchronous
+
+```python
+saved_cursor = None  # Use a previously saved token to resume.
+
+pages = client.events_v2.list(limit=100).by_page(
+    continuation_token=saved_cursor,
+)
+events = list(next(pages, ()))
+next_cursor = pages.continuation_token
+```
+
+#### Async
+
+Inside an async function with an `openmeter.aio.Client`:
+
+```python
+saved_cursor = None  # Use a previously saved token to resume.
+
+pages = client.events_v2.list(limit=100).by_page(
+    continuation_token=saved_cursor,
+)
+page = await anext(pages, None)
+events = [event async for event in page] if page is not None else []
+next_cursor = pages.continuation_token
+```
+
+Keep the same list options when resuming. If `next_cursor` is `None`, there
+are no more pages. Save the token after you finish processing the current page.
+
 ### Query Meter
 
 #### Synchronous
