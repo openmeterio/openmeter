@@ -150,7 +150,7 @@ the scope to locate the relevant package documentation. Treat domain docs as
 intended semantics and code and tests as current behavior; investigate
 discrepancies instead of automatically preferring either.
 
-## CodeGraph and complex work
+## CodeGraph
 
 - Use CodeGraph when it materially shortens symbol, caller, flow, or impact
   exploration. If the worktree is not initialized, run
@@ -162,10 +162,23 @@ discrepancies instead of automatically preferring either.
 - Treat graph relationships as navigation hints. Current source and tests are
   authoritative; fall back to normal source navigation only when initialization
   fails, CodeGraph is unavailable, or its results are inconclusive.
-- When planning or implementing ambiguous, design-heavy, or cross-cutting
-  engineering changes, use the
-  [`iterative-engineering-design`](.agents/skills/iterative-engineering-design/SKILL.md)
-  skill.
+
+## Reset and re-establish shared understanding
+
+When we keep patching the consequences of earlier assumptions and can no
+longer explain how the design serves the original goal, call it out and
+stop extending the implementation. Don't wait for the user to notice.
+Disagreement or a failing test alone doesn't warrant a reset.
+
+1. Return to the first assumption we no longer trust. Restate the goal,
+   what we agreed on, and what you inferred along the way. An assumption
+   doesn't become a decision just because you implemented it.
+2. Reconstruct the relevant behavior from callers, code, and tests. Walk
+   the user through one concrete case that shows where our understanding
+   broke down and what the intended behavior would be.
+3. Keep the decisions that still hold. Resolve any remaining disagreement
+   about the intended behavior with the user, then resume from the smallest
+   design we can both explain.
 
 ## Maintaining agent guidance
 
