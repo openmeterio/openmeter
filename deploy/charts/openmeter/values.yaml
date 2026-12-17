@@ -289,6 +289,9 @@ postgresql:
   # All further values can be configured in the `postgresql` section.
   enabled: true
 
+  # -- SSL mode used in the generated connection URL for the bundled PostgreSQL.
+  sslMode: prefer
+
   nameOverride: postgres
 
   # Bitnami moved its free versioned container images from `docker.io/bitnami/*` to
