@@ -5,6 +5,7 @@ import (
 
 	"github.com/openmeterio/openmeter/openmeter/ent/db"
 	db_entitlement "github.com/openmeterio/openmeter/openmeter/ent/db/entitlement"
+	resetdb "github.com/openmeterio/openmeter/openmeter/ent/db/usagereset"
 	"github.com/openmeterio/openmeter/openmeter/entitlement"
 	meteredentitlement "github.com/openmeterio/openmeter/openmeter/entitlement/metered"
 	"github.com/openmeterio/openmeter/pkg/framework/entutils"
@@ -28,6 +29,12 @@ func NewPostgresUsageResetRepo(db *db.Client) *usageResetDBAdapter {
 	return &usageResetDBAdapter{
 		db: db,
 	}
+}
+
+func (a *usageResetDBAdapter) CountResets(ctx context.Context, owner models.NamespacedID) (int, error) {
+	return entutils.TransactingRepo(ctx, a, func(ctx context.Context, repo *usageResetDBAdapter) (int, error) {
+		return repo.db.UsageReset.Query().Where(resetdb.NamespaceEQ(owner.Namespace), resetdb.EntitlementIDEQ(owner.ID)).Count(ctx)
+	})
 }
 
 func (a *usageResetDBAdapter) Save(ctx context.Context, usageResetTime meteredentitlement.UsageResetUpdate) error {

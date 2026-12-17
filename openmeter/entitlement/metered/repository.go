@@ -10,6 +10,7 @@ import (
 )
 
 type UsageResetRepo interface {
+	CountResets(context.Context, models.NamespacedID) (int, error)
 	Save(ctx context.Context, usageResetTime UsageResetUpdate) error
 }
 

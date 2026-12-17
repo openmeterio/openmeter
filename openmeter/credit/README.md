@@ -54,18 +54,18 @@ The engine burns usage from active grants in priority order. Usage that cannot
 be covered becomes overage. The result contains the remaining grant balances,
 overage, and the usage-period state needed to continue the calculation.
 
-For a point-in-time balance, credit reads the candidate snapshot before resolving
-the owner. A reset can commit both a snapshot and a new period definition.
-Reading in this order avoids pairing that new snapshot with the old definition.
-Credit checks the opening against the resolved owner and loads the grants
-from that opening through the requested minute.
+Point-in-time reads load the opening snapshot, owner and grants in a short
+read-only repeatable-read transaction. Replay and meter queries run afterwards.
+Inside a caller-owned transaction, credit uses the caller's connection and
+retries input loading if a reset committed between the snapshot and owner reads.
 On a cold read, the same grants initialize the opening at measurement start.
 The owner's period definition supplies both the reset timeline used for the
 calculation and the period start returned with the balance. Each phase still
 reads usage with the owner's meter, attribution and conversion settings.
 
-Owner data is scoped to one calculation. Snapshot writes and resets retain
-their owner-locking rules.
+Before saving a replay checkpoint, credit checks under the owner lock that no
+reset committed since input loading. If one did, the read can still return its
+result, but only a later calculation can write a new checkpoint.
 
 An engine run also produces a contiguous burn-down history anchored to its
 starting balance. The anchor is part of the history's meaning: the segments
@@ -97,7 +97,7 @@ Snapshots are kept behind a configurable grace window so recent usage remains
 recalculable when events arrive late. A reset saves the balance at the reset
 boundary as part of the reset transaction.
 
-Balance reads check for an eligible breakpoint before opening the snapshot
+Balance reads check for an eligible breakpoint before opening the snapshot **write**
 transaction or attempting the owner lock.
 
 `LATEST` balances are not persisted as snapshots because a latest value is not
@@ -150,9 +150,9 @@ from depending on which checkpoints happen to exist.
 
 | OpenTelemetry instrument | What it tells you |
 | --- | --- |
-| `openmeter.credit.snapshot.lookups` | One selection per balance read, history opening, reset, or standalone lookup (`purpose`). `hit` means the saved opening passed compatibility checks; `missing`, `incompatible`, and `error` distinguish the other outcomes. |
+| `openmeter.credit.snapshot.lookups` | Each opening selection, including retries, for a balance read, history opening, reset, or standalone lookup (`purpose`). `hit` means the saved opening passed compatibility checks; `missing`, `incompatible`, and `error` distinguish the other outcomes. |
 | `openmeter.credit.snapshot.replay_age` | Seconds from the selected opening to the requested time when replay starts. The histogram uses the same purpose and outcome as the lookup. A history query counts the replay needed to build its opening once. |
-| `openmeter.credit.snapshot.writes` | Checkpoint decisions by trigger (`balance` or `reset`). `saved` counts committed writes. Other outcomes distinguish read-only reads, unsupported aggregation, missing or ineligible breakpoints, skipped locks and errors. |
+| `openmeter.credit.snapshot.writes` | Checkpoint decisions by trigger (`balance` or `reset`). `saved` counts committed writes. Other outcomes distinguish read-only reads, unsupported aggregation, missing or ineligible breakpoints, skipped locks, intervening resets and errors. |
 
 For the point-in-time hit rate, select `purpose=balance` and divide `hit` by the sum of `hit`, `missing`, and `incompatible`. Track errors separately. A hit can still require weeks of replay. Filter the age histogram to `outcome=hit` to see how far back those reads went.
 

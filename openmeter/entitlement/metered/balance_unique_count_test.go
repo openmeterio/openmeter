@@ -45,21 +45,17 @@ func TestGetEntitlementBalanceUniqueCountAcrossSnapshotAndReset(t *testing.T) {
 		UsageSnapshot: &balance.UsageSnapshot{Usage: 2, TotalGrantUsage: 2},
 	}}))
 
-	// These are distinct counts returned by the meter: two users before the
-	// snapshot, one new user before the reset, and no activity after the reset.
-	for _, row := range []meter.MeterQueryRow{
-		{WindowStart: openingPeriodStart, WindowEnd: snapshotAt, Value: 2},
-		{WindowStart: openingPeriodStart, WindowEnd: resetAt, Value: 3},
-		{WindowStart: openingPeriodStart, WindowEnd: queryAt, Value: 3},
-	} {
-		deps.streamingConnector.AddRow(meterSlug, row)
-	}
+	// Users 1 and 2 were counted in the snapshot. User 3 visits on both
+	// sides of the reset and must burn one unit in each period.
+	deps.streamingConnector.AddSimpleEvent(meterSlug, 1, openingPeriodStart.Add(time.Minute))
+	deps.streamingConnector.AddSimpleEvent(meterSlug, 2, openingPeriodStart.Add(2*time.Minute))
+	deps.streamingConnector.AddSimpleEvent(meterSlug, 3, resetAt.Add(-time.Minute))
+	deps.streamingConnector.AddSimpleEvent(meterSlug, 3, resetAt.Add(time.Minute))
 
-	// When reading in the following year, only the one new user burns credit.
 	result, err := connector.GetEntitlementBalance(ctx, owner, queryAt)
 	require.NoError(t, err)
-	require.Equal(t, 7.0, result.Balance)
-	require.Zero(t, result.UsageInPeriod)
+	require.Equal(t, 6.0, result.Balance)
+	require.Equal(t, 1.0, result.UsageInPeriod)
 	require.True(t, resetAt.Equal(result.StartOfPeriod))
 
 	// Both cumulative reads for the opening phase must start in the snapshot's year.
@@ -70,4 +66,5 @@ func TestGetEntitlementBalanceUniqueCountAcrossSnapshotAndReset(t *testing.T) {
 
 	require.Contains(t, windows, timeutil.ClosedPeriod{From: openingPeriodStart, To: snapshotAt})
 	require.Contains(t, windows, timeutil.ClosedPeriod{From: openingPeriodStart, To: resetAt})
+	require.Contains(t, windows, timeutil.ClosedPeriod{From: resetAt, To: queryAt})
 }
