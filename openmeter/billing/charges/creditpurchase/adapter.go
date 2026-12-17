@@ -243,6 +243,9 @@ type ListChargesInput struct {
 	Voided *bool
 	// Expiration filters by whether expires_at has passed as of a point in time.
 	Expiration *ListChargesExpirationFilter
+	// PendingGrantCandidateAt keeps unfinished purchases and final purchases
+	// with a future booking. The caller still checks grant and payment state.
+	PendingGrantCandidateAt *time.Time
 
 	IncludeDeleted bool
 	Expands        meta.Expands
@@ -301,6 +304,10 @@ func (i ListChargesInput) Validate() error {
 		if err := i.Key.Validate(); err != nil {
 			errs = append(errs, fmt.Errorf("key: %w", err))
 		}
+	}
+
+	if i.PendingGrantCandidateAt != nil && i.PendingGrantCandidateAt.IsZero() {
+		errs = append(errs, errors.New("pending grant cutoff must not be zero"))
 	}
 
 	if i.Expiration != nil {

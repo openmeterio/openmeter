@@ -29,6 +29,10 @@ func (s *service) GetByIDs(ctx context.Context, input usagebased.GetByIDsInput) 
 		return nil, err
 	}
 
+	if len(input.IDs) == 0 {
+		return []usagebased.Charge{}, nil
+	}
+
 	// The realtime usage expansion queries ClickHouse per charge, so it runs
 	// after the adapter read instead of inside the transaction: a remote call
 	// must not pin the pooled Postgres connection. Callers that wrap this in

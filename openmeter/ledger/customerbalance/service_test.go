@@ -774,6 +774,35 @@ func TestGetBalanceAllFeatureFilterDoesNotApplyBoundedUsageToIneligibleRestricte
 	require.Equal(t, float64(0), apiRequestsBalance.Live().InexactFloat64())
 }
 
+func TestPendingGrantCandidatesAtBookingBoundary(t *testing.T) {
+	env := newTestEnv(t)
+	at := clock.Now()
+	later := at.Add(time.Hour)
+
+	// Given a settled grant, a scheduled grant and an invoice still awaiting payment.
+	env.createPromotionalCreditGrant(t, alpacadecimal.NewFromInt(10), env.Currency, nil)
+	scheduled := env.createPromotionalCreditGrant(t, alpacadecimal.NewFromInt(20), env.Currency, &later)
+	invoice := env.createPendingInvoiceCreditGrant(t, alpacadecimal.NewFromInt(30), env.Currency)
+
+	// The reader should never expand the final purchase already booked at the cutoff.
+	candidates, err := env.Service.listPendingGrantCandidateCharges(t.Context(), env.CustomerID, at)
+	require.NoError(t, err)
+	require.Len(t, candidates, 2)
+	require.ElementsMatch(t, []string{scheduled.ID, invoice.ID}, []string{candidates[0].ID, candidates[1].ID})
+
+	// At the scheduled booking only the invoice is still a candidate, even
+	// though its service period is already over.
+	candidates, err = env.Service.listPendingGrantCandidateCharges(t.Context(), env.CustomerID, later)
+	require.NoError(t, err)
+	require.Len(t, candidates, 1)
+	require.Equal(t, invoice.ID, candidates[0].ID)
+
+	beforeCreation := at.Add(-time.Second)
+	candidates, err = env.Service.listPendingGrantCandidateCharges(t.Context(), env.CustomerID, beforeCreation)
+	require.NoError(t, err)
+	require.Empty(t, candidates)
+}
+
 func TestGetBalancePendingGrants(t *testing.T) {
 	env := newTestEnv(t)
 

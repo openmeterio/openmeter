@@ -60,6 +60,10 @@ type spendableBalanceQuerier interface {
 	GetSpendableBalanceBuckets(ctx context.Context, query fbo.SpendableBalanceBucketQuery) ([]ledger.BalanceBucket, error)
 }
 
+type creditPurchaseLister interface {
+	List(context.Context, creditpurchase.ListChargesInput) (pagination.Result[creditpurchase.Charge], error)
+}
+
 type usageRater interface {
 	GetTotalsForUsage(context.Context, usagerating.GetTotalsForUsageInput) (usagerating.GetTotalsForUsageResult, error)
 }
@@ -86,6 +90,7 @@ type service struct {
 	AccountResolver ledger.AccountResolver
 	FBO             spendableBalanceQuerier
 	ChargesService  chargesService
+	CreditPurchases creditPurchaseLister
 	UsageRater      usageRater
 	FeatureMeters   *featuremeterservice.Resolver
 	Customers       customerGetter
@@ -105,6 +110,7 @@ type Config struct {
 	AccountResolver ledger.AccountResolver
 	FBO             spendableBalanceQuerier
 	ChargesService  chargesService
+	CreditPurchases creditPurchaseLister
 	UsageRater      usageRater
 	FeatureMeters   *featuremeterservice.Resolver
 	Customers       customerGetter
@@ -216,6 +222,10 @@ func (c Config) Validate() error {
 		errs = append(errs, errors.New("charges service is required"))
 	}
 
+	if c.CreditPurchases == nil {
+		errs = append(errs, errors.New("credit purchase service is required"))
+	}
+
 	if c.BalanceSnapshot == nil {
 		errs = append(errs, errors.New("balance snapshot is required"))
 	}
@@ -267,6 +277,7 @@ func New(config Config) (*service, error) {
 		AccountResolver:   config.AccountResolver,
 		FBO:               config.FBO,
 		ChargesService:    config.ChargesService,
+		CreditPurchases:   config.CreditPurchases,
 		UsageRater:        config.UsageRater,
 		FeatureMeters:     config.FeatureMeters,
 		Customers:         config.Customers,
@@ -556,34 +567,20 @@ func currencyReferenceMatches(currency, filter currencies.CurrencyReference) boo
 	return filter.CustomCurrencyID == nil || currency.Equal(filter)
 }
 
-func (s *service) listPendingGrantCandidateCharges(ctx context.Context, customerID customer.CustomerID) ([]charges.Charge, error) {
-	// FIXME[RTE]: this is terrible and too slow. It expands and scans
-	// credit-purchase charges on every balance read until pending scheduled
-	// grants have a durable query shape. Keep query-side heuristics conservative:
-	// only exclude charges that definitely cannot become ledger credit, and let
-	// isPendingCreditGrantAt handle lifecycle edge cases like final realized
-	// grants booked in the future.
-	items, err := pagination.CollectAll(
+func (s *service) listPendingGrantCandidateCharges(ctx context.Context, customerID customer.CustomerID, at time.Time) ([]creditpurchase.Charge, error) {
+	return pagination.CollectAll(
 		ctx,
-		pagination.NewPaginator(func(ctx context.Context, page pagination.Page) (pagination.Result[charges.Charge], error) {
-			return s.ChargesService.ListCharges(ctx, charges.ListChargesInput{
-				Page:        page,
-				Namespace:   customerID.Namespace,
-				CustomerIDs: []string{customerID.ID},
-				ChargeTypes: []meta.ChargeType{
-					meta.ChargeTypeCreditPurchase,
-				},
-				Status:  &filter.FilterString{Nin: &[]string{string(meta.ChargeStatusDeleted)}},
-				Expands: meta.Expands{meta.ExpandRealizations},
+		pagination.NewPaginator(func(ctx context.Context, page pagination.Page) (pagination.Result[creditpurchase.Charge], error) {
+			return s.CreditPurchases.List(ctx, creditpurchase.ListChargesInput{
+				Page:                    page,
+				Namespace:               customerID.Namespace,
+				CustomerIDs:             []string{customerID.ID},
+				PendingGrantCandidateAt: &at,
+				Expands:                 meta.Expands{meta.ExpandRealizations},
 			})
 		}),
 		chargeListPageSize,
 	)
-	if err != nil {
-		return nil, fmt.Errorf("list credit purchase charges: %w", err)
-	}
-
-	return items, nil
 }
 
 // isPendingCreditGrantAt reports whether a credit purchase should contribute to

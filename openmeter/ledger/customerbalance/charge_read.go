@@ -46,18 +46,13 @@ func newBalanceChargeRead(asOf *time.Time, scopes []currencies.CurrencyReference
 }
 
 func (r *balanceChargeRead) load(ctx context.Context, s *service, input GetBalancesInput) error {
-	items, err := s.listPendingGrantCandidateCharges(ctx, input.CustomerID)
+	grants, err := s.listPendingGrantCandidateCharges(ctx, input.CustomerID, r.at)
 	if err != nil {
 		return fmt.Errorf("list pending grants: %w", err)
 	}
 
 	filter := normalizeFeatureFilter(input.FeatureFilter)
-	for _, item := range items {
-		grant, err := item.AsCreditPurchaseCharge()
-		if err != nil {
-			return err
-		}
-
+	for _, grant := range grants {
 		if isPendingCreditGrantAt(grant, r.at) && featureFilterMatchesCreditPurchase(filter, grant.Intent.Filters.Features) {
 			r.pending = append(r.pending, grant)
 		}
@@ -67,7 +62,7 @@ func (r *balanceChargeRead) load(ctx context.Context, s *service, input GetBalan
 		return nil
 	}
 
-	items, err = s.listChargeLiveBalanceCandidates(ctx, input.CustomerID)
+	items, err := s.listChargeLiveBalanceCandidates(ctx, input.CustomerID)
 	if err != nil {
 		return err
 	}

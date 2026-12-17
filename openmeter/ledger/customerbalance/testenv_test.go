@@ -384,6 +384,7 @@ func newTestEnv(t *testing.T) *testEnv {
 			flatFeeService:        flatFeeService,
 			usageBasedService:     usageService,
 		},
+		CreditPurchases: creditPurchaseService,
 		BalanceSnapshot: enttx.NewReadOnlySnapshotCreator(base.DB),
 		UsageRater:      usagerating.NewTotalsRater(streaming, ratingService),
 		FeatureMeters:   featureMeterResolver,
