@@ -44,6 +44,7 @@ type ChargeAdapter interface {
 	DeleteCharge(ctx context.Context, charge Charge) error
 	GetByIDs(ctx context.Context, ids GetByIDsInput) ([]Charge, error)
 	GetByID(ctx context.Context, id GetByIDInput) (Charge, error)
+	ListByCustomer(ctx context.Context, input ListByCustomerInput) ([]Charge, error)
 }
 
 type SubscriptionReferenceAdapter interface {
@@ -214,6 +215,32 @@ func (i GetByIDsInput) Validate() error {
 		if id == "" {
 			errs = append(errs, errors.New("id is required"))
 		}
+	}
+
+	if err := validateExpands(i.Expands); err != nil {
+		errs = append(errs, fmt.Errorf("expands: %w", err))
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+type ListByCustomerInput struct {
+	Namespace   string
+	CustomerID  string
+	StatusNotIn []meta.ChargeStatus
+
+	Expands meta.Expands
+}
+
+func (i ListByCustomerInput) Validate() error {
+	var errs []error
+
+	if i.Namespace == "" {
+		errs = append(errs, errors.New("namespace is required"))
+	}
+
+	if i.CustomerID == "" {
+		errs = append(errs, errors.New("customer ID is required"))
 	}
 
 	if err := validateExpands(i.Expands); err != nil {

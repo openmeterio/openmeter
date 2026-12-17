@@ -394,3 +394,31 @@ func (s noListChargesService) GetByIDs(ctx context.Context, input charges.GetByI
 func (s noListChargesService) ListCharges(context.Context, charges.ListChargesInput) (pagination.Result[charges.Charge], error) {
 	return pagination.Result[charges.Charge]{}, errors.New("ListCharges must not be called")
 }
+
+// liveBalanceTypesBlockedChargeService rejects charges search queries that
+// are not explicit credit-purchase queries. Pending credit-purchase grants
+// still go through ListCharges with an explicit credit-purchase type filter.
+// An empty filter means an unfiltered search over every charge type, so it
+// is rejected too: the guard must fail if the live balance path regresses to
+// scanning the charges search view in any shape.
+type liveBalanceTypesBlockedChargeService struct {
+	ChargesService chargesService
+}
+
+func (s liveBalanceTypesBlockedChargeService) GetByIDs(ctx context.Context, input charges.GetByIDsInput) (charges.Charges, error) {
+	return s.ChargesService.GetByIDs(ctx, input)
+}
+
+func (s liveBalanceTypesBlockedChargeService) ListCharges(ctx context.Context, input charges.ListChargesInput) (pagination.Result[charges.Charge], error) {
+	if len(input.ChargeTypes) == 0 {
+		return pagination.Result[charges.Charge]{}, errors.New("live balance candidates must not scan the charges search view without an explicit charge type filter")
+	}
+
+	for _, chargeType := range input.ChargeTypes {
+		if chargeType != chargemeta.ChargeTypeCreditPurchase {
+			return pagination.Result[charges.Charge]{}, errors.New("live balance candidates must not scan the charges search view")
+		}
+	}
+
+	return s.ChargesService.ListCharges(ctx, input)
+}

@@ -1061,3 +1061,100 @@ func TestGetBalancePendingGrantFeatureFilter(t *testing.T) {
 		})
 	}
 }
+
+func TestGetBalanceLiveImpactsBypassChargesSearchView(t *testing.T) {
+	env := newTestEnv(t)
+
+	env.addUsage(30, clock.Now().Add(-30*time.Minute))
+	env.bookFBOBalance(t, alpacadecimal.NewFromInt(100))
+	env.fundOpenReceivable(t, alpacadecimal.NewFromInt(100))
+	env.createFlatFeeCharge(t, alpacadecimal.NewFromInt(30), productcatalog.CreditOnlySettlementMode, env.sp())
+	env.createUsageBasedCharge(t, alpacadecimal.NewFromInt(1), productcatalog.CreditOnlySettlementMode, env.sp())
+
+	// Live balance candidates must come from the per-type charge tables: a
+	// balance read should not COUNT and SELECT the charges_search_v1s union
+	// view for every page of candidates.
+	env.Service.ChargesService = liveBalanceTypesBlockedChargeService{ChargesService: env.Service.ChargesService}
+
+	balance, err := env.Service.GetBalance(t.Context(), GetBalanceServiceInput{
+		CustomerID:    env.CustomerID,
+		Currency:      env.CurrencyReference(),
+		FeatureFilter: AllFeatureFilter(),
+	})
+	require.NoError(t, err)
+	require.Equal(t, float64(100), balance.Booked().InexactFloat64())
+	require.Equal(t, float64(40), balance.Live().InexactFloat64())
+
+	_, err = env.Service.GetBalanceCurrencies(t.Context(), GetBalanceCurrenciesInput{
+		CustomerID:    env.CustomerID,
+		Currencies:    CurrencyFilter{},
+		FeatureFilter: AllFeatureFilter(),
+	})
+	require.NoError(t, err)
+}
+
+func TestListByCustomerBatchesReturnAllCharges(t *testing.T) {
+	env := newTestEnv(t)
+
+	// given more charges of each type than a single ListByCustomer batch
+	const chargeCount = 101
+	flatFeeIDs := make([]string, 0, chargeCount)
+	for i := range chargeCount {
+		created := env.createFlatFeeCharge(t, alpacadecimal.NewFromInt(int64(i+1)), productcatalog.CreditOnlySettlementMode, env.sp())
+		flatFeeIDs = append(flatFeeIDs, created.ID)
+	}
+
+	usageBasedIDs := make([]string, 0, chargeCount)
+	for i := range chargeCount {
+		created := env.createUsageBasedCharge(t, alpacadecimal.NewFromInt(int64(i+1)), productcatalog.CreditOnlySettlementMode, env.sp())
+		usageBasedIDs = append(usageBasedIDs, created.ID)
+	}
+
+	// when
+	flatFeeCharges, err := env.flatFeeService.ListByCustomer(t.Context(), flatfee.ListByCustomerInput{
+		Namespace:  env.Namespace,
+		CustomerID: env.CustomerID.ID,
+	})
+	require.NoError(t, err)
+
+	usageBasedCharges, err := env.usageBasedService.ListByCustomer(t.Context(), usagebased.ListByCustomerInput{
+		Namespace:  env.Namespace,
+		CustomerID: env.CustomerID.ID,
+	})
+	require.NoError(t, err)
+
+	// then every charge is returned exactly once, in (created_at, id) order
+	type chargeKey struct {
+		createdAt time.Time
+		id        string
+	}
+
+	flatFeeKeys := make([]chargeKey, 0, len(flatFeeCharges))
+	gotFlatFeeIDs := make([]string, 0, len(flatFeeCharges))
+	for _, charge := range flatFeeCharges {
+		flatFeeKeys = append(flatFeeKeys, chargeKey{createdAt: charge.CreatedAt, id: charge.ID})
+		gotFlatFeeIDs = append(gotFlatFeeIDs, charge.ID)
+	}
+	require.Len(t, flatFeeCharges, chargeCount)
+	require.ElementsMatch(t, flatFeeIDs, gotFlatFeeIDs)
+
+	usageBasedKeys := make([]chargeKey, 0, len(usageBasedCharges))
+	gotUsageBasedIDs := make([]string, 0, len(usageBasedCharges))
+	for _, charge := range usageBasedCharges {
+		usageBasedKeys = append(usageBasedKeys, chargeKey{createdAt: charge.CreatedAt, id: charge.ID})
+		gotUsageBasedIDs = append(gotUsageBasedIDs, charge.ID)
+	}
+	require.Len(t, usageBasedCharges, chargeCount)
+	require.ElementsMatch(t, usageBasedIDs, gotUsageBasedIDs)
+
+	for _, keys := range [][]chargeKey{flatFeeKeys, usageBasedKeys} {
+		for i := 1; i < len(keys); i++ {
+			prev, curr := keys[i-1], keys[i]
+			if prev.createdAt.Equal(curr.createdAt) {
+				require.Less(t, prev.id, curr.id, "ids must increase within equal created_at")
+			} else {
+				require.True(t, prev.createdAt.Before(curr.createdAt), "charges must be ordered by created_at")
+			}
+		}
+	}
+}

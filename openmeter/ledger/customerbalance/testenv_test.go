@@ -382,6 +382,7 @@ func newTestEnv(t *testing.T) *testEnv {
 			flatFeeService:        flatFeeService,
 			usageBasedService:     usageService,
 		},
+		FlatFeeService:    flatFeeService,
 		UsageBasedService: usageService,
 		Currencies:        currencyService,
 		Ledger:            base.Deps.HistoricalLedger,

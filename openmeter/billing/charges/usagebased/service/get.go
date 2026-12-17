@@ -50,6 +50,30 @@ func (s *service) GetByIDs(ctx context.Context, input usagebased.GetByIDsInput) 
 	return charges, nil
 }
 
+func (s *service) ListByCustomer(ctx context.Context, input usagebased.ListByCustomerInput) ([]usagebased.Charge, error) {
+	if err := input.Validate(); err != nil {
+		return nil, err
+	}
+
+	// The realtime usage expansion queries ClickHouse per charge, so it runs
+	// after the adapter read instead of inside the transaction; see GetByIDs.
+	charges, err := transaction.Run(ctx, s.adapter, func(ctx context.Context) ([]usagebased.Charge, error) {
+		return s.adapter.ListByCustomer(ctx, input)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if input.Expands.Has(meta.ExpandRealtimeUsage) {
+		charges, err = s.expandChargesUsage(ctx, input.Namespace, charges)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return charges, nil
+}
+
 func (s *service) GetByID(ctx context.Context, input usagebased.GetByIDInput) (usagebased.Charge, error) {
 	if err := input.Validate(); err != nil {
 		return usagebased.Charge{}, err
