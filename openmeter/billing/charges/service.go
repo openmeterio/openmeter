@@ -13,6 +13,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/flatfee"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	"github.com/openmeterio/openmeter/openmeter/currencies"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/pkg/filter"
 	"github.com/openmeterio/openmeter/pkg/models"
@@ -266,6 +267,9 @@ type ListChargesInput struct {
 	SubscriptionID *filter.FilterULID
 	ChargeTypes    []meta.ChargeType
 	Status         *filter.FilterString
+	// ChargeCurrency selects the charge's denomination before loading realizations.
+	// A custom currency is identified by its immutable ID, even when invoiced in fiat.
+	ChargeCurrency *currencies.CurrencyReference
 	// FeatureID and FeatureKey filter on the charge's feature reference;
 	// credit purchase charges carry no feature reference and never match.
 	FeatureID  *filter.FilterULID
@@ -305,6 +309,16 @@ func (i ListChargesInput) Validate() error {
 	for _, chargeType := range i.ChargeTypes {
 		if err := chargeType.Validate(); err != nil {
 			errs = append(errs, fmt.Errorf("charge type: %w", err))
+		}
+	}
+
+	if currency := i.ChargeCurrency; currency != nil {
+		if err := currency.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("charge currency: %w", err))
+		}
+
+		if currency.IsCustom() && lo.FromPtr(currency.CustomCurrencyID) == "" {
+			errs = append(errs, errors.New("custom charge currency ID is required"))
 		}
 	}
 

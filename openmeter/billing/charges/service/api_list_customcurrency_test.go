@@ -22,6 +22,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
 	usagebasedservice "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/service"
 	billingratingservice "github.com/openmeterio/openmeter/openmeter/billing/rating/service"
+	"github.com/openmeterio/openmeter/openmeter/currencies"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/currencyx"
@@ -208,6 +209,17 @@ func (s *CustomerChargeCustomCurrencyListTestSuite) TestFlatFeeCustomCurrencyCha
 	})
 	s.Require().NoError(err)
 	s.Require().Len(created, 1)
+
+	// The charge is denominated in custom credits even though the invoice is in fiat.
+	list := charges.ListChargesInput{Namespace: ns, ChargeCurrency: lo.ToPtr(customCurrency.Reference())}
+	matching, err := s.Charges.ListCharges(ctx, list)
+	s.Require().NoError(err)
+	s.Require().Len(matching.Items, 1)
+
+	list.ChargeCurrency = lo.ToPtr(currencies.NewCurrencyReference(USD))
+	excluded, err := s.Charges.ListCharges(ctx, list)
+	s.Require().NoError(err)
+	s.Require().Empty(excluded.Items)
 
 	clock.FreezeTime(servicePeriod.To)
 	invoices, err := s.BillingService.InvoicePendingLines(ctx, billing.InvoicePendingLinesInput{

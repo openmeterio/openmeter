@@ -65,6 +65,7 @@ type creditPurchaseLister interface {
 }
 
 type usageRater interface {
+	GetTotalsForQuantity(usagerating.GetTotalsForQuantityInput) (usagerating.GetTotalsForUsageResult, error)
 	GetTotalsForUsage(context.Context, usagerating.GetTotalsForUsageInput) (usagerating.GetTotalsForUsageResult, error)
 }
 
@@ -310,7 +311,9 @@ func (s *service) GetBalance(ctx context.Context, input GetBalanceServiceInput) 
 			return CalculateBalanceFromLedgerInput{}, err
 		}
 
-		return s.readLedger(ctx, input, accounts, read.at)
+		ledgerRead := balanceLedgerRead{service: s, accounts: accounts, at: read.at}
+
+		return ledgerRead.balance(ctx, input)
 	})
 	if err != nil {
 		return nil, err
@@ -323,12 +326,20 @@ func (s *service) GetBalance(ctx context.Context, input GetBalanceServiceInput) 
 	return s.calculateBalanceFromLedger(loaded, read), nil
 }
 
-func (s *service) readLedger(ctx context.Context, input GetBalanceServiceInput, accounts ledger.CustomerAccounts, at time.Time) (CalculateBalanceFromLedgerInput, error) {
-	query := ledger.BalanceQuery{AsOf: &at}
-	buckets, err := s.FBO.GetSpendableBalanceBuckets(ctx, fbo.SpendableBalanceBucketQuery{
+// A balance read uses the same accounts and cutoff for currency discovery
+// and for every currency returned to the caller.
+type balanceLedgerRead struct {
+	service  *service
+	accounts ledger.CustomerAccounts
+	at       time.Time
+}
+
+func (r balanceLedgerRead) balance(ctx context.Context, input GetBalanceServiceInput) (CalculateBalanceFromLedgerInput, error) {
+	query := ledger.BalanceQuery{AsOf: &r.at}
+	buckets, err := r.service.FBO.GetSpendableBalanceBuckets(ctx, fbo.SpendableBalanceBucketQuery{
 		Namespace: input.CustomerID.Namespace,
 		Filters: ledger.Filters{
-			AccountID: lo.ToPtr(accounts.FBOAccount.ID().ID),
+			AccountID: lo.ToPtr(r.accounts.FBOAccount.ID().ID),
 			Route:     input.BookedRoute(),
 			AsOf:      query.AsOf,
 		},
@@ -337,12 +348,12 @@ func (s *service) readLedger(ctx context.Context, input GetBalanceServiceInput, 
 		return CalculateBalanceFromLedgerInput{}, fmt.Errorf("get spendable balance: %w", err)
 	}
 
-	advance, err := s.BalanceQuerier.GetAccountBalance(ctx, accounts.ReceivableAccount, input.AdvanceRoute(), query)
+	advance, err := r.service.BalanceQuerier.GetAccountBalance(ctx, r.accounts.ReceivableAccount, input.AdvanceRoute(), query)
 	if err != nil {
 		return CalculateBalanceFromLedgerInput{}, fmt.Errorf("get advance balance: %w", err)
 	}
 
-	bookedFBO, err := s.BalanceQuerier.GetAccountBalance(ctx, accounts.FBOAccount, input.BookedRoute(), query)
+	bookedFBO, err := r.service.BalanceQuerier.GetAccountBalance(ctx, r.accounts.FBOAccount, input.BookedRoute(), query)
 	if err != nil {
 		return CalculateBalanceFromLedgerInput{}, fmt.Errorf("get booked balance: %w", err)
 	}
@@ -402,12 +413,26 @@ func (s *service) GetBalanceCurrencies(ctx context.Context, input GetBalanceCurr
 
 	read := newBalanceChargeRead(input.AsOf, nil)
 
-	asOf := read.at
-	if len(input.Currencies.Codes) > 0 {
-		return s.getRequestedBalanceCurrencies(ctx, input.CustomerID, dedupeCurrencies(input.Currencies.Codes), asOf)
+	codes := dedupeCurrencies(input.Currencies.Codes)
+
+	// A fiat-only selection needs neither ledger activity nor a catalog lookup.
+	if len(codes) > 0 && lo.EveryBy(codes, currencyx.Code.IsFiat) {
+		return lo.Map(codes, func(code currencyx.Code, _ int) currencies.CurrencyReference {
+			return currencies.NewCurrencyReference(code)
+		}), nil
 	}
 
-	ledgerCurrencies, err := s.getLedgerBalanceCurrencies(ctx, input.CustomerID, nil, asOf)
+	accounts, err := s.AccountResolver.GetCustomerAccounts(ctx, input.CustomerID)
+	if err != nil {
+		return nil, fmt.Errorf("get customer accounts: %w", err)
+	}
+
+	ledgerRead := balanceLedgerRead{service: s, accounts: accounts, at: read.at}
+	if len(codes) > 0 {
+		return ledgerRead.requestedCurrencies(ctx, codes)
+	}
+
+	ledgerCurrencies, err := ledgerRead.currencies(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -423,7 +448,7 @@ func (s *service) GetBalanceCurrencies(ctx context.Context, input GetBalanceCurr
 	return read.visibleCurrencies(ledgerCurrencies), nil
 }
 
-func (s *service) getRequestedBalanceCurrencies(ctx context.Context, customerID customer.CustomerID, codes []currencyx.Code, asOf time.Time) ([]currencies.CurrencyReference, error) {
+func (r balanceLedgerRead) requestedCurrencies(ctx context.Context, codes []currencyx.Code) ([]currencies.CurrencyReference, error) {
 	referencesByCode := make(map[currencyx.Code][]currencies.CurrencyReference, len(codes))
 	customCodes := make([]currencyx.Code, 0, len(codes))
 	for _, code := range codes {
@@ -443,9 +468,9 @@ func (s *service) getRequestedBalanceCurrencies(ctx context.Context, customerID 
 		catalogCurrencies, err := pagination.CollectAll(
 			ctx,
 			pagination.NewPaginator(func(ctx context.Context, page pagination.Page) (pagination.Result[currencies.Currency], error) {
-				return s.Currencies.ListCurrencies(ctx, currencies.ListCurrenciesInput{
+				return r.service.Currencies.ListCurrencies(ctx, currencies.ListCurrenciesInput{
 					Page:         page,
-					Namespace:    customerID.Namespace,
+					Namespace:    r.accounts.FBOAccount.ID().Namespace,
 					CurrencyType: &customType,
 					Code:         &filter.FilterString{In: &codeValues},
 				})
@@ -461,7 +486,7 @@ func (s *service) getRequestedBalanceCurrencies(ctx context.Context, customerID 
 			referencesByCode[code] = append(referencesByCode[code], currency.Reference())
 		}
 
-		ledgerCurrencies, err := s.getLedgerBalanceCurrencies(ctx, customerID, customCodes, asOf)
+		ledgerCurrencies, err := r.currencies(ctx, customCodes)
 		if err != nil {
 			return nil, err
 		}
@@ -493,27 +518,18 @@ func (s *service) getRequestedBalanceCurrencies(ctx context.Context, customerID 
 	return references, nil
 }
 
-// getLedgerBalanceCurrencies discovers identities from booked balance activity.
+// currencies discovers identities from booked balance activity.
 // Balance buckets retain fully consumed routes, while the cutoff and visibility
 // filter prevent future or internal-only subaccounts from leaking into the view.
-func (s *service) getLedgerBalanceCurrencies(ctx context.Context, customerID customer.CustomerID, currencyCodes []currencyx.Code, asOf time.Time) ([]currencies.CurrencyReference, error) {
-	customerAccounts, err := s.AccountResolver.GetCustomerAccounts(ctx, customerID)
-	if err != nil {
-		return nil, fmt.Errorf("get customer accounts: %w", err)
-	}
-
-	return s.ledgerCurrenciesForAccounts(ctx, customerAccounts, currencyCodes, asOf)
-}
-
-func (s *service) ledgerCurrenciesForAccounts(ctx context.Context, customerAccounts ledger.CustomerAccounts, currencyCodes []currencyx.Code, asOf time.Time) ([]currencies.CurrencyReference, error) {
+func (r balanceLedgerRead) currencies(ctx context.Context, currencyCodes []currencyx.Code) ([]currencies.CurrencyReference, error) {
 	references := make([]currencies.CurrencyReference, 0)
 	for _, query := range []struct {
 		account          ledger.Account
 		nilCostBasisOnly bool
 	}{
-		{account: customerAccounts.FBOAccount},
+		{account: r.accounts.FBOAccount},
 		{
-			account:          customerAccounts.ReceivableAccount,
+			account:          r.accounts.ReceivableAccount,
 			nilCostBasisOnly: true,
 		},
 	} {
@@ -526,11 +542,11 @@ func (s *service) ledgerCurrenciesForAccounts(ctx context.Context, customerAccou
 
 		for _, route := range routes {
 			accountID := query.account.ID().ID
-			buckets, err := s.BalanceQuerier.GetBalanceBuckets(ctx, ledger.BalanceBucketQuery{
+			buckets, err := r.service.BalanceQuerier.GetBalanceBuckets(ctx, ledger.BalanceBucketQuery{
 				Namespace: query.account.ID().Namespace,
 				Filters: ledger.Filters{
 					AccountID: &accountID,
-					AsOf:      &asOf,
+					AsOf:      &r.at,
 					Route:     route,
 				},
 				ExcludeAnnotationFilters: map[string]string{
@@ -647,14 +663,15 @@ func featureFilterMatchesCreditPurchase(featureFilter mo.Option[creditpurchase.F
 	return len(filterFeatures) == 1 && slices.Contains(grantFeatures, filterFeatures[0])
 }
 
-func (s *service) listChargeLiveBalanceCandidates(ctx context.Context, customerID customer.CustomerID) ([]charges.Charge, error) {
+func (s *service) listChargeLiveBalanceCandidates(ctx context.Context, customerID customer.CustomerID, currency *currencies.CurrencyReference) ([]charges.Charge, error) {
 	items, err := pagination.CollectAll(
 		ctx,
 		pagination.NewPaginator(func(ctx context.Context, page pagination.Page) (pagination.Result[charges.Charge], error) {
 			return s.ChargesService.ListCharges(ctx, charges.ListChargesInput{
-				Page:        page,
-				Namespace:   customerID.Namespace,
-				CustomerIDs: []string{customerID.ID},
+				Page:           page,
+				Namespace:      customerID.Namespace,
+				CustomerIDs:    []string{customerID.ID},
+				ChargeCurrency: currency,
 				ChargeTypes: []meta.ChargeType{
 					meta.ChargeTypeFlatFee,
 					meta.ChargeTypeUsageBased,
