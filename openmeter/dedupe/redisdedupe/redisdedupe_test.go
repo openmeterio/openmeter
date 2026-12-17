@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cloudevents/sdk-go/v2/event"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 
@@ -14,10 +15,11 @@ import (
 )
 
 type lookupHook struct {
-	keys    map[string]bool
-	calls   int
-	err     error
-	latency time.Duration
+	keys      map[string]bool
+	calls     int
+	err       error
+	existsErr error
+	latency   time.Duration
 }
 
 func (h *lookupHook) DialHook(next redis.DialHook) redis.DialHook { return next }
@@ -47,6 +49,10 @@ func (h *lookupHook) ProcessHook(_ redis.ProcessHook) redis.ProcessHook {
 
 			cmd.SetVal(values)
 		case *redis.IntCmd:
+			if h.existsErr != nil {
+				return h.existsErr
+			}
+
 			var count int64
 			for _, arg := range cmd.Args()[1:] {
 				if h.keys[arg.(string)] {
@@ -55,6 +61,15 @@ func (h *lookupHook) ProcessHook(_ redis.ProcessHook) redis.ProcessHook {
 			}
 
 			cmd.SetVal(count)
+		case *redis.StatusCmd:
+			key := cmd.Args()[1].(string)
+			if h.keys[key] {
+				cmd.SetErr(redis.Nil)
+				return redis.Nil
+			}
+
+			h.keys[key] = true
+			cmd.SetVal("OK")
 		default:
 			return errors.New("unexpected Redis command")
 		}
@@ -144,6 +159,63 @@ func BenchmarkUniquenessChecks(b *testing.B) {
 			}
 
 			b.ReportMetric(float64(hook.calls)/float64(b.N), "redis-calls/batch")
+		})
+	}
+}
+
+func TestIsUniqueRetry(t *testing.T) {
+	for _, mode := range []DedupeMode{DedupeModeRawKey, DedupeModeKeyHash, DedupeModeKeyHashMigration} {
+		t.Run(string(mode), func(t *testing.T) {
+			client := redis.NewClient(&redis.Options{})
+			t.Cleanup(func() { require.NoError(t, client.Close()) })
+			client.AddHook(&lookupHook{keys: map[string]bool{}})
+			d := Deduplicator{Redis: client, Mode: mode}
+
+			ev := event.New()
+			ev.SetID("id")
+			ev.SetSource("source")
+
+			unique, err := d.IsUnique(t.Context(), "ns", ev)
+			require.NoError(t, err)
+			require.True(t, unique)
+
+			unique, err = d.IsUnique(t.Context(), "ns", ev)
+			require.NoError(t, err)
+			require.False(t, unique)
+		})
+	}
+}
+
+func TestIsUniqueMigrationRetryAfterFailedLookup(t *testing.T) {
+	for _, rawKeyExists := range []bool{false, true} {
+		t.Run("raw key exists: "+strconv.FormatBool(rawKeyExists), func(t *testing.T) {
+			ev := event.New()
+			ev.SetID("id")
+			ev.SetSource("source")
+			item := dedupe.Item{Namespace: "ns", Source: ev.Source(), ID: ev.ID()}
+
+			client := redis.NewClient(&redis.Options{})
+			t.Cleanup(func() { require.NoError(t, client.Close()) })
+			lookupErr := errors.New("redis unavailable")
+			hook := &lookupHook{
+				keys:      map[string]bool{item.Key(): rawKeyExists},
+				existsErr: lookupErr,
+			}
+			client.AddHook(hook)
+			d := Deduplicator{Redis: client, Mode: DedupeModeKeyHashMigration}
+
+			_, err := d.IsUnique(t.Context(), "ns", ev)
+			require.ErrorIs(t, err, lookupErr)
+
+			// The failed attempt must not decide the result of the retry
+			hook.existsErr = nil
+			unique, err := d.IsUnique(t.Context(), "ns", ev)
+			require.NoError(t, err)
+			require.Equal(t, !rawKeyExists, unique)
+
+			unique, err = d.IsUnique(t.Context(), "ns", ev)
+			require.NoError(t, err)
+			require.False(t, unique)
 		})
 	}
 }
