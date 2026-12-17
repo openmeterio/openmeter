@@ -26,10 +26,10 @@ names, so PostgreSQL can match currency and feature scope even when a caller use
 casing. Registering a key again repairs a previously misencoded row and marks it dirty to
 cover changes it may have missed. The worker decodes the stored key after a restart.
 
-When change tracking is active, background refresh is off and `MaxAge=0`,
-one uncontended update extends the tracking period and checks the versions. The general registration
-path also checks an optional maximum age. Both paths skip the work check when they confirm a
-clean result with continuous tracking and no due source deletion.
+For an active pull-only key, one uncontended update renews tracking and checks freshness.
+If a clean balance reaches its maximum age, that update marks it dirty. A repeated pull
+preserves the pending version and retry deadline. A clean key with no due source deletion
+skips the work check.
 If the row is busy, registration waits for the lock before checking the old lease and starting the new one. A lease that
 expires during the wait requires a calculation because invalidations may have been skipped.
 

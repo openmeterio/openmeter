@@ -16,6 +16,7 @@ type renewPullQuery struct {
 	kind      rte.CalculationKind
 	key       string
 	at, until pullRenewalTime
+	maxAge    time.Duration
 }
 
 func (q renewPullQuery) SQL() (string, []any) {
@@ -40,6 +41,27 @@ func (q renewPullQuery) SQL() (string, []any) {
 		})).
 		Set(demanddb.FieldUpdatedAt, q.at).
 		Where(sql.EQ(demanddb.FieldID, lease))
+
+	if q.maxAge > 0 {
+		// Expiry queues one calculation. Another pull while it is dirty
+		// must leave both the claimed version and any retry deadline alone.
+		cutoff := pullRenewalTime{now: q.at.now, offset: -q.maxAge}
+		expired := func() *sql.Predicate {
+			return sql.And(
+				sql.ColumnsEQ(demanddb.FieldDirtyVersion, demanddb.FieldCompletedVersion),
+				sql.Or(sql.IsNull(demanddb.FieldLastCalculatedAt), sql.LTE(demanddb.FieldLastCalculatedAt, cutoff)),
+			)
+		}
+
+		update.Set(demanddb.FieldDirtyVersion, sql.ExprFunc(func(b *sql.Builder) {
+			b.Ident(demanddb.FieldDirtyVersion).WriteString(" + CASE WHEN ").Join(expired()).WriteString(" THEN 1 ELSE 0 END")
+		}))
+		update.Set(demanddb.FieldNextAttemptAt, sql.ExprFunc(func(b *sql.Builder) {
+			b.WriteString("CASE WHEN ").Join(sql.And(sql.EQ(demanddb.FieldAttempts, 0), expired())).
+				WriteString(" THEN ").Arg(q.at).
+				WriteString(" ELSE ").Ident(demanddb.FieldNextAttemptAt).WriteString(" END")
+		}))
+	}
 
 	clean := sql.And(
 		sql.ColumnsEQ(demanddb.FieldCompletedVersion, demanddb.FieldDirtyVersion),

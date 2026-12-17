@@ -20,12 +20,15 @@ func TestRenewPullQuery_SQLTemplate(t *testing.T) {
 	until := pullRenewalTime{now: at.now, offset: time.Minute}
 	key := `{"entitlementId":{"namespace":"ns","id":"ent"}}`
 
-	query, args := (renewPullQuery{
+	renewal := renewPullQuery{
 		identity: rte.TargetIdentity{Namespace: "ns", KeyHash: "hash"},
 		kind:     rte.CalculationKindMeteredEntitlement,
-		key:      key, at: at, until: until,
-	}).SQL()
+		key:      key,
+		at:       at,
+		until:    until,
+	}
 
+	query, args := renewal.SQL()
 	expectedSQL := `
 UPDATE "rte_demands"
 SET "pull_until" = GREATEST("pull_until", $1), "updated_at" = $2
@@ -35,6 +38,34 @@ WHERE "id" = (SELECT "id" FROM "rte_demands"
     FOR UPDATE SKIP LOCKED)
 RETURNING "completed_version" = "dirty_version" AND ("next_refresh_at" IS NULL OR "next_refresh_at" > $8)`
 	require.Equal(t, strings.Join(strings.Fields(expectedSQL), " "), query)
+	require.Equal(t, []any{now.Add(time.Minute), now, "ns", rte.CalculationKindMeteredEntitlement, "hash", key, now, now}, renewalArgs(t, args))
+
+	renewal.maxAge = 30 * time.Second
+	query, args = renewal.SQL()
+	expectedSQL = `
+UPDATE "rte_demands"
+SET "pull_until" = GREATEST("pull_until", $1), "updated_at" = $2,
+    "dirty_version" = "dirty_version" + CASE WHEN "dirty_version" = "completed_version"
+        AND ("last_calculated_at" IS NULL OR "last_calculated_at" <= $3) THEN 1 ELSE 0 END,
+    "next_attempt_at" = CASE WHEN "attempts" = $4 AND ("dirty_version" = "completed_version"
+        AND ("last_calculated_at" IS NULL OR "last_calculated_at" <= $5)) THEN $6 ELSE "next_attempt_at" END
+WHERE "id" = (SELECT "id" FROM "rte_demands"
+    WHERE "namespace" = $7 AND "kind" = $8 AND "key_hash" = $9 AND "key" = $10
+        AND "deleted_at" IS NULL AND NOT "push_enabled" AND "pull_until" > $11
+    FOR UPDATE SKIP LOCKED)
+RETURNING "completed_version" = "dirty_version" AND ("next_refresh_at" IS NULL OR "next_refresh_at" > $12)`
+	require.Equal(t, strings.Join(strings.Fields(expectedSQL), " "), query)
+
+	cutoff := now.Add(-renewal.maxAge)
+	require.Equal(t, []any{
+		now.Add(time.Minute), now, cutoff, 0, cutoff, now,
+		"ns", rte.CalculationKindMeteredEntitlement, "hash", key, now, now,
+	}, renewalArgs(t, args))
+}
+
+func renewalArgs(t *testing.T, args []any) []any {
+	t.Helper()
+
 	for i, arg := range args {
 		if delayed, ok := arg.(driver.Valuer); ok {
 			var err error
@@ -43,7 +74,7 @@ RETURNING "completed_version" = "dirty_version" AND ("next_refresh_at" IS NULL O
 		}
 	}
 
-	require.Equal(t, []any{now.Add(time.Minute), now, "ns", rte.CalculationKindMeteredEntitlement, "hash", key, now, now}, args)
+	return args
 }
 
 func TestInvalidateDemandQuery_SQLTemplate(t *testing.T) {
