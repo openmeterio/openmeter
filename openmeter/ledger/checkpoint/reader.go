@@ -25,6 +25,8 @@ type Reader interface {
 // AccountBookingCoverage counts entries on the selected account and route.
 type AccountBookingCoverage struct {
 	EffectiveAtAsOf int
+	// AllEffective means the ledger confirmed there are no entries after AsOf.
+	AllEffective bool
 	// EffectiveEarlier[i] counts entries with BookedAt <= Earlier[i].
 	EffectiveEarlier []int
 }

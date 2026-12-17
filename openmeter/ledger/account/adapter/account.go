@@ -47,6 +47,10 @@ func (r *repo) ListAccounts(ctx context.Context, input ledgeraccount.ListAccount
 		q := tx.db.LedgerAccount.Query().
 			Where(ledgeraccountdb.Namespace(input.Namespace))
 
+		if input.AccountIDs != nil {
+			q = q.Where(ledgeraccountdb.IDIn(input.AccountIDs...))
+		}
+
 		if len(input.AccountTypes) > 0 {
 			q = q.Where(ledgeraccountdb.AccountTypeIn(input.AccountTypes...))
 		}
