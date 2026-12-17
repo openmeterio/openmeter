@@ -281,3 +281,82 @@ func flatProratedRateCard() productcatalog.RateCard {
 		},
 	}
 }
+
+func TestStateItemGetExpectedLineProratesFlatFeeWithOneRounding(t *testing.T) {
+	fiatCurrency, err := currencies.NewFiatCurrency(currencyx.Code(currency.USD))
+	require.NoError(t, err)
+
+	// September has 30 days, so a 25 day slice bills exactly 5/6 of the fee.
+	fullServicePeriod := timeutil.ClosedPeriod{
+		From: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC),
+		To:   time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
+	}
+
+	tests := []struct {
+		name          string
+		amount        string
+		servicePeriod timeutil.ClosedPeriod
+		want          float64
+	}{
+		{
+			// 9.99 * 25/30 is exactly 8.325, a half-cent tie that rounds away from zero.
+			name:   "exact half-cent tie rounds up",
+			amount: "9.99",
+			servicePeriod: timeutil.ClosedPeriod{
+				From: time.Date(2026, 9, 6, 0, 0, 0, 0, time.UTC),
+				To:   fullServicePeriod.To,
+			},
+			want: 8.33,
+		},
+		{
+			name:   "just below a half-cent tie rounds down",
+			amount: "9.99",
+			servicePeriod: timeutil.ClosedPeriod{
+				From: time.Date(2026, 9, 6, 0, 0, 0, 1, time.UTC),
+				To:   fullServicePeriod.To,
+			},
+			want: 8.32,
+		},
+		{
+			name:   "non-terminating ratio",
+			amount: "100",
+			servicePeriod: timeutil.ClosedPeriod{
+				From: time.Date(2026, 9, 21, 0, 0, 0, 0, time.UTC),
+				To:   fullServicePeriod.To,
+			},
+			want: 33.33,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given a prorated flat fee that is active for part of its service period.
+			rateCard := &productcatalog.FlatFeeRateCard{
+				RateCardMeta: productcatalog.RateCardMeta{
+					Price: productcatalog.NewPriceFrom(productcatalog.FlatPrice{
+						Amount:      alpacadecimal.RequireFromString(tt.amount),
+						PaymentTerm: productcatalog.InAdvancePaymentTerm,
+					}),
+				},
+				BillingCadence: lo.ToPtr(datetime.MustParseDuration(t, "P1M")),
+			}
+
+			item := newExpectedLineTestStateItem(t, fiatCurrency, fullServicePeriod, rateCard)
+			item.ServicePeriod = tt.servicePeriod
+			item.Subscription.ProRatingConfig = productcatalog.ProRatingConfig{
+				Enabled: true,
+				Mode:    productcatalog.ProRatingModeProratePrices,
+			}
+
+			// When subscription sync builds its expected gathering line.
+			line, err := item.GetExpectedLine()
+			require.NoError(t, err)
+			require.NotNil(t, line)
+
+			// Then the fee is prorated and rounded to cents only once.
+			price, err := line.Price.AsFlat()
+			require.NoError(t, err)
+			require.Equal(t, tt.want, price.Amount.InexactFloat64())
+		})
+	}
+}
