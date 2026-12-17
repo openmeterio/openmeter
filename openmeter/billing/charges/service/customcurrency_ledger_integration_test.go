@@ -20,8 +20,11 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/creditrealization"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/models/payment"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
+	usagerating "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/service/rating"
+	billingratingservice "github.com/openmeterio/openmeter/openmeter/billing/rating/service"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
 	"github.com/openmeterio/openmeter/openmeter/customer"
+	enttx "github.com/openmeterio/openmeter/openmeter/ent/tx"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
 	ledgerbreakage "github.com/openmeterio/openmeter/openmeter/ledger/breakage"
 	"github.com/openmeterio/openmeter/openmeter/ledger/customerbalance"
@@ -874,13 +877,16 @@ func (s *CustomCurrencyLedgerIntegrationTestSuite) requireCustomCurrencyLedgerOu
 	// customer credit balance. The real USD credit remains the only discoverable
 	// balance identity.
 	balanceService, err := customerbalance.New(customerbalance.Config{
-		AccountResolver:   s.LedgerDeps.ResolversService,
-		FBO:               fbotestutils.NewService(s.T(), s.LedgerDeps, ledgerbreakage.NewNoopService()),
-		ChargesService:    s.Charges,
-		UsageBasedService: s.UsageBasedService,
-		Currencies:        s.CurrencyService,
-		Ledger:            s.LedgerDeps.HistoricalLedger,
-		BalanceQuerier:    s.LedgerDeps.HistoricalLedger,
+		AccountResolver: s.LedgerDeps.ResolversService,
+		FBO:             fbotestutils.NewService(s.T(), s.LedgerDeps, ledgerbreakage.NewNoopService()),
+		ChargesService:  s.Charges,
+		BalanceSnapshot: enttx.NewReadOnlySnapshotCreator(s.DBClient),
+		UsageRater:      usagerating.NewTotalsRater(s.MockStreamingConnector, billingratingservice.New(billingratingservice.Config{UnitConfigEnabled: s.UnitConfigEnabled})),
+		FeatureMeters:   s.FeatureMeterResolver,
+		Customers:       s.CustomerService,
+		Currencies:      s.CurrencyService,
+		Ledger:          s.LedgerDeps.HistoricalLedger,
+		BalanceQuerier:  s.LedgerDeps.HistoricalLedger,
 	})
 	s.Require().NoError(err)
 

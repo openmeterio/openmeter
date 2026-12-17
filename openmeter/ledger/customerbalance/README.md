@@ -44,6 +44,13 @@ booked FBO amount, signed advance balance and spendable funding sources can use
 restrictions and priority so current usage can be allocated against eligible credit.
 The request's `AsOf` still determines whether live usage is included.
 
+`GetBalance` and `GetBalances` load ledger amounts, pending grants and open
+charge realizations in one read-only PostgreSQL snapshot. A concurrent collection
+therefore appears either as outstanding usage or as a ledger debit. Reads inside a caller's
+transaction inherit its isolation. The standalone reader releases its connection
+before querying usage. Eligible usage charges use the same
+stored-at cutoff and billing pricer. The next request reads and rates again.
+
 History before/after values remain booked balances. A grant of 10 followed by
 consumption of 4 shows `0 → 10`, then `10 → 6`, even though spendable credit
 before that consumption is already 6.

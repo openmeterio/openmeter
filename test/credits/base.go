@@ -215,15 +215,18 @@ func (s *BaseSuite) SetupSuite() {
 
 	s.FBOService = fbotestutils.NewService(s.T(), deps, breakageService)
 	customerBalanceSvc, err := customerbalance.New(customerbalance.Config{
-		AccountResolver:   deps.ResolversService,
-		FBO:               s.FBOService,
-		ChargesService:    stack.ChargesService,
-		UsageBasedService: stack.UsageBasedService,
-		Currencies:        stack.CurrencyService,
-		Ledger:            deps.HistoricalLedger,
-		BalanceQuerier:    deps.HistoricalLedger,
-		Breakage:          breakageService,
-		CreditVoid:        creditVoidService,
+		AccountResolver: deps.ResolversService,
+		FBO:             s.FBOService,
+		ChargesService:  stack.ChargesService,
+		BalanceSnapshot: enttx.NewReadOnlySnapshotCreator(s.DBClient),
+		UsageRater:      stack.UsageRater,
+		Customers:       s.CustomerService,
+		FeatureMeters:   s.FeatureMeterResolver,
+		Currencies:      stack.CurrencyService,
+		Ledger:          deps.HistoricalLedger,
+		BalanceQuerier:  deps.HistoricalLedger,
+		Breakage:        breakageService,
+		CreditVoid:      creditVoidService,
 	})
 	s.NoError(err)
 	s.CustomerBalanceSvc = customerBalanceSvc

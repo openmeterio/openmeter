@@ -54,9 +54,18 @@ func (s *service) GetPreferredRatingEngineFor(_ usagebased.Intent) usagebased.Ra
 	return usagebased.RatingEngineDelta
 }
 
+// TotalsRater calculates charge totals from an effective intent and a fresh usage quantity.
+type TotalsRater struct {
+	streamingConnector streaming.Connector
+	ratingService      billingrating.Service
+}
+
+func NewTotalsRater(connector streaming.Connector, rating billingrating.Service) *TotalsRater {
+	return &TotalsRater{streamingConnector: connector, ratingService: rating}
+}
+
 type service struct {
-	streamingConnector    streaming.Connector
-	ratingService         billingrating.Service
+	*TotalsRater
 	detailedLinesFetcher  DetailedLinesFetcher
 	deltaRater            delta.Engine
 	periodPreservingRater periodpreserving.Engine
@@ -68,8 +77,7 @@ func New(config Config) (Service, error) {
 	}
 
 	return &service{
-		streamingConnector:    config.StreamingConnector,
-		ratingService:         config.RatingService,
+		TotalsRater:           NewTotalsRater(config.StreamingConnector, config.RatingService),
 		detailedLinesFetcher:  config.DetailedLinesFetcher,
 		deltaRater:            delta.New(config.RatingService),
 		periodPreservingRater: periodpreserving.New(config.RatingService),
