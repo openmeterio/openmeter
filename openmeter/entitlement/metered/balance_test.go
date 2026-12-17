@@ -2,10 +2,12 @@ package meteredentitlement_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
+	"github.com/oklog/ulid/v2"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,6 +19,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/credit"
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
+	creditmetrics "github.com/openmeterio/openmeter/openmeter/credit/metrics"
 	entdb "github.com/openmeterio/openmeter/openmeter/ent/db"
 	dbbalancesnapshot "github.com/openmeterio/openmeter/openmeter/ent/db/balancesnapshot"
 	cachedb "github.com/openmeterio/openmeter/openmeter/ent/db/streamingcache"
@@ -48,6 +51,18 @@ func getAnchor(t *testing.T) time.Time {
 	now := clock.Now().UTC()
 
 	return datetime.NewDateTime(time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)).AddDateNoOverflow(0, -1, 0).Time
+}
+
+func TestGetEntitlementBalanceMissingEntitlement(t *testing.T) {
+	connector, deps := setupConnector(t)
+	defer deps.Teardown()
+
+	id := models.NamespacedID{Namespace: namespace, ID: ulid.Make().String()}
+	_, err := connector.GetEntitlementBalance(t.Context(), id, clock.Now())
+
+	var missing *entitlement.NotFoundError
+	require.ErrorAs(t, err, &missing)
+	require.Equal(t, id, missing.EntitlementID)
 }
 
 func TestGetEntitlementBalance(t *testing.T) {
@@ -2467,39 +2482,39 @@ func TestBalanceSnapshotEligibilitySkipsDatabaseWork(t *testing.T) {
 		aggregation           meter.MeterAggregation
 		extraGrantAfter       *time.Duration
 		shadow                bool
-		expectedPeriodLookups int
 		expectedSnapshotAfter *time.Duration
+		writeOutcome          creditmetrics.WriteOutcome
 	}{
 		{
-			name:                  "latest aggregation",
-			aggregation:           meter.MeterAggregationLatest,
-			extraGrantAfter:       lo.ToPtr(24 * time.Hour),
-			expectedPeriodLookups: 1,
+			name:            "latest aggregation",
+			writeOutcome:    creditmetrics.WriteOutcomeUnsupported,
+			aggregation:     meter.MeterAggregationLatest,
+			extraGrantAfter: lo.ToPtr(24 * time.Hour),
 		},
 		{
-			name:                  "only the starting checkpoint",
-			aggregation:           meter.MeterAggregationSum,
-			expectedPeriodLookups: 1,
+			name:         "only the starting checkpoint",
+			writeOutcome: creditmetrics.WriteOutcomeNoBreakpoint,
+			aggregation:  meter.MeterAggregationSum,
 		},
 		{
-			name:                  "breakpoint after cutoff",
-			aggregation:           meter.MeterAggregationSum,
-			extraGrantAfter:       lo.ToPtr(9 * 24 * time.Hour),
-			expectedPeriodLookups: 2,
+			name:            "breakpoint after cutoff",
+			writeOutcome:    creditmetrics.WriteOutcomeAfterCutoff,
+			aggregation:     meter.MeterAggregationSum,
+			extraGrantAfter: lo.ToPtr(9 * 24 * time.Hour),
 		},
 		{
 			name:                  "breakpoint exactly at cutoff",
+			writeOutcome:          creditmetrics.WriteOutcomeSaved,
 			aggregation:           meter.MeterAggregationSum,
 			extraGrantAfter:       lo.ToPtr(3 * 24 * time.Hour),
-			expectedPeriodLookups: 2,
 			expectedSnapshotAfter: lo.ToPtr(3 * 24 * time.Hour),
 		},
 		{
-			name:                  "shadow read with eligible breakpoint",
-			aggregation:           meter.MeterAggregationSum,
-			extraGrantAfter:       lo.ToPtr(24 * time.Hour),
-			shadow:                true,
-			expectedPeriodLookups: 1,
+			name:            "shadow read with eligible breakpoint",
+			writeOutcome:    creditmetrics.WriteOutcomeReadOnly,
+			aggregation:     meter.MeterAggregationSum,
+			extraGrantAfter: lo.ToPtr(24 * time.Hour),
+			shadow:          true,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2563,7 +2578,12 @@ func TestBalanceSnapshotEligibilitySkipsDatabaseWork(t *testing.T) {
 			owners := &trackingCreditOwnerConnector{OwnerConnector: deps.ownerConnector}
 			snapshots := &trackingCreditSnapshots{SnapshotService: deps.balanceSnapshotService}
 			grants := &trackingSnapshotGrantRepo{Repo: deps.grantRepo}
+			reader := sdkmetric.NewManualReader()
+			provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+			snapshotMetrics, err := creditmetrics.NewSnapshots(provider.Meter("test"))
+			require.NoError(t, err)
 			credits := credit.NewCreditConnector(credit.CreditConnectorConfig{
+				SnapshotMetrics:        snapshotMetrics,
 				GrantRepo:              grants,
 				BalanceSnapshotService: snapshots,
 				OwnerConnector:         owners,
@@ -2580,11 +2600,10 @@ func TestBalanceSnapshotEligibilitySkipsDatabaseWork(t *testing.T) {
 			// When calculating the same balance with and without checkpoint writes.
 			baseline, err := credits.GetBalanceAt(credit.WithoutBalanceSnapshotWrites(t.Context()), ownerID, at)
 			require.NoError(t, err)
-			require.Len(t, owners.periodLookups, 1, "engine construction still resolves its starting usage period")
+			require.Zero(t, owners.periodLookups, "shadow reads use the already loaded entitlement periods")
 			require.Zero(t, owners.locks)
 			require.Zero(t, grants.transactions)
 			require.Zero(t, snapshots.writes)
-			owners.periodLookups = nil
 			ctx := t.Context()
 			if tc.shadow {
 				ctx = credit.WithoutBalanceSnapshotWrites(ctx)
@@ -2595,8 +2614,10 @@ func TestBalanceSnapshotEligibilitySkipsDatabaseWork(t *testing.T) {
 
 			// Then eligibility changes only snapshot database work, not the calculated balance.
 			require.Equal(t, baseline.Snapshot, result.Snapshot)
-			require.Len(t, owners.periodLookups, tc.expectedPeriodLookups)
-			require.True(t, start.Equal(owners.periodLookups[0]))
+			expectedWrites := map[creditmetrics.WriteOutcome]int64{creditmetrics.WriteOutcomeReadOnly: 1}
+			expectedWrites[tc.writeOutcome]++
+			require.Equal(t, expectedWrites, snapshotWriteCounts(t, reader, creditmetrics.WriteTriggerBalance))
+			require.Zero(t, owners.periodLookups, "checkpoint eligibility uses the already loaded entitlement periods")
 			if tc.extraGrantAfter == nil {
 				require.Len(t, result.History.Segments(), 1)
 			} else {
@@ -2622,9 +2643,70 @@ func TestBalanceSnapshotEligibilitySkipsDatabaseWork(t *testing.T) {
 				result.Snapshot.Usage.Since = result.Snapshot.Usage.Since.UTC()
 				resumed.Snapshot.Usage.Since = resumed.Snapshot.Usage.Since.UTC()
 				require.Equal(t, result.Snapshot, resumed.Snapshot)
+
+				t.Run("reset save counted after outer commit", func(t *testing.T) {
+					// Given a reset nested inside a caller-owned transaction.
+					reset := func(ctx context.Context) error {
+						_, err := credits.ResetUsageForOwner(ctx, ownerID, credit.ResetUsageForOwnerParams{At: at})
+						assert.Empty(t, snapshotWriteCounts(t, reader, creditmetrics.WriteTriggerReset))
+
+						return err
+					}
+
+					// When the caller rolls back, the previous snapshot stays current.
+					manager := enttx.NewCreator(deps.dbClient)
+					rollback := errors.New("roll back reset")
+					err := transaction.RunWithNoValue(t.Context(), manager, func(ctx context.Context) error {
+						if err := reset(ctx); err != nil {
+							return err
+						}
+
+						return rollback
+					})
+					require.ErrorIs(t, err, rollback)
+					require.Empty(t, snapshotWriteCounts(t, reader, creditmetrics.WriteTriggerReset))
+					afterRollback, err := snapshots.GetLatestValidAt(t.Context(), ownerID, at)
+					require.NoError(t, err)
+					require.True(t, saved.At.Equal(afterRollback.At))
+
+					// Then a committed reset advances the snapshot and the counter together.
+					require.NoError(t, transaction.RunWithNoValue(t.Context(), manager, reset))
+					require.Equal(t, map[creditmetrics.WriteOutcome]int64{creditmetrics.WriteOutcomeSaved: 1},
+						snapshotWriteCounts(t, reader, creditmetrics.WriteTriggerReset))
+					afterCommit, err := snapshots.GetLatestValidAt(t.Context(), ownerID, at)
+					require.NoError(t, err)
+					require.True(t, at.Equal(afterCommit.At))
+				})
 			}
 		})
 	}
+}
+
+func snapshotWriteCounts(t *testing.T, reader *sdkmetric.ManualReader, trigger creditmetrics.WriteTrigger) map[creditmetrics.WriteOutcome]int64 {
+	t.Helper()
+
+	var collected metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(t.Context(), &collected))
+	counts := make(map[creditmetrics.WriteOutcome]int64)
+	for _, scope := range collected.ScopeMetrics {
+		for _, instrument := range scope.Metrics {
+			if instrument.Name != "openmeter.credit.snapshot.writes" {
+				continue
+			}
+
+			sum, ok := instrument.Data.(metricdata.Sum[int64])
+			require.True(t, ok)
+			for _, point := range sum.DataPoints {
+				pointTrigger, _ := point.Attributes.Value("trigger")
+				if pointTrigger.AsString() == string(trigger) {
+					outcome, _ := point.Attributes.Value("outcome")
+					counts[creditmetrics.WriteOutcome(outcome.AsString())] += point.Value
+				}
+			}
+		}
+	}
+
+	return counts
 }
 
 type trackingSnapshotGrantRepo struct {

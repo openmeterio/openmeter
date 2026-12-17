@@ -14,12 +14,20 @@ import (
 	"github.com/openmeterio/openmeter/pkg/timeutil"
 )
 
+// OwnerPeriods resolves boundaries from the loaded owner without another storage read.
+type OwnerPeriods interface {
+	GetUsagePeriodStartAt(at time.Time) (time.Time, error)
+	GetResetTimelineInclusive(period timeutil.ClosedPeriod) (timeutil.SimpleTimeline, error)
+}
+
 type Owner struct {
 	models.NamespacedID
 	Meter              meter.Meter
 	DefaultQueryParams streaming.QueryParams
 	ResetBehavior      ResetBehavior
 	StreamingCustomer  streaming.Customer
+	MeasureUsageFrom   time.Time
+	Periods            OwnerPeriods
 	// UsageCacheIdentifier identifies whose usage is cached, e.g. entitlements/<id>.
 	// An empty identifier disables caching for this owner. The cache key also
 	// includes the customer's subjects, meter query, and phase start.
