@@ -145,6 +145,247 @@ type Charge struct {
 	Expands      Expands         `json:"expands"`
 }
 
+var (
+	_ GenericCharge = CreditThenInvoiceCharge{}
+	_ GenericCharge = CreditsOnlyCharge{}
+)
+
+// GenericCharge is what every usage-based charge offers regardless of its
+// settlement mode, so rating history, balance and API code can read a charge
+// without unwrapping it into a typed charge.
+type GenericCharge interface {
+	meta.ChargeAccessor
+
+	GetSettlementMode() productcatalog.SettlementMode
+	GetBase() ChargeBase
+	GetExpands() Expands
+
+	// GetRealizationsBase and GetRevenueRecognitionsBase return the shared
+	// fields of the charge's records. Code that needs the invoice line, payment
+	// or invoiced usage takes the typed charge.
+	GetRealizationsBase() []RealizationRunV2Base
+	GetRevenueRecognitionsBase() []RecognizedRevenueBase
+
+	AsCharge() ChargeV2
+	Validate() error
+}
+
+// ChargeV2 is a usage-based charge of either settlement mode. Code that only
+// needs the shared fields reads it through AsGenericCharge; code that depends
+// on the settlement mode takes the typed charge.
+type ChargeV2 struct {
+	t productcatalog.SettlementMode
+
+	creditThenInvoice *CreditThenInvoiceCharge
+	creditsOnly       *CreditsOnlyCharge
+}
+
+func NewChargeV2[T CreditThenInvoiceCharge | CreditsOnlyCharge](charge T) ChargeV2 {
+	switch v := any(charge).(type) {
+	case CreditThenInvoiceCharge:
+		return ChargeV2{
+			t:                 productcatalog.CreditThenInvoiceSettlementMode,
+			creditThenInvoice: &v,
+		}
+	case CreditsOnlyCharge:
+		return ChargeV2{
+			t:           productcatalog.CreditOnlySettlementMode,
+			creditsOnly: &v,
+		}
+	}
+
+	return ChargeV2{}
+}
+
+func (c ChargeV2) SettlementMode() productcatalog.SettlementMode {
+	return c.t
+}
+
+func (c ChargeV2) Validate() error {
+	switch c.t {
+	case productcatalog.CreditThenInvoiceSettlementMode:
+		if c.creditThenInvoice == nil {
+			return models.NewGenericValidationError(fmt.Errorf("credit then invoice charge is nil"))
+		}
+
+		return c.creditThenInvoice.Validate()
+	case productcatalog.CreditOnlySettlementMode:
+		if c.creditsOnly == nil {
+			return models.NewGenericValidationError(fmt.Errorf("credits only charge is nil"))
+		}
+
+		return c.creditsOnly.Validate()
+	}
+
+	return models.NewGenericValidationError(fmt.Errorf("invalid charge settlement mode: %s", c.t))
+}
+
+func (c ChargeV2) AsCreditThenInvoice() (CreditThenInvoiceCharge, error) {
+	if c.t != productcatalog.CreditThenInvoiceSettlementMode {
+		return CreditThenInvoiceCharge{}, fmt.Errorf("charge is not a credit then invoice charge")
+	}
+
+	if c.creditThenInvoice == nil {
+		return CreditThenInvoiceCharge{}, fmt.Errorf("credit then invoice charge is nil")
+	}
+
+	return *c.creditThenInvoice, nil
+}
+
+func (c ChargeV2) AsCreditsOnly() (CreditsOnlyCharge, error) {
+	if c.t != productcatalog.CreditOnlySettlementMode {
+		return CreditsOnlyCharge{}, fmt.Errorf("charge is not a credits only charge")
+	}
+
+	if c.creditsOnly == nil {
+		return CreditsOnlyCharge{}, fmt.Errorf("credits only charge is nil")
+	}
+
+	return *c.creditsOnly, nil
+}
+
+func (c ChargeV2) AsGenericCharge() (GenericCharge, error) {
+	switch c.t {
+	case productcatalog.CreditThenInvoiceSettlementMode:
+		if c.creditThenInvoice == nil {
+			return nil, fmt.Errorf("credit then invoice charge is nil")
+		}
+
+		return *c.creditThenInvoice, nil
+	case productcatalog.CreditOnlySettlementMode:
+		if c.creditsOnly == nil {
+			return nil, fmt.Errorf("credits only charge is nil")
+		}
+
+		return *c.creditsOnly, nil
+	}
+
+	return nil, fmt.Errorf("invalid charge settlement mode: %s", c.t)
+}
+
+// CreditThenInvoiceCharge is a usage-based charge that is invoiced. Its
+// realization runs belong to invoice lines.
+type CreditThenInvoiceCharge struct {
+	ChargeBase
+
+	Realizations        []CreditThenInvoiceRealizationRun    `json:"realizations"`
+	RevenueRecognitions []CreditThenInvoiceRecognizedRevenue `json:"revenueRecognitions"`
+
+	Expands Expands `json:"expands"`
+}
+
+func (c CreditThenInvoiceCharge) AsCharge() ChargeV2 {
+	return NewChargeV2(c)
+}
+
+func (c CreditThenInvoiceCharge) GetSettlementMode() productcatalog.SettlementMode {
+	return productcatalog.CreditThenInvoiceSettlementMode
+}
+
+func (c CreditThenInvoiceCharge) GetBase() ChargeBase {
+	return c.ChargeBase
+}
+
+func (c CreditThenInvoiceCharge) GetExpands() Expands {
+	return c.Expands
+}
+
+func (c CreditThenInvoiceCharge) GetRealizationsBase() []RealizationRunV2Base {
+	return lo.Map(c.Realizations, func(run CreditThenInvoiceRealizationRun, _ int) RealizationRunV2Base {
+		return run.RealizationRunV2Base
+	})
+}
+
+func (c CreditThenInvoiceCharge) GetRevenueRecognitionsBase() []RecognizedRevenueBase {
+	return lo.Map(c.RevenueRecognitions, func(revenue CreditThenInvoiceRecognizedRevenue, _ int) RecognizedRevenueBase {
+		return revenue.RecognizedRevenueBase
+	})
+}
+
+func (c CreditThenInvoiceCharge) Validate() error {
+	var errs []error
+
+	if err := c.ChargeBase.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("charge base: %w", err))
+	}
+
+	if settlementMode := c.Intent.GetSettlementMode(); settlementMode != productcatalog.CreditThenInvoiceSettlementMode {
+		errs = append(errs, fmt.Errorf("intent settlement mode %s does not match a credit then invoice charge", settlementMode))
+	}
+
+	if err := validateRecognizedRevenueLinks(c.Intent.GetEffectiveServicePeriod().From, c.GetRealizationsBase(), c.GetRevenueRecognitionsBase()); err != nil {
+		errs = append(errs, err)
+	}
+
+	if err := c.Expands.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("expands: %w", err))
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+// CreditsOnlyCharge is a usage-based charge settled from credits alone. It
+// has no invoice, so its realization runs carry no line, payment, or issuance
+// state.
+type CreditsOnlyCharge struct {
+	ChargeBase
+
+	Realizations        []CreditsOnlyRealizationRun    `json:"realizations"`
+	RevenueRecognitions []CreditsOnlyRecognizedRevenue `json:"revenueRecognitions"`
+
+	Expands Expands `json:"expands"`
+}
+
+func (c CreditsOnlyCharge) AsCharge() ChargeV2 {
+	return NewChargeV2(c)
+}
+
+func (c CreditsOnlyCharge) GetSettlementMode() productcatalog.SettlementMode {
+	return productcatalog.CreditOnlySettlementMode
+}
+
+func (c CreditsOnlyCharge) GetBase() ChargeBase {
+	return c.ChargeBase
+}
+
+func (c CreditsOnlyCharge) GetExpands() Expands {
+	return c.Expands
+}
+
+func (c CreditsOnlyCharge) GetRealizationsBase() []RealizationRunV2Base {
+	return lo.Map(c.Realizations, func(run CreditsOnlyRealizationRun, _ int) RealizationRunV2Base {
+		return run.RealizationRunV2Base
+	})
+}
+
+func (c CreditsOnlyCharge) GetRevenueRecognitionsBase() []RecognizedRevenueBase {
+	return lo.Map(c.RevenueRecognitions, func(revenue CreditsOnlyRecognizedRevenue, _ int) RecognizedRevenueBase {
+		return revenue.RecognizedRevenueBase
+	})
+}
+
+func (c CreditsOnlyCharge) Validate() error {
+	var errs []error
+
+	if err := c.ChargeBase.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("charge base: %w", err))
+	}
+
+	if settlementMode := c.Intent.GetSettlementMode(); settlementMode != productcatalog.CreditOnlySettlementMode {
+		errs = append(errs, fmt.Errorf("intent settlement mode %s does not match a credits only charge", settlementMode))
+	}
+
+	if err := validateRecognizedRevenueLinks(c.Intent.GetEffectiveServicePeriod().From, c.GetRealizationsBase(), c.GetRevenueRecognitionsBase()); err != nil {
+		errs = append(errs, err)
+	}
+
+	if err := c.Expands.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("expands: %w", err))
+	}
+
+	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
 type Charges []Charge
 
 func (c Charge) GetStatus() Status {
