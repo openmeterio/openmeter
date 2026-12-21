@@ -173,8 +173,8 @@ github.com/huandu/go-sqlbuilder v1.46.1 h1:bEN0AY/66eRwCj+smSSO0hbLRy3HSGWAbLz9o
 github.com/huandu/go-sqlbuilder v1.46.1/go.mod h1:BEm32AHl29lzKDeV3HAIkzrz9cgRyumkDohHeGYYBoM=
 github.com/huandu/xstrings v1.4.0 h1:D17IlohoQq4UcpqD7fDk80P7l+lwAmlFaBHgOipl2FU=
 github.com/huandu/xstrings v1.4.0/go.mod h1:y5/lhBue+AyNmUVz9RLU9xbLR0o4KIIExikq4ovT0aE=
-github.com/invopop/gobl v0.512.0 h1:qcZ4WvbgUqp8UFjjQ80VPHhdPAZzjexnBaKEJmcml3o=
-github.com/invopop/gobl v0.512.0/go.mod h1:7xBxkslYmW2MdNvanWiVPUYIvR3Se+2dKLYA6Tg+A40=
+github.com/invopop/gobl v0.513.0 h1:bQtwnMCYlI8Tu6ANFSVrXhlfxs+0jZIz5Qgt9rmAo78=
+github.com/invopop/gobl v0.513.0/go.mod h1:7xBxkslYmW2MdNvanWiVPUYIvR3Se+2dKLYA6Tg+A40=
 github.com/invopop/jsonschema v0.14.0 h1:MHQqLhvpNUZfw+hM3AZDYK7jxO8FZoQeQM77g8iyZjg=
 github.com/invopop/jsonschema v0.14.0/go.mod h1:ygm6C2EaVNMBDPpaPlnOA2pFAxBnxGjFlMZABxm9n2I=
 github.com/invopop/yaml v0.3.1 h1:f0+ZpmhfBSS4MhG+4HYseMdJhoeeopbSKbq5Rpeelso=
