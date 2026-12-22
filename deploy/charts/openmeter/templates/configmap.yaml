@@ -3,10 +3,10 @@
 {{- if .Values.kafka.enabled -}}
 ingest:
   kafka:
-    broker: {{ include "openmeter.componentName" (list . "kafka") }}-controller-headless:9092
+    broker: {{ include "openmeter.dependencyName" (list . "kafka") }}-controller-headless:9092
 sink:
   kafka:
-    brokers: {{ include "openmeter.componentName" (list . "kafka") }}-controller-headless:9092
+    brokers: {{ include "openmeter.dependencyName" (list . "kafka") }}-controller-headless:9092
 {{- end }}
 
 {{/* Overwrite clickhouse config if self-hosted clickhouse is used */}}
@@ -23,7 +23,7 @@ aggregation:
 {{- if .Values.postgresql.enabled -}}
 postgres:
   autoMigrate: migration
-  url: postgres://application:application@{{ include "openmeter.fullname" . }}-postgres:5432/application
+  url: postgres://application:application@{{ include "openmeter.dependencyName" (list . "postgresql") }}:5432/application
 {{- end }}
 
 {{/* Overwrite svix config if self-hosted svix is used */}}
