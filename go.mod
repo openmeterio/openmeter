@@ -42,7 +42,7 @@ require (
 	github.com/google/wire v0.7.0
 	github.com/gosimple/unidecode v1.0.1
 	github.com/hashicorp/golang-lru/v2 v2.0.7
-	github.com/huandu/go-sqlbuilder v1.46.3
+	github.com/huandu/go-sqlbuilder v1.47.2
 	github.com/invopop/gobl v0.513.0
 	github.com/invopop/yaml v0.3.1
 	github.com/jackc/pgx/v5 v5.13.0
