@@ -17,6 +17,7 @@ require (
 	github.com/ThreeDotsLabs/watermill-kafka/v3 v3.1.4
 	github.com/XSAM/otelsql v0.44.0
 	github.com/alpacahq/alpacadecimal v0.0.9
+	github.com/asp24/decimal v0.2.1
 	github.com/avast/retry-go/v4 v4.7.0
 	github.com/bhmj/jsonslice v1.1.3
 	github.com/brianvoe/gofakeit/v6 v6.28.0
@@ -40,7 +41,6 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/google/wire v0.7.0
 	github.com/gosimple/unidecode v1.0.1
-	github.com/govalues/decimal v0.1.36
 	github.com/hashicorp/golang-lru/v2 v2.0.7
 	github.com/huandu/go-sqlbuilder v1.46.3
 	github.com/invopop/gobl v0.513.0
@@ -65,7 +65,7 @@ require (
 	github.com/rcrowley/go-metrics v0.0.0-20250401214520-65e299d6c5c9
 	github.com/redis/go-redis/extra/redisotel/v9 v9.24.1
 	github.com/redis/go-redis/v9 v9.24.1
-	github.com/rickb777/period v1.3.0
+	github.com/rickb777/period v1.4.0
 	github.com/sagikazarmark/mapstructurex v0.1.0
 	github.com/samber/lo v1.53.0
 	github.com/samber/mo v1.17.0
