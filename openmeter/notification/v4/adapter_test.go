@@ -12,70 +12,76 @@ import (
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
-func TestCreateEventDeliveryStatusesInputValidation(t *testing.T) {
+func TestCreateEventDeliveryStatusInputValidation(t *testing.T) {
 	type test struct {
 		name       string
-		input      v4.CreateEventDeliveryStatusesInput
+		input      v4.CreateEventDeliveryStatusInput
 		wantErrors []string
 	}
 
 	tests := []test{
 		{
-			name: "explicit destinations",
-			input: v4.CreateEventDeliveryStatusesInput{
+			name: "explicit destination",
+			input: v4.CreateEventDeliveryStatusInput{
+				DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 				Namespace:          "ns-test",
 				EventID:            "event-test",
-				ChannelIDs:         []string{"channel-a", "channel-b"},
+				ChannelID:          "channel-a",
 				State:              v4.EventDeliveryStatusStatePending,
 				DispatchGeneration: 1,
 			},
 		},
 		{
-			name: "nil destinations",
-			input: v4.CreateEventDeliveryStatusesInput{
+			name: "omitted channel id",
+			input: v4.CreateEventDeliveryStatusInput{
+				DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 				Namespace:          "ns-test",
 				EventID:            "event-test",
 				State:              v4.EventDeliveryStatusStatePending,
 				DispatchGeneration: 1,
 			},
+			wantErrors: []string{"channel id"},
 		},
 		{
-			name: "empty destinations",
-			input: v4.CreateEventDeliveryStatusesInput{
+			name: "empty channel id",
+			input: v4.CreateEventDeliveryStatusInput{
+				DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 				Namespace:          "ns-test",
 				EventID:            "event-test",
-				ChannelIDs:         []string{},
+				ChannelID:          "",
 				State:              v4.EventDeliveryStatusStatePending,
 				DispatchGeneration: 1,
 			},
+			wantErrors: []string{"channel id"},
 		},
 		{
 			name: "caller owns state and generation",
-			input: v4.CreateEventDeliveryStatusesInput{
+			input: v4.CreateEventDeliveryStatusInput{
+				DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 				Namespace:          "ns-test",
 				EventID:            "event-test",
-				ChannelIDs:         []string{"channel-a"},
+				ChannelID:          "channel-a",
 				State:              v4.EventDeliveryStatusStateFailed,
 				DispatchGeneration: 7,
 			},
 		},
 		{
 			name:       "missing fields are not defaulted",
-			input:      v4.CreateEventDeliveryStatusesInput{},
-			wantErrors: []string{"namespace", "event id", "state", "dispatch generation"},
+			input:      v4.CreateEventDeliveryStatusInput{},
+			wantErrors: []string{"namespace", "event id", "state", "dispatch generation", "dispatch queued at"},
 		},
 		{
 			name: "aggregate invalid fields",
-			input: v4.CreateEventDeliveryStatusesInput{
+			input: v4.CreateEventDeliveryStatusInput{
+				DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 				Namespace:          " \t",
 				EventID:            " ",
-				ChannelIDs:         []string{"", " \t", "channel-a", "channel-a"},
+				ChannelID:          " \t",
 				State:              "unsupported",
 				DispatchGeneration: 0,
 			},
 			wantErrors: []string{
-				"namespace", "event id", "channel ids[0] must not be blank", "channel ids[1] must not be blank",
-				"channel ids[3] is duplicated", "state", "dispatch generation",
+				"namespace", "event id", "channel id", "state", "dispatch generation",
 			},
 		},
 	}
@@ -114,6 +120,28 @@ func TestUpdateEventDeliveryStatusInputValidation(t *testing.T) {
 	}
 
 	tests := []test{
+		{
+			name: "set dispatch timestamp",
+			input: v4.UpdateEventDeliveryStatusInput{
+				NamespacedID:     id,
+				DispatchQueuedAt: new(at),
+			},
+		},
+		{
+			name: "reject zero dispatch timestamp",
+			input: v4.UpdateEventDeliveryStatusInput{
+				NamespacedID:     id,
+				DispatchQueuedAt: new(time.Time{}),
+			},
+			wantErrors: []string{"dispatch queued at"},
+		},
+		{
+			name: "clear retry schedule only",
+			input: v4.UpdateEventDeliveryStatusInput{
+				NamespacedID:     id,
+				ClearNextAttempt: true,
+			},
+		},
 		{
 			name: "omitted updates",
 			input: v4.UpdateEventDeliveryStatusInput{
@@ -157,18 +185,13 @@ func TestUpdateEventDeliveryStatusInputValidation(t *testing.T) {
 				NamespacedID: id,
 				Attempts: &[]v4.EventDeliveryAttempt{
 					{
-						State:     v4.EventDeliveryStatusStateSuccess,
-						Timestamp: at,
-						Response:  json.RawMessage(`{"provider_field":"opaque","truncated":false}`),
-						ProviderData: map[string]string{
-							"svix.attempt_id": "attempt-test",
-						},
+						State:        v4.EventDeliveryStatusStateSuccess,
+						Timestamp:    at,
+						Response:     json.RawMessage(`{"provider_field":"opaque","truncated":false}`),
+						ProviderData: v4.ProviderDataCollection{"svix": {"attempt_id": "attempt-test"}},
 					},
 				},
-				ProviderData: &map[string]string{
-					"svix.dispatch_generation": "1",
-					"other.key":                "value",
-				},
+				ProviderData: &v4.ProviderDataCollection{"svix": {"dispatch_generation": "1"}, "other": {"key": "value"}},
 				Annotations: &models.Annotations{
 					"notification.test": true,
 				},
@@ -179,7 +202,7 @@ func TestUpdateEventDeliveryStatusInputValidation(t *testing.T) {
 			input: v4.UpdateEventDeliveryStatusInput{
 				NamespacedID: id,
 				Attempts:     &[]v4.EventDeliveryAttempt{},
-				ProviderData: &map[string]string{},
+				ProviderData: &v4.ProviderDataCollection{},
 				Annotations:  &models.Annotations{},
 			},
 		},
@@ -188,7 +211,7 @@ func TestUpdateEventDeliveryStatusInputValidation(t *testing.T) {
 			input: v4.UpdateEventDeliveryStatusInput{
 				NamespacedID: id,
 				Attempts:     new([]v4.EventDeliveryAttempt),
-				ProviderData: new(map[string]string),
+				ProviderData: new(v4.ProviderDataCollection),
 				Annotations:  new(models.Annotations),
 			},
 		},
@@ -362,10 +385,11 @@ func TestDeliveryStatusDispatchGenerationBounds(t *testing.T) {
 			inputs := []test{
 				{
 					name: "create",
-					input: v4.CreateEventDeliveryStatusesInput{
+					input: v4.CreateEventDeliveryStatusInput{
+						DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 						Namespace:          "namespace",
 						EventID:            "event",
-						ChannelIDs:         []string{"channel"},
+						ChannelID:          "channel",
 						State:              v4.EventDeliveryStatusStatePending,
 						DispatchGeneration: tt.generation,
 					},
@@ -623,6 +647,118 @@ func TestGetResourcesForUpdateInputValidation(t *testing.T) {
 				require.ErrorContains(t, err, tc.wantError)
 				require.ErrorAs(t, err, new(*models.GenericValidationError))
 			}
+		})
+	}
+}
+
+func TestChannelAdapterInputValidation(t *testing.T) {
+	now := time.Now().UTC()
+	id := models.NamespacedID{
+		Namespace: "namespace",
+		ID:        "channel",
+	}
+	type test struct {
+		name      string
+		input     models.Validator
+		wantError bool
+	}
+	cases := []test{
+		{
+			name: "create with reconciliation",
+			input: v4.CreateChannelAdapterInput{
+				CreateChannelInput: v4.CreateChannelInput{
+					Namespace:   id.Namespace,
+					Name:        "channel",
+					ChannelType: v4.ChannelTypeWebhook,
+					Config:      v4.WebhookConfig{URL: "https://example.com"},
+				},
+
+				Generation:      1,
+				ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+				ReconcileNextAt: now,
+			},
+		},
+		{
+			name: "create missing reconciliation",
+			input: v4.CreateChannelAdapterInput{
+				CreateChannelInput: v4.CreateChannelInput{
+					Namespace:   id.Namespace,
+					Name:        "channel",
+					ChannelType: v4.ChannelTypeWebhook,
+					Config:      v4.WebhookConfig{URL: "https://example.com"},
+				},
+			},
+			wantError: true,
+		},
+		{
+			name: "update preserves operational state",
+			input: v4.UpdateChannelAdapterInput{
+				UpdateChannelInput: v4.UpdateChannelInput{
+					NamespacedID: id,
+					Name:         new("changed"),
+				},
+			},
+		},
+		{
+			name: "partial reconciliation rejected",
+			input: v4.UpdateChannelAdapterInput{
+				UpdateChannelInput: v4.UpdateChannelInput{
+					NamespacedID: id,
+					Name:         new("changed"),
+				},
+
+				Generation: new(2),
+			},
+			wantError: true,
+		},
+		{
+			name: "invalid reconciliation values",
+			input: v4.UpdateChannelAdapterInput{
+				UpdateChannelInput: v4.UpdateChannelInput{
+					NamespacedID: id,
+					Name:         new("changed"),
+				},
+
+				Generation:      new(0),
+				ReconcileStatus: new(v4.ChannelReconcileStatus("invalid")),
+				ReconcileNextAt: new(time.Time{}),
+			},
+			wantError: true,
+		},
+		{
+			name: "delete schedules cleanup",
+			input: v4.DeleteChannelAdapterInput{
+				DeleteChannelInput: v4.DeleteChannelInput{
+					NamespacedID: id,
+				},
+
+				Generation:      2,
+				ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+				ReconcileNextAt: now,
+			},
+		},
+		{
+			name: "delete missing reconciliation",
+			input: v4.DeleteChannelAdapterInput{
+				DeleteChannelInput: v4.DeleteChannelInput{
+					NamespacedID: id,
+				},
+			},
+			wantError: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.input.Validate()
+
+			if tc.wantError {
+				require.Error(t, err)
+				require.True(t, models.IsGenericValidationError(err))
+
+				return
+			}
+
+			require.NoError(t, err)
 		})
 	}
 }

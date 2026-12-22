@@ -153,7 +153,7 @@ func ToAPIBillingWorkflow(c billing.WorkflowConfig, taxCodes productcatalog.TaxC
 		return apiv1models.BillingWorkflow{}, fmt.Errorf("failed to map alignment to API: %w", err)
 	}
 
-	defaultTaxConfig, err := toAPIDefaultTaxConfig(c.Invoicing.DefaultTaxConfig, taxCodes)
+	defaultTaxConfig, err := productcataloghttp.ToAPITaxConfig(c.Invoicing.DefaultTaxConfig, taxCodes)
 	if err != nil {
 		return apiv1models.BillingWorkflow{}, fmt.Errorf("failed to map default tax config to API: %w", err)
 	}
@@ -261,19 +261,4 @@ func resolveTaxCodesByIDs(ctx context.Context, resolver productcatalog.TaxCodeRe
 	}
 
 	return taxCodes, nil
-}
-
-// toAPIDefaultTaxConfig renders a workflow's default tax config in the v1 shape; stripe.code
-// comes from the referenced Tax Code's current mapping.
-func toAPIDefaultTaxConfig(cfg *productcatalog.TaxCodeConfig, taxCodes productcatalog.TaxCodesByID) (*apiv1models.TaxConfig, error) {
-	if cfg == nil {
-		return nil, nil
-	}
-
-	taxConfig, err := productcataloghttp.ToAPITaxConfig(*cfg, taxCodes)
-	if err != nil {
-		return nil, err
-	}
-
-	return &taxConfig, nil
 }

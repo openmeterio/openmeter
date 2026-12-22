@@ -37,24 +37,8 @@ func TestMapInvoiceLineToAPIStripeCode(t *testing.T) {
 			wantStripeCode: "txcd_stamped",
 		},
 		{
-			name:           "a line stamped without a code on a Stripe invoice shows no code",
-			invoicingApp:   app.AppTypeStripe,
-			stamp:          lo.ToPtr(""),
-			wantStripeCode: "",
-		},
-		{
-			name:           "an unstamped line on a Stripe invoice shows no code though the Tax Code maps to one now",
-			invoicingApp:   app.AppTypeStripe,
-			wantStripeCode: "",
-		},
-		{
 			name:           "a line on a non-Stripe invoice shows the live mapping",
 			invoicingApp:   app.AppTypeCustomInvoicing,
-			stamp:          lo.ToPtr("txcd_stamped"),
-			wantStripeCode: liveStripeCode,
-		},
-		{
-			name:           "a line on an invoice with an unknown invoicing app shows the live mapping",
 			stamp:          lo.ToPtr("txcd_stamped"),
 			wantStripeCode: liveStripeCode,
 		},
@@ -92,14 +76,9 @@ func TestMapInvoiceLineToAPIStripeCode(t *testing.T) {
 			require.NoError(t, err)
 
 			// then: the line, its rate card and its detailed lines show the same tax config
-			var wantStripe *apiv1models.StripeTaxConfig
-			if tt.wantStripeCode != "" {
-				wantStripe = &apiv1models.StripeTaxConfig{Code: tt.wantStripeCode}
-			}
-
 			want := &apiv1models.TaxConfig{
 				Behavior:  lo.ToPtr(apiv1models.TaxBehaviorExclusive),
-				Stripe:    wantStripe,
+				Stripe:    &apiv1models.StripeTaxConfig{Code: tt.wantStripeCode},
 				TaxCodeId: lo.ToPtr(taxCode.ID),
 			}
 

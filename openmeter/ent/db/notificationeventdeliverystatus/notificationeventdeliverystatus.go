@@ -111,7 +111,7 @@ var (
 	// ValueScanner of all NotificationEventDeliveryStatus fields.
 	ValueScanner struct {
 		Attempts     field.TypeValueScanner[jsontext.Value]
-		ProviderData field.TypeValueScanner[map[string]string]
+		ProviderData field.TypeValueScanner[map[string]map[string]string]
 	}
 )
 

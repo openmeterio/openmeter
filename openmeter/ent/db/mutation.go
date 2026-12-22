@@ -37577,6 +37577,7 @@ type ChargeMutation struct {
 	namespace                              *string
 	created_at                             *time.Time
 	deleted_at                             *time.Time
+	customer_id                            *string
 	unique_reference_id                    *string
 	_type                                  *meta.ChargeType
 	clearedFields                          map[string]struct{}
@@ -37826,6 +37827,55 @@ func (m *ChargeMutation) DeletedAtCleared() bool {
 func (m *ChargeMutation) ResetDeletedAt() {
 	m.deleted_at = nil
 	delete(m.clearedFields, charge.FieldDeletedAt)
+}
+
+// SetCustomerID sets the "customer_id" field.
+func (m *ChargeMutation) SetCustomerID(s string) {
+	m.customer_id = &s
+}
+
+// CustomerID returns the value of the "customer_id" field in the mutation.
+func (m *ChargeMutation) CustomerID() (r string, exists bool) {
+	v := m.customer_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCustomerID returns the old "customer_id" field's value of the Charge entity.
+// If the Charge object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ChargeMutation) OldCustomerID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCustomerID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCustomerID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCustomerID: %w", err)
+	}
+	return oldValue.CustomerID, nil
+}
+
+// ClearCustomerID clears the value of the "customer_id" field.
+func (m *ChargeMutation) ClearCustomerID() {
+	m.customer_id = nil
+	m.clearedFields[charge.FieldCustomerID] = struct{}{}
+}
+
+// CustomerIDCleared returns if the "customer_id" field was cleared in this mutation.
+func (m *ChargeMutation) CustomerIDCleared() bool {
+	_, ok := m.clearedFields[charge.FieldCustomerID]
+	return ok
+}
+
+// ResetCustomerID resets all changes to the "customer_id" field.
+func (m *ChargeMutation) ResetCustomerID() {
+	m.customer_id = nil
+	delete(m.clearedFields, charge.FieldCustomerID)
 }
 
 // SetUniqueReferenceID sets the "unique_reference_id" field.
@@ -38430,7 +38480,7 @@ func (m *ChargeMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ChargeMutation) Fields() []string {
-	fields := make([]string, 0, 8)
+	fields := make([]string, 0, 9)
 	if m.namespace != nil {
 		fields = append(fields, charge.FieldNamespace)
 	}
@@ -38439,6 +38489,9 @@ func (m *ChargeMutation) Fields() []string {
 	}
 	if m.deleted_at != nil {
 		fields = append(fields, charge.FieldDeletedAt)
+	}
+	if m.customer_id != nil {
+		fields = append(fields, charge.FieldCustomerID)
 	}
 	if m.unique_reference_id != nil {
 		fields = append(fields, charge.FieldUniqueReferenceID)
@@ -38469,6 +38522,8 @@ func (m *ChargeMutation) Field(name string) (ent.Value, bool) {
 		return m.CreatedAt()
 	case charge.FieldDeletedAt:
 		return m.DeletedAt()
+	case charge.FieldCustomerID:
+		return m.CustomerID()
 	case charge.FieldUniqueReferenceID:
 		return m.UniqueReferenceID()
 	case charge.FieldType:
@@ -38494,6 +38549,8 @@ func (m *ChargeMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldCreatedAt(ctx)
 	case charge.FieldDeletedAt:
 		return m.OldDeletedAt(ctx)
+	case charge.FieldCustomerID:
+		return m.OldCustomerID(ctx)
 	case charge.FieldUniqueReferenceID:
 		return m.OldUniqueReferenceID(ctx)
 	case charge.FieldType:
@@ -38533,6 +38590,13 @@ func (m *ChargeMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetDeletedAt(v)
+		return nil
+	case charge.FieldCustomerID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCustomerID(v)
 		return nil
 	case charge.FieldUniqueReferenceID:
 		v, ok := value.(string)
@@ -38602,6 +38666,9 @@ func (m *ChargeMutation) ClearedFields() []string {
 	if m.FieldCleared(charge.FieldDeletedAt) {
 		fields = append(fields, charge.FieldDeletedAt)
 	}
+	if m.FieldCleared(charge.FieldCustomerID) {
+		fields = append(fields, charge.FieldCustomerID)
+	}
 	if m.FieldCleared(charge.FieldUniqueReferenceID) {
 		fields = append(fields, charge.FieldUniqueReferenceID)
 	}
@@ -38631,6 +38698,9 @@ func (m *ChargeMutation) ClearField(name string) error {
 	case charge.FieldDeletedAt:
 		m.ClearDeletedAt()
 		return nil
+	case charge.FieldCustomerID:
+		m.ClearCustomerID()
+		return nil
 	case charge.FieldUniqueReferenceID:
 		m.ClearUniqueReferenceID()
 		return nil
@@ -38659,6 +38729,9 @@ func (m *ChargeMutation) ResetField(name string) error {
 		return nil
 	case charge.FieldDeletedAt:
 		m.ResetDeletedAt()
+		return nil
+	case charge.FieldCustomerID:
+		m.ResetCustomerID()
 		return nil
 	case charge.FieldUniqueReferenceID:
 		m.ResetUniqueReferenceID()
@@ -107676,7 +107749,7 @@ type NotificationChannelMutation struct {
 	disabled          *bool
 	_config           *jsontext.Value
 	event_type_filter *[]string
-	provider_data     *map[string]string
+	provider_data     *map[string]map[string]string
 	generation        *int
 	addgeneration     *int
 	reconcile_status  *notification.ChannelReconcileStatus
@@ -108256,12 +108329,12 @@ func (m *NotificationChannelMutation) ResetEventTypeFilter() {
 }
 
 // SetProviderData sets the "provider_data" field.
-func (m *NotificationChannelMutation) SetProviderData(value map[string]string) {
+func (m *NotificationChannelMutation) SetProviderData(value map[string]map[string]string) {
 	m.provider_data = &value
 }
 
 // ProviderData returns the value of the "provider_data" field in the mutation.
-func (m *NotificationChannelMutation) ProviderData() (r map[string]string, exists bool) {
+func (m *NotificationChannelMutation) ProviderData() (r map[string]map[string]string, exists bool) {
 	v := m.provider_data
 	if v == nil {
 		return
@@ -108272,7 +108345,7 @@ func (m *NotificationChannelMutation) ProviderData() (r map[string]string, exist
 // OldProviderData returns the old "provider_data" field's value of the NotificationChannel entity.
 // If the NotificationChannel object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *NotificationChannelMutation) OldProviderData(ctx context.Context) (v map[string]string, err error) {
+func (m *NotificationChannelMutation) OldProviderData(ctx context.Context) (v map[string]map[string]string, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldProviderData is only allowed on UpdateOne operations")
 	}
@@ -108743,7 +108816,7 @@ func (m *NotificationChannelMutation) SetField(name string, value ent.Value) err
 		m.SetEventTypeFilter(v)
 		return nil
 	case notificationchannel.FieldProviderData:
-		v, ok := value.(map[string]string)
+		v, ok := value.(map[string]map[string]string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
@@ -109024,7 +109097,7 @@ type NotificationEventMutation struct {
 	_type                    *string
 	payload                  *jsontext.Value
 	rule_snapshot            *jsontext.Value
-	provider_data            *map[string]string
+	provider_data            *map[string]map[string]string
 	clearedFields            map[string]struct{}
 	delivery_statuses        map[string]struct{}
 	removeddelivery_statuses map[string]struct{}
@@ -109432,12 +109505,12 @@ func (m *NotificationEventMutation) ResetRuleSnapshot() {
 }
 
 // SetProviderData sets the "provider_data" field.
-func (m *NotificationEventMutation) SetProviderData(value map[string]string) {
+func (m *NotificationEventMutation) SetProviderData(value map[string]map[string]string) {
 	m.provider_data = &value
 }
 
 // ProviderData returns the value of the "provider_data" field in the mutation.
-func (m *NotificationEventMutation) ProviderData() (r map[string]string, exists bool) {
+func (m *NotificationEventMutation) ProviderData() (r map[string]map[string]string, exists bool) {
 	v := m.provider_data
 	if v == nil {
 		return
@@ -109448,7 +109521,7 @@ func (m *NotificationEventMutation) ProviderData() (r map[string]string, exists 
 // OldProviderData returns the old "provider_data" field's value of the NotificationEvent entity.
 // If the NotificationEvent object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *NotificationEventMutation) OldProviderData(ctx context.Context) (v map[string]string, err error) {
+func (m *NotificationEventMutation) OldProviderData(ctx context.Context) (v map[string]map[string]string, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldProviderData is only allowed on UpdateOne operations")
 	}
@@ -109741,7 +109814,7 @@ func (m *NotificationEventMutation) SetField(name string, value ent.Value) error
 		m.SetRuleSnapshot(v)
 		return nil
 	case notificationevent.FieldProviderData:
-		v, ok := value.(map[string]string)
+		v, ok := value.(map[string]map[string]string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
@@ -109972,7 +110045,7 @@ type NotificationEventDeliveryStatusMutation struct {
 	reason                 *string
 	next_attempt_at        *time.Time
 	attempts               *jsontext.Value
-	provider_data          *map[string]string
+	provider_data          *map[string]map[string]string
 	clearedFields          map[string]struct{}
 	events                 map[string]struct{}
 	removedevents          map[string]struct{}
@@ -110604,12 +110677,12 @@ func (m *NotificationEventDeliveryStatusMutation) ResetAttempts() {
 }
 
 // SetProviderData sets the "provider_data" field.
-func (m *NotificationEventDeliveryStatusMutation) SetProviderData(value map[string]string) {
+func (m *NotificationEventDeliveryStatusMutation) SetProviderData(value map[string]map[string]string) {
 	m.provider_data = &value
 }
 
 // ProviderData returns the value of the "provider_data" field in the mutation.
-func (m *NotificationEventDeliveryStatusMutation) ProviderData() (r map[string]string, exists bool) {
+func (m *NotificationEventDeliveryStatusMutation) ProviderData() (r map[string]map[string]string, exists bool) {
 	v := m.provider_data
 	if v == nil {
 		return
@@ -110620,7 +110693,7 @@ func (m *NotificationEventDeliveryStatusMutation) ProviderData() (r map[string]s
 // OldProviderData returns the old "provider_data" field's value of the NotificationEventDeliveryStatus entity.
 // If the NotificationEventDeliveryStatus object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *NotificationEventDeliveryStatusMutation) OldProviderData(ctx context.Context) (v map[string]string, err error) {
+func (m *NotificationEventDeliveryStatusMutation) OldProviderData(ctx context.Context) (v map[string]map[string]string, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldProviderData is only allowed on UpdateOne operations")
 	}
@@ -110943,7 +111016,7 @@ func (m *NotificationEventDeliveryStatusMutation) SetField(name string, value en
 		m.SetAttempts(v)
 		return nil
 	case notificationeventdeliverystatus.FieldProviderData:
-		v, ok := value.(map[string]string)
+		v, ok := value.(map[string]map[string]string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}

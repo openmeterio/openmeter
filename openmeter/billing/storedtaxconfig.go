@@ -5,7 +5,6 @@ import (
 
 	"github.com/samber/lo"
 
-	"github.com/openmeterio/openmeter/openmeter/app"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/openmeter/taxcode"
 	"github.com/openmeterio/openmeter/pkg/clone"
@@ -22,62 +21,59 @@ type StoredLineTaxConfig struct {
 	TaxCode   *taxcode.TaxCode                `json:"tax_code,omitempty"`
 }
 
-// The legacy JSON shape is kept for event consumers. Standard lines embed the referenced Tax
-// Code; gathering lines never carried it.
-
-// NewStoredStandardLineTaxConfig builds the legacy tax config of a standard line, including the
-// full Tax Code. A nil config yields nil.
-func NewStoredStandardLineTaxConfig(cfg *productcatalog.TaxCodeConfig, taxCodes productcatalog.TaxCodesByID) (*StoredLineTaxConfig, error) {
-	return newStoredLineTaxConfig(newStoredLineTaxConfigInput{
-		Config:         cfg,
-		TaxCodes:       taxCodes,
-		IncludeTaxCode: true,
-	})
-}
+// The stored shape is built from the rendered legacy tax config (TaxCodeConfig.ToLegacyTaxConfig,
+// StandardLine.LegacyTaxConfig), so it never reads an App Mapping itself. Standard lines also
+// embed the referenced Tax Code; gathering lines never carried it.
 
 // NewStoredGatheringLineTaxConfig builds the legacy tax config of a gathering line, which never
 // embeds the Tax Code. A nil config yields nil.
 func NewStoredGatheringLineTaxConfig(cfg *productcatalog.TaxCodeConfig, taxCodes productcatalog.TaxCodesByID) (*StoredLineTaxConfig, error) {
-	return newStoredLineTaxConfig(newStoredLineTaxConfigInput{
-		Config:   cfg,
-		TaxCodes: taxCodes,
-	})
-}
-
-type newStoredLineTaxConfigInput struct {
-	Config   *productcatalog.TaxCodeConfig
-	TaxCodes productcatalog.TaxCodesByID
-
-	// IncludeTaxCode embeds the full Tax Code entity in the result. Standard lines did in the
-	// legacy shape; gathering lines didn't.
-	IncludeTaxCode bool
-}
-
-func newStoredLineTaxConfig(in newStoredLineTaxConfigInput) (*StoredLineTaxConfig, error) {
-	if in.Config == nil {
+	if cfg == nil {
 		return nil, nil
 	}
 
-	out := newStoredLineTaxConfigWithoutTaxCode(in.Config)
-
-	if in.Config.TaxCodeID == "" {
-		return out, nil
+	legacy, err := cfg.ToLegacyTaxConfig(taxCodes)
+	if err != nil {
+		return nil, err
 	}
 
-	tc, ok := in.TaxCodes.Get(in.Config.TaxCodeID)
-	if !ok {
-		return nil, fmt.Errorf("tax code %q not found", in.Config.TaxCodeID)
+	return newStoredLineTaxConfig(legacy), nil
+}
+
+// newStoredStandardLineTaxConfig builds the legacy tax config of a standard line from the line's
+// rendered Tax Config (StandardLine.LegacyTaxConfig), plus the full Tax Code. A nil rendered
+// config yields nil.
+func newStoredStandardLineTaxConfig(rendered *productcatalog.TaxConfig, taxCodes productcatalog.TaxCodesByID) (*StoredLineTaxConfig, error) {
+	if rendered == nil {
+		return nil, nil
 	}
 
-	if mapping, ok := tc.GetAppMapping(app.AppTypeStripe); ok {
-		out.Stripe = &productcatalog.StripeTaxConfig{Code: mapping.TaxCode}
-	}
+	out := newStoredLineTaxConfig(*rendered)
 
-	if in.IncludeTaxCode {
+	if rendered.TaxCodeID != nil {
+		tc, ok := taxCodes.Get(*rendered.TaxCodeID)
+		if !ok {
+			return nil, fmt.Errorf("tax code %s not found in taxCodes", *rendered.TaxCodeID)
+		}
+
 		out.TaxCode = tc
 	}
 
 	return out, nil
+}
+
+// newStoredLineTaxConfig copies a rendered Tax Config into the stored shape, without the Tax Code.
+func newStoredLineTaxConfig(cfg productcatalog.TaxConfig) *StoredLineTaxConfig {
+	out := &StoredLineTaxConfig{
+		Behavior:  clone.CloneEnumPtr(cfg.Behavior),
+		TaxCodeID: cfg.TaxCodeID,
+	}
+
+	if cfg.Stripe != nil {
+		out.Stripe = &productcatalog.StripeTaxConfig{Code: cfg.Stripe.Code}
+	}
+
+	return out
 }
 
 // newStoredLineTaxConfigWithoutTaxCode copies only the behavior and the Tax Code ID, so it needs

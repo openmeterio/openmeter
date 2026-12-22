@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"entgo.io/ent/dialect/sql"
+	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
@@ -103,13 +104,12 @@ func (a *adapter) GetEventsForUpdate(ctx context.Context, input v4.GetResourcesF
 		}
 
 		fn := func(ctx context.Context, a *adapter) ([]*v4.Event, error) {
-			predicates := make([]predicate.NotificationEvent, 0, len(input.IDs))
-			for _, id := range input.IDs {
-				predicates = append(predicates, eventdb.And(
+			predicates := lo.Map(input.IDs, func(id models.NamespacedID, _ int) predicate.NotificationEvent {
+				return eventdb.And(
 					eventdb.Namespace(id.Namespace),
 					eventdb.ID(id.ID),
-				))
-			}
+				)
+			})
 
 			entities, err := a.db.NotificationEvent.Query().
 				Where(
@@ -168,7 +168,7 @@ func (a *adapter) getEvent(ctx context.Context, input getEventInput) (*v4.Event,
 			query := a.db.NotificationEvent.Query().Where(eventdb.Namespace(input.Namespace), eventdb.ID(input.ID)).Where(selectEventAnnotations)
 
 			if input.ForUpdate {
-				query.ForUpdate(toLockOptions(input.LockBehavior)...)
+				query = query.ForUpdate(toLockOptions(input.LockBehavior)...)
 			}
 
 			entity, err := query.Only(ctx)
@@ -208,7 +208,7 @@ func (a *adapter) ListEvents(ctx context.Context, input v4.ListEventsInput) (*v4
 			query = filter.ApplyToQuery(query, input.CreatedAt, eventdb.FieldCreatedAt)
 
 			if input.Limit != nil {
-				query.Limit(*input.Limit)
+				query = query.Limit(*input.Limit)
 			}
 
 			page, err := query.Cursor(ctx, input.Cursor)
@@ -317,6 +317,6 @@ func FromDBNotificationEvent(entity *entdb.NotificationEvent) (*v4.Event, error)
 		Payload:      payload,
 		Annotations:  annotations,
 		RuleSnapshot: snapshot,
-		ProviderData: maps.Clone(entity.ProviderData),
+		ProviderData: v4.ProviderDataCollection(entity.ProviderData),
 	}, nil
 }

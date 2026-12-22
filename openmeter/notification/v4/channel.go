@@ -21,17 +21,43 @@ type ChannelMeta struct {
 	Annotations     models.Annotations `json:"annotations,omitempty"`
 }
 
-// Channel exposes common metadata independently of delivery configuration.
+// Channel exposes common metadata and its type-specific configuration.
 type Channel interface {
 	// AsMeta returns a read-only view. Maps and slices share the resource's data;
 	// callers must clone them before mutation or retaining an event snapshot.
 	AsMeta() ChannelMeta
+
+	// GetConfig returns an independent snapshot of the type-specific configuration.
+	GetConfig() ChannelConfig
+}
+
+// ChannelReconcileStatus describes convergence of the current desired state.
+type ChannelReconcileStatus string
+
+const (
+	ChannelReconcileStatusUnknown ChannelReconcileStatus = "unknown"
+	ChannelReconcileStatusPending ChannelReconcileStatus = "pending"
+	ChannelReconcileStatusInSync  ChannelReconcileStatus = "in_sync"
+	ChannelReconcileStatusError   ChannelReconcileStatus = "error"
+)
+
+func (s ChannelReconcileStatus) Validate() error {
+	switch s {
+	case ChannelReconcileStatusUnknown, ChannelReconcileStatusPending,
+		ChannelReconcileStatusInSync, ChannelReconcileStatusError:
+		return nil
+	default:
+		return models.NewGenericValidationError(fmt.Errorf("invalid channel reconciliation status: %q", s))
+	}
 }
 
 // ChannelManagedFields identifies a persisted Channel and its lifecycle state.
 type ChannelManagedFields struct {
 	models.NamespacedID
 	models.ManagedModel
+
+	// Generation advances only when provider-relevant desired state changes, including deletion.
+	Generation int `json:"generation"`
 }
 
 // ManagedChannel exposes persisted state independently of the delivery type.
@@ -63,7 +89,8 @@ type channel[C ChannelConfig] struct {
 	models.ManagedModel
 	ChannelMeta
 
-	ProviderData map[string]string `json:"-"`
+	Generation   int                    `json:"-"`
+	ProviderData ProviderDataCollection `json:"-"`
 
 	// Config stores the actual Channel configuration specific to the Type.
 	Config C `json:"config"`
@@ -90,4 +117,14 @@ func (f EventTypeFilter) Validate() error {
 // Matches applies routing filters to a canonical versioned Event type.
 func (f EventTypeFilter) Matches(eventType EventType) bool {
 	return slices.Contains(f, eventType.String())
+}
+
+// ToChannelConfig recovers a concrete configuration without validating its contents.
+func ToChannelConfig[C ChannelConfig](config ChannelConfig) (C, error) {
+	typed, ok := config.(C)
+	if !ok {
+		return typed, fmt.Errorf("invalid channel configuration type: expected %T, got %T", typed, config)
+	}
+
+	return typed, nil
 }

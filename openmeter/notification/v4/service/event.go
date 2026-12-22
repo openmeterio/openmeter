@@ -4,16 +4,19 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
 	"time"
 
+	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
 	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	"github.com/openmeterio/openmeter/openmeter/watermill/marshaler"
+	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/filter"
 	tracexv2 "github.com/openmeterio/openmeter/pkg/framework/tracex/v2"
 	"github.com/openmeterio/openmeter/pkg/framework/transaction"
@@ -106,9 +109,13 @@ func (s *Service) CreateEvent(ctx context.Context, input v4.CreateEventInput) (*
 			// One unbounded query defines the routing snapshot; service list defaults
 			// or paging could omit destinations or mix different committed states.
 			channels, err := s.adapter.ListChannels(ctx, v4.ListChannelsInput{
-				ListInput: v4.ListInput{Namespace: input.Namespace},
+				ListInput: v4.ListInput{
+					Namespace: input.Namespace,
+				},
+
 				Disabled:  &filter.FilterBoolean{Eq: new(false)},
 				Deleted:   &filter.FilterBoolean{Eq: new(false)},
+				EventType: &filter.FilterString{Eq: new(input.EventType.String())},
 			})
 			if err != nil {
 				return nil, err
@@ -124,9 +131,7 @@ func (s *Service) CreateEvent(ctx context.Context, input v4.CreateEventInput) (*
 					return nil, fmt.Errorf("invalid channel: missing resource")
 				}
 
-				if channel.AsMeta().EventTypeFilter.Matches(input.EventType) {
-					channelIDs = append(channelIDs, channel.ManagedFields().ID)
-				}
+				channelIDs = append(channelIDs, channel.ManagedFields().ID)
 			}
 
 			event, err := s.adapter.CreateEvent(ctx, input)
@@ -138,13 +143,19 @@ func (s *Service) CreateEvent(ctx context.Context, input v4.CreateEventInput) (*
 				return nil, fmt.Errorf("invalid created event: missing result")
 			}
 
-			if err := s.adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusesInput{
-				Namespace:          event.Namespace,
-				EventID:            event.ID,
-				ChannelIDs:         channelIDs,
-				State:              v4.EventDeliveryStatusStatePending,
-				DispatchGeneration: 1,
-			}); err != nil {
+			queuedAt := clock.Now().UTC()
+			deliveriesToCreate := lo.Map(channelIDs, func(channelID string, _ int) v4.CreateEventDeliveryStatusInput {
+				return v4.CreateEventDeliveryStatusInput{
+					Namespace:          event.Namespace,
+					EventID:            event.ID,
+					ChannelID:          channelID,
+					State:              v4.EventDeliveryStatusStatePending,
+					DispatchGeneration: 1,
+					DispatchQueuedAt:   queuedAt,
+				}
+			})
+
+			if err := s.adapter.CreateEventDeliveryStatuses(ctx, deliveriesToCreate...); err != nil {
 				return nil, err
 			}
 
@@ -318,6 +329,8 @@ func (s *Service) ResendEvent(ctx context.Context, input v4.ResendEventInput) er
 				return cmp.Compare(a.ID, b.ID)
 			})
 
+			var conflicts []error
+
 			statuses := make([]v4.EventDeliveryStatus, 0, len(channelIDs))
 			for _, destination := range selected {
 				channelID := destination.ChannelID
@@ -339,18 +352,23 @@ func (s *Service) ResendEvent(ctx context.Context, input v4.ResendEventInput) er
 				switch status.State {
 				case v4.EventDeliveryStatusStateSuccess, v4.EventDeliveryStatusStateFailed:
 				default:
-					return models.NewGenericConflictError(fmt.Errorf("failed to resend event: delivery is not terminal [namespace=%s delivery_status.id=%s state=%s]", input.Namespace, status.ID, status.State))
+					conflicts = append(conflicts, fmt.Errorf("failed to resend event: delivery is not terminal [namespace=%s channel.id=%s delivery_status.id=%s state=%s]", input.Namespace, channelID, status.ID, status.State))
 				}
 
 				// Resend must fit the shared PostgreSQL integer column without wrapping.
 				if status.DispatchGeneration < 1 || status.DispatchGeneration >= math.MaxInt32 {
-					return models.NewGenericConflictError(fmt.Errorf("failed to resend event: dispatch generation cannot advance [namespace=%s delivery_status.id=%s]", input.Namespace, status.ID))
+					conflicts = append(conflicts, fmt.Errorf("failed to resend event: dispatch generation cannot advance [namespace=%s channel.id=%s delivery_status.id=%s]", input.Namespace, channelID, status.ID))
 				}
 
 				statuses = append(statuses, *status)
 			}
 
+			if err := errors.Join(conflicts...); err != nil {
+				return models.NewGenericConflictError(err)
+			}
+
 			afterStatuses := make([]v4.EventDeliveryStatus, 0, len(statuses))
+			queuedAt := clock.Now().UTC()
 
 			// Validate the whole selection before the first write. A later persistence
 			// error still rolls back every update through the service-owned transaction.
@@ -361,6 +379,8 @@ func (s *Service) ResendEvent(ctx context.Context, input v4.ResendEventInput) er
 					State:              new(v4.EventDeliveryStatusStateResending),
 					Reason:             new(""),
 					DispatchGeneration: new(generation),
+					DispatchQueuedAt:   new(queuedAt),
+					ClearNextAttempt:   true,
 				})
 				if err != nil {
 					return err

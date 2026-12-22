@@ -8,6 +8,7 @@ import (
 	svixv2 "github.com/svix/svix-webhooks/v2/go"
 	"go.opentelemetry.io/otel/trace"
 
+	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	notificationprovider "github.com/openmeterio/openmeter/openmeter/notification/v4/provider"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
@@ -48,10 +49,12 @@ type Provider struct {
 
 var _ notificationprovider.WebhookProvider = (*Provider)(nil)
 
-// RoutingMode reports endpoint event-type filtering for initial sends.
-// Resends target individual endpoints independently of this routing mode.
-func (*Provider) RoutingMode() notificationprovider.ProviderRoutingMode {
-	return notificationprovider.ProviderRoutingModeEventType
+// Capabilities reports subscription-based fan-out and native endpoint resends.
+func (*Provider) Capabilities() notificationprovider.Capabilities {
+	return notificationprovider.Capabilities{
+		RoutingMode: notificationprovider.ProviderRoutingModeEventType,
+		ResendMode:  notificationprovider.ProviderResendModeNative,
+	}
 }
 
 func New(config Config) (notificationprovider.WebhookProvider, error) {
@@ -64,4 +67,9 @@ func New(config Config) (notificationprovider.WebhookProvider, error) {
 		logger: config.Logger,
 		tracer: config.Tracer,
 	}, nil
+}
+
+// Name identifies this provider implementation in persisted collections.
+func (*Provider) Name() v4.ProviderName {
+	return "svix"
 }

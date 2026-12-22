@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	notificationprovider "github.com/openmeterio/openmeter/openmeter/notification/v4/provider"
 	"github.com/openmeterio/openmeter/openmeter/notification/v4/provider/noop"
 	"github.com/openmeterio/openmeter/pkg/models"
@@ -17,11 +18,13 @@ func TestNewRegistry(t *testing.T) {
 	provider, err := noop.NewWebhookProvider(logger)
 	require.NoError(t, err)
 
-	tests := []struct {
+	type test struct {
 		name       string
 		config     notificationprovider.RegistryConfig
 		wantErrors []string
-	}{
+	}
+
+	tests := []test{
 		{
 			name: "configured webhook provider",
 			config: notificationprovider.RegistryConfig{
@@ -52,6 +55,26 @@ func TestNewRegistry(t *testing.T) {
 			wantErrors: []string{
 				"logger is required",
 				"webhook provider is required",
+			},
+		},
+		{
+			name: "blank provider name",
+			config: notificationprovider.RegistryConfig{
+				Logger:  logger,
+				Webhook: unnamedProvider{WebhookProvider: provider},
+			},
+			wantErrors: []string{"invalid webhook provider name", "provider name is required"},
+		},
+		{
+			name: "missing webhook provider capabilities",
+			config: notificationprovider.RegistryConfig{
+				Logger:  logger,
+				Webhook: unconfiguredProvider{WebhookProvider: provider},
+			},
+			wantErrors: []string{
+				"invalid webhook provider capabilities",
+				"invalid provider routing mode",
+				"invalid provider resend mode",
 			},
 		},
 		{
@@ -93,7 +116,7 @@ func TestNewRegistry(t *testing.T) {
 				require.NoError(t, err)
 				require.NotNil(t, registry)
 				require.Same(t, provider, registry.Webhook())
-				require.Equal(t, notificationprovider.ProviderRoutingModeExplicit, registry.Webhook().RoutingMode())
+				require.Equal(t, v4.ProviderName("noop"), registry.Webhook().Name())
 
 				// Changing construction inputs must not replace stored dependencies.
 				config.Webhook = nil
@@ -103,4 +126,20 @@ func TestNewRegistry(t *testing.T) {
 			}
 		})
 	}
+}
+
+type unnamedProvider struct {
+	notificationprovider.WebhookProvider
+}
+
+func (unnamedProvider) Name() v4.ProviderName {
+	return " "
+}
+
+type unconfiguredProvider struct {
+	notificationprovider.WebhookProvider
+}
+
+func (unconfiguredProvider) Capabilities() notificationprovider.Capabilities {
+	return notificationprovider.Capabilities{}
 }

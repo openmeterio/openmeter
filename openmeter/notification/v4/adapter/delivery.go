@@ -3,13 +3,16 @@ package adapter
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
@@ -26,60 +29,105 @@ import (
 )
 
 // CreateEventDeliveryStatuses stores explicit destinations in the caller's Event-creation transaction.
-func (a *adapter) CreateEventDeliveryStatuses(ctx context.Context, input v4.CreateEventDeliveryStatusesInput) error {
+func (a *adapter) CreateEventDeliveryStatuses(ctx context.Context, inputs ...v4.CreateEventDeliveryStatusInput) error {
 	return tracexv2.NewSpan(
 		a.tracer,
 		"notification.adapter.create_event_delivery_statuses",
-		trace.WithAttributes(
-			attribute.String("namespace", input.Namespace),
-			attribute.String("notification.event.id", input.EventID),
-		),
 	).Do(ctx, func(ctx context.Context) error {
-		if err := input.Validate(); err != nil {
-			return fmt.Errorf("invalid create event delivery statuses input: %w", err)
+		var errs []error
+		type destination struct {
+			namespace string
+			eventID   string
+			channelID string
+		}
+
+		seen := make(map[destination]struct{}, len(inputs))
+		for idx, input := range inputs {
+			if err := input.Validate(); err != nil {
+				errs = append(errs, fmt.Errorf("invalid delivery input[%d]: %w", idx, err))
+			}
+
+			key := destination{
+				namespace: input.Namespace,
+				eventID:   input.EventID,
+				channelID: input.ChannelID,
+			}
+			if _, ok := seen[key]; ok {
+				errs = append(errs, fmt.Errorf("invalid delivery input[%d]: duplicate destination", idx))
+			}
+
+			seen[key] = struct{}{}
+		}
+
+		if err := models.NewNillableGenericValidationError(errors.Join(errs...)); err != nil {
+			return err
+		}
+
+		if len(inputs) == 0 {
+			return nil
 		}
 
 		fn := func(ctx context.Context, a *adapter) error {
-			if len(input.ChannelIDs) == 0 {
-				return nil
+			// Validate references in batches without loading Channel configuration or applying routing rules.
+			byNamespace := lo.GroupBy(inputs, func(input v4.CreateEventDeliveryStatusInput) string {
+				return input.Namespace
+			})
+
+			for namespace, group := range byNamespace {
+				eventIDs := make([]string, 0, len(group))
+				channelIDs := make([]string, 0, len(group))
+				for _, input := range group {
+					eventIDs = append(eventIDs, input.EventID)
+					channelIDs = append(channelIDs, input.ChannelID)
+				}
+
+				slices.Sort(eventIDs)
+				eventIDs = slices.Compact(eventIDs)
+				slices.Sort(channelIDs)
+				channelIDs = slices.Compact(channelIDs)
+
+				count, err := a.db.NotificationEvent.Query().Where(
+					eventdb.Namespace(namespace), eventdb.IDIn(eventIDs...),
+				).Count(ctx)
+				if err != nil {
+					return fmt.Errorf("failed to get delivery events [namespace=%s]: %w", namespace, err)
+				}
+
+				if count != len(eventIDs) {
+					return models.NewGenericNotFoundError(fmt.Errorf("delivery event not found [namespace=%s]", namespace))
+				}
+
+				count, err = a.db.NotificationChannel.Query().Where(
+					channeldb.Namespace(namespace), channeldb.IDIn(channelIDs...),
+				).Count(ctx)
+				if err != nil {
+					return fmt.Errorf("failed to get delivery channels [namespace=%s]: %w", namespace, err)
+				}
+
+				if count != len(channelIDs) {
+					return models.NewGenericNotFoundError(fmt.Errorf("delivery channel not found [namespace=%s]", namespace))
+				}
 			}
 
-			// Check namespace ownership explicitly; Events and Channels use shared tables.
-			exists, err := a.db.NotificationEvent.Query().Where(
-				eventdb.Namespace(input.Namespace), eventdb.ID(input.EventID),
-			).Exist(ctx)
-			switch {
-			case err != nil:
-				return fmt.Errorf("failed to get event [namespace=%s id=%s]: %w", input.Namespace, input.EventID, err)
-			case !exists:
-				return models.NewGenericNotFoundError(fmt.Errorf("event not found [namespace=%s id=%s]", input.Namespace, input.EventID))
-			}
+			creates := lo.Map(inputs, func(input v4.CreateEventDeliveryStatusInput, _ int) *entdb.NotificationEventDeliveryStatusCreate {
+				// TODO(notification-v4): retain the legacy join until all Event readers use scalar IDs.
+				return a.db.NotificationEventDeliveryStatus.Create().
+					SetNamespace(input.Namespace).
+					SetEventID(input.EventID).
+					SetChannelID(input.ChannelID).
+					SetState(string(input.State)).
+					SetReason(input.Reason).
+					SetDispatchGeneration(input.DispatchGeneration).
+					SetDispatchQueuedAt(input.DispatchQueuedAt.UTC()).
+					AddEventIDs(input.EventID)
+			})
 
-			count, err := a.db.NotificationChannel.Query().Where(
-				channeldb.Namespace(input.Namespace), channeldb.IDIn(input.ChannelIDs...),
-			).Count(ctx)
-			switch {
-			case err != nil:
-				return fmt.Errorf("failed to get delivery channels [namespace=%s event.id=%s]: %w", input.Namespace, input.EventID, err)
-			case count != len(input.ChannelIDs):
-				return models.NewGenericNotFoundError(fmt.Errorf("delivery channel not found [namespace=%s event.id=%s]", input.Namespace, input.EventID))
-			}
-
-			// TODO(notification-v4): retain the legacy join until all Event readers use scalar IDs.
-			creates := make([]*entdb.NotificationEventDeliveryStatusCreate, 0, len(input.ChannelIDs))
-			for _, channelID := range input.ChannelIDs {
-				creates = append(creates, a.db.NotificationEventDeliveryStatus.Create().
-					SetNamespace(input.Namespace).SetEventID(input.EventID).SetChannelID(channelID).
-					SetState(string(input.State)).SetDispatchGeneration(input.DispatchGeneration).
-					AddEventIDs(input.EventID))
-			}
-
-			err = a.db.NotificationEventDeliveryStatus.CreateBulk(creates...).Exec(ctx)
+			err := a.db.NotificationEventDeliveryStatus.CreateBulk(creates...).Exec(ctx)
 			switch {
 			case sqlgraph.IsUniqueConstraintError(err):
-				return models.NewGenericConflictError(fmt.Errorf("failed to create event delivery statuses: duplicate destination [namespace=%s event.id=%s]: %w", input.Namespace, input.EventID, err))
+				return models.NewGenericConflictError(fmt.Errorf("failed to create event delivery statuses: duplicate destination: %w", err))
 			case err != nil:
-				return fmt.Errorf("failed to create event delivery statuses [namespace=%s event.id=%s]: %w", input.Namespace, input.EventID, err)
+				return fmt.Errorf("failed to create event delivery statuses: %w", err)
 			}
 
 			return nil
@@ -124,13 +172,12 @@ func (a *adapter) GetEventDeliveryStatusesForUpdate(ctx context.Context, input v
 		}
 
 		fn := func(ctx context.Context, a *adapter) ([]*v4.EventDeliveryStatus, error) {
-			predicates := make([]predicate.NotificationEventDeliveryStatus, 0, len(input.IDs))
-			for _, id := range input.IDs {
-				predicates = append(predicates, statusdb.And(
+			predicates := lo.Map(input.IDs, func(id models.NamespacedID, _ int) predicate.NotificationEventDeliveryStatus {
+				return statusdb.And(
 					statusdb.Namespace(id.Namespace),
 					statusdb.ID(id.ID),
-				))
-			}
+				)
+			})
 
 			entities, err := a.db.NotificationEventDeliveryStatus.Query().
 				Where(
@@ -192,7 +239,7 @@ func (a *adapter) getEventDeliveryStatus(ctx context.Context, input getEventDeli
 			)
 
 			if input.ForUpdate {
-				query.ForUpdate(toLockOptions(input.LockBehavior)...)
+				query = query.ForUpdate(toLockOptions(input.LockBehavior)...)
 			}
 
 			entity, err := query.Only(ctx)
@@ -233,7 +280,7 @@ func (a *adapter) ListEventDeliveryStatuses(ctx context.Context, input v4.ListEv
 			query = filter.ApplyToQuery(query, input.State, statusdb.FieldState)
 
 			if input.Limit != nil {
-				query.Limit(*input.Limit)
+				query = query.Limit(*input.Limit)
 			}
 
 			page, err := query.Cursor(ctx, input.Cursor)
@@ -299,25 +346,32 @@ func (a *adapter) UpdateEventDeliveryStatus(ctx context.Context, input v4.Update
 				update.SetDispatchGeneration(*input.DispatchGeneration)
 			}
 
+			if input.DispatchQueuedAt != nil {
+				update.SetDispatchQueuedAt(input.DispatchQueuedAt.UTC())
+			}
+
+			if input.ClearNextAttempt {
+				update.ClearNextAttemptAt()
+			}
+
 			if input.Attempts != nil {
 				switch {
 				case len(*input.Attempts) == 0:
 					update.ClearAttempts()
 				default:
-					stored := make([]deliveryAttempt, 0, len(*input.Attempts))
-					for _, attempt := range *input.Attempts {
+					stored := lo.Map(*input.Attempts, func(attempt v4.EventDeliveryAttempt, _ int) deliveryAttempt {
 						if len(attempt.Response) == 0 {
 							attempt.Response = nil
 						}
 
-						stored = append(stored, deliveryAttempt{
+						return deliveryAttempt{
 							// TODO(notification-v4): use lowercase once V1 readers no longer require uppercase attempt states.
 							State:        strings.ToUpper(string(attempt.State)),
 							Timestamp:    attempt.Timestamp,
 							Response:     attempt.Response,
 							ProviderData: attempt.ProviderData,
-						})
-					}
+						}
+					})
 
 					attempts, err := json.Marshal(stored)
 					if err != nil {
@@ -333,7 +387,7 @@ func (a *adapter) UpdateEventDeliveryStatus(ctx context.Context, input v4.Update
 				case len(*input.ProviderData) == 0:
 					update.ClearProviderData()
 				default:
-					update.SetProviderData(maps.Clone(*input.ProviderData))
+					update.SetProviderData(*input.ProviderData)
 				}
 			}
 
@@ -361,10 +415,10 @@ func (a *adapter) UpdateEventDeliveryStatus(ctx context.Context, input v4.Update
 // deliveryAttempt keeps the shared storage envelope readable by V1 without
 // interpreting or restricting provider-owned response JSON.
 type deliveryAttempt struct {
-	State        string            `json:"state"`
-	Timestamp    time.Time         `json:"timestamp"`
-	Response     json.RawMessage   `json:"response"`
-	ProviderData map[string]string `json:"provider_data,omitempty"`
+	State        string                    `json:"state"`
+	Timestamp    time.Time                 `json:"timestamp"`
+	Response     json.RawMessage           `json:"response"`
+	ProviderData v4.ProviderDataCollection `json:"provider_data,omitempty"`
 }
 
 // FromDBNotificationEventDeliveryStatus decodes attempt history without interpreting provider responses.
@@ -428,7 +482,7 @@ func FromDBNotificationEventDeliveryStatus(entity *entdb.NotificationEventDelive
 		UpdatedAt:          entity.UpdatedAt.UTC(),
 		NextAttempt:        nextAttempt,
 		Attempts:           attempts,
-		ProviderData:       maps.Clone(entity.ProviderData),
+		ProviderData:       v4.ProviderDataCollection(entity.ProviderData),
 		Annotations:        maps.Clone(entity.Annotations),
 	}, nil
 }

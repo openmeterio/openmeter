@@ -1143,22 +1143,24 @@ func TestChannelEventTypeFilterMapping(t *testing.T) {
 
 func TestChannelProviderDataPreservation(t *testing.T) {
 	env := newChannelTestEnv(t)
-	tests := []struct {
+	type test struct {
 		name         string
-		providerData map[string]string
-	}{
+		providerData map[string]map[string]string
+	}
+
+	tests := []test{
 		{
 			name: "unset provider data",
 		},
 		{
 			name:         "empty provider data",
-			providerData: map[string]string{},
+			providerData: map[string]map[string]string{},
 		},
 		{
 			name: "populated provider data",
-			providerData: map[string]string{
-				"svix.endpoint_id": "ep_existing",
-				"other.entity_id":  "other_existing",
+			providerData: map[string]map[string]string{
+				"svix":  {"endpoint_id": "ep_existing"},
+				"other": {"entity_id": "other_existing"},
 			},
 		},
 	}
@@ -1536,7 +1538,7 @@ func TestChannelTypeNormalizationMigration(t *testing.T) {
 					 metadata, annotations, event_type_filter, provider_data, generation, reconcile_status, reconcile_next_at)
 				VALUES ($1, $2, $3, $4, $5, $6, '2026-01-01T00:00:00Z', '2026-01-01T12:00:00Z', $7,
 					 '{"team":"billing"}', '{"preserve":9007199254740993}', '["v1.billing.invoice.created"]',
-					 '{"svix.endpoint_id":"ep_preserve"}', 7, 'pending', '2026-01-03T00:00:00Z')
+					 '{"svix":{"endpoint_id":"ep_preserve"}}', 7, 'pending', '2026-01-03T00:00:00Z')
 				RETURNING (to_jsonb(c) - 'type')::text`,
 				id, namespace, tc.name, tc.storedType, tc.disabled, config, deletedAt).Scan(&before)
 			require.NoError(t, err)
@@ -1780,7 +1782,7 @@ func TestChannelConfigNormalizationMigration(t *testing.T) {
 						 metadata, annotations, event_type_filter, provider_data, generation, reconcile_status, reconcile_next_at)
 					VALUES ($1, $2, $3, $4, $5, $6, '2026-01-01T00:00:00Z', '2026-01-01T12:00:00Z', $7,
 						 '{"team":"billing"}', $9, '["v1.billing.invoice.created"]',
-						 '{"svix.endpoint_id":"ep_preserve"}', 7, 'pending', '2026-01-03T00:00:00Z')
+						 '{"svix":{"endpoint_id":"ep_preserve"}}', 7, 'pending', '2026-01-03T00:00:00Z')
 					RETURNING (to_jsonb(c) - 'config')::text, xmin::text, $8::jsonb::text, $10::jsonb::text`,
 					snapshot.id, namespace, tc.name, storedType, tc.disabled, tc.config, deletedAt, wantConfig, storedAnnotations, legacyConfig,
 				).Scan(&snapshot.before, &snapshot.xmin, &snapshot.wantConfig, &snapshot.wantLegacyConfig)

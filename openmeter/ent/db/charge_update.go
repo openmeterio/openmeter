@@ -243,6 +243,9 @@ func (_u *ChargeUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.DeletedAtCleared() {
 		_spec.ClearField(charge.FieldDeletedAt, field.TypeTime)
 	}
+	if _u.mutation.CustomerIDCleared() {
+		_spec.ClearField(charge.FieldCustomerID, field.TypeString)
+	}
 	if _u.mutation.UniqueReferenceIDCleared() {
 		_spec.ClearField(charge.FieldUniqueReferenceID, field.TypeString)
 	}
@@ -686,6 +689,9 @@ func (_u *ChargeUpdateOne) sqlSave(ctx context.Context) (_node *Charge, err erro
 	}
 	if _u.mutation.DeletedAtCleared() {
 		_spec.ClearField(charge.FieldDeletedAt, field.TypeTime)
+	}
+	if _u.mutation.CustomerIDCleared() {
+		_spec.ClearField(charge.FieldCustomerID, field.TypeString)
 	}
 	if _u.mutation.UniqueReferenceIDCleared() {
 		_spec.ClearField(charge.FieldUniqueReferenceID, field.TypeString)

@@ -20,6 +20,8 @@ const (
 	FieldCreatedAt = "created_at"
 	// FieldDeletedAt holds the string denoting the deleted_at field in the database.
 	FieldDeletedAt = "deleted_at"
+	// FieldCustomerID holds the string denoting the customer_id field in the database.
+	FieldCustomerID = "customer_id"
 	// FieldUniqueReferenceID holds the string denoting the unique_reference_id field in the database.
 	FieldUniqueReferenceID = "unique_reference_id"
 	// FieldType holds the string denoting the type field in the database.
@@ -103,6 +105,7 @@ var Columns = []string{
 	FieldNamespace,
 	FieldCreatedAt,
 	FieldDeletedAt,
+	FieldCustomerID,
 	FieldUniqueReferenceID,
 	FieldType,
 	FieldChargeFlatFeeID,
@@ -125,6 +128,8 @@ var (
 	NamespaceValidator func(string) error
 	// DefaultCreatedAt holds the default value on creation for the "created_at" field.
 	DefaultCreatedAt func() time.Time
+	// CustomerIDValidator is a validator for the "customer_id" field. It is called by the builders before save.
+	CustomerIDValidator func(string) error
 	// UniqueReferenceIDValidator is a validator for the "unique_reference_id" field. It is called by the builders before save.
 	UniqueReferenceIDValidator func(string) error
 	// DefaultID holds the default value on creation for the "id" field.
@@ -152,6 +157,11 @@ func ByCreatedAt(opts ...sql.OrderTermOption) OrderOption {
 // ByDeletedAt orders the results by the deleted_at field.
 func ByDeletedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldDeletedAt, opts...).ToFunc()
+}
+
+// ByCustomerID orders the results by the customer_id field.
+func ByCustomerID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCustomerID, opts...).ToFunc()
 }
 
 // ByUniqueReferenceID orders the results by the unique_reference_id field.

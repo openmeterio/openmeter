@@ -252,15 +252,9 @@ func MapSubscriptionItemToAPI(item subscription.SubscriptionItemView, taxCodes p
 		included.Entitlement = apiEnt
 	}
 
-	var tx *apiv1models.TaxConfig
-
-	if item.SubscriptionItem.RateCard.AsMeta().TaxConfig != nil {
-		txv, err := productcataloghttp.ToAPITaxConfig(*item.SubscriptionItem.RateCard.AsMeta().TaxConfig, taxCodes)
-		if err != nil {
-			return apiv1models.SubscriptionItem{}, err
-		}
-
-		tx = &txv
+	tx, err := productcataloghttp.ToAPITaxConfig(item.SubscriptionItem.RateCard.AsMeta().TaxConfig, taxCodes)
+	if err != nil {
+		return apiv1models.SubscriptionItem{}, err
 	}
 
 	var pr *apiv1models.RateCardUsageBasedPrice

@@ -9,7 +9,6 @@ import (
 	"github.com/samber/lo"
 
 	apiv1models "github.com/openmeterio/openmeter/api/models"
-	"github.com/openmeterio/openmeter/openmeter/app"
 	"github.com/openmeterio/openmeter/openmeter/entitlement"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	catalogconvert "github.com/openmeterio/openmeter/openmeter/productcatalog/apiconvert"
@@ -39,14 +38,9 @@ func FromRateCard(r productcatalog.RateCard, taxCodes productcatalog.TaxCodesByI
 		}
 	}
 
-	var taxConfig *apiv1models.TaxConfig
-	if meta.TaxConfig != nil {
-		tc, err := ToAPITaxConfig(*meta.TaxConfig, taxCodes)
-		if err != nil {
-			return resp, fmt.Errorf("failed to map TaxConfig: %w", err)
-		}
-
-		taxConfig = lo.ToPtr(tc)
+	taxConfig, err := ToAPITaxConfig(meta.TaxConfig, taxCodes)
+	if err != nil {
+		return resp, fmt.Errorf("failed to map TaxConfig: %w", err)
 	}
 
 	switch r.Type() {
@@ -133,29 +127,20 @@ func FromTaxConfig(c productcatalog.TaxConfig) apiv1models.TaxConfig {
 	return catalogconvert.ToAPITaxConfig(c)
 }
 
-// ToAPITaxConfig maps a Tax Code reference to the v1 shape. The stripe.code comes from the
-// referenced Tax Code's current Stripe mapping, not the one the record was created with.
-// taxCodes must contain every referenced Tax Code.
-func ToAPITaxConfig(cfg productcatalog.TaxCodeConfig, taxCodes productcatalog.TaxCodesByID) (apiv1models.TaxConfig, error) {
-	out := apiv1models.TaxConfig{
-		Behavior:  (*apiv1models.TaxBehavior)(cfg.Clone().Behavior),
-		TaxCodeId: lo.EmptyableToPtr(cfg.TaxCodeID),
+// ToAPITaxConfig maps a Tax Code reference to the v1 shape, the single v1 entry point for it. The
+// stripe.code comes from the referenced Tax Code's current Stripe mapping, not the one the record
+// was created with. taxCodes must contain every referenced Tax Code. A nil config maps to nil.
+func ToAPITaxConfig(cfg *productcatalog.TaxCodeConfig, taxCodes productcatalog.TaxCodesByID) (*apiv1models.TaxConfig, error) {
+	if cfg == nil {
+		return nil, nil
 	}
 
-	if cfg.TaxCodeID == "" {
-		return out, nil
+	legacy, err := cfg.ToLegacyTaxConfig(taxCodes)
+	if err != nil {
+		return nil, err
 	}
 
-	tc := taxCodes[cfg.TaxCodeID]
-	if tc == nil {
-		return apiv1models.TaxConfig{}, fmt.Errorf("tax code %s not found in taxCodes", cfg.TaxCodeID)
-	}
-
-	if m, ok := tc.GetAppMapping(app.AppTypeStripe); ok {
-		out.Stripe = &apiv1models.StripeTaxConfig{Code: m.TaxCode}
-	}
-
-	return out, nil
+	return lo.ToPtr(catalogconvert.ToAPITaxConfig(legacy)), nil
 }
 
 func FromPaymentTerm(t productcatalog.PaymentTermType) apiv1models.PricePaymentTerm {

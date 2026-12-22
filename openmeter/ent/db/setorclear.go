@@ -5496,14 +5496,14 @@ func (u *NotificationChannelUpdateOne) SetOrClearEventTypeFilter(value *[]string
 	return u.SetEventTypeFilter(*value)
 }
 
-func (u *NotificationChannelUpdate) SetOrClearProviderData(value *map[string]string) *NotificationChannelUpdate {
+func (u *NotificationChannelUpdate) SetOrClearProviderData(value *map[string]map[string]string) *NotificationChannelUpdate {
 	if value == nil {
 		return u.ClearProviderData()
 	}
 	return u.SetProviderData(*value)
 }
 
-func (u *NotificationChannelUpdateOne) SetOrClearProviderData(value *map[string]string) *NotificationChannelUpdateOne {
+func (u *NotificationChannelUpdateOne) SetOrClearProviderData(value *map[string]map[string]string) *NotificationChannelUpdateOne {
 	if value == nil {
 		return u.ClearProviderData()
 	}
@@ -5538,14 +5538,14 @@ func (u *NotificationEventUpdateOne) SetOrClearAnnotations(value *models.Annotat
 	return u.SetAnnotations(*value)
 }
 
-func (u *NotificationEventUpdate) SetOrClearProviderData(value *map[string]string) *NotificationEventUpdate {
+func (u *NotificationEventUpdate) SetOrClearProviderData(value *map[string]map[string]string) *NotificationEventUpdate {
 	if value == nil {
 		return u.ClearProviderData()
 	}
 	return u.SetProviderData(*value)
 }
 
-func (u *NotificationEventUpdateOne) SetOrClearProviderData(value *map[string]string) *NotificationEventUpdateOne {
+func (u *NotificationEventUpdateOne) SetOrClearProviderData(value *map[string]map[string]string) *NotificationEventUpdateOne {
 	if value == nil {
 		return u.ClearProviderData()
 	}
@@ -5622,14 +5622,14 @@ func (u *NotificationEventDeliveryStatusUpdateOne) SetOrClearAttempts(value *jso
 	return u.SetAttempts(*value)
 }
 
-func (u *NotificationEventDeliveryStatusUpdate) SetOrClearProviderData(value *map[string]string) *NotificationEventDeliveryStatusUpdate {
+func (u *NotificationEventDeliveryStatusUpdate) SetOrClearProviderData(value *map[string]map[string]string) *NotificationEventDeliveryStatusUpdate {
 	if value == nil {
 		return u.ClearProviderData()
 	}
 	return u.SetProviderData(*value)
 }
 
-func (u *NotificationEventDeliveryStatusUpdateOne) SetOrClearProviderData(value *map[string]string) *NotificationEventDeliveryStatusUpdateOne {
+func (u *NotificationEventDeliveryStatusUpdateOne) SetOrClearProviderData(value *map[string]map[string]string) *NotificationEventDeliveryStatusUpdateOne {
 	if value == nil {
 		return u.ClearProviderData()
 	}

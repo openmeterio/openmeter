@@ -126,7 +126,7 @@ func (_c *NotificationChannelCreate) SetEventTypeFilter(v []string) *Notificatio
 }
 
 // SetProviderData sets the "provider_data" field.
-func (_c *NotificationChannelCreate) SetProviderData(v map[string]string) *NotificationChannelCreate {
+func (_c *NotificationChannelCreate) SetProviderData(v map[string]map[string]string) *NotificationChannelCreate {
 	_c.mutation.SetProviderData(v)
 	return _c
 }
@@ -624,7 +624,7 @@ func (u *NotificationChannelUpsert) ClearEventTypeFilter() *NotificationChannelU
 }
 
 // SetProviderData sets the "provider_data" field.
-func (u *NotificationChannelUpsert) SetProviderData(v map[string]string) *NotificationChannelUpsert {
+func (u *NotificationChannelUpsert) SetProviderData(v map[string]map[string]string) *NotificationChannelUpsert {
 	u.Set(notificationchannel.FieldProviderData, v)
 	return u
 }
@@ -894,7 +894,7 @@ func (u *NotificationChannelUpsertOne) ClearEventTypeFilter() *NotificationChann
 }
 
 // SetProviderData sets the "provider_data" field.
-func (u *NotificationChannelUpsertOne) SetProviderData(v map[string]string) *NotificationChannelUpsertOne {
+func (u *NotificationChannelUpsertOne) SetProviderData(v map[string]map[string]string) *NotificationChannelUpsertOne {
 	return u.Update(func(s *NotificationChannelUpsert) {
 		s.SetProviderData(v)
 	})
@@ -1345,7 +1345,7 @@ func (u *NotificationChannelUpsertBulk) ClearEventTypeFilter() *NotificationChan
 }
 
 // SetProviderData sets the "provider_data" field.
-func (u *NotificationChannelUpsertBulk) SetProviderData(v map[string]string) *NotificationChannelUpsertBulk {
+func (u *NotificationChannelUpsertBulk) SetProviderData(v map[string]map[string]string) *NotificationChannelUpsertBulk {
 	return u.Update(func(s *NotificationChannelUpsert) {
 		s.SetProviderData(v)
 	})
