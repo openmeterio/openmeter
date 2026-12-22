@@ -37,7 +37,7 @@ spec:
             - name: SVIX_REDIS_DSN
               value: {{ if .Values.svix.redis.dsn }}{{ .Values.svix.redis.dsn | quote }}{{ else }}"redis://{{ include "openmeter.dependencyName" (list . "redis") }}-master:6379"{{ end }}
             - name: SVIX_DB_DSN
-              value: {{ if .Values.svix.database.dsn }}{{ .Values.svix.database.dsn | quote }}{{ else }}"postgres://svix:svix@{{ include "openmeter.dependencyName" (list . "postgresql") }}:5432/svix"{{ end }}
+              value: {{ if .Values.svix.database.dsn }}{{ .Values.svix.database.dsn | quote }}{{ else }}"postgres://svix:svix@{{ include "openmeter.postgresHost" . }}:5432/svix"{{ end }}
             - name: SVIX_CACHE_TYPE
               value: "redis"
             - name: SVIX_JWT_SECRET

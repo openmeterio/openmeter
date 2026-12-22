@@ -98,6 +98,25 @@ Usage: {{ include "openmeter.dependencyName" (list . "redis") }}
 {{- end -}}
 
 {{/*
+Service name of the bundled Kafka controllers
+*/}}
+{{- define "openmeter.kafkaHost" -}}
+{{- printf "%s-controller-headless" (include "openmeter.dependencyName" (list . "kafka")) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{/*
+Service name of the bundled Postgres primary. The sub-chart adds the primary's name in replication mode.
+*/}}
+{{- define "openmeter.postgresHost" -}}
+{{- $name := include "openmeter.dependencyName" (list . "postgresql") -}}
+{{- if eq (default "standalone" .Values.postgresql.architecture) "replication" -}}
+{{- printf "%s-%s" $name .Values.postgresql.primary.name | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- $name -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Common labels with component name
 
 Usage: {{ include "openmeter.componentLabels" (list . "component") }}
@@ -148,7 +167,7 @@ Checks if the postres port is ready
 */}}
 {{- define "openmeter.init.postgres" -}}
 {{- $global := index . 0 -}}
-{{- $address := include "openmeter.dependencyName" (list $global "postgresql") -}}
+{{- $address := include "openmeter.postgresHost" $global -}}
 {{ include "openmeter.init.netcat" (list $global "postgres" $address "5432") }}
 {{- end }}
 
