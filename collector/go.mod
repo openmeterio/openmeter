@@ -167,7 +167,7 @@ require (
 	github.com/cloudflare/circl v1.6.3 // indirect
 	github.com/cncf/xds/go v0.0.0-20260202195803-dba9d589def2 // indirect
 	github.com/cockroachdb/apd/v3 v3.2.3 // indirect
-	github.com/coder/websocket v1.8.15 // indirect
+	github.com/coder/websocket v1.8.16 // indirect
 	github.com/cohere-ai/cohere-go/v2 v2.20.0 // indirect
 	github.com/colinmarc/hdfs v1.1.3 // indirect
 	github.com/coreos/go-oidc/v3 v3.17.0 // indirect
