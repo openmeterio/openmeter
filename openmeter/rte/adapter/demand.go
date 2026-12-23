@@ -121,7 +121,7 @@ func (r *demandRepository) ensure(ctx context.Context, input ensureDemandInput) 
 
 	_, txErr := transaction.GetDriverFromContext(ctx)
 	callerOwnsTransaction := txErr == nil
-	if input.PullTTL > 0 && input.MaxAge == 0 && !callerOwnsTransaction {
+	if input.PullTTL > 0 && !callerOwnsTransaction {
 		clean, err := entutils.TransactingRepo(ctx, r.adapter, func(ctx context.Context, a *adapter) (bool, error) {
 			// If another transaction holds the row, the tracking period might expire before
 			// it commits. Let registration recheck the lease after the lock is ours.
@@ -132,6 +132,7 @@ func (r *demandRepository) ensure(ctx context.Context, input ensureDemandInput) 
 				key:      string(encodedKey),
 				at:       pullRenewalTime{now: now},
 				until:    pullRenewalTime{now: now, offset: input.PullTTL},
+				maxAge:   input.MaxAge,
 			}).SQL()
 			rows, err := a.db.QueryContext(ctx, query, args...)
 			if err != nil {
@@ -197,7 +198,7 @@ func (r *demandRepository) ensure(ctx context.Context, input ensureDemandInput) 
 
 			now = clock.Now()
 			wasActive := row.PushEnabled || (row.PullUntil != nil && row.PullUntil.After(now))
-			update := a.db.RTEDemand.UpdateOneID(row.ID)
+			update := a.db.RTEDemand.Update().Where(demanddb.IDEQ(row.ID))
 			if input.PushEnabled {
 				update.SetPushEnabled(true)
 				if !row.PushEnabled && row.Attempts == 0 && row.DirtyVersion > row.CompletedVersion {
@@ -225,6 +226,7 @@ func (r *demandRepository) ensure(ctx context.Context, input ensureDemandInput) 
 				clean = false
 			}
 
+			// Registration already holds the row lock and needs no readback.
 			if err := update.Exec(ctx); err != nil {
 				return false, err
 			}

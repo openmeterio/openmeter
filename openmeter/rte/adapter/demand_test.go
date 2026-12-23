@@ -489,6 +489,38 @@ func TestDemandPollProcessesOneOfSeveralKeys(t *testing.T) {
 	require.False(t, result.Processed)
 }
 
+func TestBoundedPullKeepsPendingRetry(t *testing.T) {
+	// Given a first calculation that failed before it could store a timestamp.
+	f := newDemandFixture(t)
+	ctx := t.Context()
+	pull := rte.EnsureFreshInput{Target: f.target, PullTTL: time.Hour, MaxAge: time.Minute}
+	_, err := f.repository.EnsurePull(ctx, pull)
+	require.NoError(t, err)
+
+	f.input.Target = &f.target
+	failure := errors.New("calculation failed")
+	result, err := f.repository.Process(ctx, f.input, func(context.Context, rte.RefreshDemandInput) error {
+		return failure
+	})
+	require.NoError(t, err)
+	require.ErrorIs(t, result.CalculationError, failure)
+
+	before, err := f.client.RTEDemand.Query().Only(ctx)
+	require.NoError(t, err)
+	require.Nil(t, before.LastCalculatedAt)
+	require.Equal(t, 1, before.Attempts)
+
+	// A repeated pull still needs work, but renewal must preserve the retry.
+	clean, err := f.repository.EnsurePull(ctx, pull)
+	require.NoError(t, err)
+	require.False(t, clean)
+
+	after, err := f.client.RTEDemand.Get(ctx, before.ID)
+	require.NoError(t, err)
+	require.Equal(t, before.DirtyVersion, after.DirtyVersion)
+	require.Equal(t, before.NextAttemptAt, after.NextAttemptAt)
+}
+
 func TestDemandPullExpiryAgeAndActivation(t *testing.T) {
 	// Given pull-only demand with a bounded lifetime and a completed version.
 	f := newDemandFixture(t)
@@ -505,15 +537,34 @@ func TestDemandPullExpiryAgeAndActivation(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, result.Processed)
 
-	// When its age bound expires, a pull dirties it; expiry stops background work.
-	clock.FreezeTime(now.Add(30 * time.Second))
+	// The last microsecond before the age limit can still reuse the calculation.
 	pull.MaxAge = 10 * time.Second
+	expires := now.Add(pull.MaxAge)
+	clock.FreezeTime(expires.Add(-time.Microsecond))
+	confirmedClean, err = f.repository.EnsurePull(t.Context(), pull)
+	require.NoError(t, err)
+	require.True(t, confirmedClean)
+
+	// At the limit we need one new calculation, even if several pulls arrive.
+	clock.FreezeTime(expires)
 	confirmedClean, err = f.repository.EnsurePull(t.Context(), pull)
 	require.NoError(t, err)
 	require.False(t, confirmedClean)
 	row, err := f.client.RTEDemand.Query().Only(t.Context())
 	require.NoError(t, err)
-	require.Greater(t, row.DirtyVersion, row.CompletedVersion)
+	require.Equal(t, row.CompletedVersion+1, row.DirtyVersion)
+	require.True(t, row.NextAttemptAt.Equal(expires))
+
+	clock.FreezeTime(now.Add(30 * time.Second))
+	confirmedClean, err = f.repository.EnsurePull(t.Context(), pull)
+	require.NoError(t, err)
+	require.False(t, confirmedClean)
+
+	pending, err := f.client.RTEDemand.Query().Only(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, row.DirtyVersion, pending.DirtyVersion)
+	require.Equal(t, row.NextAttemptAt, pending.NextAttemptAt)
+
 	result, err = f.repository.Process(t.Context(), targeted, func(context.Context, rte.RefreshDemandInput) error { return nil })
 	require.NoError(t, err)
 	require.True(t, result.Processed)
