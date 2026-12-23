@@ -1483,10 +1483,10 @@ github.com/redpanda-data/connect/v4 v4.123.0 h1:yIPHhHUPuECxMRVqWlRvrfeHJDq6++fS
 github.com/redpanda-data/connect/v4 v4.123.0/go.mod h1:1/biezAwKLU8N98uktMYnHKybqssLLIb0nVudXJH8nw=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec h1:W09IVJc94icq4NjY3clb7Lk8O1qJ8BdBEF8z0ibU0rE=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec/go.mod h1:qqbHyh8v60DhA7CoWK5oRCqLrMHRGoxYCSS9EjAz6Eo=
-github.com/rickb777/expect v1.3.4 h1:b51hSqdTDdH8xY2y6DgHRNkxKtsAAKIQFNZ7Lf0PbOA=
-github.com/rickb777/expect v1.3.4/go.mod h1:YQhUXHEeFrxMrH/NNwISBCgt+A82EC4Xvx3E5/2q+DE=
-github.com/rickb777/period v1.4.0 h1:vnlupBUssIuZzoV3Soyrsvvmn7GYRtFiQZSYmdHoljE=
-github.com/rickb777/period v1.4.0/go.mod h1:+WgUFxgWtF2lDroBzDCbP/1UqzTZhcH+r+T0muxeKzU=
+github.com/rickb777/expect v1.5.1 h1:iVjZm2VQBu3l0v+4EoyoNJR92zeJuEKmV25oZ++VHKk=
+github.com/rickb777/expect v1.5.1/go.mod h1:YQhUXHEeFrxMrH/NNwISBCgt+A82EC4Xvx3E5/2q+DE=
+github.com/rickb777/period v1.5.0 h1:QnRFJA6qoLXJYanAhFeWu2R/W7L2LarSMIxV2Rd/g6Q=
+github.com/rickb777/period v1.5.0/go.mod h1:9h8pfbsSL3LiV1tSPzpwG8vneP33Cu4aeimh3DQ621g=
 github.com/rickb777/plural/v2 v2.1.1 h1:PnnkkMn62hxJIfdBWaPKH3jUFJQliqqGEqHAYhnINVs=
 github.com/rickb777/plural/v2 v2.1.1/go.mod h1:VQ7T01f3Xi9EqnIE0vMBw3351Bj2xWVle4TOccdlB7I=
 github.com/rivo/uniseg v0.4.7 h1:WUdvkW8uEhrYfLC4ZzdpI2ztxP1I582+49Oc5Mq64VQ=

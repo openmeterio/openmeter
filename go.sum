@@ -365,10 +365,10 @@ github.com/redis/go-redis/extra/redisotel/v9 v9.24.1 h1:A8/7LeTWMFhO9G+0YXnSUQP9
 github.com/redis/go-redis/extra/redisotel/v9 v9.24.1/go.mod h1:+hDJ5nYhposNFwubkcEeTM5jT7MqfcCLRJunsm+HWA8=
 github.com/redis/go-redis/v9 v9.24.1 h1:WZ9a1QO2mkLFLYyQ1IPFvS4xBuCuZy9eXtIxppdj/Z0=
 github.com/redis/go-redis/v9 v9.24.1/go.mod h1:ted97kpLnB4S2KJkTkw+7GzRjgkFnU909IIrksu+ut4=
-github.com/rickb777/expect v1.3.4 h1:b51hSqdTDdH8xY2y6DgHRNkxKtsAAKIQFNZ7Lf0PbOA=
-github.com/rickb777/expect v1.3.4/go.mod h1:YQhUXHEeFrxMrH/NNwISBCgt+A82EC4Xvx3E5/2q+DE=
-github.com/rickb777/period v1.4.0 h1:vnlupBUssIuZzoV3Soyrsvvmn7GYRtFiQZSYmdHoljE=
-github.com/rickb777/period v1.4.0/go.mod h1:+WgUFxgWtF2lDroBzDCbP/1UqzTZhcH+r+T0muxeKzU=
+github.com/rickb777/expect v1.5.1 h1:iVjZm2VQBu3l0v+4EoyoNJR92zeJuEKmV25oZ++VHKk=
+github.com/rickb777/expect v1.5.1/go.mod h1:YQhUXHEeFrxMrH/NNwISBCgt+A82EC4Xvx3E5/2q+DE=
+github.com/rickb777/period v1.5.0 h1:QnRFJA6qoLXJYanAhFeWu2R/W7L2LarSMIxV2Rd/g6Q=
+github.com/rickb777/period v1.5.0/go.mod h1:9h8pfbsSL3LiV1tSPzpwG8vneP33Cu4aeimh3DQ621g=
 github.com/rickb777/plural/v2 v2.1.1 h1:PnnkkMn62hxJIfdBWaPKH3jUFJQliqqGEqHAYhnINVs=
 github.com/rickb777/plural/v2 v2.1.1/go.mod h1:VQ7T01f3Xi9EqnIE0vMBw3351Bj2xWVle4TOccdlB7I=
 github.com/robfig/cron/v3 v3.0.1 h1:WdRxkvbJztn8LMz/QEvLN5sBU+xKpSqwwUO1Pjr4qDs=
