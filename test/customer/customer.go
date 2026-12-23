@@ -237,6 +237,48 @@ func (s *CustomerHandlerTestSuite) TestCreateSameKeyAndSubjectAcrossNamespaces(c
 }
 
 // TestUpdate tests the updating of a customer
+func (s *CustomerHandlerTestSuite) TestUpdatePreservesAnnotations(ctx context.Context, t *testing.T) {
+	// given: a customer created with annotations
+	// when: it is updated without annotations
+	// then: the annotations survive, including on re-read
+	s.setupNamespace(t)
+
+	service := s.Env.Customer()
+
+	annotations := models.Annotations{"stripeCustomerId": "cus_123"}
+
+	created, err := service.CreateCustomer(ctx, customer.CreateCustomerInput{
+		Namespace: s.namespace,
+		CustomerMutate: customer.CustomerMutate{
+			Name: TestName,
+			UsageAttribution: &customer.CustomerUsageAttribution{
+				SubjectKeys: TestSubjectKeys,
+			},
+			Annotation: &annotations,
+		},
+	})
+	require.NoError(t, err, "Creating customer must not return error")
+	require.NotNil(t, created, "Customer must not be nil")
+
+	updated, err := service.UpdateCustomer(ctx, customer.UpdateCustomerInput{
+		CustomerID: created.GetID(),
+		CustomerMutate: customer.CustomerMutate{
+			Name: "New Name",
+			UsageAttribution: &customer.CustomerUsageAttribution{
+				SubjectKeys: TestSubjectKeys,
+			},
+		},
+	})
+	require.NoError(t, err, "Updating customer must not return error")
+	require.Equal(t, &annotations, updated.Annotation, "Annotations must survive an update that omits them")
+
+	reread, err := service.GetCustomer(ctx, customer.GetCustomerInput{
+		CustomerID: lo.ToPtr(created.GetID()),
+	})
+	require.NoError(t, err, "Getting customer must not return error")
+	require.Equal(t, &annotations, reread.Annotation, "Annotations must survive on re-read")
+}
+
 func (s *CustomerHandlerTestSuite) TestUpdate(ctx context.Context, t *testing.T) {
 	s.setupNamespace(t)
 

@@ -58,22 +58,17 @@ func newStandardLineTaxOverrides(in newStandardLineTaxOverridesInput) (lineTaxOv
 	out := make(lineTaxOverrides, len(in.Lines))
 
 	for _, line := range in.Lines {
-		stored, err := NewStoredStandardLineTaxConfig(line.TaxConfig, in.TaxCodes)
+		rendered, err := line.LegacyTaxConfig(in.TaxCodes, in.InvoicingAppType)
+		if err != nil {
+			return nil, fmt.Errorf("line %s: %w", line.ID, err)
+		}
+
+		stored, err := newStoredStandardLineTaxConfig(rendered, in.TaxCodes)
 		if err != nil {
 			return nil, fmt.Errorf("line %s: %w", line.ID, err)
 		}
 
 		if stored != nil {
-			// On Stripe invoices stripe.code must be what Stripe received, or nothing if the
-			// line was billed without a code.
-			if in.InvoicingAppType == app.AppTypeStripe {
-				stored.Stripe = nil
-
-				if code := line.BilledTaxCode(); code != "" {
-					stored.Stripe = &productcatalog.StripeTaxConfig{Code: code}
-				}
-			}
-
 			out[line.ID] = stored
 		}
 	}

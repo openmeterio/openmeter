@@ -419,8 +419,8 @@ model ListNotificationEventTypesParamsFilter {
 
 interface NotificationEventTypeOperations {
   /**
-   * List the notification event types, without their JSON Schemas. Event types are
-   * the same in every namespace. Deprecated event types stay listed.
+   * List the notification event types, without their payload JSON Schema. Event
+   * types are the same in every namespace. Deprecated event types stay listed.
    */
   @get
   @operationId("list-billing-notification-event-types")
@@ -447,8 +447,7 @@ interface NotificationEventTypeOperations {
     | Common.ErrorResponses;
 
   /**
-   * Get a notification event type with the JSON Schemas of its payload and rule
-   * configuration.
+   * Get a notification event type with the JSON Schema of its payload.
    */
   @get
   @route("/{notificationEventType}")

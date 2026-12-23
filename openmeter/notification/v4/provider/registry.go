@@ -18,7 +18,7 @@ type RegistryConfig struct {
 
 var _ models.Validator = RegistryConfig{}
 
-// Validate rejects incomplete wiring before providers can be accessed.
+// Validate checks provider identity and capabilities before exposing the registry.
 func (c RegistryConfig) Validate() error {
 	var errs []error
 
@@ -28,6 +28,14 @@ func (c RegistryConfig) Validate() error {
 
 	if lo.IsNil(c.Webhook) {
 		errs = append(errs, errors.New("webhook provider is required"))
+	} else {
+		if err := c.Webhook.Name().Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("invalid webhook provider name: %w", err))
+		}
+
+		if err := c.Webhook.Capabilities().Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("invalid webhook provider capabilities: %w", err))
+		}
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))

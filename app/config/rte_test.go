@@ -1,8 +1,11 @@
 package config
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/samber/lo"
+	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
 )
@@ -47,4 +50,34 @@ func TestRTEConfiguration(t *testing.T) {
 		cfg.CalculationConcurrency = concurrency
 		require.ErrorContains(t, cfg.Validate(), "calculation concurrency must be positive")
 	}
+}
+
+func TestRTEShadowSamplePercentOverrides(t *testing.T) {
+	v := viper.NewWithOptions(viper.WithDecodeHook(DecodeHook()))
+	SetViperDefaults(v, pflag.NewFlagSet("test", pflag.ContinueOnError))
+	v.SetConfigType("yaml")
+	require.NoError(t, v.ReadConfig(strings.NewReader(`rte:
+  enabled: true
+  shadowSamplePercent: 5
+  shadowSamplePercentOverrides:
+    creditBalance: 50
+`)))
+
+	var cfg Configuration
+	require.NoError(t, v.Unmarshal(&cfg))
+	require.Equal(t, lo.ToPtr(50), cfg.RTE.ShadowSamplePercentOverrides.CreditBalance)
+	require.Nil(t, cfg.RTE.ShadowSamplePercentOverrides.MeteredEntitlement)
+	require.NoError(t, cfg.RTE.Validate())
+
+	t.Setenv("RTE_SHADOWSAMPLEPERCENTOVERRIDES_METEREDENTITLEMENT", "0")
+	require.NoError(t, v.Unmarshal(&cfg))
+	require.Equal(t, lo.ToPtr(0), cfg.RTE.ShadowSamplePercentOverrides.MeteredEntitlement)
+	require.NoError(t, cfg.RTE.Validate())
+
+	t.Setenv("RTE_SHADOWSAMPLEPERCENTOVERRIDES_CREDITBALANCE", "101")
+	t.Setenv("RTE_SHADOWSAMPLEPERCENTOVERRIDES_METEREDENTITLEMENT", "-1")
+	require.NoError(t, v.Unmarshal(&cfg))
+	err := cfg.RTE.Validate()
+	require.ErrorContains(t, err, "credit balance shadow sample percent")
+	require.ErrorContains(t, err, "metered entitlement shadow sample percent")
 }

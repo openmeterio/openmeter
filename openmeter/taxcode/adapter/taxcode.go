@@ -60,8 +60,12 @@ func (a *adapter) UpdateTaxCode(ctx context.Context, input taxcode.UpdateTaxCode
 			Where(taxcodedb.DeletedAtIsNil()).
 			SetName(input.Name).
 			SetNillableDescription(input.Description).
-			SetMetadata(input.Metadata).
-			SetAnnotations(input.Annotations)
+			SetMetadata(input.Metadata)
+
+		// Annotations are system-managed and not part of the API representation, so nil leaves them untouched.
+		if input.Annotations != nil {
+			query = query.SetAnnotations(input.Annotations)
+		}
 
 		if len(input.AppMappings) > 0 {
 			query = query.SetAppMappings(&input.AppMappings)

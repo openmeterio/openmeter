@@ -91,8 +91,8 @@ func (t EventType) Validate() error {
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-// Event is the persisted snapshot passed unchanged to a Provider. Providers must
-// not resolve its payload or type through live domain resources or a local Registry.
+// Event is the persisted payload snapshot and combined provider metadata.
+// Providers receive the same payload with only their own operational data.
 type Event struct {
 	models.NamespacedID
 
@@ -101,7 +101,7 @@ type Event struct {
 	Payload      json.RawMessage
 	Annotations  models.Annotations
 	RuleSnapshot *RuleSnapshot
-	ProviderData map[string]string
+	ProviderData ProviderDataCollection
 }
 
 func (e Event) String() string {

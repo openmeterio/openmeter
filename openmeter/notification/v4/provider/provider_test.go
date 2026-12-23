@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"encoding"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,233 @@ import (
 	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
+
+func TestProviderModeText(t *testing.T) {
+	type providerMode interface {
+		encoding.TextMarshaler
+		fmt.Stringer
+	}
+
+	type test struct {
+		name string
+		mode providerMode
+		want string
+	}
+
+	tests := []test{
+		{
+			name: "explicit routing",
+			mode: ProviderRoutingModeExplicit,
+			want: "explicit",
+		},
+		{
+			name: "event type routing",
+			mode: ProviderRoutingModeEventType,
+			want: "event_type",
+		},
+		{
+			name: "unset routing mode",
+			mode: ProviderRoutingMode(0),
+			want: "unknown",
+		},
+		{
+			name: "unknown routing mode",
+			mode: ProviderRoutingMode(99),
+			want: "unknown",
+		},
+		{
+			name: "native resend",
+			mode: ProviderResendModeNative,
+			want: "native",
+		},
+		{
+			name: "targeted resubmission",
+			mode: ProviderResendModeResubmit,
+			want: "resubmit",
+		},
+		{
+			name: "unsupported resend",
+			mode: ProviderResendModeUnsupported,
+			want: "unsupported",
+		},
+		{
+			name: "unset resend mode",
+			mode: ProviderResendMode(0),
+			want: "unknown",
+		},
+		{
+			name: "unknown resend mode",
+			mode: ProviderResendMode(99),
+			want: "unknown",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, tt.mode.String())
+
+			text, err := tt.mode.MarshalText()
+			if tt.want == "unknown" {
+				require.Error(t, err)
+				require.True(t, models.IsGenericValidationError(err))
+				require.Nil(t, text)
+
+				_, err = json.Marshal(tt.mode)
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(t, tt.want, string(text))
+
+			data, err := json.Marshal(tt.mode)
+			require.NoError(t, err)
+			require.JSONEq(t, fmt.Sprintf("%q", tt.want), string(data))
+
+			switch mode := tt.mode.(type) {
+			case ProviderRoutingMode:
+				var decoded ProviderRoutingMode
+				require.NoError(t, json.Unmarshal(data, &decoded))
+				require.Equal(t, mode, decoded)
+
+			case ProviderResendMode:
+				var decoded ProviderResendMode
+				require.NoError(t, json.Unmarshal(data, &decoded))
+				require.Equal(t, mode, decoded)
+			}
+		})
+	}
+}
+
+func TestProviderModeUnmarshalInvalidText(t *testing.T) {
+	type test struct {
+		name string
+		text string
+	}
+
+	tests := []test{
+		{
+			name: "empty",
+			text: "",
+		},
+		{
+			name: "unknown",
+			text: "unknown",
+		},
+		{
+			name: "numeric",
+			text: "1",
+		},
+		{
+			name: "uppercase routing mode",
+			text: "EVENT_TYPE",
+		},
+		{
+			name: "resend mode with whitespace",
+			text: " native ",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			routing := ProviderRoutingModeExplicit
+			resend := ProviderResendModeUnsupported
+
+			err := routing.UnmarshalText([]byte(tt.text))
+			require.ErrorContains(t, err, "invalid provider routing mode")
+			require.True(t, models.IsGenericValidationError(err))
+			require.Equal(t, ProviderRoutingModeExplicit, routing)
+
+			err = resend.UnmarshalText([]byte(tt.text))
+			require.ErrorContains(t, err, "invalid provider resend mode")
+			require.True(t, models.IsGenericValidationError(err))
+			require.Equal(t, ProviderResendModeUnsupported, resend)
+		})
+	}
+}
+
+func TestCapabilitiesValidate(t *testing.T) {
+	type test struct {
+		name        string
+		routingMode ProviderRoutingMode
+		resendMode  ProviderResendMode
+		wantErrors  []string
+	}
+
+	tests := []test{
+		{
+			name:        "explicit routing with native resend",
+			routingMode: ProviderRoutingModeExplicit,
+			resendMode:  ProviderResendModeNative,
+		},
+		{
+			name:        "explicit routing with targeted resubmission",
+			routingMode: ProviderRoutingModeExplicit,
+			resendMode:  ProviderResendModeResubmit,
+		},
+		{
+			name:        "explicit routing without resend",
+			routingMode: ProviderRoutingModeExplicit,
+			resendMode:  ProviderResendModeUnsupported,
+		},
+		{
+			name:        "event type routing with native resend",
+			routingMode: ProviderRoutingModeEventType,
+			resendMode:  ProviderResendModeNative,
+		},
+		{
+			name:        "event type routing with targeted resubmission",
+			routingMode: ProviderRoutingModeEventType,
+			resendMode:  ProviderResendModeResubmit,
+		},
+		{
+			name:        "event type routing without resend",
+			routingMode: ProviderRoutingModeEventType,
+			resendMode:  ProviderResendModeUnsupported,
+		},
+		{
+			name:       "unset routing mode",
+			resendMode: ProviderResendModeNative,
+			wantErrors: []string{"invalid provider routing mode: unknown"},
+		},
+		{
+			name:        "unknown routing mode",
+			routingMode: 99,
+			resendMode:  ProviderResendModeNative,
+			wantErrors:  []string{"invalid provider routing mode: unknown"},
+		},
+		{
+			name:        "unset resend mode",
+			routingMode: ProviderRoutingModeExplicit,
+			wantErrors:  []string{"invalid provider resend mode: unknown"},
+		},
+		{
+			name:        "unknown resend mode",
+			routingMode: ProviderRoutingModeExplicit,
+			resendMode:  99,
+			wantErrors:  []string{"invalid provider resend mode: unknown"},
+		},
+		{
+			name: "missing modes",
+			wantErrors: []string{
+				"invalid provider routing mode",
+				"invalid provider resend mode",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			capabilities := Capabilities{
+				RoutingMode: tt.routingMode,
+				ResendMode:  tt.resendMode,
+			}
+
+			assertProviderInputValidation(t, capabilities, tt.wantErrors)
+		})
+	}
+}
 
 func TestGetNamespaceInputValidate(t *testing.T) {
 	tests := []struct {
@@ -166,152 +394,158 @@ func TestUpdateNamespaceInputValidate(t *testing.T) {
 }
 
 func TestUpdateChannelInputValidate(t *testing.T) {
-	tests := []struct {
+	type test struct {
 		name       string
-		modify     func(*UpdateChannelInput[v4.WebhookConfigUpdate])
+		modify     func(*UpdateChannelInput[v4.WebhookConfig])
 		wantErrors []string
-	}{
+	}
+
+	cases := []test{
 		{
 			name: "valid concrete event types",
-			modify: func(input *UpdateChannelInput[v4.WebhookConfigUpdate]) {
-				input.EventTypes = new([]v4.EventType{
+			modify: func(input *UpdateChannelInput[v4.WebhookConfig]) {
+				input.EventTypes = []v4.EventType{
 					{Name: "invoice.created", Version: 1},
 					{Name: "billing.invoice.updated", Version: 2},
-				})
+				}
 			},
 		},
 		{
 			name: "uppercase event type name",
-			modify: func(input *UpdateChannelInput[v4.WebhookConfigUpdate]) {
-				input.EventTypes = new([]v4.EventType{{Name: "Invoice.created", Version: 1}})
+			modify: func(input *UpdateChannelInput[v4.WebhookConfig]) {
+				input.EventTypes = []v4.EventType{{Name: "Invoice.created", Version: 1}}
 			},
 			wantErrors: []string{"invalid eventTypes[0]", "lowercase snake_case"},
 		},
 		{
 			name: "single-segment event type name",
-			modify: func(input *UpdateChannelInput[v4.WebhookConfigUpdate]) {
-				input.EventTypes = new([]v4.EventType{{Name: "invoice", Version: 1}})
+			modify: func(input *UpdateChannelInput[v4.WebhookConfig]) {
+				input.EventTypes = []v4.EventType{{Name: "invoice", Version: 1}}
 			},
 			wantErrors: []string{"invalid eventTypes[0]", "at least two"},
 		},
 		{
 			name: "wildcard event type name",
-			modify: func(input *UpdateChannelInput[v4.WebhookConfigUpdate]) {
-				input.EventTypes = new([]v4.EventType{{Name: "*", Version: 1}})
+			modify: func(input *UpdateChannelInput[v4.WebhookConfig]) {
+				input.EventTypes = []v4.EventType{{Name: "*", Version: 1}}
 			},
 			wantErrors: []string{"invalid eventTypes[0]", "lowercase snake_case"},
 		},
 		{
 			name: "wildcard event type suffix",
-			modify: func(input *UpdateChannelInput[v4.WebhookConfigUpdate]) {
-				input.EventTypes = new([]v4.EventType{{Name: "billing.*", Version: 1}})
+			modify: func(input *UpdateChannelInput[v4.WebhookConfig]) {
+				input.EventTypes = []v4.EventType{{Name: "billing.*", Version: 1}}
 			},
 			wantErrors: []string{"invalid eventTypes[0]", "lowercase snake_case"},
 		},
 		{
 			name: "zero event type version",
-			modify: func(input *UpdateChannelInput[v4.WebhookConfigUpdate]) {
-				input.EventTypes = new([]v4.EventType{{Name: "invoice.created", Version: 0}})
+			modify: func(input *UpdateChannelInput[v4.WebhookConfig]) {
+				input.EventTypes = []v4.EventType{{Name: "invoice.created", Version: 0}}
 			},
 			wantErrors: []string{"invalid eventTypes[0]", "version must be positive"},
 		},
 		{
 			name: "negative event type version",
-			modify: func(input *UpdateChannelInput[v4.WebhookConfigUpdate]) {
-				input.EventTypes = new([]v4.EventType{{Name: "invoice.created", Version: -1}})
+			modify: func(input *UpdateChannelInput[v4.WebhookConfig]) {
+				input.EventTypes = []v4.EventType{{Name: "invoice.created", Version: -1}}
 			},
 			wantErrors: []string{"invalid eventTypes[0]", "version must be positive"},
 		},
 		{
 			name: "multiple invalid event types",
-			modify: func(input *UpdateChannelInput[v4.WebhookConfigUpdate]) {
-				input.EventTypes = new([]v4.EventType{
+			modify: func(input *UpdateChannelInput[v4.WebhookConfig]) {
+				input.EventTypes = []v4.EventType{
 					{Name: "invoice.created", Version: 1},
 					{Name: "Invoice", Version: 1},
 					{Name: "invoice.updated", Version: 0},
-				})
+				}
 			},
 			wantErrors: []string{"invalid eventTypes[1]", "invalid eventTypes[2]", "lowercase snake_case", "version must be positive"},
 		},
 		{
-			name: "no changes",
+			name: "complete desired state",
 		},
 		{
-			name: "name only",
-			modify: func(input *UpdateChannelInput[v4.WebhookConfigUpdate]) {
-				input.Name = new("Updated")
+			name: "updated name",
+			modify: func(input *UpdateChannelInput[v4.WebhookConfig]) {
+				input.Name = "Updated"
 			},
 		},
 		{
 			name: "explicit false",
-			modify: func(input *UpdateChannelInput[v4.WebhookConfigUpdate]) {
-				input.Disabled = new(false)
+			modify: func(input *UpdateChannelInput[v4.WebhookConfig]) {
+				input.Disabled = false
 			},
 		},
 		{
 			name: "clear event types with nil slice",
-			modify: func(input *UpdateChannelInput[v4.WebhookConfigUpdate]) {
-				input.EventTypes = new([]v4.EventType)
+			modify: func(input *UpdateChannelInput[v4.WebhookConfig]) {
+				input.EventTypes = nil
 			},
 		},
 		{
 			name: "clear event types with empty slice",
-			modify: func(input *UpdateChannelInput[v4.WebhookConfigUpdate]) {
-				input.EventTypes = new([]v4.EventType{})
+			modify: func(input *UpdateChannelInput[v4.WebhookConfig]) {
+				input.EventTypes = []v4.EventType{}
 			},
 		},
 		{
-			name: "headers only",
-			modify: func(input *UpdateChannelInput[v4.WebhookConfigUpdate]) {
-				input.Config.CustomHeaders = new(map[string]string{"x-test": "updated"})
+			name: "updated headers",
+			modify: func(input *UpdateChannelInput[v4.WebhookConfig]) {
+				input.Config.CustomHeaders = map[string]string{"x-test": "updated"}
 			},
 		},
 		{
 			name: "missing namespace",
-			modify: func(input *UpdateChannelInput[v4.WebhookConfigUpdate]) {
+			modify: func(input *UpdateChannelInput[v4.WebhookConfig]) {
 				input.Namespace = ""
 			},
 			wantErrors: []string{"namespace is required"},
 		},
 		{
 			name: "missing channel ID",
-			modify: func(input *UpdateChannelInput[v4.WebhookConfigUpdate]) {
+			modify: func(input *UpdateChannelInput[v4.WebhookConfig]) {
 				input.ChannelID = ""
 			},
 			wantErrors: []string{"channel ID is required"},
 		},
 		{
 			name: "empty name",
-			modify: func(input *UpdateChannelInput[v4.WebhookConfigUpdate]) {
-				input.Name = new("")
+			modify: func(input *UpdateChannelInput[v4.WebhookConfig]) {
+				input.Name = ""
 			},
-			wantErrors: []string{"invalid channel name"},
+			wantErrors: []string{"channel name is required"},
 		},
 		{
 			name: "invalid configuration",
-			modify: func(input *UpdateChannelInput[v4.WebhookConfigUpdate]) {
-				input.Config.URL = new("")
-				input.Config.SigningSecret = new("")
+			modify: func(input *UpdateChannelInput[v4.WebhookConfig]) {
+				input.Config.URL = ""
+				input.Config.SigningSecret = "invalid"
 			},
 			wantErrors: []string{"invalid channel configuration", "invalid endpoint URL", "invalid signing secret"},
 		},
 		{
 			name: "multiple invalid fields",
-			modify: func(input *UpdateChannelInput[v4.WebhookConfigUpdate]) {
+			modify: func(input *UpdateChannelInput[v4.WebhookConfig]) {
 				input.Namespace = " \t"
 				input.ChannelID = " \t"
-				input.Name = new(" \t")
-				input.Config.URL = new("")
+				input.Name = " \t"
+				input.Config.URL = ""
 			},
-			wantErrors: []string{"namespace is required", "channel ID is required", "invalid channel name", "invalid channel configuration"},
+			wantErrors: []string{"namespace is required", "channel ID is required", "channel name is required", "invalid channel configuration"},
 		},
 	}
 
-	for _, tt := range tests {
+	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
-			input := UpdateChannelInput[v4.WebhookConfigUpdate]{
+			input := UpdateChannelInput[v4.WebhookConfig]{
 				Namespace: "namespace",
 				ChannelID: "channel",
+				Name:      "channel",
+				Config: v4.WebhookConfig{
+					URL: "https://example.com/webhook",
+				},
 			}
 
 			if tt.modify != nil {
@@ -727,7 +961,7 @@ func TestSendEventInputValidate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			input := SendEventInput{
-				Event: v4.Event{
+				Event: Event{
 					NamespacedID: models.NamespacedID{
 						Namespace: "ns-test",
 						ID:        "event-test",
@@ -884,7 +1118,7 @@ func TestGetEventInputValidate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			input := GetEventInput{
-				Event: v4.Event{
+				Event: Event{
 					NamespacedID: models.NamespacedID{
 						Namespace: "ns-test",
 						ID:        "event-test",
@@ -1049,7 +1283,7 @@ func TestResendEventInputValidate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			input := ResendEventInput{
-				Event: v4.Event{
+				Event: Event{
 					NamespacedID: models.NamespacedID{
 						Namespace: "ns-test",
 						ID:        "event-test",

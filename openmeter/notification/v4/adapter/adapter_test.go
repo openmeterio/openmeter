@@ -57,14 +57,188 @@ func TestAdapter(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	t.Run("ChannelEventTypeFiltering", func(t *testing.T) {
+		// Given Channels with overlapping, empty and NULL subscriptions, queries select exact memberships before paging.
+		namespace := ulid.Make().String()
+		var ids []string
+		for idx, subscriptions := range []v4.EventTypeFilter{
+			{"v1.invoice.created"},
+			{"v1.invoice.created", "v1.invoice.updated"},
+			{"v2.invoice.created"},
+			{},
+			nil,
+		} {
+			channel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelAdapterInput{
+				CreateChannelInput: v4.CreateChannelInput{
+					Namespace:       namespace,
+					ChannelType:     v4.ChannelTypeWebhook,
+					Name:            fmt.Sprintf("filter-%d", idx),
+					EventTypeFilter: subscriptions,
+					Config:          v4.WebhookConfig{URL: "https://example.com"},
+				},
+
+				Generation:      1,
+				ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+				ReconcileNextAt: time.Now().UTC(),
+			})
+			require.NoError(t, err)
+
+			ids = append(ids, channel.ManagedFields().ID)
+		}
+
+		require.NoError(t, client.NotificationChannel.UpdateOneID(ids[4]).ClearEventTypeFilter().Exec(t.Context()))
+
+		type test struct {
+			name   string
+			filter *filter.FilterString
+			want   []string
+		}
+
+		cases := []test{
+			{
+				name: "Omitted",
+				want: ids,
+			},
+			{
+				name:   "Empty",
+				filter: &filter.FilterString{},
+				want:   ids,
+			},
+			{
+				name:   "Equal",
+				filter: &filter.FilterString{Eq: new("v1.invoice.created")},
+				want:   ids[:2],
+			},
+			{
+				name:   "DifferentVersion",
+				filter: &filter.FilterString{Eq: new("v2.invoice.created")},
+				want:   ids[2:3],
+			},
+			{
+				name:   "NotEqualIncludesEmpty",
+				filter: &filter.FilterString{Ne: new("v1.invoice.created")},
+				want:   ids[2:],
+			},
+			{
+				name:   "In",
+				filter: &filter.FilterString{In: new([]string{"v1.invoice.updated", "v2.invoice.created"})},
+				want:   ids[1:3],
+			},
+			{
+				name:   "NotIn",
+				filter: &filter.FilterString{Nin: new([]string{"v1.invoice.created", "v2.invoice.created"})},
+				want:   ids[3:],
+			},
+			{
+				name:   "EmptyIn",
+				filter: &filter.FilterString{In: new([]string{})},
+			},
+			{
+				name:   "EmptyNotIn",
+				filter: &filter.FilterString{Nin: new([]string{})},
+				want:   ids,
+			},
+			{
+				name: "OrSkipsEmptyChild",
+				filter: &filter.FilterString{
+					Or: new([]filter.FilterString{
+						{},
+						{Eq: new("v1.invoice.created")},
+					}),
+				},
+				want: ids[:2],
+			},
+			{
+				name: "NestedOrSkipsEmptyChild",
+				filter: &filter.FilterString{
+					And: new([]filter.FilterString{
+						{Eq: new("v1.invoice.created")},
+						{Or: new([]filter.FilterString{
+							{Eq: new("v1.invoice.updated")},
+							{},
+						})},
+					}),
+				},
+				want: ids[1:2],
+			},
+			{
+				name: "Nested",
+				filter: &filter.FilterString{
+					And: new([]filter.FilterString{
+						{Eq: new("v1.invoice.created")},
+						{Or: new([]filter.FilterString{
+							{Eq: new("v1.invoice.updated")},
+							{Eq: new("v2.invoice.created")},
+						})},
+					}),
+				},
+				want: ids[1:2],
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				// When querying one result per page, then only matching subscriptions appear across every page.
+				input := v4.ListChannelsInput{
+					ListInput: v4.ListInput{
+						Namespace: namespace,
+						Limit:     new(1),
+					},
+
+					ChannelType: &filter.FilterString{Eq: new("webhook")},
+					EventType:   tc.filter,
+				}
+
+				var actual []string
+				for range len(ids) + 1 {
+					page, err := adapter.ListChannels(t.Context(), input)
+					require.NoError(t, err)
+
+					for _, item := range page.Items {
+						actual = append(actual, item.ManagedFields().ID)
+					}
+
+					if page.NextCursor == nil {
+						break
+					}
+
+					input.Cursor = page.NextCursor
+				}
+
+				require.ElementsMatch(t, tc.want, actual)
+			})
+		}
+
+		t.Run("UnrelatedConfigIsNotDecoded", func(t *testing.T) {
+			// Given malformed configuration on an unrelated subscription, filtering must exclude it before mapping.
+			require.NoError(t, client.NotificationChannel.UpdateOneID(ids[2]).SetConfig(json.RawMessage(`[1]`)).Exec(t.Context()))
+
+			page, err := adapter.ListChannels(t.Context(), v4.ListChannelsInput{
+				ListInput: v4.ListInput{
+					Namespace: namespace,
+				},
+
+				EventType: &filter.FilterString{Eq: new("v1.invoice.created")},
+			})
+			require.NoError(t, err)
+			require.Len(t, page.Items, 2)
+		})
+	})
+
 	t.Run("LockedReads", func(t *testing.T) {
 		// Given persisted resources, locked reads protect them from writers that do not use advisory locks.
 		namespace := ulid.Make().String()
-		channel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
-			Namespace: namespace,
-			Type:      v4.ChannelTypeWebhook,
-			Name:      "locked reads",
-			Config:    v4.WebhookConfig{URL: "https://example.com"},
+		channel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelAdapterInput{
+			CreateChannelInput: v4.CreateChannelInput{
+				Namespace:   namespace,
+				ChannelType: v4.ChannelTypeWebhook,
+				Name:        "locked reads",
+				Config:      v4.WebhookConfig{URL: "https://example.com"},
+			},
+
+			Generation:      1,
+			ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+			ReconcileNextAt: time.Now().UTC(),
 		})
 		require.NoError(t, err)
 
@@ -90,10 +264,11 @@ func TestAdapter(t *testing.T) {
 				return nil, err
 			}
 
-			err = adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusesInput{
+			err = adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusInput{
+				DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 				Namespace:          namespace,
 				EventID:            event.ID,
-				ChannelIDs:         []string{channelID.ID},
+				ChannelID:          channelID.ID,
 				State:              v4.EventDeliveryStatusStateSuccess,
 				DispatchGeneration: 1,
 			})
@@ -111,11 +286,17 @@ func TestAdapter(t *testing.T) {
 
 		secondNamespace := ulid.Make().String()
 
-		secondChannel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
-			Namespace: secondNamespace,
-			Type:      v4.ChannelTypeWebhook,
-			Name:      "second locked channel",
-			Config:    v4.WebhookConfig{URL: "https://example.com"},
+		secondChannel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelAdapterInput{
+			CreateChannelInput: v4.CreateChannelInput{
+				Namespace:   secondNamespace,
+				ChannelType: v4.ChannelTypeWebhook,
+				Name:        "second locked channel",
+				Config:      v4.WebhookConfig{URL: "https://example.com"},
+			},
+
+			Generation:      1,
+			ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+			ReconcileNextAt: time.Now().UTC(),
 		})
 		require.NoError(t, err)
 
@@ -134,10 +315,11 @@ func TestAdapter(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		err = adapter.CreateEventDeliveryStatuses(t.Context(), v4.CreateEventDeliveryStatusesInput{
+		err = adapter.CreateEventDeliveryStatuses(t.Context(), v4.CreateEventDeliveryStatusInput{
+			DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 			Namespace:          secondNamespace,
 			EventID:            secondEvent.ID,
-			ChannelIDs:         []string{secondChannel.ManagedFields().ID},
+			ChannelID:          secondChannel.ManagedFields().ID,
 			State:              v4.EventDeliveryStatusStatePending,
 			DispatchGeneration: 1,
 		})
@@ -280,9 +462,7 @@ func TestAdapter(t *testing.T) {
 					return err
 				},
 				mutate: func(ctx context.Context) error {
-					return client.NotificationEvent.UpdateOneID(event.ID).SetProviderData(map[string]string{
-						"test.id": "updated",
-					}).Exec(ctx)
+					return client.NotificationEvent.UpdateOneID(event.ID).SetProviderData(v4.ProviderDataCollection{"test": {"id": "updated"}}).Exec(ctx)
 				},
 			},
 			{
@@ -638,11 +818,17 @@ func TestAdapter(t *testing.T) {
 				namespace := ulid.Make().String()
 				switch tc.name {
 				case "channel":
-					created, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
-						Namespace: namespace,
-						Type:      v4.ChannelTypeWebhook,
-						Name:      "original",
-						Config:    v4.WebhookConfig{URL: "https://example.com"},
+					created, err := adapter.CreateChannel(t.Context(), v4.CreateChannelAdapterInput{
+						CreateChannelInput: v4.CreateChannelInput{
+							Namespace:   namespace,
+							ChannelType: v4.ChannelTypeWebhook,
+							Name:        "original",
+							Config:      v4.WebhookConfig{URL: "https://example.com"},
+						},
+
+						Generation:      1,
+						ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+						ReconcileNextAt: time.Now().UTC(),
 					})
 					require.NoError(t, err)
 
@@ -655,9 +841,11 @@ func TestAdapter(t *testing.T) {
 					require.NoError(t, err)
 
 					updated, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (v4.ManagedChannel, error) {
-						return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{
-							NamespacedID: id,
-							Name:         new("should not persist"),
+						return adapter.UpdateChannel(ctx, v4.UpdateChannelAdapterInput{
+							UpdateChannelInput: v4.UpdateChannelInput{
+								NamespacedID: id,
+								Name:         new("should not persist"),
+							},
 						})
 					})
 					require.NoError(t, err)
@@ -763,11 +951,17 @@ func TestAdapter(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		channel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
-			Namespace: namespace,
-			Name:      "current",
-			Type:      v4.ChannelTypeWebhook,
-			Config:    v4.WebhookConfig{URL: "https://example.com/current"},
+		channel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelAdapterInput{
+			CreateChannelInput: v4.CreateChannelInput{
+				Namespace:   namespace,
+				Name:        "current",
+				ChannelType: v4.ChannelTypeWebhook,
+				Config:      v4.WebhookConfig{URL: "https://example.com/current"},
+			},
+
+			Generation:      1,
+			ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+			ReconcileNextAt: time.Now().UTC(),
 		})
 		require.NoError(t, err)
 
@@ -841,10 +1035,12 @@ func TestAdapter(t *testing.T) {
 
 			// When V4 updates desired state, then V1 sees the same config and identity.
 			_, err = transaction.Run(t.Context(), adapter, func(ctx context.Context) (v4.ManagedChannel, error) {
-				return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{
-					NamespacedID: legacyChannel.NamespacedID,
-					Name:         new("shared"),
-					Config:       v4.WebhookConfigUpdate{URL: new("https://example.com/shared")},
+				return adapter.UpdateChannel(ctx, v4.UpdateChannelAdapterInput{
+					UpdateChannelInput: v4.UpdateChannelInput{
+						NamespacedID: legacyChannel.NamespacedID,
+						Name:         new("shared"),
+						Config:       v4.WebhookConfigUpdate{URL: new("https://example.com/shared")},
+					},
 				})
 			})
 			require.NoError(t, err)
@@ -961,7 +1157,7 @@ func TestAdapter(t *testing.T) {
 				})
 				require.NoError(t, err)
 
-				data := map[string]string{"svix.message_id": "existing-message"}
+				data := v4.ProviderDataCollection{"svix": {"message_id": "existing-message"}}
 				before, err := client.NotificationEventDeliveryStatus.UpdateOneID(status.ID).
 					SetDispatchGeneration(7).SetDispatchQueuedAt(at).SetProviderData(data).Save(t.Context())
 				require.NoError(t, err)
@@ -1010,7 +1206,7 @@ func TestAdapter(t *testing.T) {
 				require.Equal(t, before.Annotations, after.Annotations)
 
 				// When V4 replaces attempts, V1 can still read the shared envelope and known response fields.
-				actual.Attempts[0].ProviderData = map[string]string{"svix.attempt_id": "attempt-1"}
+				actual.Attempts[0].ProviderData = v4.ProviderDataCollection{"svix": {"attempt_id": "attempt-1"}}
 				updated, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (*v4.EventDeliveryStatus, error) {
 					return adapter.UpdateEventDeliveryStatus(ctx, v4.UpdateEventDeliveryStatusInput{
 						NamespacedID: status.NamespacedID,
@@ -1031,16 +1227,17 @@ func TestAdapter(t *testing.T) {
 
 				stored, err := client.NotificationEventDeliveryStatus.Get(t.Context(), status.ID)
 				require.NoError(t, err)
-				require.JSONEq(t, fmt.Sprintf(`[{"state":"FAILED","timestamp":%q,"response":%s,"provider_data":{"svix.attempt_id":"attempt-1"}}]`, at.Format(time.RFC3339Nano), actual.Attempts[0].Response), string(stored.Attempts))
+				require.JSONEq(t, fmt.Sprintf(`[{"state":"FAILED","timestamp":%q,"response":%s,"provider_data":{"svix":{"attempt_id":"attempt-1"}}}]`, at.Format(time.RFC3339Nano), actual.Attempts[0].Response), string(stored.Attempts))
 			})
 
 			t.Run("V4DestinationsVisibleToV1", func(t *testing.T) {
 				// Given an existing Event, when V4 adds an explicit destination, then V1's Event expansion sees the join.
 				err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
-					return adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusesInput{
+					return adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusInput{
+						DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 						Namespace:          namespace,
 						EventID:            legacyEvent.ID,
-						ChannelIDs:         []string{currentChannel.ID},
+						ChannelID:          currentChannel.ID,
 						State:              v4.EventDeliveryStatusStatePending,
 						DispatchGeneration: 1,
 					})
@@ -1076,10 +1273,11 @@ func TestAdapter(t *testing.T) {
 			t.Run("ExistingV1DestinationConflicts", func(t *testing.T) {
 				// When V4 repeats a V1-created pair, then the shared unique index prevents a second delivery.
 				err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
-					return adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusesInput{
+					return adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusInput{
+						DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 						Namespace:          namespace,
 						EventID:            legacyEvent.ID,
-						ChannelIDs:         []string{legacyChannel.ID},
+						ChannelID:          legacyChannel.ID,
 						State:              v4.EventDeliveryStatusStatePending,
 						DispatchGeneration: 1,
 					})
@@ -1112,21 +1310,28 @@ func TestAdapter(t *testing.T) {
 
 		channels := make([]*v4.WebhookChannel, 0, 3)
 		for range 3 {
-			channel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
-				Namespace: namespace,
-				Name:      "delivery",
-				Type:      v4.ChannelTypeWebhook,
-				Config:    v4.WebhookConfig{URL: "https://example.com/webhook"},
+			channel, err := adapter.CreateChannel(t.Context(), v4.CreateChannelAdapterInput{
+				CreateChannelInput: v4.CreateChannelInput{
+					Namespace:   namespace,
+					Name:        "delivery",
+					ChannelType: v4.ChannelTypeWebhook,
+					Config:      v4.WebhookConfig{URL: "https://example.com/webhook"},
+				},
+
+				Generation:      1,
+				ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+				ReconcileNextAt: time.Now().UTC(),
 			})
 			require.NoError(t, err)
 
 			channels = append(channels, channel.(*v4.WebhookChannel))
 		}
 
-		create := v4.CreateEventDeliveryStatusesInput{
+		create := v4.CreateEventDeliveryStatusInput{
+			DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 			Namespace:          namespace,
 			EventID:            event.ID,
-			ChannelIDs:         []string{channels[0].ID, channels[1].ID},
+			ChannelID:          channels[0].ID,
 			State:              v4.EventDeliveryStatusStateSending,
 			DispatchGeneration: 7,
 		}
@@ -1137,10 +1342,47 @@ func TestAdapter(t *testing.T) {
 			ChannelID: channels[0].ID,
 		}
 
+		t.Run("InvalidBatch", func(t *testing.T) {
+			// Given a valid destination followed by invalid input, validation must precede all writes.
+			type test struct {
+				name   string
+				inputs []v4.CreateEventDeliveryStatusInput
+			}
+
+			cases := []test{
+				{
+					name:   "DuplicateDestinations",
+					inputs: []v4.CreateEventDeliveryStatusInput{create, create},
+				},
+				{
+					name:   "InvalidSecondInput",
+					inputs: []v4.CreateEventDeliveryStatusInput{create, {}},
+				},
+			}
+
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+						return adapter.CreateEventDeliveryStatuses(ctx, tc.inputs...)
+					})
+					require.True(t, models.IsGenericValidationError(err))
+
+					_, err = adapter.GetEventDeliveryStatus(t.Context(), identity)
+					require.ErrorAs(t, err, new(*models.GenericNotFoundError))
+				})
+			}
+		})
+
 		t.Run("Create", func(t *testing.T) {
 			// When destinations are persisted, then the supplied state and generation are retained.
 			require.NoError(t, transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
-				return adapter.CreateEventDeliveryStatuses(ctx, create)
+				other := create
+				other.ChannelID = channels[1].ID
+				other.State = v4.EventDeliveryStatusStateFailed
+				other.Reason = "channel_in_error"
+				other.DispatchGeneration = 2
+
+				return adapter.CreateEventDeliveryStatuses(ctx, create, other)
 			}))
 
 			status, err := adapter.GetEventDeliveryStatus(t.Context(), identity)
@@ -1153,17 +1395,28 @@ func TestAdapter(t *testing.T) {
 			require.False(t, status.CreatedAt.IsZero())
 			require.False(t, status.UpdatedAt.IsZero())
 
+			failed, err := adapter.GetEventDeliveryStatus(t.Context(), v4.GetEventDeliveryStatusInput{
+				Namespace: namespace,
+				EventID:   event.ID,
+				ChannelID: channels[1].ID,
+			})
+			require.NoError(t, err)
+			require.Equal(t, v4.EventDeliveryStatusStateFailed, failed.State)
+			require.Equal(t, "channel_in_error", failed.Reason)
+			require.Equal(t, 2, failed.DispatchGeneration)
+			require.Empty(t, failed.Attempts)
+
 			joined, err := client.NotificationEvent.Query().Where(eventdb.ID(event.ID)).QueryDeliveryStatuses().IDs(t.Context())
 			require.NoError(t, err)
-			require.Len(t, joined, len(create.ChannelIDs))
+			require.Len(t, joined, 2)
 			require.Contains(t, joined, status.ID)
 
 			t.Run("DuplicateRollsBackBatch", func(t *testing.T) {
 				// Given one new and one existing pair, when inserted together, then neither existing state nor the set changes.
 				input := create
-				input.ChannelIDs = []string{channels[2].ID, channels[0].ID}
+				input.ChannelID = channels[2].ID
 				err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
-					return adapter.CreateEventDeliveryStatuses(ctx, input)
+					return adapter.CreateEventDeliveryStatuses(ctx, input, create)
 				})
 				require.ErrorAs(t, err, new(*models.GenericConflictError))
 
@@ -1187,7 +1440,7 @@ func TestAdapter(t *testing.T) {
 				// Given an existing Event, when destination creation is rolled back, its legacy join must also disappear.
 				abort := errors.New("abort destination creation")
 				input := create
-				input.ChannelIDs = []string{channels[2].ID}
+				input.ChannelID = channels[2].ID
 				err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
 					if err := adapter.CreateEventDeliveryStatuses(ctx, input); err != nil {
 						return err
@@ -1216,13 +1469,10 @@ func TestAdapter(t *testing.T) {
 						State:        v4.EventDeliveryStatusStateSuccess,
 						Timestamp:    time.Now().UTC().Truncate(time.Microsecond),
 						Response:     json.RawMessage(`{"custom":{"code":204,"sequence":9007199254740993},"truncated":false}`),
-						ProviderData: map[string]string{"svix.attempt_id": "attempt"},
+						ProviderData: v4.ProviderDataCollection{"svix": {"attempt_id": "attempt"}},
 					},
 				}
-				data := map[string]string{
-					"svix.message_id": "message",
-					"other.key":       "value",
-				}
+				data := v4.ProviderDataCollection{"svix": {"message_id": "message"}, "other": {"key": "value"}}
 				annotations := models.Annotations{"test": true}
 				update := v4.UpdateEventDeliveryStatusInput{
 					NamespacedID: status.NamespacedID,
@@ -1327,14 +1577,14 @@ func TestAdapter(t *testing.T) {
 									Timestamp: attempts[0].Timestamp,
 								},
 							},
-							ProviderData: &map[string]string{"svix.message_id": "replacement"},
+							ProviderData: &v4.ProviderDataCollection{"svix": {"message_id": "replacement"}},
 							Annotations:  &models.Annotations{"replacement": true},
 						})
 					})
 					require.NoError(t, err)
 					require.Len(t, actual.Attempts, 1)
 					require.Equal(t, v4.EventDeliveryStatusStateFailed, actual.Attempts[0].State)
-					require.Equal(t, map[string]string{"svix.message_id": "replacement"}, actual.ProviderData)
+					require.Equal(t, v4.ProviderDataCollection{"svix": {"message_id": "replacement"}}, actual.ProviderData)
 					require.Equal(t, models.Annotations{"replacement": true}, actual.Annotations)
 				})
 
@@ -1366,13 +1616,13 @@ func TestAdapter(t *testing.T) {
 							NamespacedID: status.NamespacedID,
 							Reason:       new(""),
 							Attempts:     new([]v4.EventDeliveryAttempt),
-							ProviderData: new(map[string]string),
+							ProviderData: new(v4.ProviderDataCollection),
 							Annotations:  new(models.Annotations),
 						}
 
 						if tc.empty {
 							clearInput.Attempts = &[]v4.EventDeliveryAttempt{}
-							clearInput.ProviderData = &map[string]string{}
+							clearInput.ProviderData = &v4.ProviderDataCollection{}
 							clearInput.Annotations = &models.Annotations{}
 						}
 
@@ -1518,7 +1768,7 @@ func TestAdapter(t *testing.T) {
 					},
 					EventID:   &filter.FilterULID{Eq: new(event.ID)},
 					ChannelID: &filter.FilterULID{Eq: new(channels[1].ID)},
-					State:     &filter.FilterString{Eq: new("sending")},
+					State:     &filter.FilterString{Eq: new("failed")},
 				})
 				require.NoError(t, err)
 				require.Len(t, result.Items, 1)
@@ -1574,9 +1824,7 @@ func TestAdapter(t *testing.T) {
 				ctx, parent := tracerProvider.Tracer("test").Start(t.Context(), "delivery caller")
 				defer parent.End()
 				start := len(recorder.Ended())
-				noop := create
-				noop.ChannelIDs = nil
-				require.NoError(t, adapter.CreateEventDeliveryStatuses(ctx, noop))
+				require.NoError(t, adapter.CreateEventDeliveryStatuses(ctx))
 
 				_, err := adapter.GetEventDeliveryStatus(ctx, identity)
 				require.NoError(t, err)
@@ -1666,8 +1914,14 @@ func TestAdapter(t *testing.T) {
 			t.Run("DeletedChannelHistory", func(t *testing.T) {
 				// When a Channel is soft-deleted, then its existing delivery remains readable.
 				require.NoError(t, transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
-					return adapter.DeleteChannel(ctx, v4.DeleteChannelInput{
-						NamespacedID: channels[0].NamespacedID,
+					return adapter.DeleteChannel(ctx, v4.DeleteChannelAdapterInput{
+						DeleteChannelInput: v4.DeleteChannelInput{
+							NamespacedID: channels[0].NamespacedID,
+						},
+
+						Generation:      1,
+						ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+						ReconcileNextAt: time.Now().UTC(),
 					})
 				}))
 
@@ -1740,56 +1994,66 @@ func TestAdapter(t *testing.T) {
 		t.Run("MissingAndForeignReferences", func(t *testing.T) {
 			// Given valid IDs in another namespace, when used as destinations, then no partial batch is persisted.
 			foreignNamespace := ulid.Make().String()
-			foreign, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
-				Namespace: foreignNamespace,
-				Name:      "foreign",
-				Type:      v4.ChannelTypeWebhook,
-				Config:    v4.WebhookConfig{URL: "https://example.com/foreign"},
+			foreign, err := adapter.CreateChannel(t.Context(), v4.CreateChannelAdapterInput{
+				CreateChannelInput: v4.CreateChannelInput{
+					Namespace:   foreignNamespace,
+					Name:        "foreign",
+					ChannelType: v4.ChannelTypeWebhook,
+					Config:      v4.WebhookConfig{URL: "https://example.com/foreign"},
+				},
+
+				Generation:      1,
+				ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+				ReconcileNextAt: time.Now().UTC(),
 			})
 			require.NoError(t, err)
 
 			type test struct {
 				name  string
-				input v4.CreateEventDeliveryStatusesInput
+				input v4.CreateEventDeliveryStatusInput
 			}
 
 			cases := []test{
 				{
 					name: "MissingEvent",
-					input: v4.CreateEventDeliveryStatusesInput{
+					input: v4.CreateEventDeliveryStatusInput{
+						DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 						Namespace:          namespace,
 						EventID:            ulid.Make().String(),
-						ChannelIDs:         []string{channels[2].ID},
+						ChannelID:          channels[2].ID,
 						State:              "pending",
 						DispatchGeneration: 1,
 					},
 				},
 				{
 					name: "ForeignEvent",
-					input: v4.CreateEventDeliveryStatusesInput{
+					input: v4.CreateEventDeliveryStatusInput{
+						DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 						Namespace:          foreignNamespace,
 						EventID:            event.ID,
-						ChannelIDs:         []string{foreign.(*v4.WebhookChannel).ID},
+						ChannelID:          foreign.(*v4.WebhookChannel).ID,
 						State:              "pending",
 						DispatchGeneration: 1,
 					},
 				},
 				{
 					name: "MissingChannel",
-					input: v4.CreateEventDeliveryStatusesInput{
+					input: v4.CreateEventDeliveryStatusInput{
+						DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 						Namespace:          namespace,
 						EventID:            event.ID,
-						ChannelIDs:         []string{channels[2].ID, ulid.Make().String()},
+						ChannelID:          ulid.Make().String(),
 						State:              "pending",
 						DispatchGeneration: 1,
 					},
 				},
 				{
 					name: "ForeignChannel",
-					input: v4.CreateEventDeliveryStatusesInput{
+					input: v4.CreateEventDeliveryStatusInput{
+						DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 						Namespace:          namespace,
 						EventID:            event.ID,
-						ChannelIDs:         []string{channels[2].ID, foreign.(*v4.WebhookChannel).ID},
+						ChannelID:          foreign.(*v4.WebhookChannel).ID,
 						State:              "pending",
 						DispatchGeneration: 1,
 					},
@@ -1798,7 +2062,12 @@ func TestAdapter(t *testing.T) {
 
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) {
-					err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error { return adapter.CreateEventDeliveryStatuses(ctx, tc.input) })
+					err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
+						valid := create
+						valid.ChannelID = channels[2].ID
+
+						return adapter.CreateEventDeliveryStatuses(ctx, valid, tc.input)
+					})
 					require.ErrorAs(t, err, new(*models.GenericNotFoundError))
 
 					_, err = adapter.GetEventDeliveryStatus(t.Context(), v4.GetEventDeliveryStatusInput{
@@ -1826,10 +2095,11 @@ func TestAdapter(t *testing.T) {
 					return err
 				}
 
-				if err := adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusesInput{
+				if err := adapter.CreateEventDeliveryStatuses(ctx, v4.CreateEventDeliveryStatusInput{
+					DispatchQueuedAt:   time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 					Namespace:          namespace,
 					EventID:            created.ID,
-					ChannelIDs:         []string{channels[2].ID},
+					ChannelID:          channels[2].ID,
 					State:              "pending",
 					DispatchGeneration: 1,
 				}); err != nil {
@@ -1901,7 +2171,7 @@ func TestAdapter(t *testing.T) {
 
 			t.Run("GetWithProviderData", func(t *testing.T) {
 				// Given provider state, when read, then payload and annotations remain intact.
-				data := map[string]string{"svix.message_id": "msg_test"}
+				data := v4.ProviderDataCollection{"svix": {"message_id": "msg_test"}}
 				_, err := client.NotificationEvent.UpdateOneID(created.ID).SetProviderData(data).Save(t.Context())
 				require.NoError(t, err)
 
@@ -2074,7 +2344,7 @@ func TestAdapter(t *testing.T) {
 										SetNamespace(namespace).SetType(tc.eventType.String()).SetPayload(format.payload).
 										SetCreatedAt(time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC)).
 										SetAnnotations(models.Annotations{"source": "historical"}).
-										SetProviderData(map[string]string{"svix.message_id": "historical-message"}).Save(t.Context())
+										SetProviderData(v4.ProviderDataCollection{"svix": {"message_id": "historical-message"}}).Save(t.Context())
 									require.NoError(t, err)
 
 									before, err := client.NotificationEvent.Get(t.Context(), stored.ID)
@@ -2105,7 +2375,7 @@ func TestAdapter(t *testing.T) {
 									require.Equal(t, tc.eventType, actual.EventType)
 									require.Equal(t, before.CreatedAt.UTC(), actual.CreatedAt)
 									require.Equal(t, before.Annotations, actual.Annotations)
-									require.Equal(t, before.ProviderData, actual.ProviderData)
+									require.Equal(t, v4.ProviderDataCollection(before.ProviderData), actual.ProviderData)
 									require.Nil(t, actual.RuleSnapshot)
 
 									after, err := client.NotificationEvent.Get(t.Context(), stored.ID)
@@ -2231,7 +2501,7 @@ func TestAdapter(t *testing.T) {
 			require.NoError(t, err)
 
 			payload := json.RawMessage(`{"id":"invoice-1","type":"standard","currency":"USD","metadata":{"producer_key":"kept"}}`)
-			providerData := map[string]string{"svix.message_id": "historical-message"}
+			providerData := v4.ProviderDataCollection{"svix": {"message_id": "historical-message"}}
 			stored, err := client.NotificationEvent.Create().
 				SetNamespace(rule.Namespace).SetType(eventType.String()).SetRuleID(rule.ID).
 				SetCreatedAt(time.Date(2026, time.December, 4, 15, 58, 53, 856755761, time.UTC)).
@@ -2466,17 +2736,23 @@ func TestAdapter(t *testing.T) {
 	t.Run("Channel", func(t *testing.T) {
 		t.Run("Create", func(t *testing.T) {
 			// Given a webhook Channel with configuration and user metadata.
-			input := v4.CreateChannelInput{
-				Namespace:       ulid.Make().String(),
-				Type:            v4.ChannelTypeWebhook,
-				Name:            "billing",
-				Metadata:        models.Metadata{"team": "billing"},
-				EventTypeFilter: v4.EventTypeFilter{"v1.billing.invoice.created", "v1.billing.invoice.updated"},
-				Config: v4.WebhookConfig{
-					URL:           "https://example.com/webhook",
-					CustomHeaders: map[string]string{"X-Test": "original"},
-					SigningSecret: "whsec_" + base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", 32))),
+			input := v4.CreateChannelAdapterInput{
+				CreateChannelInput: v4.CreateChannelInput{
+					Namespace:       ulid.Make().String(),
+					ChannelType:     v4.ChannelTypeWebhook,
+					Name:            "billing",
+					Metadata:        models.Metadata{"team": "billing"},
+					EventTypeFilter: v4.EventTypeFilter{"v1.billing.invoice.created", "v1.billing.invoice.updated"},
+					Config: v4.WebhookConfig{
+						URL:           "https://example.com/webhook",
+						CustomHeaders: map[string]string{"X-Test": "original"},
+						SigningSecret: "whsec_" + base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", 32))),
+					},
 				},
+
+				Generation:      1,
+				ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+				ReconcileNextAt: time.Now().UTC(),
 			}
 
 			// When it is created through the adapter.
@@ -2511,7 +2787,7 @@ func TestAdapter(t *testing.T) {
 
 			t.Run("Update", func(t *testing.T) {
 				// Given provider-owned state, independent of user configuration.
-				providerData := map[string]string{"svix.endpoint_id": "ep_test"}
+				providerData := v4.ProviderDataCollection{"svix": {"endpoint_id": "ep_test"}}
 				annotations := models.Annotations{"test": true}
 				_, err := client.NotificationChannel.UpdateOneID(created.ID).
 					SetProviderData(providerData).SetAnnotations(annotations).Save(t.Context())
@@ -2520,9 +2796,11 @@ func TestAdapter(t *testing.T) {
 				t.Run("PreserveOmittedFields", func(t *testing.T) {
 					// When only the name changes, then config and provider state survive.
 					result, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (v4.ManagedChannel, error) {
-						return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{
-							NamespacedID: created.NamespacedID,
-							Name:         new("renamed"),
+						return adapter.UpdateChannel(ctx, v4.UpdateChannelAdapterInput{
+							UpdateChannelInput: v4.UpdateChannelInput{
+								NamespacedID: created.NamespacedID,
+								Name:         new("renamed"),
+							},
 						})
 					})
 					require.NoError(t, err)
@@ -2538,9 +2816,11 @@ func TestAdapter(t *testing.T) {
 				t.Run("ReplaceConfiguration", func(t *testing.T) {
 					// When URL is supplied, then full config is saved with omitted headers preserved.
 					result, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (v4.ManagedChannel, error) {
-						return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{
-							NamespacedID: created.NamespacedID,
-							Config:       v4.WebhookConfigUpdate{URL: new("https://example.com/updated")},
+						return adapter.UpdateChannel(ctx, v4.UpdateChannelAdapterInput{
+							UpdateChannelInput: v4.UpdateChannelInput{
+								NamespacedID: created.NamespacedID,
+								Config:       v4.WebhookConfigUpdate{URL: new("https://example.com/updated")},
+							},
 						})
 					})
 					require.NoError(t, err)
@@ -2557,9 +2837,11 @@ func TestAdapter(t *testing.T) {
 					require.NoError(t, err)
 
 					result, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (v4.ManagedChannel, error) {
-						return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{
-							NamespacedID: created.NamespacedID,
-							Config:       v4.WebhookConfigUpdate{CustomHeaders: new(map[string]string(nil))},
+						return adapter.UpdateChannel(ctx, v4.UpdateChannelAdapterInput{
+							UpdateChannelInput: v4.UpdateChannelInput{
+								NamespacedID: created.NamespacedID,
+								Config:       v4.WebhookConfigUpdate{CustomHeaders: new(map[string]string(nil))},
+							},
 						})
 					})
 					require.NoError(t, err)
@@ -2573,11 +2855,13 @@ func TestAdapter(t *testing.T) {
 				t.Run("ClearCollectionsAndDisable", func(t *testing.T) {
 					// When empty collections and false/true values are explicit, then they replace stored values.
 					result, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (v4.ManagedChannel, error) {
-						return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{
-							NamespacedID:    created.NamespacedID,
-							Metadata:        new(models.Metadata{}),
-							EventTypeFilter: new(v4.EventTypeFilter{}),
-							Disabled:        new(true),
+						return adapter.UpdateChannel(ctx, v4.UpdateChannelAdapterInput{
+							UpdateChannelInput: v4.UpdateChannelInput{
+								NamespacedID:    created.NamespacedID,
+								Metadata:        new(models.Metadata{}),
+								EventTypeFilter: new(v4.EventTypeFilter{}),
+								Disabled:        new(true),
+							},
 						})
 					})
 					require.NoError(t, err)
@@ -2594,9 +2878,11 @@ func TestAdapter(t *testing.T) {
 					require.NoError(t, err)
 
 					after, err := transaction.Run(t.Context(), adapter, func(ctx context.Context) (v4.ManagedChannel, error) {
-						return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{
-							NamespacedID: created.NamespacedID,
-							Config:       v4.WebhookConfigUpdate{},
+						return adapter.UpdateChannel(ctx, v4.UpdateChannelAdapterInput{
+							UpdateChannelInput: v4.UpdateChannelInput{
+								NamespacedID: created.NamespacedID,
+								Config:       v4.WebhookConfigUpdate{},
+							},
 						})
 					})
 					require.ErrorAs(t, err, new(*models.GenericValidationError))
@@ -2613,7 +2899,12 @@ func TestAdapter(t *testing.T) {
 				before, err := adapter.GetChannel(t.Context(), identity)
 				require.NoError(t, err)
 				require.NoError(t, transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
-					return adapter.DeleteChannel(ctx, identity)
+					return adapter.DeleteChannel(ctx, v4.DeleteChannelAdapterInput{
+						DeleteChannelInput: identity,
+						Generation:         2,
+						ReconcileStatus:    v4.ChannelReconcileStatusUnknown,
+						ReconcileNextAt:    time.Now().UTC(),
+					})
 				}))
 
 				t.Run("GetDeleted", func(t *testing.T) {
@@ -2631,7 +2922,12 @@ func TestAdapter(t *testing.T) {
 					before, err := adapter.GetChannel(t.Context(), identity)
 					require.NoError(t, err)
 					require.NoError(t, transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
-						return adapter.DeleteChannel(ctx, identity)
+						return adapter.DeleteChannel(ctx, v4.DeleteChannelAdapterInput{
+							DeleteChannelInput: identity,
+							Generation:         2,
+							ReconcileStatus:    v4.ChannelReconcileStatusUnknown,
+							ReconcileNextAt:    time.Now().UTC(),
+						})
 					}))
 
 					after, err := adapter.GetChannel(t.Context(), identity)
@@ -2652,16 +2948,24 @@ func TestAdapter(t *testing.T) {
 				require.ErrorAs(t, err, new(*models.GenericNotFoundError))
 
 				_, err = transaction.Run(t.Context(), adapter, func(ctx context.Context) (v4.ManagedChannel, error) {
-					return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{
-						NamespacedID: other,
-						Name:         new("wrong"),
+					return adapter.UpdateChannel(ctx, v4.UpdateChannelAdapterInput{
+						UpdateChannelInput: v4.UpdateChannelInput{
+							NamespacedID: other,
+							Name:         new("wrong"),
+						},
 					})
 				})
 				require.ErrorAs(t, err, new(*models.GenericNotFoundError))
 
 				err = transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
-					return adapter.DeleteChannel(ctx, v4.DeleteChannelInput{
-						NamespacedID: other,
+					return adapter.DeleteChannel(ctx, v4.DeleteChannelAdapterInput{
+						DeleteChannelInput: v4.DeleteChannelInput{
+							NamespacedID: other,
+						},
+
+						Generation:      1,
+						ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+						ReconcileNextAt: time.Now().UTC(),
 					})
 				})
 				require.ErrorAs(t, err, new(*models.GenericNotFoundError))
@@ -2677,12 +2981,18 @@ func TestAdapter(t *testing.T) {
 
 			var channels []*v4.WebhookChannel
 			for i := range 4 {
-				input := v4.CreateChannelInput{
-					Namespace: namespace,
-					Type:      v4.ChannelTypeWebhook,
-					Name:      "list",
-					Disabled:  i == 1,
-					Config:    v4.WebhookConfig{URL: "https://example.com"},
+				input := v4.CreateChannelAdapterInput{
+					CreateChannelInput: v4.CreateChannelInput{
+						Namespace:   namespace,
+						ChannelType: v4.ChannelTypeWebhook,
+						Name:        "list",
+						Disabled:    i == 1,
+						Config:      v4.WebhookConfig{URL: "https://example.com"},
+					},
+
+					Generation:      1,
+					ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+					ReconcileNextAt: time.Now().UTC(),
 				}
 				if i == 3 {
 					input.Namespace = ulid.Make().String()
@@ -2695,8 +3005,14 @@ func TestAdapter(t *testing.T) {
 			}
 
 			require.NoError(t, transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
-				return adapter.DeleteChannel(ctx, v4.DeleteChannelInput{
-					NamespacedID: channels[2].NamespacedID,
+				return adapter.DeleteChannel(ctx, v4.DeleteChannelAdapterInput{
+					DeleteChannelInput: v4.DeleteChannelInput{
+						NamespacedID: channels[2].NamespacedID,
+					},
+
+					Generation:      1,
+					ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+					ReconcileNextAt: time.Now().UTC(),
 				})
 			}))
 
@@ -2706,7 +3022,7 @@ func TestAdapter(t *testing.T) {
 					ListInput: v4.ListInput{
 						Namespace: namespace,
 					},
-					Type: &filter.FilterString{And: new([]filter.FilterString{
+					ChannelType: &filter.FilterString{And: new([]filter.FilterString{
 						{Like: new("web%")}, {Ne: new("unknown")},
 					})},
 					Disabled: &filter.FilterBoolean{Eq: new(false)},
@@ -2730,7 +3046,7 @@ func TestAdapter(t *testing.T) {
 					ListInput: v4.ListInput{
 						Namespace: namespace,
 					},
-					Type: &filter.FilterString{Eq: new("WEBHOOK")},
+					ChannelType: &filter.FilterString{Eq: new("WEBHOOK")},
 				})
 				require.NoError(t, err)
 				require.Empty(t, unknown.Items)
@@ -2775,11 +3091,17 @@ func TestAdapter(t *testing.T) {
 			rollbackErr := errors.New("rollback service operation")
 			var identity v4.GetChannelInput
 			err := transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
-				result, err := adapter.CreateChannel(ctx, v4.CreateChannelInput{
-					Namespace: ulid.Make().String(),
-					Type:      v4.ChannelTypeWebhook,
-					Name:      "rollback",
-					Config:    v4.WebhookConfig{URL: "https://example.com"},
+				result, err := adapter.CreateChannel(ctx, v4.CreateChannelAdapterInput{
+					CreateChannelInput: v4.CreateChannelInput{
+						Namespace:   ulid.Make().String(),
+						ChannelType: v4.ChannelTypeWebhook,
+						Name:        "rollback",
+						Config:      v4.WebhookConfig{URL: "https://example.com"},
+					},
+
+					Generation:      1,
+					ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+					ReconcileNextAt: time.Now().UTC(),
 				})
 				require.NoError(t, err)
 
@@ -2797,11 +3119,17 @@ func TestAdapter(t *testing.T) {
 
 		t.Run("ConcurrentConfigurationUpdates", func(t *testing.T) {
 			// Given a transaction holding the Channel lock after changing its URL.
-			result, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
-				Namespace: ulid.Make().String(),
-				Type:      v4.ChannelTypeWebhook,
-				Name:      "concurrent",
-				Config:    v4.WebhookConfig{URL: "https://example.com"},
+			result, err := adapter.CreateChannel(t.Context(), v4.CreateChannelAdapterInput{
+				CreateChannelInput: v4.CreateChannelInput{
+					Namespace:   ulid.Make().String(),
+					ChannelType: v4.ChannelTypeWebhook,
+					Name:        "concurrent",
+					Config:      v4.WebhookConfig{URL: "https://example.com"},
+				},
+
+				Generation:      1,
+				ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+				ReconcileNextAt: time.Now().UTC(),
 			})
 			require.NoError(t, err)
 
@@ -2815,9 +3143,11 @@ func TestAdapter(t *testing.T) {
 
 			err = transaction.RunWithNoValue(t.Context(), adapter, func(ctx context.Context) error {
 				_, err := transaction.Run(ctx, adapter, func(ctx context.Context) (v4.ManagedChannel, error) {
-					return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{
-						NamespacedID: channel.NamespacedID,
-						Config:       v4.WebhookConfigUpdate{URL: new("https://example.com/locked")},
+					return adapter.UpdateChannel(ctx, v4.UpdateChannelAdapterInput{
+						UpdateChannelInput: v4.UpdateChannelInput{
+							NamespacedID: channel.NamespacedID,
+							Config:       v4.WebhookConfigUpdate{URL: new("https://example.com/locked")},
+						},
 					})
 				})
 				require.NoError(t, err)
@@ -2852,9 +3182,11 @@ func TestAdapter(t *testing.T) {
 
 						backend <- pid
 
-						return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{
-							NamespacedID: channel.NamespacedID,
-							Config:       v4.WebhookConfigUpdate{CustomHeaders: new(map[string]string{"X-Concurrent": "yes"})},
+						return adapter.UpdateChannel(ctx, v4.UpdateChannelAdapterInput{
+							UpdateChannelInput: v4.UpdateChannelInput{
+								NamespacedID: channel.NamespacedID,
+								Config:       v4.WebhookConfigUpdate{CustomHeaders: new(map[string]string{"X-Concurrent": "yes"})},
+							},
 						})
 					})
 					results <- value
@@ -3670,11 +4002,17 @@ func TestAdapter(t *testing.T) {
 		defer parent.End()
 		start := len(recorder.Ended())
 
-		result, err := adapter.CreateChannel(ctx, v4.CreateChannelInput{
-			Namespace: ulid.Make().String(),
-			Type:      v4.ChannelTypeWebhook,
-			Name:      "tracing",
-			Config:    v4.WebhookConfig{URL: "https://example.com"},
+		result, err := adapter.CreateChannel(ctx, v4.CreateChannelAdapterInput{
+			CreateChannelInput: v4.CreateChannelInput{
+				Namespace:   ulid.Make().String(),
+				ChannelType: v4.ChannelTypeWebhook,
+				Name:        "tracing",
+				Config:      v4.WebhookConfig{URL: "https://example.com"},
+			},
+
+			Generation:      1,
+			ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+			ReconcileNextAt: time.Now().UTC(),
 		})
 		require.NoError(t, err)
 
@@ -3687,9 +4025,11 @@ func TestAdapter(t *testing.T) {
 		require.NoError(t, err)
 
 		_, err = transaction.Run(ctx, adapter, func(ctx context.Context) (v4.ManagedChannel, error) {
-			return adapter.UpdateChannel(ctx, v4.UpdateChannelInput{
-				NamespacedID: channel.NamespacedID,
-				Name:         new("traced"),
+			return adapter.UpdateChannel(ctx, v4.UpdateChannelAdapterInput{
+				UpdateChannelInput: v4.UpdateChannelInput{
+					NamespacedID: channel.NamespacedID,
+					Name:         new("traced"),
+				},
 			})
 		})
 		require.NoError(t, err)
@@ -3701,7 +4041,12 @@ func TestAdapter(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.NoError(t, transaction.RunWithNoValue(ctx, adapter, func(ctx context.Context) error {
-			return adapter.DeleteChannel(ctx, identity)
+			return adapter.DeleteChannel(ctx, v4.DeleteChannelAdapterInput{
+				DeleteChannelInput: identity,
+				Generation:         2,
+				ReconcileStatus:    v4.ChannelReconcileStatusUnknown,
+				ReconcileNextAt:    time.Now().UTC(),
+			})
 		}))
 
 		spans := recorder.Ended()[start:]
@@ -3737,7 +4082,13 @@ func TestAdapterValidation(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("Create", func(t *testing.T) {
-		_, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{})
+		_, err := adapter.CreateChannel(t.Context(), v4.CreateChannelAdapterInput{
+			CreateChannelInput: v4.CreateChannelInput{},
+
+			Generation:      1,
+			ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+			ReconcileNextAt: time.Now().UTC(),
+		})
 		require.ErrorAs(t, err, new(*models.GenericValidationError))
 	})
 
@@ -3763,11 +4114,17 @@ func TestAdapterValidation(t *testing.T) {
 
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				result, err := adapter.CreateChannel(t.Context(), v4.CreateChannelInput{
-					Namespace: "ns-test",
-					Type:      v4.ChannelTypeWebhook,
-					Name:      "webhook",
-					Config:    tc.config,
+				result, err := adapter.CreateChannel(t.Context(), v4.CreateChannelAdapterInput{
+					CreateChannelInput: v4.CreateChannelInput{
+						Namespace:   "ns-test",
+						ChannelType: v4.ChannelTypeWebhook,
+						Name:        "webhook",
+						Config:      tc.config,
+					},
+
+					Generation:      1,
+					ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+					ReconcileNextAt: time.Now().UTC(),
 				})
 				require.Nil(t, result)
 				require.ErrorAs(t, err, new(*models.GenericValidationError))
@@ -3782,7 +4139,9 @@ func TestAdapterValidation(t *testing.T) {
 	})
 
 	t.Run("Update", func(t *testing.T) {
-		_, err := adapter.UpdateChannel(t.Context(), v4.UpdateChannelInput{})
+		_, err := adapter.UpdateChannel(t.Context(), v4.UpdateChannelAdapterInput{
+			UpdateChannelInput: v4.UpdateChannelInput{},
+		})
 		require.ErrorAs(t, err, new(*models.GenericValidationError))
 	})
 
@@ -3791,16 +4150,20 @@ func TestAdapterValidation(t *testing.T) {
 			Namespace: ulid.Make().String(),
 			ID:        ulid.Make().String(),
 		}
-		_, err := adapter.UpdateChannel(t.Context(), v4.UpdateChannelInput{
-			NamespacedID: identity,
+		_, err := adapter.UpdateChannel(t.Context(), v4.UpdateChannelAdapterInput{
+			UpdateChannelInput: v4.UpdateChannelInput{
+				NamespacedID: identity,
+			},
 		})
 		require.ErrorAs(t, err, new(*models.GenericValidationError))
 		require.ErrorContains(t, err, "at least one channel update field")
 
 		t.Run("EmptyConfig", func(t *testing.T) {
-			_, err := adapter.UpdateChannel(t.Context(), v4.UpdateChannelInput{
-				NamespacedID: identity,
-				Config:       v4.WebhookConfigUpdate{},
+			_, err := adapter.UpdateChannel(t.Context(), v4.UpdateChannelAdapterInput{
+				UpdateChannelInput: v4.UpdateChannelInput{
+					NamespacedID: identity,
+					Config:       v4.WebhookConfigUpdate{},
+				},
 			})
 			require.ErrorAs(t, err, new(*models.GenericValidationError))
 			require.ErrorContains(t, err, "at least one channel update field")
@@ -3829,12 +4192,14 @@ func TestAdapterValidation(t *testing.T) {
 
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				_, err := adapter.UpdateChannel(t.Context(), v4.UpdateChannelInput{
-					NamespacedID: models.NamespacedID{
-						Namespace: ulid.Make().String(),
-						ID:        ulid.Make().String(),
+				_, err := adapter.UpdateChannel(t.Context(), v4.UpdateChannelAdapterInput{
+					UpdateChannelInput: v4.UpdateChannelInput{
+						NamespacedID: models.NamespacedID{
+							Namespace: ulid.Make().String(),
+							ID:        ulid.Make().String(),
+						},
+						Config: tc.config,
 					},
-					Config: tc.config,
 				})
 				require.ErrorAs(t, err, new(*models.GenericValidationError))
 				require.ErrorContains(t, err, "expected WebhookConfigUpdate value")
@@ -3843,7 +4208,13 @@ func TestAdapterValidation(t *testing.T) {
 	})
 
 	t.Run("Delete", func(t *testing.T) {
-		err := adapter.DeleteChannel(t.Context(), v4.DeleteChannelInput{})
+		err := adapter.DeleteChannel(t.Context(), v4.DeleteChannelAdapterInput{
+			DeleteChannelInput: v4.DeleteChannelInput{},
+
+			Generation:      1,
+			ReconcileStatus: v4.ChannelReconcileStatusUnknown,
+			ReconcileNextAt: time.Now().UTC(),
+		})
 		require.ErrorAs(t, err, new(*models.GenericValidationError))
 	})
 
@@ -3966,7 +4337,7 @@ func TestAdapterValidation(t *testing.T) {
 			{
 				name: "Create",
 				call: func() error {
-					return adapter.CreateEventDeliveryStatuses(t.Context(), v4.CreateEventDeliveryStatusesInput{})
+					return adapter.CreateEventDeliveryStatuses(t.Context(), v4.CreateEventDeliveryStatusInput{})
 				},
 			},
 			{
@@ -4117,14 +4488,14 @@ func TestFromDBNotificationEvent(t *testing.T) {
 	}
 
 	t.Run("IndependentCopies", func(t *testing.T) {
-		// Given valid stored state, when callers mutate the mapped fields, then the entity is unchanged.
+		// Given valid stored state, payload and annotation copies remain independent after mapping.
 		entity := &entdb.NotificationEvent{
 			Namespace:    "namespace",
 			ID:           "event",
 			Type:         "v1.invoice.created",
 			Payload:      json.RawMessage(`{"a":1}`),
 			Annotations:  models.Annotations{"key": "value"},
-			ProviderData: map[string]string{"svix.message_id": "original"},
+			ProviderData: v4.ProviderDataCollection{"svix": {"message_id": "original"}},
 			CreatedAt:    time.Now().In(time.FixedZone("test", 3600)),
 		}
 
@@ -4134,10 +4505,9 @@ func TestFromDBNotificationEvent(t *testing.T) {
 
 		actual.Payload[0] = '['
 		actual.Annotations["key"] = "changed"
-		actual.ProviderData["svix.message_id"] = "changed"
 		require.JSONEq(t, `{"a":1}`, string(entity.Payload))
 		require.Equal(t, "value", entity.Annotations["key"])
-		require.Equal(t, "original", entity.ProviderData["svix.message_id"])
+		require.Equal(t, v4.ProviderDataCollection{"svix": {"message_id": "original"}}, actual.ProviderData)
 	})
 }
 
@@ -4276,9 +4646,9 @@ func TestFromDBNotificationEventDeliveryStatus(t *testing.T) {
 	}
 
 	t.Run("IndependentCopiesAndOpaqueResponses", func(t *testing.T) {
-		// Given provider-specific JSON and local timestamps, when mapped, then callers own their copies and times use UTC.
+		// Given provider-specific JSON and local timestamps, mapping preserves opaque responses and normalizes times to UTC.
 		at := time.Date(2026, time.October, 28, 10, 0, 0, 0, time.FixedZone("test", 3600))
-		attempts := json.RawMessage(fmt.Sprintf(`[{"state":"failed","timestamp":%q,"response":{"unknown":[1,{"nested":true}]},"provider_data":{"svix.attempt_id":"original"}}]`, at.Format(time.RFC3339Nano)))
+		attempts := json.RawMessage(fmt.Sprintf(`[{"state":"failed","timestamp":%q,"response":{"unknown":[1,{"nested":true}]},"provider_data":{"svix":{"attempt_id":"original"}}}]`, at.Format(time.RFC3339Nano)))
 
 		entity := &entdb.NotificationEventDeliveryStatus{
 			Namespace:          "namespace",
@@ -4290,7 +4660,7 @@ func TestFromDBNotificationEventDeliveryStatus(t *testing.T) {
 			CreatedAt:          at,
 			UpdatedAt:          at,
 			Attempts:           attempts,
-			ProviderData:       map[string]string{"svix.key": "original"},
+			ProviderData:       v4.ProviderDataCollection{"svix": {"key": "original"}},
 			Annotations:        models.Annotations{"key": "original"},
 		}
 
@@ -4303,21 +4673,19 @@ func TestFromDBNotificationEventDeliveryStatus(t *testing.T) {
 		require.JSONEq(t, `{"unknown":[1,{"nested":true}]}`, string(actual.Attempts[0].Response))
 
 		actual.Attempts[0].Response[0] = '['
-		actual.Attempts[0].ProviderData["svix.attempt_id"] = "changed"
-		actual.ProviderData["svix.key"] = "changed"
+		actual.Attempts[0].ProviderData["svix"]["attempt_id"] = "changed"
 		actual.Annotations["key"] = "changed"
-		require.Equal(t, "original", entity.ProviderData["svix.key"])
+		require.Equal(t, v4.ProviderDataCollection{"svix": {"key": "original"}}, actual.ProviderData)
 		require.Equal(t, "original", entity.Annotations["key"])
 
 		again, err := notificationadapter.FromDBNotificationEventDeliveryStatus(entity)
 		require.NoError(t, err)
 		require.JSONEq(t, `{"unknown":[1,{"nested":true}]}`, string(again.Attempts[0].Response))
-		require.Equal(t, "original", again.Attempts[0].ProviderData["svix.attempt_id"])
+		require.Equal(t, "original", again.Attempts[0].ProviderData["svix"]["attempt_id"])
 	})
 }
 
 func TestAdapterEmptyDestinations(t *testing.T) {
-	// Given no database connection, an empty destination set performs no resource lookup or write.
 	adapter, err := notificationadapter.New(notificationadapter.Config{
 		Client: entdb.NewClient(),
 		Logger: testutils.NewDiscardLogger(t),
@@ -4326,30 +4694,21 @@ func TestAdapterEmptyDestinations(t *testing.T) {
 	require.NoError(t, err)
 
 	type test struct {
-		name     string
-		channels []string
+		name   string
+		inputs []v4.CreateEventDeliveryStatusInput
 	}
 
 	cases := []test{
+		{name: "Nil"},
 		{
-			name:     "Nil",
-			channels: nil,
-		},
-		{
-			name:     "Empty",
-			channels: []string{},
+			name:   "Empty",
+			inputs: []v4.CreateEventDeliveryStatusInput{},
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			require.NoError(t, adapter.CreateEventDeliveryStatuses(t.Context(), v4.CreateEventDeliveryStatusesInput{
-				Namespace:          ulid.Make().String(),
-				EventID:            ulid.Make().String(),
-				ChannelIDs:         tc.channels,
-				State:              v4.EventDeliveryStatusStatePending,
-				DispatchGeneration: 1,
-			}))
+			require.NoError(t, adapter.CreateEventDeliveryStatuses(t.Context(), tc.inputs...))
 		})
 	}
 }
@@ -4365,4 +4724,48 @@ func decodeJSONWithNumbers(t *testing.T, data json.RawMessage) any {
 	require.NoError(t, decoder.Decode(&result))
 
 	return result
+}
+
+func TestFromDBNotificationChannelProviderData(t *testing.T) {
+	type test struct {
+		name string
+		data v4.ProviderDataCollection
+	}
+
+	cases := []test{
+		{
+			name: "Unset",
+			data: nil,
+		},
+		{
+			name: "Empty",
+			data: v4.ProviderDataCollection{},
+		},
+		{
+			name: "PopulatedProviders",
+			data: v4.ProviderDataCollection{
+				"svix":  {"endpoint_id": "endpoint"},
+				"other": {"id": "other"},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given typed provider data stored on a valid webhook Channel.
+			entity := &entdb.NotificationChannel{
+				Type:         notification.ChannelTypeWebhook,
+				Config:       json.RawMessage(`{"url":"https://example.com/webhook"}`),
+				ProviderData: tc.data,
+			}
+
+			// When the adapter maps the stored Channel.
+			channel, err := notificationadapter.FromDBNotificationChannel(entity)
+			require.NoError(t, err)
+
+			// Then the provider values, including nil and empty collections, are preserved.
+			actual := channel.(*v4.WebhookChannel)
+			require.Equal(t, tc.data, actual.ProviderData)
+		})
+	}
 }

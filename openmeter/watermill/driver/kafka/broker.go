@@ -151,6 +151,7 @@ func (o *BrokerOptions) createKafkaConfig(role string) (*sarama.Config, error) {
 	}
 
 	config.Producer.Retry.Max = 10
+	config.Producer.Retry.BackoffFunc = sarama.NewExponentialBackoff(100*time.Millisecond, 5*time.Second)
 	config.Producer.MaxMessageBytes = 2000000 // 2MB
 	config.Producer.Return.Successes = true
 

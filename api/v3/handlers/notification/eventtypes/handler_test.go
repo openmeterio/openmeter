@@ -31,6 +31,23 @@ func newTestHandler(t *testing.T) Handler {
 	return New(registry)
 }
 
+// newSystemOnlyTestHandler serves a registry with one event type that no rule
+// can produce, v1.system.test. The default definitions all have a rule.
+func newSystemOnlyTestHandler(t *testing.T) Handler {
+	t.Helper()
+
+	registry, err := v4.NewEventRegistry(v4.EventRegistryConfig{
+		Logger: slog.New(slog.DiscardHandler),
+		Definitions: []v4.EventTypeDefinition{{
+			EventType:         v4.EventType{Name: "system.test", Version: 1},
+			PayloadJSONSchema: json.RawMessage(`{"type":"object"}`),
+		}},
+	})
+	require.NoError(t, err)
+
+	return New(registry)
+}
+
 func TestListNotificationEventTypes(t *testing.T) {
 	h := newTestHandler(t)
 
@@ -71,6 +88,27 @@ func TestListNotificationEventTypes(t *testing.T) {
 		require.Contains(t, body.Data[0].Description, "`invoice.created`")
 		require.Contains(t, body.Data[3].Description, "`entitlements.reset`")
 		require.Nil(t, body.Data[0].DeprecatedBy)
+
+		// Every default event type can be produced by a rule.
+		for _, item := range body.Data {
+			require.True(t, item.RuleBased, item.Type)
+		}
+	})
+
+	t.Run("system only", func(t *testing.T) {
+		// given: a registry with an event type that no rule can produce
+		h := newSystemOnlyTestHandler(t)
+
+		// when: the event types are listed
+		rec := httptest.NewRecorder()
+		h.ListNotificationEventTypes().With(ListNotificationEventTypesParams{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		// then: it is not rule based
+		var body response.CursorPaginationResponse[apiv3models.BillingNotificationEventTypeSummary]
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		require.Len(t, body.Data, 1)
+		require.False(t, body.Data[0].RuleBased)
 	})
 
 	t.Run("filter by type", func(t *testing.T) {
@@ -225,13 +263,26 @@ func TestGetNotificationEventType(t *testing.T) {
 		require.Equal(t, "v1.entitlement.balance_threshold.triggered", body.Type)
 		require.Contains(t, body.Description, "`entitlements.balance.threshold`")
 
-		// The schemas are returned as they are registered.
-		var payloadSchema, ruleConfigSchema map[string]any
+		// The payload schema is returned as it is registered.
+		var payloadSchema map[string]any
 		require.NoError(t, json.Unmarshal(definitions.EntitlementBalanceThresholdTriggeredV1PayloadJSONSchema, &payloadSchema))
-		require.NoError(t, json.Unmarshal(definitions.EntitlementBalanceThresholdTriggeredV1RuleConfigJSONSchema, &ruleConfigSchema))
 		require.Equal(t, payloadSchema, body.PayloadJsonSchema)
-		require.NotNil(t, body.RuleConfigJsonSchema)
-		require.Equal(t, ruleConfigSchema, *body.RuleConfigJsonSchema)
+		require.True(t, body.RuleBased)
+	})
+
+	t.Run("system only", func(t *testing.T) {
+		// given: a registry with an event type that no rule can produce
+		h := newSystemOnlyTestHandler(t)
+
+		// when: the event type is fetched
+		rec := httptest.NewRecorder()
+		h.GetNotificationEventType().With("v1.system.test").ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		// then: it is not rule based
+		var body apiv3models.BillingNotificationEventTypeDefinition
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		require.False(t, body.RuleBased)
 	})
 
 	t.Run("unknown", func(t *testing.T) {

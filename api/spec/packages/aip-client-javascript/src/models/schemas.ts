@@ -2073,6 +2073,12 @@ export const notificationEventTypeSummary = z
       .describe(
         'The event type that replaces this one. Deprecated event types stay usable. Absent when the event type is not deprecated.',
       ),
+    ruleBased: z
+      .boolean()
+
+      .describe(
+        'Whether a notification rule can produce this event type. False for event types that only the system emits.',
+      ),
   })
 
   .describe(
@@ -2100,18 +2106,17 @@ export const notificationEventTypeDefinition = z
       .describe(
         'The event type that replaces this one. Deprecated event types stay usable. Absent when the event type is not deprecated.',
       ),
+    ruleBased: z
+      .boolean()
+
+      .describe(
+        'Whether a notification rule can produce this event type. False for event types that only the system emits.',
+      ),
     payloadJsonSchema: z
       .record(z.string(), z.unknown())
       .describe('The JSON Schema (draft 2020-12) of the event payload.'),
-    ruleConfigJsonSchema: z
-      .record(z.string(), z.unknown())
-      .optional()
-
-      .describe(
-        'The JSON Schema (draft 2020-12) of the rule configuration. Absent when no rule can produce the event type.',
-      ),
   })
-  .describe('A notification event type with the JSON Schemas of its contract.')
+  .describe('A notification event type with the JSON Schema of its payload.')
 
 export const queryFilterInteger = z
   .object({
@@ -14760,6 +14765,12 @@ export const notificationEventTypeSummaryWire = z
       .describe(
         'The event type that replaces this one. Deprecated event types stay usable. Absent when the event type is not deprecated.',
       ),
+    rule_based: z
+      .boolean()
+
+      .describe(
+        'Whether a notification rule can produce this event type. False for event types that only the system emits.',
+      ),
   })
 
   .describe(
@@ -14787,18 +14798,17 @@ export const notificationEventTypeDefinitionWire = z
       .describe(
         'The event type that replaces this one. Deprecated event types stay usable. Absent when the event type is not deprecated.',
       ),
+    rule_based: z
+      .boolean()
+
+      .describe(
+        'Whether a notification rule can produce this event type. False for event types that only the system emits.',
+      ),
     payload_json_schema: z
       .record(z.string(), z.unknown())
       .describe('The JSON Schema (draft 2020-12) of the event payload.'),
-    rule_config_json_schema: z
-      .record(z.string(), z.unknown())
-      .optional()
-
-      .describe(
-        'The JSON Schema (draft 2020-12) of the rule configuration. Absent when no rule can produce the event type.',
-      ),
   })
-  .describe('A notification event type with the JSON Schemas of its contract.')
+  .describe('A notification event type with the JSON Schema of its payload.')
 
 export const queryFilterIntegerWire = z
   .strictObject({

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/govalues/decimal"
+	"github.com/asp24/decimal"
 	"github.com/rickb777/period"
 	"github.com/samber/lo"
 )

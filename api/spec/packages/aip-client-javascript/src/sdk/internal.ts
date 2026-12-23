@@ -377,8 +377,8 @@ export class InternalNotifications {
   /**
    * List notification event types
    *
-   * List the notification event types, without their JSON Schemas. Event types are
-   * the same in every namespace. Deprecated event types stay listed.
+   * List the notification event types, without their payload JSON Schema. Event
+   * types are the same in every namespace. Deprecated event types stay listed.
    *
    * GET /openmeter/notification/event-types
    */
@@ -394,8 +394,8 @@ export class InternalNotifications {
   /**
    * List notification event types
    *
-   * List the notification event types, without their JSON Schemas. Event types are
-   * the same in every namespace. Deprecated event types stay listed.
+   * List the notification event types, without their payload JSON Schema. Event
+   * types are the same in every namespace. Deprecated event types stay listed.
    *
    * Iterates every item across all pages, fetching more as the returned iterable is consumed.
    *
@@ -415,8 +415,7 @@ export class InternalNotifications {
   /**
    * Get notification event type
    *
-   * Get a notification event type with the JSON Schemas of its payload and rule
-   * configuration.
+   * Get a notification event type with the JSON Schema of its payload.
    *
    * GET /openmeter/notification/event-types/{notificationEventType}
    */

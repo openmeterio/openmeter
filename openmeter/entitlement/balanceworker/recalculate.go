@@ -44,6 +44,7 @@ const (
 	metricNameRecalculationJobCalculationTime = "balance_worker.entitlement_recalculation_job_calculation_time_ms"
 
 	metricAttributeKeyEntitltementType = "entitlement_type"
+	metricAttributeKeySource           = "source"
 )
 
 type RecalculatorOptions struct {

@@ -49,7 +49,7 @@ func (_u *NotificationEventUpdate) SetPayload(v jsontext.Value) *NotificationEve
 }
 
 // SetProviderData sets the "provider_data" field.
-func (_u *NotificationEventUpdate) SetProviderData(v map[string]string) *NotificationEventUpdate {
+func (_u *NotificationEventUpdate) SetProviderData(v map[string]map[string]string) *NotificationEventUpdate {
 	_u.mutation.SetProviderData(v)
 	return _u
 }
@@ -247,7 +247,7 @@ func (_u *NotificationEventUpdateOne) SetPayload(v jsontext.Value) *Notification
 }
 
 // SetProviderData sets the "provider_data" field.
-func (_u *NotificationEventUpdateOne) SetProviderData(v map[string]string) *NotificationEventUpdateOne {
+func (_u *NotificationEventUpdateOne) SetProviderData(v map[string]map[string]string) *NotificationEventUpdateOne {
 	_u.mutation.SetProviderData(v)
 	return _u
 }

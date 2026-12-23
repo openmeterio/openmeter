@@ -23,7 +23,11 @@ func NewRTEReplayRecorder(ctx context.Context, conf config.RTEConfiguration, eve
 	}
 
 	recorder, err := shadow.NewRecorder(ctx, shadow.Config{
-		Publish: bus.Publish, SamplePercent: conf.ShadowSamplePercent, Meter: meter, Logger: logger,
+		Publish:                bus.Publish,
+		SamplePercent:          conf.ShadowSamplePercent,
+		SamplePercentOverrides: conf.ShadowSamplePercentOverrides,
+		Meter:                  meter,
+		Logger:                 logger,
 	})
 	if err != nil {
 		return nil, nil, err

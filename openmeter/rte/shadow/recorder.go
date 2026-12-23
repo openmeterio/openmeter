@@ -26,10 +26,11 @@ import (
 const queueCapacity = 128
 
 type Config struct {
-	Publish       func(context.Context, marshaler.Event) error
-	SamplePercent int
-	Meter         metric.Meter
-	Logger        *slog.Logger
+	Publish                func(context.Context, marshaler.Event) error
+	SamplePercent          int
+	SamplePercentOverrides rte.ShadowSamplePercentOverrides
+	Meter                  metric.Meter
+	Logger                 *slog.Logger
 }
 
 func (c Config) Validate() error {
@@ -40,6 +41,10 @@ func (c Config) Validate() error {
 
 	if c.SamplePercent < 1 || c.SamplePercent > 100 {
 		errs = append(errs, errors.New("sample percent must be between 1 and 100"))
+	}
+
+	if err := c.SamplePercentOverrides.Validate(); err != nil {
+		errs = append(errs, err)
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
@@ -123,7 +128,8 @@ func (r *Recorder) observe(ctx context.Context, key rte.Key, kind rte.Calculatio
 
 	// NewCalculationTarget encodes the typed key, so every producer sees the
 	// same bytes for the same balance, across replicas and operation types.
-	if int(crc32.ChecksumIEEE(target.Key)%100) >= r.config.SamplePercent {
+	percent := r.config.SamplePercentOverrides.PercentFor(kind, r.config.SamplePercent)
+	if int(crc32.ChecksumIEEE(target.Key)%100) >= percent {
 		r.eventMetrics.Record(ctx, kind, op, rtemetrics.ProducerEventOutcomeSampledOut)
 		return
 	}

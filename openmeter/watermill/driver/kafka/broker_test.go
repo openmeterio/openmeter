@@ -189,3 +189,23 @@ func TestCreateKafkaConfigApiVersionsRequest(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateKafkaConfigProducerRetriesOutlastLeaderElection(t *testing.T) {
+	opts := BrokerOptions{
+		KafkaConfig: config.KafkaConfiguration{Broker: "localhost:9092"},
+		ClientID:    "test",
+		Logger:      slog.New(slog.DiscardHandler),
+		MetricMeter: noop.NewMeterProvider().Meter("test"),
+	}
+
+	cfg, err := opts.createKafkaConfig("publisher")
+	require.NoError(t, err)
+	require.NotNil(t, cfg.Producer.Retry.BackoffFunc)
+
+	var total time.Duration
+	for retry := 1; retry <= cfg.Producer.Retry.Max; retry++ {
+		total += cfg.Producer.Retry.BackoffFunc(retry, cfg.Producer.Retry.Max)
+	}
+
+	require.Greater(t, total, 20*time.Second)
+}

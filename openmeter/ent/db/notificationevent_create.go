@@ -86,7 +86,7 @@ func (_c *NotificationEventCreate) SetRuleSnapshot(v jsontext.Value) *Notificati
 }
 
 // SetProviderData sets the "provider_data" field.
-func (_c *NotificationEventCreate) SetProviderData(v map[string]string) *NotificationEventCreate {
+func (_c *NotificationEventCreate) SetProviderData(v map[string]map[string]string) *NotificationEventCreate {
 	_c.mutation.SetProviderData(v)
 	return _c
 }
@@ -398,7 +398,7 @@ func (u *NotificationEventUpsert) UpdatePayload() *NotificationEventUpsert {
 }
 
 // SetProviderData sets the "provider_data" field.
-func (u *NotificationEventUpsert) SetProviderData(v map[string]string) *NotificationEventUpsert {
+func (u *NotificationEventUpsert) SetProviderData(v map[string]map[string]string) *NotificationEventUpsert {
 	u.Set(notificationevent.FieldProviderData, v)
 	return u
 }
@@ -514,7 +514,7 @@ func (u *NotificationEventUpsertOne) UpdatePayload() *NotificationEventUpsertOne
 }
 
 // SetProviderData sets the "provider_data" field.
-func (u *NotificationEventUpsertOne) SetProviderData(v map[string]string) *NotificationEventUpsertOne {
+func (u *NotificationEventUpsertOne) SetProviderData(v map[string]map[string]string) *NotificationEventUpsertOne {
 	return u.Update(func(s *NotificationEventUpsert) {
 		s.SetProviderData(v)
 	})
@@ -803,7 +803,7 @@ func (u *NotificationEventUpsertBulk) UpdatePayload() *NotificationEventUpsertBu
 }
 
 // SetProviderData sets the "provider_data" field.
-func (u *NotificationEventUpsertBulk) SetProviderData(v map[string]string) *NotificationEventUpsertBulk {
+func (u *NotificationEventUpsertBulk) SetProviderData(v map[string]map[string]string) *NotificationEventUpsertBulk {
 	return u.Update(func(s *NotificationEventUpsert) {
 		s.SetProviderData(v)
 	})

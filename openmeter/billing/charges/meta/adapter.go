@@ -20,7 +20,7 @@ type RegisterChargesInput struct {
 	Namespace string
 	Type      ChargeType
 
-	Charges []IDWithUniqueReferenceID
+	Charges []RegisteredCharge
 }
 
 func (i RegisterChargesInput) Validate() error {
@@ -37,13 +37,20 @@ func (i RegisterChargesInput) Validate() error {
 		if charge.ID == "" {
 			errs = append(errs, fmt.Errorf("charge [%d]: ID is required", idx))
 		}
+
+		if charge.CustomerID == "" {
+			errs = append(errs, fmt.Errorf("charge [%d]: customer ID is required", idx))
+		}
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
-type IDWithUniqueReferenceID struct {
-	ID                string
+// RegisteredCharge is the charges table row of a charge stored in its per-type table.
+type RegisteredCharge struct {
+	ID         string
+	CustomerID string
+	// UniqueReferenceID is unique per customer across all charge types.
 	UniqueReferenceID *string
 }
 

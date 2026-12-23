@@ -45,7 +45,7 @@ type EventDeliveryStatus struct {
 	UpdatedAt          time.Time
 	NextAttempt        *time.Time
 	Attempts           []EventDeliveryAttempt
-	ProviderData       map[string]string
+	ProviderData       ProviderDataCollection
 	Annotations        models.Annotations
 }
 
@@ -56,7 +56,7 @@ type EventDeliveryAttempt struct {
 	State        EventDeliveryStatusState
 	Timestamp    time.Time
 	Response     json.RawMessage
-	ProviderData map[string]string
+	ProviderData ProviderDataCollection
 }
 
 var _ models.Validator = (*EventDeliveryAttempt)(nil)

@@ -143,57 +143,31 @@ func TestToAPITaxConfig(t *testing.T) {
 		},
 	}
 
-	tests := []struct {
-		name     string
-		cfg      productcatalog.TaxCodeConfig
-		taxCodes productcatalog.TaxCodesByID
-		want     apiv1models.TaxConfig
-		wantErr  bool
-	}{
-		{
-			name:     "stripe code from the referenced tax code",
-			cfg:      productcatalog.TaxCodeConfig{TaxCodeID: id, Behavior: lo.ToPtr(productcatalog.InclusiveTaxBehavior)},
-			taxCodes: taxCodes,
-			want: apiv1models.TaxConfig{
-				Behavior:  lo.ToPtr(apiv1models.TaxBehaviorInclusive),
-				Stripe:    &apiv1models.StripeTaxConfig{Code: "txcd_10000000"},
-				TaxCodeId: lo.ToPtr(id),
-			},
-		},
-		{
-			name:    "tax code not in the map",
-			cfg:     productcatalog.TaxCodeConfig{TaxCodeID: id},
-			wantErr: true,
-		},
-		{
-			name: "tax code without stripe mapping",
-			cfg:  productcatalog.TaxCodeConfig{TaxCodeID: id},
-			taxCodes: productcatalog.TaxCodesByID{
-				id: {NamespacedID: models.NamespacedID{Namespace: "ns", ID: id}},
-			},
-			want: apiv1models.TaxConfig{TaxCodeId: lo.ToPtr(id)},
-		},
-		{
-			name:     "behavior only",
-			cfg:      productcatalog.TaxCodeConfig{Behavior: lo.ToPtr(productcatalog.ExclusiveTaxBehavior)},
-			taxCodes: taxCodes,
-			want:     apiv1models.TaxConfig{Behavior: lo.ToPtr(apiv1models.TaxBehaviorExclusive)},
-		},
-	}
+	// given: a Tax Code Config referencing a Tax Code with a Stripe mapping
+	cfg := &productcatalog.TaxCodeConfig{TaxCodeID: id, Behavior: lo.ToPtr(productcatalog.InclusiveTaxBehavior)}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := productcataloghttp.ToAPITaxConfig(tt.cfg, tt.taxCodes)
+	// when: it is mapped to the v1 shape
+	got, err := productcataloghttp.ToAPITaxConfig(cfg, taxCodes)
 
-			if tt.wantErr {
-				require.Error(t, err)
-				assert.ErrorContains(t, err, "tax code "+id+" not found in taxCodes")
+	// then: the live mapping, behavior and ID are all in the response
+	require.NoError(t, err)
+	require.Equal(t, &apiv1models.TaxConfig{
+		Behavior:  lo.ToPtr(apiv1models.TaxBehaviorInclusive),
+		Stripe:    &apiv1models.StripeTaxConfig{Code: "txcd_10000000"},
+		TaxCodeId: lo.ToPtr(id),
+	}, got)
 
-				return
-			}
+	// when: there is no config
+	got, err = productcataloghttp.ToAPITaxConfig(nil, taxCodes)
 
-			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
-		})
-	}
+	// then: there is no tax config
+	require.NoError(t, err)
+	require.Nil(t, got)
+
+	// when: the referenced Tax Code is not among the resolved ones
+	got, err = productcataloghttp.ToAPITaxConfig(cfg, productcatalog.TaxCodesByID{})
+
+	// then: the error of the core passes through
+	require.ErrorContains(t, err, "tax code "+id+" not found in taxCodes")
+	require.Nil(t, got)
 }

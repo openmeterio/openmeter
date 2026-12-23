@@ -4,6 +4,7 @@ import (
 	"maps"
 	"math"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -11,156 +12,155 @@ import (
 )
 
 func TestResolveResendBaseline(t *testing.T) {
-	type testCase struct {
+	const previous = "2026-10-22T00:00:00.123456789Z"
+	const latest = "2026-10-22T00:01:00Z"
+
+	type test struct {
+		name       string
 		generation int
 		data       map[string]string
-		baseline   []string
+		baseline   string
 		wantError  string
 	}
 
-	tests := map[string]testCase{
-		"previous generation observation": {
+	cases := []test{
+		{
+			name:       "previous generation observation",
 			generation: 2,
 			data: map[string]string{
-				providerDataDispatchGeneration: "1",
-				providerDataObservedAttempts:   `["b","a"]`,
+				providerDataDispatchGeneration:    "1",
+				providerDataLastObservedAttemptAt: previous,
 			},
-			baseline: []string{"a", "b"},
+			baseline: previous,
 		},
-		"same generation preserves baseline": {
+		{
+			name:       "same generation preserves baseline",
 			generation: 2,
 			data: map[string]string{
-				providerDataDispatchGeneration: "2",
-				providerDataObservedAttempts:   `["a","b"]`,
-				providerDataResendBaseline:     `["a"]`,
+				providerDataDispatchGeneration:    "2",
+				providerDataLastObservedAttemptAt: latest,
+				providerDataResendBaselineAt:      previous,
 			},
-			baseline: []string{"a"},
+			baseline: previous,
 		},
-		"next generation uses observation not old baseline": {
+		{
+			name:       "next generation uses latest observation",
 			generation: 3,
 			data: map[string]string{
-				providerDataDispatchGeneration: "2",
-				providerDataObservedAttempts:   `["a","b"]`,
-				providerDataResendBaseline:     `["a"]`,
+				providerDataDispatchGeneration:    "2",
+				providerDataLastObservedAttemptAt: latest,
+				providerDataResendBaselineAt:      previous,
 			},
-			baseline: []string{"a", "b"},
+			baseline: latest,
 		},
-		"explicit empty observation": {
-			generation: 2,
-			data: map[string]string{
-				providerDataDispatchGeneration: "1",
-				providerDataObservedAttempts:   `[]`,
-			},
-			baseline: []string{},
-		},
-		"explicit empty baseline": {
-			generation: 2,
-			data: map[string]string{
-				providerDataDispatchGeneration: "2",
-				providerDataResendBaseline:     `[]`,
-			},
-			baseline: []string{},
-		},
-		"maximum generation uses previous observation": {
+		{
+			name:       "maximum generation",
 			generation: math.MaxInt32,
 			data: map[string]string{
-				providerDataDispatchGeneration: "2147483646",
-				providerDataObservedAttempts:   `["a"]`,
+				providerDataDispatchGeneration:    "2147483646",
+				providerDataLastObservedAttemptAt: previous,
 			},
-			baseline: []string{"a"},
+			baseline: previous,
 		},
-		"maximum generation preserves baseline": {
-			generation: math.MaxInt32,
+		{
+			name:       "offset normalized to UTC",
+			generation: 2,
 			data: map[string]string{
-				providerDataDispatchGeneration: "2147483647",
-				providerDataResendBaseline:     `["a"]`,
+				providerDataDispatchGeneration:    "1",
+				providerDataLastObservedAttemptAt: "2026-10-22T01:01:00+01:00",
 			},
-			baseline: []string{"a"},
+			baseline: latest,
 		},
-		"negative generation": {
+		{
+			name:       "negative generation",
 			generation: -1,
 			wantError:  "invalid resend generation",
 		},
-		"overflow generation": {
+		{
+			name:       "overflow generation",
 			generation: math.MaxInt32 + 1,
 			wantError:  "invalid resend generation",
 		},
-		"zero generation": {
+		{
+			name:      "zero generation",
 			wantError: "invalid resend generation",
 		},
-		"initial generation": {
+		{
+			name:       "initial generation",
 			generation: 1,
 			wantError:  "invalid resend generation",
 		},
-		"missing generation": {
+		{
+			name:       "missing generation",
 			generation: 2,
 			wantError:  "invalid observation generation",
 		},
-		"stale generation": {
+		{
+			name:       "stale generation",
 			generation: 3,
 			data:       map[string]string{providerDataDispatchGeneration: "1"},
 			wantError:  "invalid observation generation",
 		},
-		"future generation": {
+		{
+			name:       "future generation",
 			generation: 2,
 			data:       map[string]string{providerDataDispatchGeneration: "3"},
 			wantError:  "invalid observation generation",
 		},
-		"missing observation": {
+		{
+			name:       "missing observation",
 			generation: 2,
 			data:       map[string]string{providerDataDispatchGeneration: "1"},
 			wantError:  "invalid resend baseline",
 		},
-		"missing baseline does not fall back to observation": {
+		{
+			name:       "missing baseline does not fall back to observation",
 			generation: 2,
 			data: map[string]string{
-				providerDataDispatchGeneration: "2",
-				providerDataObservedAttempts:   `["a","b"]`,
+				providerDataDispatchGeneration:    "2",
+				providerDataLastObservedAttemptAt: latest,
+			},
+			wantError: "invalid resend baseline",
+		},
+		{
+			name:       "malformed timestamp",
+			generation: 2,
+			data: map[string]string{
+				providerDataDispatchGeneration:    "1",
+				providerDataLastObservedAttemptAt: "not a timestamp",
+			},
+			wantError: "invalid resend baseline",
+		},
+		{
+			name:       "zero timestamp",
+			generation: 2,
+			data: map[string]string{
+				providerDataDispatchGeneration:    "1",
+				providerDataLastObservedAttemptAt: "0001-01-01T00:00:00Z",
 			},
 			wantError: "invalid resend baseline",
 		},
 	}
 
-	for name, encoded := range map[string]string{
-		"null":          `null`,
-		"object":        `{}`,
-		"malformed":     `[`,
-		"mixed types":   `["a",1]`,
-		"null element":  `[null]`,
-		"blank ID":      `[" "]`,
-		"empty ID":      `[""]`,
-		"duplicate IDs": `["a","a"]`,
-	} {
-		tests[name] = testCase{
-			generation: 2,
-			data: map[string]string{
-				providerDataDispatchGeneration: "1",
-				providerDataObservedAttempts:   encoded,
-			},
-			wantError: "invalid resend baseline",
-		}
-	}
-
-	for name, test := range tests {
-		t.Run(name, func(t *testing.T) {
-			original := maps.Clone(test.data)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			original := maps.Clone(tc.data)
 
 			baseline, err := resolveResendBaseline(notificationprovider.GetEventDestination{
-				DispatchGeneration:              test.generation,
-				EventDeliveryStatusProviderData: test.data,
+				DispatchGeneration:              tc.generation,
+				EventDeliveryStatusProviderData: tc.data,
 			})
+			require.Equal(t, original, tc.data)
 
-			require.Equal(t, original, test.data)
-
-			if test.wantError != "" {
-				require.ErrorContains(t, err, test.wantError)
-				require.Nil(t, baseline)
+			if tc.wantError != "" {
+				require.ErrorContains(t, err, tc.wantError)
+				require.True(t, baseline.IsZero())
 
 				return
 			}
 
 			require.NoError(t, err)
-			require.Equal(t, test.baseline, baseline)
+			require.Equal(t, tc.baseline, baseline.Format(time.RFC3339Nano))
 		})
 	}
 }

@@ -3,19 +3,19 @@ package svix
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	svixv2 "github.com/svix/svix-webhooks/v2/go"
 	svixmodels "github.com/svix/svix-webhooks/v2/go/models"
 
 	v4 "github.com/openmeterio/openmeter/openmeter/notification/v4"
+	notificationprovider "github.com/openmeterio/openmeter/openmeter/notification/v4/provider"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
 const maxAttemptResponseSize = 64 * 1024
 
-func toAPIMessageIn(event v4.Event) svixv2.MessageIn {
+func toAPIMessageIn(event notificationprovider.Event) svixv2.MessageIn {
 	annotations := event.Annotations
 	if annotations == nil {
 		annotations = models.Annotations{}
@@ -64,7 +64,7 @@ func fromAPIMessageStatus(namespace string, status svixmodels.MessageStatus) (v4
 	}
 }
 
-func fromAPIMessageAttemptOut(namespace string, attempt svixmodels.MessageAttemptOut) (*v4.EventDeliveryAttempt, error) {
+func fromAPIMessageAttemptOut(namespace string, attempt svixmodels.MessageAttemptOut) (*notificationprovider.EventDeliveryAttempt, error) {
 	state, err := fromAPIMessageStatus(namespace, attempt.Status)
 	if err != nil {
 		return nil, err
@@ -118,23 +118,10 @@ func fromAPIMessageAttemptOut(namespace string, attempt svixmodels.MessageAttemp
 		}
 	}
 
-	return &v4.EventDeliveryAttempt{
+	return &notificationprovider.EventDeliveryAttempt{
 		State:        state,
 		Timestamp:    attempt.Timestamp,
 		Response:     encoded,
 		ProviderData: map[string]string{providerDataAttemptID: attempt.Id},
 	}, nil
-}
-
-// Results replace this provider's subset without returning another provider's keys.
-func svixProviderData(data map[string]string) map[string]string {
-	result := make(map[string]string)
-
-	for key, value := range data {
-		if strings.HasPrefix(key, "svix.") {
-			result[key] = value
-		}
-	}
-
-	return result
 }

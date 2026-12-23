@@ -92,7 +92,7 @@ var (
 	ValueScanner struct {
 		Payload      field.TypeValueScanner[jsontext.Value]
 		RuleSnapshot field.TypeValueScanner[jsontext.Value]
-		ProviderData field.TypeValueScanner[map[string]string]
+		ProviderData field.TypeValueScanner[map[string]map[string]string]
 	}
 )
 

@@ -167,6 +167,33 @@ func TestTaxCodeService(t *testing.T) {
 			assert.Equal(t, "updated name", updated.Name)
 		})
 
+		t.Run("UpdateWithoutAnnotationsKeepsAnnotations", func(t *testing.T) {
+			// given: a user-managed tax code with annotations
+			// when: it is renamed without sending annotations
+			// then: the stored annotations survive
+			withAnnotations, err := env.Service.CreateTaxCode(t.Context(), taxcode.CreateTaxCodeInput{
+				Namespace:   ns,
+				Key:         testutils.NameGenerator.Generate().Key,
+				Name:        "annotated",
+				Annotations: models.Annotations{"schema_version": 1},
+			})
+			require.NoError(t, err)
+
+			updated, err := env.Service.UpdateTaxCode(t.Context(), taxcode.UpdateTaxCodeInput{
+				NamespacedID: models.NamespacedID{Namespace: ns, ID: withAnnotations.ID},
+				Name:         "renamed",
+			})
+			require.NoError(t, err)
+			assert.Equal(t, "renamed", updated.Name)
+			assert.Equal(t, float64(1), updated.Annotations["schema_version"])
+
+			reread, err := env.Service.GetTaxCode(t.Context(), taxcode.GetTaxCodeInput{
+				NamespacedID: models.NamespacedID{Namespace: ns, ID: withAnnotations.ID},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, float64(1), reread.Annotations["schema_version"])
+		})
+
 		t.Run("UpdateAnnotationsSucceeds", func(t *testing.T) {
 			updated, err := env.Service.UpdateTaxCode(t.Context(), taxcode.UpdateTaxCodeInput{
 				NamespacedID: models.NamespacedID{Namespace: ns, ID: tc.ID},
