@@ -3,14 +3,16 @@ package lockr
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
-	"sync/atomic"
+	"time"
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
+	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/framework/pgdriver"
@@ -69,11 +71,10 @@ type SessionLocker struct {
 
 	conn *sql.Conn
 
-	closed atomic.Bool
+	closed bool
 	closer func()
 
-	mu   sync.Mutex
-	once sync.Once
+	mu sync.Mutex
 }
 
 func NewSessionLockr(config SessionLockerConfig) (*SessionLocker, error) {
@@ -99,26 +100,67 @@ func (l *SessionLocker) Start(ctx context.Context) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	var err error
+	if l.closed {
+		return ErrSessionLockerDone
+	}
 
-	if l.conn == nil {
-		l.conn, err = l.driver.DB().Conn(ctx)
-		if err != nil {
-			return fmt.Errorf("failed to get postgres connection: %w", err)
+	if l.conn != nil {
+		return nil
+	}
+
+	conn, err := l.driver.DB().Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get postgres connection: %w", err)
+	}
+
+	l.conn = conn
+	l.closer = func() {
+		// A canceled job still needs to release its locks.
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+
+		if err := releaseSessionLocks(cleanupCtx, conn); err != nil && !errors.Is(err, sql.ErrConnDone) {
+			l.logger.Error("failed to release session-level advisory locks", "error", err)
+		}
+
+		if err := conn.Close(); err != nil && !errors.Is(err, sql.ErrConnDone) {
+			l.logger.Error("failed to close postgres connection", "error", err)
 		}
 	}
 
-	l.closer = sync.OnceFunc(func() {
-		if err := l.conn.Close(); err != nil {
-			l.logger.Error("failed to close postgres connection: some session-level advisory locks might be dangling", "error", err)
-		}
-	})
+	return nil
+}
 
-	return err
+// Run cleanup before database/sql can return the session to pgxpool. Even
+// driver.ErrBadConn only releases the pool lease through the pgx connector.
+func releaseSessionLocks(ctx context.Context, conn *sql.Conn) error {
+	return conn.Raw(func(raw any) error {
+		// pgdriver wraps the pgx connector with otelsql.
+		if wrapped, ok := raw.(interface{ Raw() driver.Conn }); ok {
+			raw = wrapped.Raw()
+		}
+
+		pg, ok := raw.(*stdlib.Conn)
+		if !ok {
+			return fmt.Errorf("unexpected postgres connection type %T", raw)
+		}
+
+		session := pg.Conn()
+		if session.IsClosed() {
+			return nil
+		}
+
+		if _, err := session.Exec(ctx, "SELECT pg_catalog.pg_advisory_unlock_all()"); err != nil {
+			// A session with unknown lock state must never be reused.
+			return errors.Join(err, session.Close(ctx))
+		}
+
+		return nil
+	})
 }
 
 func (l *SessionLocker) lock(ctx context.Context, key Key, nonblocking bool) (Releaser, error) {
-	if l.closed.Load() {
+	if l.closed {
 		return nil, ErrSessionLockerDone
 	}
 
@@ -225,7 +267,10 @@ func (l *SessionLocker) LockWithScopes(ctx context.Context, scopes ...string) (R
 }
 
 func (l *SessionLocker) release(ctx context.Context, key Key) error {
-	if l.closed.Load() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if l.closed {
 		return ErrSessionLockerDone
 	}
 
@@ -270,17 +315,19 @@ func (l *SessionLocker) release(ctx context.Context, key Key) error {
 	return nil
 }
 
-// Close releases all locks held by the SessionLocker and closes the underlying database connection.
+// Close releases all locks held by the SessionLocker and returns the session to the pool.
 func (l *SessionLocker) Close() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if l.closed.Load() {
+	if l.closed {
 		return
 	}
 
-	l.closer()
-	l.closed.Store(true)
+	l.closed = true
+	if l.closer != nil {
+		l.closer()
+	}
 
 	// Release references to conn and closer so it can be GC'd
 	l.conn = nil

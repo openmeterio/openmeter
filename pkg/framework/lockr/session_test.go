@@ -100,6 +100,74 @@ func Test_SessionLocker(t *testing.T) {
 		require.NoError(t, releaser1(t.Context()))
 	})
 
+	t.Run("Close releases outstanding reentrant locks", func(t *testing.T) {
+		// Given two independent sessions and a lock held twice by the first.
+		holder := newTestSessionLocker(t, testDB.URL)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		require.NoError(t, holder.Start(ctx))
+		defer holder.Close()
+
+		contender := newTestSessionLocker(t, testDB.URL)
+		require.NoError(t, contender.Start(t.Context()))
+		defer contender.Close()
+
+		key, err := NewKey("test", "close-reentrant")
+		require.NoError(t, err)
+
+		for range 2 {
+			_, err := holder.Lock(ctx, key)
+			require.NoError(t, err)
+		}
+
+		_, err = contender.TryLock(t.Context(), key)
+		require.ErrorIs(t, err, ErrNoLockAcquired)
+
+		// When the job is canceled and closes without calling either releaser.
+		cancel()
+		holder.Close()
+
+		// Then the other session can acquire the key while the first pool is still open.
+		release, err := contender.TryLock(t.Context(), key)
+		require.NoError(t, err)
+
+		require.NoError(t, release(t.Context()))
+	})
+
+	t.Run("Failed cleanup discards the locked session", func(t *testing.T) {
+		// Given an active session holding a lock.
+		holder := newTestSessionLocker(t, testDB.URL)
+		require.NoError(t, holder.Start(t.Context()))
+		defer holder.Close()
+
+		key, err := NewKey("test", "cleanup-failure")
+		require.NoError(t, err)
+
+		_, err = holder.Lock(t.Context(), key)
+		require.NoError(t, err)
+
+		// When cleanup runs out of time before it can unlock the session.
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		err = releaseSessionLocks(ctx, holder.conn)
+		require.ErrorIs(t, err, context.Canceled)
+
+		// Then PostgreSQL releases the lock even before the pool lease is returned.
+		contender := newTestSessionLocker(t, testDB.URL)
+		require.NoError(t, contender.Start(t.Context()))
+		defer contender.Close()
+
+		waitCtx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+		defer stop()
+
+		release, err := contender.Lock(waitCtx, key)
+		require.NoError(t, err)
+
+		require.NoError(t, release(t.Context()))
+	})
+
 	t.Run("TryLock fails when lock is held by another session", func(t *testing.T) {
 		locker1 := newTestSessionLocker(t, testDB.URL)
 
