@@ -115,8 +115,6 @@ func (c *connector) RegisterHooks(hooks ...models.ServiceHook[Entitlement]) {
 }
 
 func (e *connector) GetValue(ctx context.Context, entitlement *entitlement.Entitlement, at time.Time) (entitlement.EntitlementValue, error) {
-	e.logger.DebugContext(ctx, "Getting entitlement value", "entitlement", entitlement, "at", at)
-
 	metered, err := ParseFromGenericEntitlement(entitlement)
 	if err != nil {
 		return nil, err

@@ -11,6 +11,7 @@ import (
 	creditpgadapter "github.com/openmeterio/openmeter/openmeter/credit/adapter"
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	credithook "github.com/openmeterio/openmeter/openmeter/credit/hook"
+	creditmetrics "github.com/openmeterio/openmeter/openmeter/credit/metrics"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/ent/db"
 	enttx "github.com/openmeterio/openmeter/openmeter/ent/tx"
@@ -31,6 +32,7 @@ import (
 )
 
 type EntitlementOptions struct {
+	SnapshotMetrics *creditmetrics.Snapshots
 	// WrapMeteredConnector can observe GetValue calls after feature/ID resolution.
 	WrapMeteredConnector      func(meteredentitlement.Connector) meteredentitlement.Connector
 	DatabaseClient            *db.Client
@@ -72,6 +74,7 @@ func GetEntitlementRegistry(opts EntitlementOptions) *registry.Entitlement {
 
 	creditConnector := credit.NewCreditConnector(
 		credit.CreditConnectorConfig{
+			SnapshotMetrics:        opts.SnapshotMetrics,
 			GrantRepo:              grantDBAdapter,
 			BalanceSnapshotService: balanceSnapshotService,
 			OwnerConnector:         entitlementOwnerConnector,

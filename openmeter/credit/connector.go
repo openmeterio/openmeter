@@ -8,6 +8,7 @@ import (
 
 	"github.com/openmeterio/openmeter/openmeter/credit/balance"
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
+	creditmetrics "github.com/openmeterio/openmeter/openmeter/credit/metrics"
 	"github.com/openmeterio/openmeter/openmeter/streaming"
 	"github.com/openmeterio/openmeter/openmeter/streaming/cache"
 	"github.com/openmeterio/openmeter/openmeter/watermill/eventbus"
@@ -26,6 +27,7 @@ type connector struct {
 
 type CreditConnectorConfig struct {
 	// services
+	SnapshotMetrics        *creditmetrics.Snapshots
 	GrantRepo              grant.Repo
 	BalanceSnapshotService balance.SnapshotService
 	OwnerConnector         grant.OwnerConnector

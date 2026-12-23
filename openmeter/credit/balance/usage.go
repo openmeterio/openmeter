@@ -6,26 +6,28 @@ import (
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/openmeterio/openmeter/openmeter/credit/grant"
 	"github.com/openmeterio/openmeter/openmeter/meter"
 	"github.com/openmeterio/openmeter/openmeter/streaming"
 	"github.com/openmeterio/openmeter/openmeter/streaming/cache"
-	"github.com/openmeterio/openmeter/pkg/models"
 	"github.com/openmeterio/openmeter/pkg/timeutil"
 )
 
 // UsageQuerier is a helper for querying usage for a given owner and period.
 type UsageQuerier interface {
-	QueryUsage(ctx context.Context, ownerID models.NamespacedID, period timeutil.ClosedPeriod) (float64, error)
+	QueryUsage(ctx context.Context, period timeutil.ClosedPeriod) (float64, error)
 }
 
 type UsageQuerierConfig struct {
-	StreamingConnector    streaming.Connector
-	UsageCache            cache.Service
-	UsageCachePolicy      cache.CachePolicy
-	DescribeOwner         func(ctx context.Context, id models.NamespacedID) (grant.Owner, error)
-	GetUsagePeriodStartAt func(ctx context.Context, ownerID models.NamespacedID, at time.Time) (time.Time, error)
+	StreamingConnector streaming.Connector
+	UsageCache         cache.Service
+	UsageCachePolicy   cache.CachePolicy
+	Owner              grant.Owner
+	// UsagePeriods must be ordered by start time.
+	UsagePeriods []timeutil.ClosedPeriod
 }
 
 type usageQuerier struct {
@@ -40,18 +42,14 @@ func NewUsageQuerier(conf UsageQuerierConfig) UsageQuerier {
 
 var _ UsageQuerier = (*usageQuerier)(nil)
 
-func (u *usageQuerier) QueryUsage(ctx context.Context, ownerID models.NamespacedID, period timeutil.ClosedPeriod) (float64, error) {
-	owner, err := u.DescribeOwner(ctx, ownerID)
-	if err != nil {
-		return 0.0, err
-	}
-
+func (u *usageQuerier) QueryUsage(ctx context.Context, period timeutil.ClosedPeriod) (float64, error) {
+	owner := u.Owner
 	params := owner.DefaultQueryParams.Clone()
 
 	// Let's query the meter based on the aggregation
 	switch owner.Meter.Aggregation {
 	case meter.MeterAggregationUniqueCount:
-		periodStart, err := u.GetUsagePeriodStartAt(ctx, ownerID, period.From)
+		periodStart, err := u.periodStartAt(period.From)
 		if err != nil {
 			return 0.0, err
 		}
@@ -69,7 +67,8 @@ func (u *usageQuerier) QueryUsage(ctx context.Context, ownerID models.Namespaced
 		)
 
 		if !periodStart.Equal(period.To) {
-			rows, err := u.StreamingConnector.QueryMeter(ctx, ownerID.Namespace, owner.Meter, params)
+			trace.SpanFromContext(ctx).SetAttributes(attribute.Float64("query.distinct_end_read_range_seconds", period.To.Sub(periodStart).Seconds()))
+			rows, err := u.StreamingConnector.QueryMeter(ctx, owner.Namespace, owner.Meter, params)
 			if err != nil {
 				return 0.0, fmt.Errorf("failed to query meter %s: %w", owner.Meter.Key, err)
 			}
@@ -84,7 +83,8 @@ func (u *usageQuerier) QueryUsage(ctx context.Context, ownerID models.Namespaced
 
 		// If the two times are different we need to query the value at `from`
 		if !params.From.Equal(*params.To) && !periodStart.Equal(period.From) {
-			rows, err := u.StreamingConnector.QueryMeter(ctx, ownerID.Namespace, owner.Meter, params)
+			trace.SpanFromContext(ctx).SetAttributes(attribute.Float64("query.distinct_start_read_range_seconds", period.From.Sub(periodStart).Seconds()))
+			rows, err := u.StreamingConnector.QueryMeter(ctx, owner.Namespace, owner.Meter, params)
 			if err != nil {
 				return 0.0, fmt.Errorf("failed to query meter %s: %w", owner.Meter.Key, err)
 			}
@@ -112,17 +112,20 @@ func (u *usageQuerier) QueryUsage(ctx context.Context, ownerID models.Namespaced
 		params.To = &period.To
 
 		// Let's query the meter
-		var rows []meter.MeterQueryRow
+		var (
+			rows []meter.MeterQueryRow
+			err  error
+		)
 		if u.UsageCache != nil && owner.UsageCacheIdentifier != "" && u.UsageCachePolicy != cache.CachePolicyDisabled {
 			rows, err = u.UsageCache.QueryMeter(ctx, cache.QueryMeterInput{
-				Namespace:  ownerID.Namespace,
+				Namespace:  owner.Namespace,
 				Identifier: owner.UsageCacheIdentifier,
 				Meter:      owner.Meter,
 				Params:     params,
 				Policy:     u.UsageCachePolicy,
 			})
 		} else {
-			rows, err = u.StreamingConnector.QueryMeter(ctx, ownerID.Namespace, owner.Meter, params)
+			rows, err = u.StreamingConnector.QueryMeter(ctx, owner.Namespace, owner.Meter, params)
 		}
 
 		if err != nil {
@@ -142,6 +145,16 @@ func (u *usageQuerier) QueryUsage(ctx context.Context, ownerID models.Namespaced
 	default:
 		return 0.0, fmt.Errorf("unsupported aggregation %s", owner.Meter.Aggregation)
 	}
+}
+
+func (u *usageQuerier) periodStartAt(at time.Time) (time.Time, error) {
+	for _, period := range u.UsagePeriods {
+		if period.ContainsInclusive(at) {
+			return period.From, nil
+		}
+	}
+
+	return time.Time{}, fmt.Errorf("no usage period contains %s", at)
 }
 
 func (u *usageQuerier) getValueFromRows(rows []meter.MeterQueryRow) (float64, error) {
