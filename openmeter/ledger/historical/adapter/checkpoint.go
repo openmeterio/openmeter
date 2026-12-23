@@ -30,7 +30,8 @@ func (r *repo) GetAccountBookingCoverage(ctx context.Context, input checkpoint.A
 		defer rows.Close()
 
 		result := checkpoint.AccountBookingCoverage{EffectiveEarlier: make([]int, len(input.Earlier))}
-		dest := []any{&result.EffectiveAtAsOf}
+		var total int
+		dest := []any{&total, &result.EffectiveAtAsOf}
 		for i := range result.EffectiveEarlier {
 			dest = append(dest, &result.EffectiveEarlier[i])
 		}
@@ -46,6 +47,8 @@ func (r *repo) GetAccountBookingCoverage(ctx context.Context, input checkpoint.A
 		if err := rows.Scan(dest...); err != nil {
 			return checkpoint.AccountBookingCoverage{}, err
 		}
+
+		result.AllEffective = total == result.EffectiveAtAsOf
 
 		return result, rows.Err()
 	})

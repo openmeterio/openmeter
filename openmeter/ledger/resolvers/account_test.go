@@ -138,6 +138,46 @@ func TestAccountResolver_CreateCustomerAccountsIsIdempotent(t *testing.T) {
 	assert.Equal(t, 3, accountCount)
 }
 
+func TestCustomerAccountsByID(t *testing.T) {
+	// Given two customers with the same account types in one namespace.
+	env := newResolverTestEnv(t)
+	ctx := t.Context()
+	first := customer.CustomerID{Namespace: env.namespace, ID: "first"}
+	second := customer.CustomerID{Namespace: env.namespace, ID: "second"}
+
+	a, err := env.Deps.ResolversService.CreateCustomerAccounts(ctx, first)
+	require.NoError(t, err)
+
+	b, err := env.Deps.ResolversService.CreateCustomerAccounts(ctx, second)
+	require.NoError(t, err)
+
+	// A batch can include accounts from either customer, but only the requested IDs.
+	accounts, err := env.Deps.AccountService.ListAccounts(ctx, ledger.ListAccountsInput{
+		Namespace:  env.namespace,
+		AccountIDs: []string{b.ReceivableAccount.ID().ID, a.FBOAccount.ID().ID},
+	})
+	require.NoError(t, err)
+	require.Len(t, accounts, 2)
+	require.ElementsMatch(t,
+		[]models.NamespacedID{a.FBOAccount.ID(), b.ReceivableAccount.ID()},
+		[]models.NamespacedID{accounts[0].ID(), accounts[1].ID()},
+	)
+
+	// An explicit empty batch must not list the entire namespace.
+	accounts, err = env.Deps.AccountService.ListAccounts(ctx, ledger.ListAccountsInput{
+		Namespace:  env.namespace,
+		AccountIDs: []string{},
+	})
+	require.NoError(t, err)
+	require.Empty(t, accounts)
+
+	resolved, err := env.Deps.ResolversService.GetCustomerAccounts(ctx, first)
+	require.NoError(t, err)
+	require.Equal(t, a.FBOAccount.ID(), resolved.FBOAccount.ID())
+	require.Equal(t, a.ReceivableAccount.ID(), resolved.ReceivableAccount.ID())
+	require.Equal(t, a.AccruedAccount.ID(), resolved.AccruedAccount.ID())
+}
+
 type resolverTestEnv struct {
 	DB        *entdb.Client
 	Deps      ledgertestutils.Deps

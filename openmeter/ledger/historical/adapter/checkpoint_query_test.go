@@ -22,15 +22,15 @@ func TestAccountBookingCoverageQuery(t *testing.T) {
 	require.NoError(t, err)
 
 	expected := `
-SELECT COUNT(*), COUNT(*) FILTER (WHERE "tx"."booked_at" <= $1)
+SELECT COUNT(*), COUNT(*) FILTER (WHERE "tx"."booked_at" <= $1), COUNT(*) FILTER (WHERE "tx"."booked_at" <= $2)
 FROM "ledger_entries"
 JOIN "ledger_transactions" AS "tx" ON "ledger_entries"."transaction_id" = "tx"."id"
-WHERE ("tx"."booked_at" <= $2 AND "ledger_entries"."namespace" = $3) AND EXISTS
+WHERE "ledger_entries"."namespace" = $3 AND EXISTS
 (SELECT "ledger_sub_accounts"."id" FROM "ledger_sub_accounts"
  WHERE ("ledger_entries"."sub_account_id" = "ledger_sub_accounts"."id"
  AND "ledger_sub_accounts"."account_id" = $4) AND "ledger_sub_accounts"."namespace" = $5)`
 	require.Equal(t, strings.Join(strings.Fields(expected), " "), query)
-	require.Equal(t, []any{earlier, at, "ns", "fbo", "ns"}, args)
+	require.Equal(t, []any{at, earlier, "ns", "fbo", "ns"}, args)
 }
 
 func TestFutureBookingsSQLTemplate(t *testing.T) {

@@ -1,6 +1,8 @@
 package adapter
 
 import (
+	"time"
+
 	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/sql"
 
@@ -22,16 +24,22 @@ func (q accountBookingCoverageQuery) SQL() (string, []any, error) {
 	tx := d.Table(ledgertransaction.Table).As("tx")
 	bookedAt := tx.C(ledgertransaction.FieldBookedAt)
 	query := d.Select(sql.Count("*")).From(entries).
-		Join(tx).On(entries.C(ledgerentry.FieldTransactionID), tx.C(ledgertransaction.FieldID)).
-		Where(sql.LTE(bookedAt, q.input.AsOf))
+		Join(tx).On(entries.C(ledgerentry.FieldTransactionID), tx.C(ledgertransaction.FieldID))
 	if err := filterAccountBookings(query, q.input.AccountID, q.input.Route); err != nil {
 		return "", nil, err
 	}
 
-	for _, at := range q.input.Earlier {
-		query.AppendSelectExpr(sql.ExprFunc(func(b *sql.Builder) {
+	// Compare the total with the count through AsOf to avoid a second scan
+	// for schedules on accounts without any future bookings.
+	countThrough := func(at time.Time) sql.Querier {
+		return sql.ExprFunc(func(b *sql.Builder) {
 			b.WriteString("COUNT(*) FILTER (WHERE ").Join(sql.LTE(bookedAt, at)).WriteByte(')')
-		}))
+		})
+	}
+
+	query.AppendSelectExpr(countThrough(q.input.AsOf))
+	for _, at := range q.input.Earlier {
+		query.AppendSelectExpr(countThrough(at))
 	}
 
 	statement, args := query.Query()
