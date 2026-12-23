@@ -51,6 +51,11 @@ transaction inherit its isolation. The standalone reader releases its connection
 before querying usage. Eligible usage charges use the same
 stored-at cutoff and billing pricer. The next request reads and rates again.
 
+The pending credit query excludes final purchases once their booking time
+arrives. This avoids loading past grants and their payment details on every
+refresh. Future grants still count, and unpaid invoices can remain pending
+past the end of their service period.
+
 History before/after values remain booked balances. A grant of 10 followed by
 consumption of 4 shows `0 → 10`, then `10 → 6`, even though spendable credit
 before that consumption is already 6.

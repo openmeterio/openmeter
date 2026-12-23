@@ -880,6 +880,7 @@ func (s *CustomCurrencyLedgerIntegrationTestSuite) requireCustomCurrencyLedgerOu
 		AccountResolver: s.LedgerDeps.ResolversService,
 		FBO:             fbotestutils.NewService(s.T(), s.LedgerDeps, ledgerbreakage.NewNoopService()),
 		ChargesService:  s.Charges,
+		CreditPurchases: s.Charges.creditPurchaseService,
 		BalanceSnapshot: enttx.NewReadOnlySnapshotCreator(s.DBClient),
 		UsageRater:      usagerating.NewTotalsRater(s.MockStreamingConnector, billingratingservice.New(billingratingservice.Config{UnitConfigEnabled: s.UnitConfigEnabled})),
 		FeatureMeters:   s.FeatureMeterResolver,

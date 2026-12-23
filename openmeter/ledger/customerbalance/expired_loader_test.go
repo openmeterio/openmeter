@@ -569,7 +569,9 @@ func TestListCreditTransactionsDoesNotScanPendingGrantsForRunningBalance(t *test
 
 	issuedAt := time.Date(2026, 4, 10, 9, 0, 0, 0, time.UTC)
 	env.bookMixedCreditTransactionState(t, issuedAt, 20, 5, 10*time.Hour)
-	env.Service.ChargesService = noListChargesService{ChargesService: env.Service.ChargesService}
+	store := noListChargesService{ChargesService: env.Service.ChargesService}
+	env.Service.ChargesService = store
+	env.Service.CreditPurchases = store
 
 	got, err := env.Service.ListCreditTransactions(t.Context(), ListCreditTransactionsInput{
 		CustomerID:    env.CustomerID,

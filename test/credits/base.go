@@ -218,6 +218,7 @@ func (s *BaseSuite) SetupSuite() {
 		AccountResolver: deps.ResolversService,
 		FBO:             s.FBOService,
 		ChargesService:  stack.ChargesService,
+		CreditPurchases: stack.CreditPurchaseService,
 		BalanceSnapshot: enttx.NewReadOnlySnapshotCreator(s.DBClient),
 		UsageRater:      stack.UsageRater,
 		Customers:       s.CustomerService,

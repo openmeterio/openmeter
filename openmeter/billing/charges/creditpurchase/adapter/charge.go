@@ -331,6 +331,19 @@ func (a *adapter) ListCharges(ctx context.Context, input creditpurchase.ListChar
 			}
 		}
 
+		if at := input.PendingGrantCandidateAt; at != nil {
+			// A final purchase can still be pending when the grant is booked
+			// in the future. An unpaid invoice can remain open past its period.
+			query = query.Where(
+				dbchargecreditpurchase.CreatedAtLTE(*at),
+				dbchargecreditpurchase.StatusNEQ(meta.ChargeStatusDeleted),
+				dbchargecreditpurchase.Or(
+					dbchargecreditpurchase.StatusDetailedNEQ(creditpurchase.StatusFinal),
+					dbchargecreditpurchase.ServicePeriodToGT(*at),
+				),
+			)
+		}
+
 		if input.Expiration != nil {
 			if input.Expiration.Expired {
 				query = query.Where(dbchargecreditpurchase.ExpiresAtLTE(input.Expiration.AsOf))
