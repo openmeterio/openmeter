@@ -472,6 +472,31 @@ func addonEagerLoadActivePlans(currencyExpand *currencies.CurrencyExpandOptions)
 	}
 }
 
+func (a *adapter) UpdateAddonEffectivePeriod(ctx context.Context, params addon.UpdateAddonEffectivePeriodInput) (*addon.Addon, error) {
+	fn := func(ctx context.Context, a *adapter) (*addon.Addon, error) {
+		if err := params.Validate(); err != nil {
+			return nil, fmt.Errorf("invalid update add-on effective period parameters: %w", err)
+		}
+
+		if _, err := a.GetAddon(ctx, addon.GetAddonInput{NamespacedID: params.NamespacedID}); err != nil {
+			return nil, fmt.Errorf("failed to get add-on: %w", err)
+		}
+
+		err := a.db.Addon.UpdateOneID(params.ID).
+			Where(addondb.Namespace(params.Namespace)).
+			SetNillableEffectiveFrom(params.EffectiveFrom).
+			SetNillableEffectiveTo(params.EffectiveTo).
+			Exec(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("failed to update add-on effective period: %w", err)
+		}
+
+		return a.GetAddon(ctx, addon.GetAddonInput{NamespacedID: params.NamespacedID})
+	}
+
+	return entutils.TransactingRepo[*addon.Addon, *adapter](ctx, a, fn)
+}
+
 func (a *adapter) UpdateAddon(ctx context.Context, params addon.UpdateAddonInput) (*addon.Addon, error) {
 	fn := func(ctx context.Context, a *adapter) (*addon.Addon, error) {
 		if err := params.Validate(); err != nil {
