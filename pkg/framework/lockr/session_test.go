@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -208,7 +209,7 @@ func Test_SessionLocker(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 
-		err = releaseSessionLocks(ctx, holder.conn)
+		err = holder.releaseSessionLocks(ctx)
 		require.ErrorIs(t, err, context.Canceled)
 
 		// Then PostgreSQL releases the lock even before the pool lease is returned.
@@ -432,18 +433,24 @@ func Test_SessionLocker(t *testing.T) {
 		require.ErrorIs(t, err, context.Canceled)
 		require.ErrorIs(t, err, ErrSessionLost)
 
-		// Then even the original lock is gone. A stale release or restart cannot recover it.
-		waitCtx, stop := context.WithTimeout(t.Context(), 5*time.Second)
-		defer stop()
+		// Then Close waits for teardown. A blocking acquisition would mask the race.
+		holder.Close()
 
-		unlock, err := blocker.LockWithScopes(waitCtx, "held")
+		unlock, err := blocker.TryLockWithScopes(t.Context(), "held")
 		require.NoError(t, err)
 
-		require.ErrorIs(t, release(t.Context()), ErrSessionLost)
-		require.ErrorIs(t, holder.Start(t.Context()), ErrSessionLost)
+		// Only the interrupted call was canceled. Later callers see the session loss.
+		err = release(t.Context())
+		require.ErrorIs(t, err, ErrSessionLost)
+		require.NotErrorIs(t, err, context.Canceled)
+
+		err = holder.Start(t.Context())
+		require.ErrorIs(t, err, ErrSessionLost)
+		require.NotErrorIs(t, err, context.Canceled)
 
 		_, err = holder.TryLockWithScopes(t.Context(), "new-key")
 		require.ErrorIs(t, err, ErrSessionLost)
+		require.NotErrorIs(t, err, context.Canceled)
 
 		require.NoError(t, unlock(t.Context()))
 	})
@@ -607,6 +614,28 @@ func Test_SessionLocker(t *testing.T) {
 		releaser2, err := locker2.TryLock(t.Context(), k)
 		require.NoError(t, err)
 		require.NoError(t, releaser2(t.Context()))
+	})
+}
+
+func TestSessionLockerCleanupTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given an interrupted job whose pgx teardown never completes.
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		locker := &SessionLocker{
+			logger:      testutils.NewLogger(t),
+			terminalErr: ErrSessionLost,
+			cleanupDone: make(chan struct{}),
+		}
+
+		// When cleanup starts, it has its own deadline despite the canceled job.
+		start := time.Now()
+		locker.cleanup(ctx)
+
+		// Then it stops waiting at the deadline and retains no pending teardown.
+		require.Equal(t, 5*time.Second, time.Since(start))
+		require.Nil(t, locker.cleanupDone)
 	})
 }
 

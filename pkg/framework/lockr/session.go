@@ -68,8 +68,9 @@ type SessionLockerConfig struct {
 
 // SessionLocker holds advisory locks on one PostgreSQL session from Start to Close.
 // Cancellation of a blocked query can disconnect the session and release all its
-// locks. The operation that detects the loss and subsequent operations report
-// ErrSessionLost. The locker never reconnects or reacquires locks implicitly.
+// locks. Only the operation that detects the loss wraps its cause together
+// with ErrSessionLost. Later calls report ErrSessionLost without inheriting
+// another caller's cancellation or deadline. The locker never reconnects.
 type SessionLocker struct {
 	logger *slog.Logger
 	db     *sql.DB
@@ -77,6 +78,7 @@ type SessionLocker struct {
 	conn *sql.Conn
 
 	terminalErr error
+	cleanupDone <-chan struct{}
 	closer      func()
 
 	mu sync.Mutex
@@ -120,26 +122,50 @@ func (l *SessionLocker) Start(ctx context.Context) error {
 
 	l.conn = conn
 	l.closer = func() {
-		// A canceled job still needs to release its locks.
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-
-		if err := releaseSessionLocks(cleanupCtx, conn); err != nil && !errors.Is(err, sql.ErrConnDone) {
-			l.logger.Error("failed to release session-level advisory locks", "error", err)
-		}
-
-		if err := conn.Close(); err != nil && !errors.Is(err, sql.ErrConnDone) {
-			l.logger.Error("failed to close postgres connection", "error", err)
-		}
+		l.cleanup(ctx)
 	}
 
 	return nil
 }
 
+func (l *SessionLocker) cleanup(ctx context.Context) {
+	// A canceled job still needs to release its locks.
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+
+	if l.conn != nil {
+		if err := l.releaseSessionLocks(cleanupCtx); err != nil && !errors.Is(err, sql.ErrConnDone) {
+			l.logger.Error("failed to release session-level advisory locks", "error", err)
+		}
+
+		l.closeConn()
+	}
+
+	// pgx marks a canceled session closed before its backend has exited.
+	// Wait here so the canceled operation itself can return immediately.
+	if l.cleanupDone != nil {
+		select {
+		case <-l.cleanupDone:
+		case <-cleanupCtx.Done():
+			l.logger.Warn("timed out waiting for postgres session cleanup", "error", cleanupCtx.Err())
+		}
+
+		l.cleanupDone = nil
+	}
+}
+
+func (l *SessionLocker) closeConn() {
+	if err := l.conn.Close(); err != nil && !errors.Is(err, sql.ErrConnDone) {
+		l.logger.Error("failed to close postgres connection", "error", err)
+	}
+
+	l.conn = nil
+}
+
 // Keep pgx operations inside Raw so the stdlib adapter cannot map an
 // interrupted operation to driver.ErrBadConn and release a locked session.
-func withSession(conn *sql.Conn, fn func(*pgx.Conn) error) error {
-	return conn.Raw(func(raw any) error {
+func (l *SessionLocker) withSession(fn func(*pgx.Conn) error) error {
+	return l.conn.Raw(func(raw any) error {
 		// pgdriver wraps the pgx connector with otelsql.
 		if wrapped, ok := raw.(interface{ Raw() driver.Conn }); ok {
 			raw = wrapped.Raw()
@@ -150,16 +176,22 @@ func withSession(conn *sql.Conn, fn func(*pgx.Conn) error) error {
 			return fmt.Errorf("unexpected postgres connection type %T", raw)
 		}
 
-		return fn(pg.Conn())
+		session := pg.Conn()
+		var err error
+		if !session.IsClosed() {
+			err = fn(session)
+		}
+
+		if session.IsClosed() {
+			l.cleanupDone = session.PgConn().CleanupDone()
+		}
+
+		return err
 	})
 }
 
-func releaseSessionLocks(ctx context.Context, conn *sql.Conn) error {
-	return withSession(conn, func(session *pgx.Conn) error {
-		if session.IsClosed() {
-			return nil
-		}
-
+func (l *SessionLocker) releaseSessionLocks(ctx context.Context) error {
+	return l.withSession(func(session *pgx.Conn) error {
 		if _, err := session.Exec(ctx, "SELECT pg_catalog.pg_advisory_unlock_all()"); err != nil {
 			// A session with unknown lock state must never be reused.
 			return errors.Join(err, session.Close(ctx))
@@ -179,29 +211,17 @@ func (l *SessionLocker) run(fn func(*pgx.Conn) error) error {
 		return errors.New("session locker has not been started")
 	}
 
-	err := withSession(l.conn, func(session *pgx.Conn) error {
-		if session.IsClosed() {
-			return ErrSessionLost
-		}
-
-		err := fn(session)
-		if err != nil {
-			err = checkForTimeout(err)
-		}
-
-		if session.IsClosed() {
-			return errors.Join(ErrSessionLost, err)
-		}
-
-		return err
-	})
-	if errors.Is(err, sql.ErrConnDone) {
-		err = errors.Join(ErrSessionLost, err)
+	err := l.withSession(fn)
+	if err != nil {
+		err = checkForTimeout(err)
 	}
 
-	if errors.Is(err, ErrSessionLost) {
-		// Release the pool lease only after Raw has returned.
-		l.finish(ErrSessionLost)
+	if l.cleanupDone != nil || errors.Is(err, sql.ErrConnDone) {
+		// Release the pool lease after Raw returns. Only Close waits for teardown.
+		l.terminalErr = ErrSessionLost
+		l.closeConn()
+
+		return errors.Join(ErrSessionLost, err)
 	}
 
 	return err
@@ -295,24 +315,18 @@ func (l *SessionLocker) release(ctx context.Context, key Key) error {
 	return nil
 }
 
-// Close releases all locks held by the SessionLocker and returns the session to the pool.
+// Close releases outstanding locks. If pgx disconnected asynchronously, Close
+// waits for teardown within the same five-second cleanup budget.
 func (l *SessionLocker) Close() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	l.finish(ErrSessionLockerDone)
-}
-
-func (l *SessionLocker) finish(reason error) {
-	if l.terminalErr != nil {
-		return
+	if l.terminalErr == nil {
+		l.terminalErr = ErrSessionLockerDone
 	}
 
-	l.terminalErr = reason
 	if l.closer != nil {
 		l.closer()
+		l.closer = nil
 	}
-
-	l.conn = nil
-	l.closer = nil
 }
