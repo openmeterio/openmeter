@@ -211,7 +211,12 @@ func (l Loader) loadChargesForSubscription(ctx context.Context, subs subscriptio
 				return nil, fmt.Errorf("getting usage based charge: %w", err)
 			}
 
-			uniqueReferenceID := usageBasedCharge.Intent.GetUniqueReferenceID()
+			usageBased, err := usageBasedCharge.AsChargeAccessor()
+			if err != nil {
+				return nil, fmt.Errorf("getting usage based charge accessor: %w", err)
+			}
+
+			uniqueReferenceID := usageBased.GetIntent().GetUniqueReferenceID()
 			if uniqueReferenceID == nil {
 				continue
 			}

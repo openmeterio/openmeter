@@ -330,6 +330,30 @@ func (r RealizationRunBase) GetRunID() RealizationRunID {
 	return r.ID
 }
 
+func (r RealizationRunBase) GetType() RealizationRunType {
+	return r.Type
+}
+
+func (r RealizationRunBase) GetTotals() totals.DeltaTotals {
+	return r.Totals
+}
+
+func (r RealizationRunBase) GetDetailedLines() mo.Option[DetailedLines] {
+	return r.DetailedLines
+}
+
+// AsCreditThenInvoice fails on a run base: it holds only the shared fields. A
+// credit-then-invoice run overrides it.
+func (r RealizationRunBase) AsCreditThenInvoice() (CreditThenInvoiceRealizationRun, error) {
+	return CreditThenInvoiceRealizationRun{}, fmt.Errorf("realization run %s is not a credit then invoice run", r.ID.ID)
+}
+
+// AsCreditsOnly fails on a run base: it holds only the shared fields. A
+// credits-only run overrides it.
+func (r RealizationRunBase) AsCreditsOnly() (CreditsOnlyRealizationRun, error) {
+	return CreditsOnlyRealizationRun{}, fmt.Errorf("realization run %s is not a credits only run", r.ID.ID)
+}
+
 func (r RealizationRunBase) GetStoredAtLT() time.Time {
 	return r.StoredAtLT
 }
@@ -352,6 +376,28 @@ func (r RealizationRunBases) GetByID(id string) (RealizationRunBase, error) {
 	}
 
 	return RealizationRunBase{}, fmt.Errorf("realization run not found [id=%s]", id)
+}
+
+// Sum returns the aggregate totals across non-voided billing history.
+func (r RealizationRunBases) Sum() totals.Totals {
+	return totals.Sum(lo.Map(r.WithoutVoidedBillingHistory(), func(run RealizationRunBase, _ int) totals.Totals {
+		return run.Totals.Totals
+	})...)
+}
+
+// PriorMeteredQuantity returns the cumulative metered quantity of the given
+// prior run, or zero when there is none.
+func (r RealizationRunBases) PriorMeteredQuantity(priorRunID *RealizationRunID) (alpacadecimal.Decimal, error) {
+	if priorRunID == nil {
+		return alpacadecimal.Zero, nil
+	}
+
+	priorRun, err := r.GetByID(priorRunID.ID)
+	if err != nil {
+		return alpacadecimal.Decimal{}, fmt.Errorf("resolve prior realization run %s: %w", priorRunID.ID, err)
+	}
+
+	return priorRun.GetMeteredQuantity(), nil
 }
 
 // WithoutVoidedBillingHistory returns runs that still represent effective
@@ -477,6 +523,10 @@ func (r CreditThenInvoiceRealizationRun) GetDetailedLinesIncludeCreditAllocation
 	return r.DetailedLinesIncludeCreditAllocations
 }
 
+func (r CreditThenInvoiceRealizationRun) AsCreditThenInvoice() (CreditThenInvoiceRealizationRun, error) {
+	return r, nil
+}
+
 type CreditThenInvoiceRealizationRuns []CreditThenInvoiceRealizationRun
 
 func (r CreditThenInvoiceRealizationRuns) GetByID(id string) (CreditThenInvoiceRealizationRun, error) {
@@ -561,6 +611,10 @@ func (r CreditsOnlyRealizationRun) Validate() error {
 	}
 
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
+}
+
+func (r CreditsOnlyRealizationRun) AsCreditsOnly() (CreditsOnlyRealizationRun, error) {
+	return r, nil
 }
 
 func (r *CreditsOnlyRealizationRun) WithBase(base RealizationRunBase) MutableRealizationRun {

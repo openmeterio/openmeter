@@ -17,6 +17,7 @@ import (
 	billingfeaturemeter "github.com/openmeterio/openmeter/openmeter/billing/featuremeter"
 	"github.com/openmeterio/openmeter/openmeter/currencies"
 	"github.com/openmeterio/openmeter/openmeter/customer"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 	"github.com/openmeterio/openmeter/openmeter/subscription"
 	"github.com/openmeterio/openmeter/pkg/filter"
 	"github.com/openmeterio/openmeter/pkg/models"
@@ -355,19 +356,39 @@ func (s *service) buildCustomerCharge(ctx context.Context, charge charges.Charge
 			return charges.CustomerCharge{}, err
 		}
 
+		usageBased, err := ub.AsChargeAccessor()
+		if err != nil {
+			return charges.CustomerCharge{}, err
+		}
+
+		chargeID := usageBased.GetChargeID()
+
 		resolved, err := resolveUsageBasedRealizations(ub, entities.invoiceLinesByID)
 		if err != nil {
-			return charges.CustomerCharge{}, fmt.Errorf("charge %s: resolving realizations: %w", ub.ID, err)
+			return charges.CustomerCharge{}, fmt.Errorf("charge %s: resolving realizations: %w", chargeID.ID, err)
 		}
 
 		out.UsageBasedRealizations = resolved
 
 		if entities.featureMeters != nil {
-			featureMeter, err := entities.featureMeters.Get(billingfeaturemeter.WithoutMeters(ub))
+			featureMeter, err := entities.featureMeters.Get(billingfeaturemeter.WithoutMeters(usageBased))
 			if err == nil {
-				if ub.State.FeatureID == "" {
-					ub.State.FeatureID = featureMeter.Feature.ID
-					out.Charge = charges.NewCharge(ub)
+				if usageBased.GetState().FeatureID == "" {
+					// The feature ID is filled on a copy, so the loaded charge stays as it was read.
+					withFeatureID, err := usageBased.AsCharge().AsMutableCharge()
+					if err != nil {
+						return charges.CustomerCharge{}, err
+					}
+
+					if _, err := withFeatureID.UpdateBase(func(base usagebased.ChargeBase) (usagebased.ChargeBase, error) {
+						base.State.FeatureID = featureMeter.Feature.ID
+
+						return base, nil
+					}); err != nil {
+						return charges.CustomerCharge{}, err
+					}
+
+					out.Charge = charges.NewCharge(withFeatureID.AsCharge())
 				}
 
 				if expands.Has(meta.ExpandFeature) {
@@ -375,14 +396,14 @@ func (s *service) buildCustomerCharge(ctx context.Context, charge charges.Charge
 				}
 			} else {
 				s.logger.WarnContext(ctx, "failed to resolve customer charge feature",
-					slog.String("namespace", ub.Namespace),
-					slog.String("charge_id", ub.ID),
+					slog.String("namespace", chargeID.Namespace),
+					slog.String("charge_id", chargeID.ID),
 					slog.String("error", err.Error()),
 				)
 			}
 		}
 
-		if sub := ub.Intent.GetSubscription(); sub != nil {
+		if sub := usageBased.GetIntent().GetSubscription(); sub != nil {
 			if subEntity, ok := entities.subscriptionsByID[sub.SubscriptionID]; ok {
 				out.Subscription = &subEntity
 			}
@@ -449,18 +470,31 @@ func collectCustomerChargeReferences(items charges.Charges) (customerChargeRefer
 				return customerChargeReferences{}, err
 			}
 
-			if sub := ub.Intent.GetSubscription(); sub != nil {
+			usageBased, err := ub.AsChargeAccessor()
+			if err != nil {
+				return customerChargeReferences{}, err
+			}
+
+			if sub := usageBased.GetIntent().GetSubscription(); sub != nil {
 				out.subscriptionIDs = append(out.subscriptionIDs, sub.SubscriptionID)
 			}
 
 			// When the charge is created with feature key only, we need to resolve the feature ID.
-			if ub.State.FeatureID == "" {
+			if usageBased.GetState().FeatureID == "" {
 				out.hasMissingFeatureID = true
 			}
 
-			for _, run := range ub.Realizations {
-				if run.InvoiceID != nil {
-					out.invoiceIDs = append(out.invoiceIDs, *run.InvoiceID)
+			// Only a credit-then-invoice charge has invoices.
+			if ub.SettlementMode() == productcatalog.CreditThenInvoiceSettlementMode {
+				creditThenInvoice, err := ub.AsCreditThenInvoice()
+				if err != nil {
+					return customerChargeReferences{}, err
+				}
+
+				for _, run := range creditThenInvoice.Realizations {
+					if run.InvoiceID != nil {
+						out.invoiceIDs = append(out.invoiceIDs, *run.InvoiceID)
+					}
 				}
 			}
 		case meta.ChargeTypeFlatFee:

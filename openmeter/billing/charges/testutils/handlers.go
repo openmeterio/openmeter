@@ -172,7 +172,7 @@ func (mockUsageBasedHandler) OnPaymentSettled(context.Context, usagebased.OnPaym
 func (mockUsageBasedHandler) OnCreditsOnlyUsageAccrued(_ context.Context, input usagebased.CreditsOnlyUsageAccruedInput) (creditrealization.CreateAllocationInputs, error) {
 	return creditrealization.CreateAllocationInputs{
 		{
-			ServicePeriod:     input.Charge.Intent.GetEffectiveServicePeriod(),
+			ServicePeriod:     input.Charge.GetIntent().GetEffectiveServicePeriod(),
 			LedgerTransaction: newMockLedgerTransactionGroupReference(),
 			Amount:            input.AmountToAllocate,
 		},

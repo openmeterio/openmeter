@@ -812,12 +812,12 @@ func (s *service) chargeCurrencyReference(charge charges.Charge) (currencies.Cur
 
 		return flatFeeCharge.Intent.GetCurrency().Reference(), nil
 	case meta.ChargeTypeUsageBased:
-		usageBasedCharge, err := charge.AsUsageBasedCharge()
+		usageBased, err := charge.UsageBasedAccessor()
 		if err != nil {
 			return currencies.CurrencyReference{}, fmt.Errorf("map usage based charge: %w", err)
 		}
 
-		return usageBasedCharge.Intent.GetCurrency().Reference(), nil
+		return usageBased.GetIntent().GetCurrency().Reference(), nil
 	default:
 		return currencies.CurrencyReference{}, fmt.Errorf("charge type %s does not affect live credit balance", charge.Type())
 	}
@@ -856,24 +856,28 @@ func getFlatFeeChargePendingBalanceImpact(charge charges.Charge, currency curren
 }
 
 func (s *service) getUsageBasedChargePendingBalanceImpact(ctx context.Context, charge charges.Charge, currency currencies.CurrencyReference, featureFilter mo.Option[creditpurchase.FeatureFilters]) (*Impact, error) {
-	usageBasedCharge, err := charge.AsUsageBasedCharge()
+	usageBased, err := charge.UsageBasedAccessor()
 	if err != nil {
 		return nil, fmt.Errorf("map usage based charge: %w", err)
 	}
 
-	if !currencyReferenceMatches(usageBasedCharge.Intent.GetCurrency().Reference(), currency) {
+	intent := usageBased.GetIntent()
+
+	if !currencyReferenceMatches(intent.GetCurrency().Reference(), currency) {
 		return nil, nil
 	}
 
-	if !featureFilterMatchesChargeFeatureKey(featureFilter, usageBasedCharge.Intent.GetFeatureKey()) {
+	if !featureFilterMatchesChargeFeatureKey(featureFilter, intent.GetFeatureKey()) {
 		return nil, nil
 	}
+
+	chargeID := usageBased.GetChargeID()
 
 	currentTotals, err := s.UsageBasedService.GetCurrentTotals(ctx, usagebased.GetCurrentTotalsInput{
-		ChargeID: usageBasedCharge.GetChargeID(),
+		ChargeID: chargeID,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("get current totals for charge %s: %w", usageBasedCharge.ID, err)
+		return nil, fmt.Errorf("get current totals for charge %s: %w", chargeID.ID, err)
 	}
 
 	return newImpactOrNil(charges.NewCharge(currentTotals.Charge), currentTotals.DueTotals.Total)
@@ -912,12 +916,12 @@ func chargeHasStarted(charge charges.Charge) bool {
 
 		return !now.Before(flatFeeCharge.Intent.GetEffectiveInvoiceAt())
 	case meta.ChargeTypeUsageBased:
-		usageBasedCharge, err := charge.AsUsageBasedCharge()
+		usageBased, err := charge.UsageBasedAccessor()
 		if err != nil {
 			return false
 		}
 
-		return !now.Before(usageBasedCharge.Intent.GetEffectiveServicePeriod().From)
+		return !now.Before(usageBased.GetIntent().GetEffectiveServicePeriod().From)
 	default:
 		return false
 	}

@@ -14,6 +14,7 @@ import (
 	chargesmeta "github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
 	"github.com/openmeterio/openmeter/openmeter/billing/worker/subscriptionsync/service/persistedstate"
+	"github.com/openmeterio/openmeter/openmeter/productcatalog"
 )
 
 func (s *Service) ensureChargeCanBeReplaced(ctx context.Context, existing persistedstate.Item) error {
@@ -56,13 +57,21 @@ func (s *Service) ensureChargeCanBeReplaced(ctx context.Context, existing persis
 			return fmt.Errorf("loading usage based realizations: %w", err)
 		}
 
-		invoiceIDs = lo.FilterMap(usageBased.Realizations, func(run usagebased.RealizationRun, _ int) (string, bool) {
-			if run.InvoiceID == nil {
-				return "", false
+		// Only a credit-then-invoice charge has invoices.
+		if usageBased.SettlementMode() == productcatalog.CreditThenInvoiceSettlementMode {
+			creditThenInvoice, err := usageBased.AsCreditThenInvoice()
+			if err != nil {
+				return fmt.Errorf("loading usage based realizations: %w", err)
 			}
 
-			return *run.InvoiceID, true
-		})
+			invoiceIDs = lo.FilterMap(creditThenInvoice.Realizations, func(run usagebased.CreditThenInvoiceRealizationRun, _ int) (string, bool) {
+				if run.InvoiceID == nil {
+					return "", false
+				}
+
+				return *run.InvoiceID, true
+			})
+		}
 	default:
 		return fmt.Errorf("unsupported charge item type: %s", existing.Type())
 	}

@@ -46,8 +46,10 @@ it cannot change the union. Code that updates the charge calls
 so changes made through it are visible on the union. `AsCharge()` turns either
 back into a `Charge`. Its `GetRealizationBases` and
 `GetRevenueRecognitionBases` return only the shared fields of the records.
-There is no union on the record level: code that needs the invoice line,
-payment, or invoiced usage takes the typed charge.
+There is no union on the record level. Code that needs the invoice line,
+payment, or invoiced usage takes the typed charge, or converts a run it holds
+as a `RealizationRunAccessor` with `AsCreditThenInvoice()` after checking the
+settlement mode. A bare run base cannot be converted.
 
 ### Decided for step one
 

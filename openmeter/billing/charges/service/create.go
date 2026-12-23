@@ -314,10 +314,15 @@ func (s *service) create(ctx context.Context, input charges.CreateInput) (*charg
 
 		for idx, charge := range usageBasedCharges {
 			if charge.GatheringLineToCreate != nil {
+				usageBased, err := charge.Charge.AsChargeAccessor()
+				if err != nil {
+					return nil, err
+				}
+
 				createIntent := input.Intents[intentsByType.UsageBased[idx].Index]
 				gatheringLinesToCreate = append(gatheringLinesToCreate, gatheringLineWithCustomerID{
 					gatheringLine:                *charge.GatheringLineToCreate,
-					customerID:                   charge.Charge.GetCustomerID(),
+					customerID:                   usageBased.GetCustomerID(),
 					bypassFeatureMeterValidation: createIntent.Options.BypassFeatureMeterValidation,
 				})
 			}
@@ -411,16 +416,16 @@ func (s *service) autoAdvanceCreatedCharges(ctx context.Context, created charges
 	for _, c := range created {
 		switch c.Type() {
 		case meta.ChargeTypeUsageBased:
-			ub, err := c.AsUsageBasedCharge()
+			usageBased, err := c.UsageBasedAccessor()
 			if err != nil {
 				return nil, err
 			}
 
-			if !isAdvanceDue(ub.State.AdvanceAfter) {
+			if !isAdvanceDue(usageBased.GetState().AdvanceAfter) {
 				continue
 			}
 
-			customerIDs = append(customerIDs, ub.GetCustomerID())
+			customerIDs = append(customerIDs, usageBased.GetCustomerID())
 
 		case meta.ChargeTypeFlatFee:
 			ff, err := c.AsFlatFeeCharge()

@@ -78,7 +78,7 @@ func usageBasedBillingTermsMatch(existing persistedstate.UsageBasedChargeGetter,
 		return false, fmt.Errorf("getting target usage based intent: %w", err)
 	}
 
-	existingIntent := existing.GetUsageBasedCharge().Intent.GetBaseIntent()
+	existingIntent := existing.GetUsageBasedCharge().GetIntent().GetBaseIntent()
 
 	return usageBasedIntentBillingTermsMatch(existingIntent, targetIntent), nil
 }

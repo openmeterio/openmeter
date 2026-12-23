@@ -33,14 +33,11 @@ func chargeAnnotationsForFlatFeeCharge(charge chargeflatfee.Charge) models.Annot
 	)
 }
 
-func chargeAnnotationsForUsageBasedCharge(charge chargeusagebased.Charge) models.Annotations {
+func chargeAnnotationsForUsageBasedCharge(charge chargeusagebased.ChargeAccessor) models.Annotations {
 	return chargeTransactionAnnotations(
-		models.NamespacedID{
-			Namespace: charge.Namespace,
-			ID:        charge.ID,
-		},
-		charge.Intent.GetSubscription(),
-		lo.EmptyableToPtr(charge.State.FeatureID),
+		models.NamespacedID(charge.GetChargeID()),
+		charge.GetIntent().GetSubscription(),
+		lo.EmptyableToPtr(charge.GetState().FeatureID),
 	)
 }
 

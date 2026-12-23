@@ -109,9 +109,13 @@ func (c Charge) AsCreditPurchaseCharge() (creditpurchase.Charge, error) {
 	return *c.creditPurchase, nil
 }
 
-// usageBasedAccessor reads the usage-based charge without unwrapping it into
+// UsageBasedAccessor reads the usage-based charge without unwrapping it into
 // a settlement mode specific charge.
-func (c Charge) usageBasedAccessor() (usagebased.ChargeAccessor, error) {
+func (c Charge) UsageBasedAccessor() (usagebased.ChargeAccessor, error) {
+	if c.t != meta.ChargeTypeUsageBased {
+		return nil, fmt.Errorf("charge is not a usage based charge")
+	}
+
 	if c.usageBased == nil {
 		return nil, fmt.Errorf("usage based charge is nil")
 	}
@@ -146,7 +150,7 @@ func (c Charge) GetChargeID() (meta.ChargeID, error) {
 
 		return c.creditPurchase.GetChargeID(), nil
 	case meta.ChargeTypeUsageBased:
-		usageBased, err := c.usageBasedAccessor()
+		usageBased, err := c.UsageBasedAccessor()
 		if err != nil {
 			return meta.ChargeID{}, err
 		}
@@ -172,7 +176,7 @@ func (c Charge) GetUniqueReferenceID() (*string, error) {
 
 		return c.creditPurchase.Intent.UniqueReferenceID, nil
 	case meta.ChargeTypeUsageBased:
-		usageBased, err := c.usageBasedAccessor()
+		usageBased, err := c.UsageBasedAccessor()
 		if err != nil {
 			return nil, err
 		}
@@ -198,7 +202,7 @@ func (c Charge) GetValidationIssues() (billing.ValidationIssues, error) {
 
 		return c.creditPurchase.ValidationIssues.Clone()
 	case meta.ChargeTypeUsageBased:
-		usageBased, err := c.usageBasedAccessor()
+		usageBased, err := c.UsageBasedAccessor()
 		if err != nil {
 			return nil, err
 		}
@@ -224,7 +228,7 @@ func (c Charge) GetCustomerID() (customer.CustomerID, error) {
 
 		return c.creditPurchase.GetCustomerID(), nil
 	case meta.ChargeTypeUsageBased:
-		usageBased, err := c.usageBasedAccessor()
+		usageBased, err := c.UsageBasedAccessor()
 		if err != nil {
 			return customer.CustomerID{}, err
 		}
@@ -250,7 +254,7 @@ func (c Charge) GetCurrency() (currencies.Currency, error) {
 
 		return c.creditPurchase.GetCurrency(), nil
 	case meta.ChargeTypeUsageBased:
-		usageBased, err := c.usageBasedAccessor()
+		usageBased, err := c.UsageBasedAccessor()
 		if err != nil {
 			return currencies.Currency{}, err
 		}
@@ -311,7 +315,7 @@ func (c Charge) GetFeatureMeterRef() *billingfeaturemeter.FeatureMeterRef {
 
 		return c.flatFee.GetFeatureMeterRef()
 	case meta.ChargeTypeUsageBased:
-		usageBased, err := c.usageBasedAccessor()
+		usageBased, err := c.UsageBasedAccessor()
 		if err != nil {
 			return nil
 		}
