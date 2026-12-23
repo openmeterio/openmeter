@@ -15,7 +15,7 @@ import (
 )
 
 type GetTotalsForUsageInput struct {
-	Charge                  usagebased.Charge
+	Charge                  usagebased.ChargeAccessor
 	Customer                billing.CustomerBillingProfile
 	FeatureMeter            billingfeaturemeter.FeatureMeter
 	StoredAtLT              time.Time
@@ -23,6 +23,10 @@ type GetTotalsForUsageInput struct {
 }
 
 func (i GetTotalsForUsageInput) Validate() error {
+	if i.Charge == nil {
+		return fmt.Errorf("charge is required")
+	}
+
 	if err := i.Charge.Validate(); err != nil {
 		return fmt.Errorf("charge: %w", err)
 	}
@@ -56,10 +60,12 @@ func (s *service) GetTotalsForUsage(ctx context.Context, in GetTotalsForUsageInp
 		return GetTotalsForUsageResult{}, err
 	}
 
+	intent := in.Charge.GetIntent()
+
 	snapshotQuantity, err := s.snapshotQuantity(ctx, snapshotQuantityInput{
 		Customer:      in.Customer.Customer,
 		FeatureMeter:  in.FeatureMeter,
-		ServicePeriod: in.Charge.Intent.GetEffectiveServicePeriod(),
+		ServicePeriod: intent.GetEffectiveServicePeriod(),
 		StoredAtLT:    in.StoredAtLT,
 	})
 	if err != nil {
@@ -72,9 +78,9 @@ func (s *service) GetTotalsForUsage(ctx context.Context, in GetTotalsForUsageInp
 	}
 
 	ratingResult, err := s.ratingService.GenerateDetailedLines(usagebased.RateableIntent{
-		Intent:        in.Charge.Intent.GetEffectiveIntent(),
+		Intent:        intent.GetEffectiveIntent(),
 		MeterValue:    snapshotQuantity,
-		ServicePeriod: in.Charge.Intent.GetEffectiveServicePeriod(),
+		ServicePeriod: intent.GetEffectiveServicePeriod(),
 	}, opts...)
 	recorder := billing.ValidationIssueRecorder{}
 	if err := recorder.Record(err); err != nil {

@@ -118,13 +118,22 @@ func (s *service) Create(ctx context.Context, input usagebased.CreateInput) ([]u
 
 		return slicesx.MapWithErr(charges, func(charge usagebased.Charge) (usagebased.ChargeWithGatheringLine, error) {
 			// For credit only flat fees we are not relying on the invoicing stack at all, so we can return early.
-			if charge.Intent.GetSettlementMode() == productcatalog.CreditOnlySettlementMode {
+			if charge.SettlementMode() == productcatalog.CreditOnlySettlementMode {
 				return usagebased.ChargeWithGatheringLine{
 					Charge: charge,
 				}, nil
 			}
 
-			return gatheringLineFromUsageBasedChargeForPeriod(charge, charge.Intent.GetEffectiveServicePeriod(), charge.Intent.GetEffectiveInvoiceAt())
+			creditThenInvoiceCharge, err := charge.AsCreditThenInvoice()
+			if err != nil {
+				return usagebased.ChargeWithGatheringLine{}, err
+			}
+
+			return gatheringLineFromUsageBasedChargeForPeriod(
+				creditThenInvoiceCharge,
+				creditThenInvoiceCharge.Intent.GetEffectiveServicePeriod(),
+				creditThenInvoiceCharge.Intent.GetEffectiveInvoiceAt(),
+			)
 		})
 	})
 }
@@ -140,7 +149,7 @@ func initialAdvanceAfter(intent usagebased.Intent) *time.Time {
 	return lo.ToPtr(meta.NormalizeTimestamp(intent.ServicePeriod.From))
 }
 
-func gatheringLineFromUsageBasedChargeForPeriod(charge usagebased.Charge, servicePeriod timeutil.ClosedPeriod, invoiceAt time.Time) (usagebased.ChargeWithGatheringLine, error) {
+func gatheringLineFromUsageBasedChargeForPeriod(charge usagebased.CreditThenInvoiceCharge, servicePeriod timeutil.ClosedPeriod, invoiceAt time.Time) (usagebased.ChargeWithGatheringLine, error) {
 	intent := charge.Intent.GetEffectiveIntent()
 
 	var subscription *billing.SubscriptionReference
@@ -211,7 +220,7 @@ func gatheringLineFromUsageBasedChargeForPeriod(charge usagebased.Charge, servic
 	}
 
 	return usagebased.ChargeWithGatheringLine{
-		Charge:                charge,
+		Charge:                charge.AsCharge(),
 		GatheringLineToCreate: &gatheringLine,
 	}, nil
 }

@@ -8,7 +8,6 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased"
 	usagebasedrating "github.com/openmeterio/openmeter/openmeter/billing/charges/usagebased/service/rating"
-	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/pkg/clock"
 )
 
@@ -25,11 +24,13 @@ func (s *service) GetCurrentTotals(ctx context.Context, input usagebased.GetCurr
 		return usagebased.GetCurrentTotalsResult{}, fmt.Errorf("get charge: %w", err)
 	}
 
+	chargeAccessor, err := charge.AsChargeAccessor()
+	if err != nil {
+		return usagebased.GetCurrentTotalsResult{}, err
+	}
+
 	customerOverride, err := s.customerOverrideService.GetCustomerBillingProfile(ctx, billing.GetCustomerBillingProfileInput{
-		Customer: customer.CustomerID{
-			Namespace: charge.Namespace,
-			ID:        charge.Intent.GetCustomerID(),
-		},
+		Customer: chargeAccessor.GetCustomerID(),
 		Expand: billing.CustomerBillingProfileExpand{
 			Customer: true,
 		},
@@ -38,12 +39,12 @@ func (s *service) GetCurrentTotals(ctx context.Context, input usagebased.GetCurr
 		return usagebased.GetCurrentTotalsResult{}, fmt.Errorf("get customer override: %w", err)
 	}
 
-	featureMeters, err := s.featureMeterResolver.Resolve(ctx, charge.Namespace, charge)
+	featureMeters, err := s.featureMeterResolver.Resolve(ctx, chargeAccessor.GetChargeID().Namespace, chargeAccessor)
 	if err != nil {
 		return usagebased.GetCurrentTotalsResult{}, fmt.Errorf("resolve feature meters: %w", err)
 	}
 
-	featureMeter, err := featureMeters.Get(charge)
+	featureMeter, err := featureMeters.Get(chargeAccessor)
 	if err != nil {
 		return usagebased.GetCurrentTotalsResult{}, fmt.Errorf("resolve feature meter: %w", err)
 	}
@@ -51,11 +52,11 @@ func (s *service) GetCurrentTotals(ctx context.Context, input usagebased.GetCurr
 	now := clock.Now()
 
 	dueTotals, err := s.rater.GetTotalsForUsage(ctx, usagebasedrating.GetTotalsForUsageInput{
-		Charge:                  charge,
+		Charge:                  chargeAccessor,
 		Customer:                customerOverride,
 		FeatureMeter:            featureMeter,
 		StoredAtLT:              now,
-		IgnoreMinimumCommitment: now.Before(charge.Intent.GetEffectiveServicePeriod().To),
+		IgnoreMinimumCommitment: now.Before(chargeAccessor.GetIntent().GetEffectiveServicePeriod().To),
 	})
 	issues, err := billing.ToValidationIssues(err, billing.RequireWarningsOnly())
 	if err != nil {
