@@ -88,6 +88,7 @@ type BaseSuite struct {
 	UseRealLedgerHandlers bool
 
 	Charges                   *service
+	FlatFeeService            flatfee.Service
 	UsageBasedService         usagebased.Service
 	CurrencyService           currencies.Service
 	MetaAdapter               meta.Adapter
@@ -226,6 +227,7 @@ func (s *BaseSuite) SetupSuite() {
 		BillingService:         s.BillingService,
 	})
 	s.NoError(err)
+	s.FlatFeeService = flatFeeService
 
 	err = s.BillingService.RegisterLineEngine(flatFeeService.GetLineEngine())
 	s.NoError(err)

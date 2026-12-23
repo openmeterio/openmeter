@@ -270,6 +270,7 @@ func setup(t *testing.T, config setupConfig) testDeps {
 			AccountResolver:   ledgerDeps.ResolversService,
 			FBO:               fbotestutils.NewService(t, ledgerDeps, breakageService),
 			ChargesService:    stack.ChargesService,
+			FlatFeeService:    stack.FlatFeeService,
 			UsageBasedService: stack.UsageBasedService,
 			Currencies:        stack.CurrencyService,
 			Ledger:            ledgerDeps.HistoricalLedger,

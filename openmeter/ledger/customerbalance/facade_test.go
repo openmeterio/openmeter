@@ -286,7 +286,7 @@ func TestFacadeGetBalancesNoopPreservesExplicitFiatZeroRows(t *testing.T) {
 }
 
 type countingUsageBasedTotalsService struct {
-	delegate usageBasedTotalsService
+	delegate usageBasedService
 	calls    int
 }
 
@@ -294,6 +294,10 @@ func (s *countingUsageBasedTotalsService) GetCurrentTotals(ctx context.Context, 
 	s.calls++
 
 	return s.delegate.GetCurrentTotals(ctx, input)
+}
+
+func (s *countingUsageBasedTotalsService) ListByCustomer(ctx context.Context, input usagebased.ListByCustomerInput) ([]usagebased.Charge, error) {
+	return s.delegate.ListByCustomer(ctx, input)
 }
 
 func TestFacadeGetBalancesKeepsCustomCurrencyIdentitiesSeparate(t *testing.T) {

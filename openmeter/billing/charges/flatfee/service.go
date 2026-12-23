@@ -26,6 +26,12 @@ type FlatFeeService interface {
 	// GetByID loads one flat-fee charge. Effective behavior may come from an
 	// override layer, while subscription sync should compare the base intent.
 	GetByID(ctx context.Context, input GetByIDInput) (Charge, error)
+	// ListByCustomer loads non-deleted flat-fee charges for one customer in
+	// creation order. It reads the charge table directly so balance hot paths
+	// do not have to scan the charges search view. Request realization
+	// expansions when callers need invoice-line, credit-allocation, or payment
+	// lifecycle state.
+	ListByCustomer(ctx context.Context, input ListByCustomerInput) ([]Charge, error)
 	// AdvanceCharge drives one charge until invoice patches are emitted or its
 	// lifecycle becomes stable. Callers must apply returned invoice patches
 	// before resuming when CanAdvance is true.
