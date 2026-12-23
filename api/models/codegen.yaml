@@ -8,6 +8,11 @@ compatibility:
   always-prefix-enum-values: true
 output-options:
   skip-prune: true
+  # Preserve v1's omission of unset optional fields, including nullable pointers.
+  struct-tags:
+    tags:
+      - name: json
+        template: '{{.FieldName}}{{if or .OmitEmpty .IsOptional}},omitempty{{end}}{{if .OmitZero}},omitzero{{end}}'
   overlay:
     path: models/legacy-models.overlay.yaml
   # Keep the existing Go model types for ISO 8601 durations.

@@ -10,4 +10,4 @@ output: ./api.gen.go
 output-options:
   skip-prune: true
   user-templates:
-    chi/chi-middleware.tmpl: ./templates/chi-middleware.tmpl
+    server-middleware.tmpl: ./templates/server-middleware.tmpl
