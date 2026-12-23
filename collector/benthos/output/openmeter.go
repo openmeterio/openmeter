@@ -262,7 +262,7 @@ func (o *openmeterOutput) UpdateMessageSpan(ctx context.Context, msg *service.Me
 	// Enrich message Span with additional tracing information extracted from message itself
 
 	// Return early if mapping expression is not provided
-	if o.tracingAttrsMap != nil {
+	if o.tracingAttrsMap == nil {
 		return
 	}
 
