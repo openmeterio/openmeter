@@ -35,15 +35,18 @@ func NewCustomerBalanceService(
 	}
 
 	return customerbalance.New(customerbalance.Config{
-		AccountResolver:   accountResolver,
-		FBO:               fboService,
-		ChargesService:    billingRegistry.Charges.Service,
-		UsageBasedService: billingRegistry.Charges.UsageBasedService,
-		Currencies:        currencyService,
-		Ledger:            historicalLedger,
-		BalanceQuerier:    balanceQuerier,
-		Breakage:          breakageService,
-		CreditVoid:        creditVoidService,
+		AccountResolver: accountResolver,
+		FBO:             fboService,
+		ChargesService:  billingRegistry.Charges.Service,
+		BalanceSnapshot: billingRegistry.Charges.BalanceSnapshot,
+		UsageRater:      billingRegistry.Charges.UsageRater,
+		FeatureMeters:   billingRegistry.Charges.FeatureMeters,
+		Customers:       billingRegistry.Charges.Customers,
+		Currencies:      currencyService,
+		Ledger:          historicalLedger,
+		BalanceQuerier:  balanceQuerier,
+		Breakage:        breakageService,
+		CreditVoid:      creditVoidService,
 	})
 }
 

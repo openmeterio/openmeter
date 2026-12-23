@@ -267,15 +267,18 @@ func setup(t *testing.T, config setupConfig) testDeps {
 		})
 		require.NoError(t, err)
 		customerBalanceService, err = customerbalance.New(customerbalance.Config{
-			AccountResolver:   ledgerDeps.ResolversService,
-			FBO:               fbotestutils.NewService(t, ledgerDeps, breakageService),
-			ChargesService:    stack.ChargesService,
-			UsageBasedService: stack.UsageBasedService,
-			Currencies:        stack.CurrencyService,
-			Ledger:            ledgerDeps.HistoricalLedger,
-			BalanceQuerier:    ledgerDeps.HistoricalLedger,
-			Breakage:          breakageService,
-			CreditVoid:        creditVoidService,
+			AccountResolver: ledgerDeps.ResolversService,
+			FBO:             fbotestutils.NewService(t, ledgerDeps, breakageService),
+			ChargesService:  stack.ChargesService,
+			BalanceSnapshot: enttx.NewReadOnlySnapshotCreator(deps.DBDeps.DBClient),
+			UsageRater:      stack.UsageRater,
+			Customers:       deps.CustomerService,
+			FeatureMeters:   featureMeterResolver,
+			Currencies:      stack.CurrencyService,
+			Ledger:          ledgerDeps.HistoricalLedger,
+			BalanceQuerier:  ledgerDeps.HistoricalLedger,
+			Breakage:        breakageService,
+			CreditVoid:      creditVoidService,
 		})
 		require.NoError(t, err)
 	}

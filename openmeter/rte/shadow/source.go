@@ -27,6 +27,27 @@ type observedCreditReads struct {
 	observer creditReadObserver
 }
 
+func (s observedCreditReads) GetBalances(ctx context.Context, input customerbalance.GetBalancesInput) ([]customerbalance.BalanceByCurrency, error) {
+	start := time.Now()
+	balances, err := s.Service.GetBalances(ctx, input)
+	if err != nil || len(balances) == 0 || input.AsOf != nil {
+		return balances, err
+	}
+
+	// Discovery and rating are shared. Attribute the batch time once across
+	// the returned keys so a portfolio read does not multiply the direct cost.
+	perKey := time.Since(start) / time.Duration(len(balances))
+	for _, row := range balances {
+		s.observer.ObserveCreditRead(ctx, customerbalance.GetBalanceServiceInput{
+			CustomerID:    input.CustomerID,
+			Currency:      row.CurrencyReference(),
+			FeatureFilter: input.FeatureFilter,
+		}, perKey)
+	}
+
+	return balances, nil
+}
+
 func (s observedCreditReads) GetBalance(ctx context.Context, input customerbalance.GetBalanceServiceInput) (customerbalance.Balance, error) {
 	if input.BalanceQuery.AsOf != nil || input.BalanceQuery.After != nil {
 		return s.Service.GetBalance(ctx, input)

@@ -572,21 +572,28 @@ func TestFlatFeeCustomCurrencyLiveImpactUsesManagedIdentity(t *testing.T) {
 		},
 	})
 
-	// The exact managed identity and a code-only filter both select the charge.
-	impact, err := getFlatFeeChargePendingBalanceImpact(charge, customCurrency.Reference(), AllFeatureFilter())
-	require.NoError(t, err)
-	require.NotNil(t, impact)
-	require.Equal(t, float64(30), impact.UnboundedAmount().InexactFloat64())
-
-	impact, err = getFlatFeeChargePendingBalanceImpact(charge, currencies.NewCurrencyReference("CREDITS"), AllFeatureFilter())
-	require.NoError(t, err)
-	require.NotNil(t, impact)
-
-	// Reusing the display code does not let another managed currency's charge
-	// affect this balance identity.
-	impact, err = getFlatFeeChargePendingBalanceImpact(charge, otherCurrency.Reference(), AllFeatureFilter())
-	require.NoError(t, err)
-	require.Nil(t, impact)
+	svc := service{}
+	for _, tc := range []struct {
+		name     string
+		currency currencies.CurrencyReference
+		want     int
+	}{
+		{"managed identity", customCurrency.Reference(), 1},
+		{"code filter", currencies.NewCurrencyReference("CREDITS"), 1},
+		{"other identity with the same code", otherCurrency.Reference(), 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			read := newBalanceChargeRead(nil, []currencies.CurrencyReference{tc.currency})
+			input := GetBalancesInput{FeatureFilter: AllFeatureFilter()}
+			require.NoError(t, read.selectCharges([]charges.Charge{charge}, input))
+			err := read.rate(t.Context(), &svc, input)
+			require.NoError(t, err)
+			require.Len(t, read.live, tc.want)
+			if tc.want == 1 {
+				require.Equal(t, float64(30), read.live[0].impact.UnboundedAmount().InexactFloat64())
+			}
+		})
+	}
 }
 
 func TestGetBalanceFeatureFilter(t *testing.T) {

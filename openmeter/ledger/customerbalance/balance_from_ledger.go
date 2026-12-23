@@ -10,6 +10,7 @@ import (
 	"github.com/alpacahq/alpacadecimal"
 	"github.com/samber/lo"
 
+	"github.com/openmeterio/openmeter/openmeter/currencies"
 	"github.com/openmeterio/openmeter/openmeter/ledger"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
@@ -52,10 +53,21 @@ func (s *service) CalculateBalanceFromLedger(ctx context.Context, input Calculat
 
 	input.SpendableSources = slices.Clone(input.SpendableSources)
 
-	return s.calculateBalanceFromLedger(ctx, input)
+	read := newBalanceChargeRead(input.BalanceQuery.AsOf, []currencies.CurrencyReference{input.Currency})
+
+	scope := input.chargeScope()
+	if err := read.load(ctx, s, scope); err != nil {
+		return nil, err
+	}
+
+	if err := read.rate(ctx, s, scope); err != nil {
+		return nil, err
+	}
+
+	return s.calculateBalanceFromLedger(input, read), nil
 }
 
-func (s *service) calculateBalanceFromLedger(ctx context.Context, input CalculateBalanceFromLedgerInput) (Balance, error) {
+func (s *service) calculateBalanceFromLedger(input CalculateBalanceFromLedgerInput, read *balanceChargeRead) Balance {
 	result := balance{booked: input.BookedFBO.Add(input.Advance), spendable: input.Advance}
 	for _, source := range input.SpendableSources {
 		result.spendable = result.spendable.Add(source.Amount)
@@ -66,25 +78,26 @@ func (s *service) calculateBalanceFromLedger(ctx context.Context, input Calculat
 	// queries return zero instead of mixing current impacts with a past ledger
 	// balance that never represented one coherent point in time.
 	if input.BalanceQuery.AsOf == nil {
-		impacts, err := s.getChargeLiveBalanceImpacts(ctx, input.CustomerID, input.Currency, normalizeFeatureFilter(input.FeatureFilter))
-		if err != nil {
-			return nil, fmt.Errorf("get charge live balance impacts: %w", err)
+		// Apply unbooked usage against credit that collection could still consume.
+		var impacts []Impact
+		for _, item := range read.live {
+			if currencyReferenceMatches(item.currency, input.Currency) {
+				impacts = append(impacts, item.impact)
+			}
 		}
 
-		// Apply unbooked usage against credit that collection could still consume.
 		slices.SortStableFunc(input.SpendableSources, SpendableSource.compare)
 		live = s.balanceCalculator.CalculateLiveBalanceFromSources(result.spendable, input.SpendableSources, impacts)
 	}
 
-	pending, err := s.getPendingGrantAmount(ctx, input.CustomerID, input.Currency, normalizeFeatureFilter(input.FeatureFilter), input.pendingGrantAsOf())
-	if err != nil {
-		return nil, fmt.Errorf("get pending grant amount: %w", err)
+	result.live = live
+	for _, grant := range read.pending {
+		if currencyReferenceMatches(grant.Intent.Currency.Reference(), input.Currency) {
+			result.pending = result.pending.Add(grant.Intent.CreditAmount)
+		}
 	}
 
-	result.live = live
-	result.pending = pending
-
-	return result, nil
+	return result
 }
 
 // SpendableSource carries the capacity FBO makes available for a subaccount.

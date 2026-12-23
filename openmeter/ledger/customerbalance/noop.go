@@ -32,6 +32,20 @@ type NoopService struct{}
 
 var _ Service = NoopService{}
 
+func (s NoopService) GetBalances(ctx context.Context, input GetBalancesInput) ([]BalanceByCurrency, error) {
+	refs, err := s.GetBalanceCurrencies(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+
+	balances := make([]BalanceByCurrency, 0, len(refs))
+	for _, ref := range refs {
+		balances = append(balances, BalanceByCurrency{Currency: ref.GetCode(), Balance: noopBalance{}})
+	}
+
+	return balances, nil
+}
+
 func (NoopService) GetBalance(context.Context, GetBalanceServiceInput) (Balance, error) {
 	return noopBalance{}, nil
 }
