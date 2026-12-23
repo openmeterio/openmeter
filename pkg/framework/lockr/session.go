@@ -159,6 +159,17 @@ func releaseSessionLocks(ctx context.Context, conn *sql.Conn) error {
 	})
 }
 
+func (l *SessionLocker) query(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	// With an already-canceled context, pgx can return driver.ErrBadConn
+	// before sending the query. database/sql would then return the locked
+	// session to pgxpool before Close can release its locks.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	return l.conn.QueryContext(ctx, query, args...)
+}
+
 func (l *SessionLocker) lock(ctx context.Context, key Key, nonblocking bool) (Releaser, error) {
 	if l.closed {
 		return nil, ErrSessionLockerDone
@@ -179,7 +190,7 @@ func (l *SessionLocker) lock(ctx context.Context, key Key, nonblocking bool) (Re
 		})).
 		Query()
 
-	rows, err := l.conn.QueryContext(ctx, q, args...)
+	rows, err := l.query(ctx, q, args...)
 	defer func() {
 		if rows != nil {
 			if err := rows.Close(); err != nil {
@@ -283,7 +294,7 @@ func (l *SessionLocker) release(ctx context.Context, key Key) error {
 		})).
 		Query()
 
-	rows, err := l.conn.QueryContext(ctx, q, args...)
+	rows, err := l.query(ctx, q, args...)
 	defer func() {
 		if rows != nil {
 			if err = rows.Close(); err != nil {

@@ -135,6 +135,60 @@ func Test_SessionLocker(t *testing.T) {
 		require.NoError(t, release(t.Context()))
 	})
 
+	t.Run("Close after a canceled operation", func(t *testing.T) {
+		type test struct {
+			name    string
+			release bool
+		}
+
+		cases := []test{
+			{name: "release the held key", release: true},
+			{name: "try to acquire another key", release: false},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				// Given a fresh session holding a lock and an independent contender.
+				holder := newTestSessionLocker(t, testDB.URL)
+				require.NoError(t, holder.Start(t.Context()))
+				defer holder.Close()
+
+				contender := newTestSessionLocker(t, testDB.URL)
+				require.NoError(t, contender.Start(t.Context()))
+				defer contender.Close()
+
+				key, err := NewKey("test", "canceled-operation")
+				require.NoError(t, err)
+
+				release, err := holder.Lock(t.Context(), key)
+				require.NoError(t, err)
+
+				// When the first unlock or try-lock uses an already-canceled context.
+				ctx, cancel := context.WithCancel(t.Context())
+				cancel()
+
+				if tc.release {
+					err = release(ctx)
+				} else {
+					_, err = holder.TryLockWithScopes(ctx, "test", "another-key")
+				}
+
+				assert.ErrorIs(t, err, context.Canceled)
+
+				// Then the original lock stays held until Close, even with the pool open.
+				_, err = contender.TryLock(t.Context(), key)
+				require.ErrorIs(t, err, ErrNoLockAcquired)
+
+				holder.Close()
+
+				unlock, err := contender.TryLock(t.Context(), key)
+				require.NoError(t, err)
+
+				require.NoError(t, unlock(t.Context()))
+			})
+		}
+	})
+
 	t.Run("Failed cleanup discards the locked session", func(t *testing.T) {
 		// Given an active session holding a lock.
 		holder := newTestSessionLocker(t, testDB.URL)
