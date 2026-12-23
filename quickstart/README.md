@@ -180,6 +180,11 @@ Then continue with:
 - the [OSS API reference](https://openmeter.io/docs/api/open-source)
 - the [Kubernetes deployment guide](https://openmeter.io/docs/open-source/kubernetes)
 
+## Reconcile usage before billing
+
+[Compare a producer event manifest with stored OpenMeter events](reconcile/README.md)
+to find missing, duplicate, or misrouted events in a billing window.
+
 ## Cleanup
 
 Remove the quickstart containers and their data volumes:
