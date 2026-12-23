@@ -75,6 +75,48 @@ Usage: {{ include "openmeter.componentName" (list . "component") }}
 {{- end -}}
 
 {{/*
+Full name of a Bitnami sub-chart (kafka, postgresql, redis).
+Sub-charts build their names from the release name, not from "openmeter.fullname",
+so this follows the same rules as common.names.fullname in the Bitnami charts.
+
+Usage: {{ include "openmeter.dependencyName" (list . "redis") }}
+*/}}
+{{- define "openmeter.dependencyName" -}}
+{{- $global := index . 0 -}}
+{{- $chart := index . 1 -}}
+{{- $values := index $global.Values $chart -}}
+{{- if $values.fullnameOverride -}}
+{{- $values.fullnameOverride | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- $name := default $chart $values.nameOverride -}}
+{{- if contains $name $global.Release.Name -}}
+{{- $global.Release.Name | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- printf "%s-%s" $global.Release.Name $name | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Service name of the bundled Kafka controllers
+*/}}
+{{- define "openmeter.kafkaHost" -}}
+{{- printf "%s-controller-headless" (include "openmeter.dependencyName" (list . "kafka")) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{/*
+Service name of the bundled Postgres primary. The sub-chart adds the primary's name in replication mode.
+*/}}
+{{- define "openmeter.postgresHost" -}}
+{{- $name := include "openmeter.dependencyName" (list . "postgresql") -}}
+{{- if eq (default "standalone" .Values.postgresql.architecture) "replication" -}}
+{{- printf "%s-%s" $name .Values.postgresql.primary.name | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- $name -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Common labels with component name
 
 Usage: {{ include "openmeter.componentLabels" (list . "component") }}
@@ -125,7 +167,7 @@ Checks if the postres port is ready
 */}}
 {{- define "openmeter.init.postgres" -}}
 {{- $global := index . 0 -}}
-{{- $address := printf "%v-postgres" (include "openmeter.fullname" $global) -}}
+{{- $address := include "openmeter.postgresHost" $global -}}
 {{ include "openmeter.init.netcat" (list $global "postgres" $address "5432") }}
 {{- end }}
 
@@ -143,7 +185,7 @@ Checks if redis is ready
 */}}
 {{- define "openmeter.init.redis" -}}
 {{- $global := index . 0 -}}
-{{- $address := printf "%v-redis-master" (include "openmeter.fullname" $global) -}}
+{{- $address := printf "%v-master" (include "openmeter.dependencyName" (list $global "redis")) -}}
 - name: init-redis
   image: "busybox:{{ $global.Values.init.busybox.tag }}"
   imagePullPolicy: IfNotPresent
