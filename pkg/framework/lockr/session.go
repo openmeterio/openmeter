@@ -10,8 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"entgo.io/ent/dialect"
-	entsql "entgo.io/ent/dialect/sql"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/openmeterio/openmeter/pkg/clock"
@@ -19,6 +18,10 @@ import (
 )
 
 var (
+	// ErrSessionLost means the PostgreSQL session ended. Stop work protected
+	// by any of its locks, even if the operation also reports cancellation.
+	ErrSessionLost = errors.New("postgres session lost")
+
 	ErrNoLockAcquired    = errors.New("lock could not be acquired")
 	ErrNoLockReleased    = errors.New("lock could not be released")
 	ErrSessionLockerDone = errors.New("session locker is already closed")
@@ -63,16 +66,18 @@ type SessionLockerConfig struct {
 	PostgresDriver *pgdriver.Driver
 }
 
-// SessionLocker is a locker that uses PostgreSQL advisory locks to acquire locks.
-// It requires a dedicated connection to acquire locks.
+// SessionLocker holds advisory locks on one PostgreSQL session from Start to Close.
+// Cancellation of a blocked query can disconnect the session and release all its
+// locks. The operation that detects the loss and subsequent operations report
+// ErrSessionLost. The locker never reconnects or reacquires locks implicitly.
 type SessionLocker struct {
 	logger *slog.Logger
-	driver *pgdriver.Driver
+	db     *sql.DB
 
 	conn *sql.Conn
 
-	closed bool
-	closer func()
+	terminalErr error
+	closer      func()
 
 	mu sync.Mutex
 }
@@ -92,7 +97,7 @@ func NewSessionLockr(config SessionLockerConfig) (*SessionLocker, error) {
 
 	return &SessionLocker{
 		logger: logger,
-		driver: config.PostgresDriver,
+		db:     config.PostgresDriver.DB(),
 	}, nil
 }
 
@@ -100,15 +105,15 @@ func (l *SessionLocker) Start(ctx context.Context) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if l.closed {
-		return ErrSessionLockerDone
+	if l.terminalErr != nil {
+		return l.terminalErr
 	}
 
 	if l.conn != nil {
 		return nil
 	}
 
-	conn, err := l.driver.DB().Conn(ctx)
+	conn, err := l.db.Conn(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to get postgres connection: %w", err)
 	}
@@ -131,9 +136,9 @@ func (l *SessionLocker) Start(ctx context.Context) error {
 	return nil
 }
 
-// Run cleanup before database/sql can return the session to pgxpool. Even
-// driver.ErrBadConn only releases the pool lease through the pgx connector.
-func releaseSessionLocks(ctx context.Context, conn *sql.Conn) error {
+// Keep pgx operations inside Raw so the stdlib adapter cannot map an
+// interrupted operation to driver.ErrBadConn and release a locked session.
+func withSession(conn *sql.Conn, fn func(*pgx.Conn) error) error {
 	return conn.Raw(func(raw any) error {
 		// pgdriver wraps the pgx connector with otelsql.
 		if wrapped, ok := raw.(interface{ Raw() driver.Conn }); ok {
@@ -145,7 +150,12 @@ func releaseSessionLocks(ctx context.Context, conn *sql.Conn) error {
 			return fmt.Errorf("unexpected postgres connection type %T", raw)
 		}
 
-		session := pg.Conn()
+		return fn(pg.Conn())
+	})
+}
+
+func releaseSessionLocks(ctx context.Context, conn *sql.Conn) error {
+	return withSession(conn, func(session *pgx.Conn) error {
 		if session.IsClosed() {
 			return nil
 		}
@@ -159,70 +169,62 @@ func releaseSessionLocks(ctx context.Context, conn *sql.Conn) error {
 	})
 }
 
-func (l *SessionLocker) query(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	// With an already-canceled context, pgx can return driver.ErrBadConn
-	// before sending the query. database/sql would then return the locked
-	// session to pgxpool before Close can release its locks.
-	if err := ctx.Err(); err != nil {
-		return nil, err
+// run executes under l.mu. Only a live session can still own the earlier locks.
+func (l *SessionLocker) run(fn func(*pgx.Conn) error) error {
+	if l.terminalErr != nil {
+		return l.terminalErr
 	}
 
-	return l.conn.QueryContext(ctx, query, args...)
+	if l.conn == nil {
+		return errors.New("session locker has not been started")
+	}
+
+	err := withSession(l.conn, func(session *pgx.Conn) error {
+		if session.IsClosed() {
+			return ErrSessionLost
+		}
+
+		err := fn(session)
+		if err != nil {
+			err = checkForTimeout(err)
+		}
+
+		if session.IsClosed() {
+			return errors.Join(ErrSessionLost, err)
+		}
+
+		return err
+	})
+	if errors.Is(err, sql.ErrConnDone) {
+		err = errors.Join(ErrSessionLost, err)
+	}
+
+	if errors.Is(err, ErrSessionLost) {
+		// Release the pool lease only after Raw has returned.
+		l.finish(ErrSessionLost)
+	}
+
+	return err
 }
 
 func (l *SessionLocker) lock(ctx context.Context, key Key, nonblocking bool) (Releaser, error) {
-	if l.closed {
-		return nil, ErrSessionLockerDone
-	}
+	id := int64(key.Hash64())
+	var acquired bool
 
-	lockFunc := "pg_advisory_lock"
-
-	if nonblocking {
-		lockFunc = "pg_try_advisory_lock"
-	}
-
-	q, args := entsql.Dialect(dialect.Postgres).
-		SelectExpr(entsql.ExprFunc(func(b *entsql.Builder) {
-			b.WriteString(lockFunc)
-			b.WriteString("(")
-			b.Arg(int64(key.Hash64()))
-			b.WriteString(")")
-		})).
-		Query()
-
-	rows, err := l.query(ctx, q, args...)
-	defer func() {
-		if rows != nil {
-			if err := rows.Close(); err != nil {
-				l.logger.Warn("failed to close session-level advisory lock result", "error", err)
-			}
+	err := l.run(func(session *pgx.Conn) error {
+		if nonblocking {
+			return session.QueryRow(ctx, "SELECT pg_catalog.pg_try_advisory_lock($1)", id).Scan(&acquired)
 		}
-	}()
 
+		_, err := session.Exec(ctx, "SELECT pg_catalog.pg_advisory_lock($1)", id)
+
+		return err
+	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to acquire session-level advisory lock: %w", checkForTimeout(err))
+		return nil, fmt.Errorf("failed to acquire session-level advisory lock: %w", err)
 	}
 
-	var lockAcquired bool
-
-	if nonblocking {
-		for rows.Next() {
-			if err := rows.Scan(&lockAcquired); err != nil {
-				return nil, fmt.Errorf("failed to scan session-level advisory lock result: %w", err)
-			}
-		}
-	} else {
-		lockAcquired = true
-
-		for rows.Next() {
-		}
-	}
-
-	if err = rows.Err(); err != nil {
-		return nil, checkForTimeout(err)
-	}
-
-	if !lockAcquired {
+	if nonblocking && !acquired {
 		return nil, ErrNoLockAcquired
 	}
 
@@ -234,10 +236,8 @@ func (l *SessionLocker) lock(ctx context.Context, key Key, nonblocking bool) (Re
 	return r.release, nil
 }
 
-// TryLock attempts to acquire a lock for the given key in a non-blocking way and returns a Releaser that can be used
-// to release the lock if it is successfully acquired. The ErrNoLockAcquired is acquiring the lock is denied by the database server.
-// It may return ErrSessionLockerBusy if the SessionLocker is blocked by another caller, indicating that the lock request may be retried.
-// The ErrSessionLockerDone is returned if SessionLocker is closed, meaning it cannot be used for acquiring locks.
+// TryLock returns ErrNoLockAcquired if another session holds the key, or
+// ErrSessionLockerBusy if another operation is using this locker.
 func (l *SessionLocker) TryLock(ctx context.Context, key Key) (Releaser, error) {
 	mutexLocked := l.mu.TryLock()
 	if !mutexLocked {
@@ -258,9 +258,8 @@ func (l *SessionLocker) TryLockWithScopes(ctx context.Context, scopes ...string)
 	return l.TryLock(ctx, k)
 }
 
-// Lock blocks until a lock is acquired and returns a Releaser that can be used to release the lock if it is successfully acquired.
-// The ErrNoLockAcquired is acquiring the lock is denied by the database server.
-// The ErrSessionLockerDone is returned if SessionLocker is closed, meaning it cannot be used for acquiring locks.
+// Lock waits for the key. If the wait is interrupted, check for ErrSessionLost
+// before continuing work protected by other locks on this session.
 func (l *SessionLocker) Lock(ctx context.Context, key Key) (Releaser, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -281,42 +280,12 @@ func (l *SessionLocker) release(ctx context.Context, key Key) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if l.closed {
-		return ErrSessionLockerDone
-	}
-
-	q, args := entsql.Dialect(dialect.Postgres).
-		SelectExpr(entsql.ExprFunc(func(b *entsql.Builder) {
-			b.WriteString("pg_advisory_unlock")
-			b.WriteString("(")
-			b.Arg(int64(key.Hash64()))
-			b.WriteString(")")
-		})).
-		Query()
-
-	rows, err := l.query(ctx, q, args...)
-	defer func() {
-		if rows != nil {
-			if err = rows.Close(); err != nil {
-				l.logger.Warn("failed to close session-level advisory lock result", "error", err)
-			}
-		}
-	}()
-
-	if err != nil {
-		return fmt.Errorf("failed to release session-level advisory lock: %w", checkForTimeout(err))
-	}
-
 	var lockReleased bool
-
-	for rows.Next() {
-		if err = rows.Scan(&lockReleased); err != nil {
-			return fmt.Errorf("failed to scan session-level advisory lock release result: %w", err)
-		}
-	}
-
-	if err = rows.Err(); err != nil {
-		return checkForTimeout(err)
+	err := l.run(func(session *pgx.Conn) error {
+		return session.QueryRow(ctx, "SELECT pg_catalog.pg_advisory_unlock($1)", int64(key.Hash64())).Scan(&lockReleased)
+	})
+	if err != nil {
+		return fmt.Errorf("failed to release session-level advisory lock: %w", err)
 	}
 
 	if !lockReleased {
@@ -331,16 +300,19 @@ func (l *SessionLocker) Close() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if l.closed {
+	l.finish(ErrSessionLockerDone)
+}
+
+func (l *SessionLocker) finish(reason error) {
+	if l.terminalErr != nil {
 		return
 	}
 
-	l.closed = true
+	l.terminalErr = reason
 	if l.closer != nil {
 		l.closer()
 	}
 
-	// Release references to conn and closer so it can be GC'd
 	l.conn = nil
 	l.closer = nil
 }

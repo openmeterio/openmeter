@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -387,6 +390,64 @@ func Test_SessionLocker(t *testing.T) {
 		require.Error(t, err)
 	})
 
+	t.Run("Canceling a blocked wait reports loss of the entire session", func(t *testing.T) {
+		// Given two sessions that each hold a different lock.
+		holder := newTestSessionLocker(t, testDB.URL)
+		require.NoError(t, holder.Start(t.Context()))
+		defer holder.Close()
+
+		blocker := newTestSessionLocker(t, testDB.URL)
+		require.NoError(t, blocker.Start(t.Context()))
+		defer blocker.Close()
+
+		release, err := holder.LockWithScopes(t.Context(), "held")
+		require.NoError(t, err)
+
+		_, err = blocker.LockWithScopes(t.Context(), "blocked")
+		require.NoError(t, err)
+
+		var pid int
+		err = holder.conn.QueryRowContext(t.Context(), "SELECT pg_backend_pid()").Scan(&pid)
+		require.NoError(t, err)
+
+		// When PostgreSQL confirms the second acquisition is blocked, cancel it.
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+
+		result := make(chan error, 1)
+		go func() {
+			_, err := holder.LockWithScopes(ctx, "blocked")
+			result <- err
+		}()
+
+		require.EventuallyWithT(t, func(c *assert.CollectT) {
+			var waiting bool
+			err := blocker.conn.QueryRowContext(ctx, "SELECT pg_backend_pid() = ANY(pg_blocking_pids($1))", pid).Scan(&waiting)
+			require.NoError(c, err)
+			require.True(c, waiting)
+		}, 5*time.Second, 10*time.Millisecond)
+
+		cancel()
+		err = <-result
+		require.ErrorIs(t, err, context.Canceled)
+		require.ErrorIs(t, err, ErrSessionLost)
+
+		// Then even the original lock is gone. A stale release or restart cannot recover it.
+		waitCtx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+		defer stop()
+
+		unlock, err := blocker.LockWithScopes(waitCtx, "held")
+		require.NoError(t, err)
+
+		require.ErrorIs(t, release(t.Context()), ErrSessionLost)
+		require.ErrorIs(t, holder.Start(t.Context()), ErrSessionLost)
+
+		_, err = holder.TryLockWithScopes(t.Context(), "new-key")
+		require.ErrorIs(t, err, ErrSessionLost)
+
+		require.NoError(t, unlock(t.Context()))
+	})
+
 	t.Run("Lock timeout returns ErrLockTimeout", func(t *testing.T) {
 		lockTimeout := 2 * time.Second
 		opts := []pgdriver.Option{
@@ -433,6 +494,12 @@ func Test_SessionLocker(t *testing.T) {
 			}
 		}, 3*lockTimeout, lockTimeout)
 		require.NoError(t, releaser(t.Context()))
+
+		// A server-side lock timeout leaves the session usable.
+		retry, err := locker2.TryLock(t.Context(), k)
+		require.NoError(t, err)
+
+		require.NoError(t, retry(t.Context()))
 	})
 
 	t.Run("Multiple locks held and released independently", func(t *testing.T) {
@@ -541,4 +608,118 @@ func Test_SessionLocker(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, releaser2(t.Context()))
 	})
+}
+
+type cancelOnDispatch struct {
+	cancel context.CancelFunc
+}
+
+func (c *cancelOnDispatch) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	if c.cancel != nil {
+		c.cancel()
+		c.cancel = nil
+	}
+
+	return ctx
+}
+
+func (*cancelOnDispatch) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func TestSessionLockerCancelAtDispatch(t *testing.T) {
+	testDB := testutils.InitPostgresDB(t, testutils.PostgresDBStateEmpty)
+	t.Cleanup(func() {
+		testDB.Close(t)
+	})
+
+	type test struct {
+		name      string
+		hold      func(*SessionLocker, context.Context, Key) (Releaser, error)
+		operation func(context.Context, *SessionLocker, Releaser) error
+	}
+
+	cases := []test{
+		{
+			name: "Lock",
+			hold: (*SessionLocker).TryLock,
+			operation: func(ctx context.Context, locker *SessionLocker, _ Releaser) error {
+				_, err := locker.LockWithScopes(ctx, "another-key")
+
+				return err
+			},
+		},
+		{
+			name: "TryLock",
+			hold: (*SessionLocker).Lock,
+			operation: func(ctx context.Context, locker *SessionLocker, _ Releaser) error {
+				_, err := locker.TryLockWithScopes(ctx, "another-key")
+
+				return err
+			},
+		},
+		{
+			name: "Release",
+			hold: (*SessionLocker).Lock,
+			operation: func(ctx context.Context, _ *SessionLocker, release Releaser) error {
+				return release(ctx)
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a pooled session holding a lock, cancel inside pgx after any caller-side checks.
+			tracer := &cancelOnDispatch{}
+			config, err := pgxpool.ParseConfig(testDB.URL)
+			require.NoError(t, err)
+
+			config.ConnConfig.Tracer = tracer
+			pool, err := pgxpool.NewWithConfig(t.Context(), config)
+			require.NoError(t, err)
+			defer pool.Close()
+
+			db := stdlib.OpenDBFromPool(pool)
+			defer func() {
+				assert.NoError(t, db.Close())
+			}()
+
+			holder := &SessionLocker{
+				logger: testutils.NewLogger(t),
+				db:     db,
+			}
+			require.NoError(t, holder.Start(t.Context()))
+			defer holder.Close()
+
+			key, err := NewKey("test", "dispatch")
+			require.NoError(t, err)
+
+			// Use a different statement so the operation under test starts with a cold cache.
+			release, err := tc.hold(holder, t.Context(), key)
+			require.NoError(t, err)
+
+			// When pgx starts the next query, the cancellation must reach the caller.
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			tracer.cancel = cancel
+			err = tc.operation(ctx, holder, release)
+			require.Nil(t, tracer.cancel)
+			require.ErrorIs(t, err, context.Canceled)
+			require.NotErrorIs(t, err, ErrSessionLost)
+
+			// Then an independent session can acquire the original key only after Close.
+			contender := newTestSessionLocker(t, testDB.URL)
+			require.NoError(t, contender.Start(t.Context()))
+			defer contender.Close()
+
+			_, err = contender.TryLock(t.Context(), key)
+			require.ErrorIs(t, err, ErrNoLockAcquired)
+
+			holder.Close()
+
+			unlock, err := contender.TryLock(t.Context(), key)
+			require.NoError(t, err)
+
+			require.NoError(t, unlock(t.Context()))
+		})
+	}
 }
