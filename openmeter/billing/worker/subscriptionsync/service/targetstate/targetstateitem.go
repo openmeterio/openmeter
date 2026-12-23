@@ -125,7 +125,7 @@ func (r StateItem) GetExpectedLine() (*billing.GatheringLine, error) {
 
 		perUnitAmount := r.Currency.RoundToPrecision(price.Amount)
 		if !r.ServicePeriod.IsEmpty() && r.shouldProrate() {
-			perUnitAmount = r.Currency.RoundToPrecision(price.Amount.Mul(r.PeriodPercentage()))
+			perUnitAmount = r.ProrateAmount(price.Amount, r.Currency)
 		}
 
 		if perUnitAmount.IsZero() {
