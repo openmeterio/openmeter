@@ -44,6 +44,7 @@ const (
 	WriteOutcomeNoBreakpoint WriteOutcome = "no_breakpoint"
 	WriteOutcomeAfterCutoff  WriteOutcome = "after_cutoff"
 	WriteOutcomeCachedUsage  WriteOutcome = "cached_usage"
+	WriteOutcomeResetChanged WriteOutcome = "reset_changed"
 	WriteOutcomeLockSkipped  WriteOutcome = "lock_skipped"
 	WriteOutcomeError        WriteOutcome = "error"
 	WriteOutcomeReadOnly     WriteOutcome = "read_only"

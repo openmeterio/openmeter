@@ -36,7 +36,7 @@ type CreditConnectorConfig struct {
 	Logger                 *slog.Logger
 	Tracer                 trace.Tracer
 	Publisher              eventbus.Publisher
-	TransactionManager     transaction.Creator
+	TransactionManager     transaction.ConfigurableCreator
 	// configuration
 	Granularity         time.Duration
 	SnapshotGracePeriod datetime.ISODuration

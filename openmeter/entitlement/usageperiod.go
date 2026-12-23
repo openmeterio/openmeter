@@ -137,6 +137,12 @@ func (u *UsagePeriod) GetOriginalValueAsUsagePeriodInput() *UsagePeriodInput {
 	})(first.GetValue()))
 }
 
+// ResetCount excludes the initial recurrence and includes each persisted reset,
+// even one that kept the same anchor.
+func (u UsagePeriod) ResetCount() int {
+	return max(0, u.recs.Len()-1)
+}
+
 func (u UsagePeriod) Equal(other UsagePeriod) bool {
 	if u.recs.Len() != other.recs.Len() {
 		return false

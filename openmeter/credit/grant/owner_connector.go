@@ -16,6 +16,7 @@ import (
 
 // OwnerPeriods resolves boundaries from the loaded owner without another storage read.
 type OwnerPeriods interface {
+	ResetCount() int
 	GetUsagePeriodStartAt(at time.Time) (time.Time, error)
 	GetResetTimelineInclusive(period timeutil.ClosedPeriod) (timeutil.SimpleTimeline, error)
 }
@@ -70,6 +71,7 @@ type ResetBehavior struct {
 }
 
 type OwnerConnector interface {
+	CountResets(context.Context, models.NamespacedID) (int, error)
 	DescribeOwner(ctx context.Context, id models.NamespacedID) (Owner, error)
 	// Returns all manual and programmatic reset times effective for any time in the period (start and end inclusive)
 	// "reset times effective" means that:
