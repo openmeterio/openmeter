@@ -2637,6 +2637,58 @@ func TestFilterULID_Validate(t *testing.T) {
 	}
 }
 
+func TestFilterULID_ValidateMultipleOperators(t *testing.T) {
+	eq := filter.FilterULID{
+		FilterString: filter.FilterString{
+			Eq: lo.ToPtr(ulid.Make().String()),
+		},
+	}
+
+	tests := []struct {
+		name   string
+		filter filter.FilterULID
+	}{
+		{
+			name: "eq_and_and",
+			filter: filter.FilterULID{
+				FilterString: eq.FilterString,
+				And:          lo.ToPtr([]filter.FilterULID{eq}),
+			},
+		},
+		{
+			name: "eq_and_or",
+			filter: filter.FilterULID{
+				FilterString: eq.FilterString,
+				Or:           lo.ToPtr([]filter.FilterULID{eq}),
+			},
+		},
+		{
+			name: "and_and_or",
+			filter: filter.FilterULID{
+				And: lo.ToPtr([]filter.FilterULID{eq}),
+				Or:  lo.ToPtr([]filter.FilterULID{eq}),
+			},
+		},
+		{
+			name: "nested_eq_and_and",
+			filter: filter.FilterULID{
+				And: lo.ToPtr([]filter.FilterULID{
+					{
+						FilterString: eq.FilterString,
+						And:          lo.ToPtr([]filter.FilterULID{eq}),
+					},
+				}),
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.ErrorIs(t, tt.filter.Validate(), filter.ErrFilterMultipleOperators)
+		})
+	}
+}
+
 func TestFilterString_Match(t *testing.T) {
 	tests := []struct {
 		name    string
