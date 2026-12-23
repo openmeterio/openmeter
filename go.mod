@@ -80,7 +80,7 @@ require (
 	github.com/svix/svix-webhooks/v2 v2.11.2
 	github.com/wI2L/jsondiff v0.7.2
 	github.com/xdg-go/scram v1.4.0
-	github.com/zeebo/xxh3 v1.2.0
+	github.com/zeebo/xxh3 v1.2.1
 	go.opentelemetry.io/contrib/bridges/otelslog v0.21.1
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0
 	go.opentelemetry.io/contrib/instrumentation/runtime v0.73.0
