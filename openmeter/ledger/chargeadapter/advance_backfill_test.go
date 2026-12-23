@@ -56,9 +56,10 @@ func TestAdvanceBackfillInterleavedRunsAndRecognizedCorrection(t *testing.T) {
 	env.ensureCharge(t, chargeA.ID)
 	env.ensureCharge(t, chargeB.ID)
 	start := env.Now()
-	var runs []usagebased.RealizationRun
+	var runs []usagebased.RealizationRunBase
+	var revenues []usagebased.RecognizedRevenueBase
 	groups := map[string]string{}
-	for i, charge := range []usagebased.Charge{chargeA, chargeB, chargeA} {
+	for i, charge := range []usagebased.CreditsOnlyCharge{chargeA, chargeB, chargeA} {
 		clock.FreezeTime(start.Add(time.Duration(i) * time.Hour))
 		defer clock.UnFreeze()
 		run := env.newRun()
@@ -70,20 +71,21 @@ func TestAdvanceBackfillInterleavedRunsAndRecognizedCorrection(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		run.CreditsAllocated = env.realizationsFromAllocations(allocations)
-		require.Len(t, run.CreditsAllocated, 1)
+		revenue := usagebased.RecognizedRevenueBase{CreditsAllocated: env.realizationsFromAllocations(allocations)}
+		require.Len(t, revenue.CreditsAllocated, 1)
 
-		groups[run.CreditsAllocated[0].ID] = run.CreditsAllocated[0].LedgerTransaction.TransactionGroupID
+		groups[revenue.CreditsAllocated[0].ID] = revenue.CreditsAllocated[0].LedgerTransaction.TransactionGroupID
 		require.NoError(t, env.lineage.CreateInitialLineages(t.Context(), legacylineage.CreateInitialLineagesInput{
 			Namespace:    env.Namespace,
 			CustomerID:   env.CustomerID.ID,
 			ChargeID:     charge.ID,
 			Currency:     env.currency,
 			Features:     []string{"api_requests"},
-			Realizations: run.CreditsAllocated,
+			Realizations: revenue.CreditsAllocated,
 		}))
 
 		runs = append(runs, run)
+		revenues = append(revenues, revenue)
 	}
 
 	// When partial purchases arrive, an older remainder keeps its original place.
@@ -145,12 +147,12 @@ func TestAdvanceBackfillInterleavedRunsAndRecognizedCorrection(t *testing.T) {
 		// Then each original occurrence retains its exact journal backing.
 		require.Empty(t, result.BackfillAllocations, "new origins do not allocate legacy segments")
 
-		for i, run := range runs {
-			require.Empty(t, env.activeSegmentsByRealization(t, run.CreditsAllocated))
+		for i, revenue := range revenues {
+			require.Empty(t, env.activeSegmentsByRealization(t, revenue.CreditsAllocated))
 
 			group, err := env.Deps.HistoricalLedger.GetTransactionGroup(t.Context(), models.NamespacedID{
 				Namespace: env.Namespace,
-				ID:        groups[run.CreditsAllocated[0].ID],
+				ID:        groups[revenue.CreditsAllocated[0].ID],
 			})
 			require.NoError(t, err)
 
@@ -203,7 +205,7 @@ func TestAdvanceBackfillInterleavedRunsAndRecognizedCorrection(t *testing.T) {
 	// A's recognized 30 remains and only B's actual 20 returns to purchased FBO.
 	env.recognizeCreditAccrued(t, alpacadecimal.NewFromInt(50))
 	for _, amount := range []int64{7, 13} {
-		request, err := runs[1].CreditsAllocated.CreateCorrectionRequest(alpacadecimal.NewFromInt(-amount), env.currency)
+		request, err := revenues[1].CreditsAllocated.CreateCorrectionRequest(alpacadecimal.NewFromInt(-amount), env.currency)
 		require.NoError(t, err)
 
 		corrections, err := env.handler.OnCreditsOnlyUsageAccruedCorrection(t.Context(), usagebased.CreditsOnlyUsageAccruedCorrectionInput{
@@ -211,11 +213,11 @@ func TestAdvanceBackfillInterleavedRunsAndRecognizedCorrection(t *testing.T) {
 			Run:                          runs[1],
 			BookedAt:                     env.Now(),
 			Corrections:                  request,
-			LineageSegmentsByRealization: env.activeSegmentsByRealization(t, runs[1].CreditsAllocated),
+			LineageSegmentsByRealization: env.activeSegmentsByRealization(t, revenues[1].CreditsAllocated),
 		})
 		require.NoError(t, err)
 
-		correctionInputs, err := corrections.AsCreateInputs(runs[1].CreditsAllocated)
+		correctionInputs, err := corrections.AsCreateInputs(revenues[1].CreditsAllocated)
 		require.NoError(t, err)
 
 		var corrected creditrealization.Realizations
@@ -230,7 +232,7 @@ func TestAdvanceBackfillInterleavedRunsAndRecognizedCorrection(t *testing.T) {
 		require.Len(t, corrections, 1)
 	}
 
-	require.Empty(t, env.activeSegmentsByRealization(t, runs[1].CreditsAllocated)[runs[1].CreditsAllocated[0].ID])
+	require.Empty(t, env.activeSegmentsByRealization(t, revenues[1].CreditsAllocated)[revenues[1].CreditsAllocated[0].ID])
 
 	for accountType, expected := range map[ledger.AccountType]map[string]float64{
 		ledger.AccountTypeEarnings:        {chargeA.ID: 30},

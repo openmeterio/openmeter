@@ -543,8 +543,9 @@ func (s *SuiteBase) assertCharge(ctx context.Context, charge charges.Charge, sub
 
 	switch charge.Type() {
 	case chargesmeta.ChargeTypeUsageBased:
-		usageBasedCharge, err := charge.AsUsageBasedCharge()
+		usageBasedAccessor, err := charge.UsageBasedAccessor()
 		s.NoError(err)
+		usageBasedCharge := usageBasedAccessor.GetBase()
 		baseIntent := usageBasedCharge.Intent.GetBaseIntent()
 		subscription := usageBasedCharge.Intent.GetSubscription()
 
@@ -727,7 +728,14 @@ func (s *SuiteBase) assertChargePaymentLedgerTransactions(ctx context.Context, c
 		usageBasedCharge, err := charge.AsUsageBasedCharge()
 		s.NoError(err)
 
-		for _, run := range usageBasedCharge.Realizations {
+		if usageBasedCharge.SettlementMode() != productcatalog.CreditThenInvoiceSettlementMode {
+			return
+		}
+
+		creditThenInvoiceCharge, err := usageBasedCharge.AsCreditThenInvoice()
+		s.NoError(err)
+
+		for _, run := range creditThenInvoiceCharge.Realizations {
 			s.assertPaymentLedgerTransactions(ctx, chargeID.Namespace, childID, run.Payment)
 		}
 	}
@@ -904,7 +912,14 @@ func (s *SuiteBase) chargeRealizations(ctx context.Context, charge charges.Charg
 		usageBasedCharge, err := charge.AsUsageBasedCharge()
 		s.NoError(err)
 
-		for _, run := range usageBasedCharge.Realizations {
+		if usageBasedCharge.SettlementMode() != productcatalog.CreditThenInvoiceSettlementMode {
+			break
+		}
+
+		creditThenInvoiceCharge, err := usageBasedCharge.AsCreditThenInvoice()
+		s.NoError(err)
+
+		for _, run := range creditThenInvoiceCharge.Realizations {
 			if run.DeletedAt != nil {
 				continue
 			}
@@ -918,7 +933,7 @@ func (s *SuiteBase) chargeRealizations(ctx context.Context, charge charges.Charg
 				ID:        *run.InvoiceID,
 			}, *run.LineID)
 			realization.IsVoided = run.IsVoidedBillingHistory()
-			realization.LedgerTransactionGroups = s.usageBasedRunLedgerTransactionGroups(run)
+			realization.LedgerTransactionGroups = s.usageBasedRunLedgerTransactionGroups(creditThenInvoiceCharge, run)
 
 			out = append(out, realization)
 		}
@@ -954,11 +969,14 @@ func (s *SuiteBase) chargeRealizations(ctx context.Context, charge charges.Charg
 	return out
 }
 
-func (s *SuiteBase) usageBasedRunLedgerTransactionGroups(run usagebased.RealizationRun) []actualChargeLedgerTransactionGroup {
+func (s *SuiteBase) usageBasedRunLedgerTransactionGroups(charge usagebased.CreditThenInvoiceCharge, run usagebased.CreditThenInvoiceRealizationRun) []actualChargeLedgerTransactionGroup {
 	s.T().Helper()
 
-	out := make([]actualChargeLedgerTransactionGroup, 0, len(run.CreditsAllocated)+1)
-	for _, realization := range run.CreditsAllocated {
+	revenue, err := charge.RevenueRecognitions.GetByRealizationRun(run)
+	s.NoError(err)
+
+	out := make([]actualChargeLedgerTransactionGroup, 0, len(revenue.CreditsAllocated)+1)
+	for _, realization := range revenue.CreditsAllocated {
 		if realization.LedgerTransaction.TransactionGroupID == "" {
 			continue
 		}
@@ -969,10 +987,11 @@ func (s *SuiteBase) usageBasedRunLedgerTransactionGroups(run usagebased.Realizat
 		})
 	}
 
-	if run.InvoiceUsage != nil && run.InvoiceUsage.LedgerTransaction != nil && run.InvoiceUsage.LedgerTransaction.TransactionGroupID != "" {
+	invoiceUsage := lo.CoalesceOrEmpty(revenue.InvoiceUsage, run.FiatOverageInvoiceUsage)
+	if invoiceUsage != nil && invoiceUsage.LedgerTransaction != nil && invoiceUsage.LedgerTransaction.TransactionGroupID != "" {
 		out = append(out, actualChargeLedgerTransactionGroup{
-			ID:    run.InvoiceUsage.LedgerTransaction.TransactionGroupID,
-			Label: fmt.Sprintf("usage-based invoice usage %s", run.InvoiceUsage.ID),
+			ID:    invoiceUsage.LedgerTransaction.TransactionGroupID,
+			Label: fmt.Sprintf("usage-based invoice usage %s", invoiceUsage.ID),
 		})
 	}
 

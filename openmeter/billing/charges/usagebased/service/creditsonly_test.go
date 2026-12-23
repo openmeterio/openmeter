@@ -7,6 +7,7 @@ import (
 
 	decimal "github.com/alpacahq/alpacadecimal"
 	"github.com/invopop/gobl/currency"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/openmeterio/openmeter/openmeter/billing"
@@ -89,7 +90,7 @@ func TestCreditsOnlyPeriodPatchWhileCreatedUpdatesIntentAndKeepsCreatedSchedule(
 			// - a period patch is applied
 			// then:
 			// - the charge stays created and remains scheduled from service-period start
-			machine := newCreditsOnlyStateMachineWithChargeForTest(t, usagebased.Charge{
+			machine := newCreditsOnlyStateMachineWithChargeForTest(t, usagebased.CreditsOnlyCharge{
 				ChargeBase: usagebased.ChargeBase{
 					ManagedResource: newUsageBasedChargeTestManagedResource("charge-id"),
 					Intent:          newUsageBasedIntentForCreditOnlyTest(t, servicePeriod),
@@ -105,7 +106,7 @@ func TestCreditsOnlyPeriodPatchWhileCreatedUpdatesIntentAndKeepsCreatedSchedule(
 			err := machine.FireAndAdvanceUntilStable(t.Context(), patch.Trigger(), patch)
 			require.NoError(t, err)
 
-			charge := machine.GetCharge()
+			charge := machine.Charge
 			require.Equal(t, usagebased.StatusCreated, charge.Status)
 			require.Nil(t, charge.State.CurrentRealizationRunID)
 			require.NotNil(t, charge.State.AdvanceAfter)
@@ -137,7 +138,11 @@ func TestCreditsOnlyExtendWhileFinalRealizationInProgressVoidsCurrentRunAndMoves
 			extendedServicePeriodTo := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 			currentRunID := "run-1"
 
-			machine := newCreditsOnlyStateMachineWithChargeForTest(t, usagebased.Charge{
+			runs := usagebased.CreditsOnlyRealizationRuns{
+				{RealizationRunBase: newUsageBasedRunForShrinkTest(currentRunID, usagebased.RealizationRunTypeFinalRealization, servicePeriod.To).RealizationRunBase},
+			}
+
+			machine := newCreditsOnlyStateMachineWithChargeForTest(t, usagebased.CreditsOnlyCharge{
 				ChargeBase: usagebased.ChargeBase{
 					ManagedResource: newUsageBasedChargeTestManagedResource("charge-id"),
 					Intent:          newUsageBasedIntentForCreditOnlyTest(t, servicePeriod),
@@ -148,16 +153,15 @@ func TestCreditsOnlyExtendWhileFinalRealizationInProgressVoidsCurrentRunAndMoves
 						RatingEngine:            usagebased.RatingEngineDelta,
 					},
 				},
-				Realizations: usagebased.RealizationRuns{
-					newUsageBasedRunForShrinkTest(currentRunID, usagebased.RealizationRunTypeFinalRealization, servicePeriod.To),
-				},
+				Realizations:        runs,
+				RevenueRecognitions: newCreditsOnlyRecognizedRevenuesForTest(runs),
 			})
 
 			patch := mustNewPatchExtend(t, extendedServicePeriodTo)
 			err := machine.FireAndAdvanceUntilStable(t.Context(), patch.Trigger(), patch)
 			require.NoError(t, err)
 
-			charge := machine.GetCharge()
+			charge := machine.Charge
 			require.Equal(t, usagebased.StatusActive, charge.Status)
 			require.Nil(t, charge.State.CurrentRealizationRunID)
 			require.NotNil(t, charge.State.AdvanceAfter)
@@ -181,7 +185,11 @@ func TestCreditsOnlyShrinkWhileCompletedVoidsRunBeyondNewEndAndMovesActive(t *te
 	}
 	newServicePeriodTo := time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)
 
-	machine := newCreditsOnlyStateMachineWithChargeForTest(t, usagebased.Charge{
+	runs := usagebased.CreditsOnlyRealizationRuns{
+		{RealizationRunBase: newUsageBasedRunForShrinkTest("run-1", usagebased.RealizationRunTypeFinalRealization, servicePeriod.To).RealizationRunBase},
+	}
+
+	machine := newCreditsOnlyStateMachineWithChargeForTest(t, usagebased.CreditsOnlyCharge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: newUsageBasedChargeTestManagedResource("charge-id"),
 			Intent:          newUsageBasedIntentForCreditOnlyTest(t, servicePeriod),
@@ -191,16 +199,15 @@ func TestCreditsOnlyShrinkWhileCompletedVoidsRunBeyondNewEndAndMovesActive(t *te
 				RatingEngine: usagebased.RatingEngineDelta,
 			},
 		},
-		Realizations: usagebased.RealizationRuns{
-			newUsageBasedRunForShrinkTest("run-1", usagebased.RealizationRunTypeFinalRealization, servicePeriod.To),
-		},
+		Realizations:        runs,
+		RevenueRecognitions: newCreditsOnlyRecognizedRevenuesForTest(runs),
 	})
 
 	patch := mustNewPatchShrink(t, newServicePeriodTo)
 	err := machine.FireAndAdvanceUntilStable(t.Context(), patch.Trigger(), patch)
 	require.NoError(t, err)
 
-	charge := machine.GetCharge()
+	charge := machine.Charge
 	require.Equal(t, usagebased.StatusActive, charge.Status)
 	require.Nil(t, charge.State.CurrentRealizationRunID)
 	require.NotNil(t, charge.State.AdvanceAfter)
@@ -222,7 +229,11 @@ func TestCreditsOnlyExtendWhileCompletedVoidsRunAndMovesActive(t *testing.T) {
 	}
 	extendedServicePeriodTo := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 
-	machine := newCreditsOnlyStateMachineWithChargeForTest(t, usagebased.Charge{
+	runs := usagebased.CreditsOnlyRealizationRuns{
+		{RealizationRunBase: newUsageBasedRunForShrinkTest("run-1", usagebased.RealizationRunTypeFinalRealization, servicePeriod.To).RealizationRunBase},
+	}
+
+	machine := newCreditsOnlyStateMachineWithChargeForTest(t, usagebased.CreditsOnlyCharge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: newUsageBasedChargeTestManagedResource("charge-id"),
 			Intent:          newUsageBasedIntentForCreditOnlyTest(t, servicePeriod),
@@ -232,16 +243,15 @@ func TestCreditsOnlyExtendWhileCompletedVoidsRunAndMovesActive(t *testing.T) {
 				RatingEngine: usagebased.RatingEngineDelta,
 			},
 		},
-		Realizations: usagebased.RealizationRuns{
-			newUsageBasedRunForShrinkTest("run-1", usagebased.RealizationRunTypeFinalRealization, servicePeriod.To),
-		},
+		Realizations:        runs,
+		RevenueRecognitions: newCreditsOnlyRecognizedRevenuesForTest(runs),
 	})
 
 	patch := mustNewPatchExtend(t, extendedServicePeriodTo)
 	err := machine.FireAndAdvanceUntilStable(t.Context(), patch.Trigger(), patch)
 	require.NoError(t, err)
 
-	charge := machine.GetCharge()
+	charge := machine.Charge
 	require.Equal(t, usagebased.StatusActive, charge.Status)
 	require.Nil(t, charge.State.CurrentRealizationRunID)
 	require.NotNil(t, charge.State.AdvanceAfter)
@@ -290,7 +300,7 @@ func newCreditsOnlyStateMachineForTest(t *testing.T, status usagebased.Status) *
 		To:   time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC),
 	}
 
-	return newCreditsOnlyStateMachineWithChargeForTest(t, usagebased.Charge{
+	return newCreditsOnlyStateMachineWithChargeForTest(t, usagebased.CreditsOnlyCharge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: newUsageBasedChargeTestManagedResource("charge-id"),
 			Intent:          newUsageBasedIntentForCreditOnlyTest(t, servicePeriod),
@@ -303,7 +313,7 @@ func newCreditsOnlyStateMachineForTest(t *testing.T, status usagebased.Status) *
 	})
 }
 
-func newCreditsOnlyStateMachineWithChargeForTest(t *testing.T, charge usagebased.Charge) *CreditsOnlyStateMachine {
+func newCreditsOnlyStateMachineWithChargeForTest(t *testing.T, charge usagebased.CreditsOnlyCharge) *CreditsOnlyStateMachine {
 	t.Helper()
 
 	adapter := newCreditsOnlyStateMachineAdapter(charge)
@@ -319,13 +329,13 @@ func newCreditsOnlyStateMachineWithChargeForTest(t *testing.T, charge usagebased
 		Build()
 	require.NoError(t, err)
 
-	machine, err := chargestatemachine.New(chargestatemachine.Config[usagebased.Charge, usagebased.ChargeBase, usagebased.Status]{
+	machine, err := chargestatemachine.New(chargestatemachine.Config[usagebased.CreditsOnlyCharge, usagebased.ChargeBase, usagebased.Status]{
 		Charge: charge,
-		Persistence: chargestatemachine.Persistence[usagebased.Charge, usagebased.ChargeBase]{
+		Persistence: chargestatemachine.Persistence[usagebased.CreditsOnlyCharge, usagebased.ChargeBase]{
 			UpdateBase: func(_ context.Context, base usagebased.ChargeBase) (usagebased.ChargeBase, error) {
 				return base, nil
 			},
-			Refetch: func(_ context.Context, _ meta.ChargeID) (usagebased.Charge, error) {
+			Refetch: func(_ context.Context, _ meta.ChargeID) (usagebased.CreditsOnlyCharge, error) {
 				return charge, nil
 			},
 		},
@@ -333,7 +343,7 @@ func newCreditsOnlyStateMachineWithChargeForTest(t *testing.T, charge usagebased
 	require.NoError(t, err)
 
 	out := &CreditsOnlyStateMachine{
-		stateMachine: &stateMachine{
+		stateMachine: &stateMachine[usagebased.CreditsOnlyCharge]{
 			Machine:            machine,
 			Adapter:            adapter,
 			Runs:               runService,
@@ -344,6 +354,14 @@ func newCreditsOnlyStateMachineWithChargeForTest(t *testing.T, charge usagebased
 	out.configureStates()
 
 	return out
+}
+
+func newCreditsOnlyRecognizedRevenuesForTest(runs usagebased.CreditsOnlyRealizationRuns) []usagebased.CreditsOnlyRecognizedRevenue {
+	return lo.Map(runs, func(run usagebased.CreditsOnlyRealizationRun, _ int) usagebased.CreditsOnlyRecognizedRevenue {
+		return usagebased.CreditsOnlyRecognizedRevenue{
+			RecognizedRevenueBase: newRecognizedRevenueBaseForRunTest(run.RealizationRunBase),
+		}
+	})
 }
 
 func newUsageBasedChargeTestManagedResource(id string) meta.ManagedResource {
@@ -365,7 +383,7 @@ type creditsOnlyStateMachineAdapter struct {
 	runs map[string]usagebased.RealizationRunBase
 }
 
-func newCreditsOnlyStateMachineAdapter(charge usagebased.Charge) *creditsOnlyStateMachineAdapter {
+func newCreditsOnlyStateMachineAdapter(charge usagebased.CreditsOnlyCharge) *creditsOnlyStateMachineAdapter {
 	runs := make(map[string]usagebased.RealizationRunBase, len(charge.Realizations))
 	for _, run := range charge.Realizations {
 		runs[run.ID.ID] = run.RealizationRunBase

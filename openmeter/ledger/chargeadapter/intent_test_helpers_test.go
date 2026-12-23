@@ -24,7 +24,7 @@ func editFlatFeeBaseLayerForTest(t testing.TB, charge *chargeflatfee.Charge, edi
 	})
 }
 
-func editUsageBasedBaseIntentForTest(t testing.TB, charge *chargeusagebased.Charge, edit func(*chargeusagebased.Intent)) {
+func editUsageBasedBaseIntentForTest(t testing.TB, charge *chargeusagebased.ChargeBase, edit func(*chargeusagebased.Intent)) {
 	t.Helper()
 
 	intent := charge.Intent.GetBaseIntent()
@@ -32,7 +32,7 @@ func editUsageBasedBaseIntentForTest(t testing.TB, charge *chargeusagebased.Char
 	charge.Intent = chargeusagebased.NewOverridableIntent(intent, charge.Intent.GetOverrideLayerMutableFields())
 }
 
-func editUsageBasedBaseLayerForTest(t testing.TB, charge *chargeusagebased.Charge, edit func(*chargeusagebased.IntentMutableFields)) {
+func editUsageBasedBaseLayerForTest(t testing.TB, charge *chargeusagebased.ChargeBase, edit func(*chargeusagebased.IntentMutableFields)) {
 	t.Helper()
 
 	editUsageBasedBaseIntentForTest(t, charge, func(intent *chargeusagebased.Intent) {
@@ -40,7 +40,7 @@ func editUsageBasedBaseLayerForTest(t testing.TB, charge *chargeusagebased.Charg
 	})
 }
 
-func setUsageBasedSubscriptionForTest(t testing.TB, charge *chargeusagebased.Charge, subscription meta.SubscriptionReference) {
+func setUsageBasedSubscriptionForTest(t testing.TB, charge *chargeusagebased.ChargeBase, subscription meta.SubscriptionReference) {
 	t.Helper()
 
 	editUsageBasedBaseIntentForTest(t, charge, func(intent *chargeusagebased.Intent) {

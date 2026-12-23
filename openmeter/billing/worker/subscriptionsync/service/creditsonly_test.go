@@ -551,7 +551,9 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) TestSchedulingFutureReplacemen
 	s.Require().NoError(s.Service.SyncByID(ctx, scheduledView.Subscription.NamespacedID, syncUntil))
 	reconciled, err := s.Charges.GetByID(ctx, charges.GetByIDInput{ChargeID: chargesmeta.ChargeID{Namespace: s.Namespace, ID: originalCharge.GetID()}})
 	s.Require().NoError(err)
-	reconciledCharge, err := reconciled.AsUsageBasedCharge()
+	reconciledChargeUnion, err := reconciled.AsUsageBasedCharge()
+	s.Require().NoError(err)
+	reconciledCharge, err := reconciledChargeUnion.AsCreditsOnly()
 	s.Require().NoError(err)
 	s.Equal(timeutil.ClosedPeriod{From: startAt, To: editAt}, reconciledCharge.Intent.GetBaseIntent().ServicePeriod)
 	s.Require().NotNil(reconciledCharge.Intent.GetSubscription())
@@ -562,7 +564,9 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) TestSchedulingFutureReplacemen
 	s.Require().NoError(s.Service.SyncByID(ctx, scheduledView.Subscription.NamespacedID, syncUntil))
 	stable, err := s.Charges.GetByID(ctx, charges.GetByIDInput{ChargeID: chargesmeta.ChargeID{Namespace: s.Namespace, ID: originalCharge.GetID()}})
 	s.Require().NoError(err)
-	stableCharge, err := stable.AsUsageBasedCharge()
+	stableChargeUnion, err := stable.AsUsageBasedCharge()
+	s.Require().NoError(err)
+	stableCharge, err := stableChargeUnion.AsCreditsOnly()
 	s.Require().NoError(err)
 	s.Equal(updatedAt, stableCharge.UpdatedAt)
 }
@@ -1382,7 +1386,7 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) TestCreditsOnlyUsageBasedProvi
 		},
 	}
 
-	var initialCharges []usagebased.Charge
+	var initialCharges []usagebased.CreditsOnlyCharge
 
 	s.Run("provisions the next two billing cycles", func() {
 		s.NoError(s.Service.SyncByID(ctx, subscriptionView.Subscription.NamespacedID, syncUntil))
@@ -1390,7 +1394,7 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) TestCreditsOnlyUsageBasedProvi
 	})
 
 	s.Run("reconciliation leaves charges unchanged", func() {
-		initialUpdatedAtByID := lo.SliceToMap(initialCharges, func(charge usagebased.Charge) (string, time.Time) {
+		initialUpdatedAtByID := lo.SliceToMap(initialCharges, func(charge usagebased.CreditsOnlyCharge) (string, time.Time) {
 			return charge.ID, charge.UpdatedAt
 		})
 
@@ -1495,7 +1499,7 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) TestCreditsOnlyUsageBasedCance
 		},
 	}
 
-	var originalCharge usagebased.Charge
+	var originalCharge usagebased.CreditsOnlyCharge
 
 	s.Run("provisions the charge in created state", func() {
 		s.NoError(s.Service.SyncByID(ctx, subscriptionView.Subscription.NamespacedID, syncUntil))
@@ -1528,7 +1532,9 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) TestCreditsOnlyUsageBasedCance
 		})
 		s.NoError(err)
 
-		deletedCharge, err := deletedChargeRes.AsUsageBasedCharge()
+		deletedChargeUnion, err := deletedChargeRes.AsUsageBasedCharge()
+		s.NoError(err)
+		deletedCharge, err := deletedChargeUnion.AsCreditsOnly()
 		s.NoError(err)
 		s.Equal(usagebased.StatusDeleted, deletedCharge.Status)
 		s.NotNil(deletedCharge.DeletedAt)
@@ -1603,7 +1609,9 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) TestCreditsOnlyUsageBasedOverr
 		})
 		s.NoError(err)
 		s.Require().Len(result.Items, 1)
-		charge, err := result.Items[0].AsUsageBasedCharge()
+		chargeUnion, err := result.Items[0].AsUsageBasedCharge()
+		s.NoError(err)
+		charge, err := chargeUnion.AsCreditsOnly()
 		s.NoError(err)
 		chargeID = charge.GetChargeID()
 		overrideFields = charge.Intent.GetEffectiveIntent().IntentMutableFields.Clone()
@@ -1635,7 +1643,9 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) TestCreditsOnlyUsageBasedOverr
 	s.Run("then the override remains effective over the changed base", func() {
 		result, err := s.Charges.GetByID(ctx, charges.GetByIDInput{ChargeID: chargeID})
 		s.NoError(err)
-		charge, err := result.AsUsageBasedCharge()
+		chargeUnion, err := result.AsUsageBasedCharge()
+		s.NoError(err)
+		charge, err := chargeUnion.AsCreditsOnly()
 		s.NoError(err)
 		s.Equal(cancelAt, charge.Intent.GetBaseIntent().ServicePeriod.To)
 		s.Equal(overrideFields, *charge.Intent.GetOverrideLayerMutableFields())
@@ -1649,7 +1659,9 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) TestCreditsOnlyUsageBasedOverr
 			ChargeID:   chargeID.ID,
 		})
 		s.NoError(err)
-		charge, err := result.AsUsageBasedCharge()
+		chargeUnion, err := result.AsUsageBasedCharge()
+		s.NoError(err)
+		charge, err := chargeUnion.AsCreditsOnly()
 		s.NoError(err)
 		s.Equal(usagebased.StatusActiveRealizationWaitingForCollection, charge.Status)
 	})
@@ -1657,7 +1669,9 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) TestCreditsOnlyUsageBasedOverr
 	s.Run("then the latest reconciled base becomes effective", func() {
 		result, err := s.Charges.GetByID(ctx, charges.GetByIDInput{ChargeID: chargeID})
 		s.NoError(err)
-		charge, err := result.AsUsageBasedCharge()
+		chargeUnion, err := result.AsUsageBasedCharge()
+		s.NoError(err)
+		charge, err := chargeUnion.AsCreditsOnly()
 		s.NoError(err)
 		s.Nil(charge.Intent.GetOverrideLayerMutableFields())
 		s.Equal(cancelAt, charge.Intent.GetEffectiveServicePeriod().To)
@@ -1756,8 +1770,8 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) TestCreditsOnlyUsageBasedMidPe
 		},
 	}
 
-	var originalSecondPeriodCharge usagebased.Charge
-	var originalFirstPeriodCharge usagebased.Charge
+	var originalSecondPeriodCharge usagebased.CreditsOnlyCharge
+	var originalFirstPeriodCharge usagebased.CreditsOnlyCharge
 
 	s.Run("provisions the current and next billing cycle", func() {
 		s.NoError(s.Service.SyncByID(ctx, subscriptionView.Subscription.NamespacedID, initialSyncUntil))
@@ -1796,7 +1810,9 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) TestCreditsOnlyUsageBasedMidPe
 		})
 		s.NoError(err)
 
-		beforeShrinkCharge, err := beforeShrinkChargeRes.AsUsageBasedCharge()
+		beforeShrinkChargeUnion, err := beforeShrinkChargeRes.AsUsageBasedCharge()
+		s.NoError(err)
+		beforeShrinkCharge, err := beforeShrinkChargeUnion.AsCreditsOnly()
 		s.NoError(err)
 		s.Empty(beforeShrinkCharge.Realizations)
 
@@ -1848,7 +1864,9 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) TestCreditsOnlyUsageBasedMidPe
 		})
 		s.NoError(err)
 
-		afterShrinkCharge, err := afterShrinkChargeRes.AsUsageBasedCharge()
+		afterShrinkChargeUnion, err := afterShrinkChargeRes.AsUsageBasedCharge()
+		s.NoError(err)
+		afterShrinkCharge, err := afterShrinkChargeUnion.AsCreditsOnly()
 		s.NoError(err)
 		s.Equal(usagebased.StatusActiveRealizationWaitingForCollection, afterShrinkCharge.Status)
 		s.Require().NotNil(afterShrinkCharge.State.AdvanceAfter)
@@ -1859,7 +1877,9 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) TestCreditsOnlyUsageBasedMidPe
 		s.Equal(cancelAt, finalRun.StoredAtLT)
 		s.Equal(cancelAt, finalRun.ServicePeriodTo)
 		require.Equal(s.T(), float64(8), finalRun.MeteredQuantity.InexactFloat64())
-		require.Equal(s.T(), float64(8), finalRun.CreditsAllocated.Sum().InexactFloat64())
+		finalRevenue, err := afterShrinkCharge.GetRevenueRecognitionBases().GetByRealizationRun(finalRun)
+		s.NoError(err)
+		require.Equal(s.T(), float64(8), finalRevenue.CreditsAllocated.Sum().InexactFloat64())
 
 		deletedChargeRes, err := s.Charges.GetByID(ctx, charges.GetByIDInput{
 			ChargeID: chargesmeta.ChargeID{
@@ -1869,7 +1889,9 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) TestCreditsOnlyUsageBasedMidPe
 		})
 		s.NoError(err)
 
-		deletedCharge, err := deletedChargeRes.AsUsageBasedCharge()
+		deletedChargeUnion, err := deletedChargeRes.AsUsageBasedCharge()
+		s.NoError(err)
+		deletedCharge, err := deletedChargeUnion.AsCreditsOnly()
 		s.NoError(err)
 		s.Equal(usagebased.StatusDeleted, deletedCharge.Status)
 		s.NotNil(deletedCharge.DeletedAt)
@@ -1970,7 +1992,9 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) TestCreditsOnlyUsageBasedCharg
 		ChargeID: chargesmeta.ChargeID{Namespace: s.Namespace, ID: marchCharge.ID},
 	})
 	s.Require().NoError(err)
-	activatedCharge, err := activatedChargeRes.AsUsageBasedCharge()
+	activatedChargeUnion, err := activatedChargeRes.AsUsageBasedCharge()
+	s.Require().NoError(err)
+	activatedCharge, err := activatedChargeUnion.AsCreditsOnly()
 	s.Require().NoError(err)
 	s.Equal(usagebased.StatusActive, activatedCharge.Status)
 }
@@ -2211,9 +2235,11 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) expectCreditsOnlyMixedCharges(
 		flatFeeCharges = append(flatFeeCharges, flatFeeCharge)
 	}
 
-	usageBasedCharges := make([]usagebased.Charge, 0, len(usageBasedResult.Items))
+	usageBasedCharges := make([]usagebased.CreditsOnlyCharge, 0, len(usageBasedResult.Items))
 	for _, charge := range usageBasedResult.Items {
-		usageBasedCharge, err := charge.AsUsageBasedCharge()
+		usageBasedChargeUnion, err := charge.AsUsageBasedCharge()
+		s.NoError(err)
+		usageBasedCharge, err := usageBasedChargeUnion.AsCreditsOnly()
 		s.NoError(err)
 		usageBasedCharges = append(usageBasedCharges, usageBasedCharge)
 	}
@@ -2227,7 +2253,7 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) expectCreditsOnlyMixedCharges(
 	slices.SortFunc(flatFeeCharges, func(left, right flatfee.Charge) int {
 		return left.Intent.GetBaseIntent().ServicePeriod.From.Compare(right.Intent.GetBaseIntent().ServicePeriod.From)
 	})
-	slices.SortFunc(usageBasedCharges, func(left, right usagebased.Charge) int {
+	slices.SortFunc(usageBasedCharges, func(left, right usagebased.CreditsOnlyCharge) int {
 		return left.Intent.GetBaseIntent().ServicePeriod.From.Compare(right.Intent.GetBaseIntent().ServicePeriod.From)
 	})
 
@@ -2300,7 +2326,7 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) assertExpectedFlatFeeCharges(c
 	}
 }
 
-func (s *CreditsOnlySubscriptionHandlerTestSuite) expectCreditsOnlyUsageBasedCharges(ctx context.Context, subscriptionID string, expected []expectedUsageBasedCharge) []usagebased.Charge {
+func (s *CreditsOnlySubscriptionHandlerTestSuite) expectCreditsOnlyUsageBasedCharges(ctx context.Context, subscriptionID string, expected []expectedUsageBasedCharge) []usagebased.CreditsOnlyCharge {
 	s.T().Helper()
 
 	res, err := s.Charges.ListCharges(ctx, charges.ListChargesInput{
@@ -2310,14 +2336,16 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) expectCreditsOnlyUsageBasedCha
 	})
 	s.NoError(err)
 
-	out := make([]usagebased.Charge, 0, len(res.Items))
+	out := make([]usagebased.CreditsOnlyCharge, 0, len(res.Items))
 	for _, charge := range res.Items {
-		usageBasedCharge, err := charge.AsUsageBasedCharge()
+		usageBasedChargeUnion, err := charge.AsUsageBasedCharge()
+		s.NoError(err)
+		usageBasedCharge, err := usageBasedChargeUnion.AsCreditsOnly()
 		s.NoError(err)
 		out = append(out, usageBasedCharge)
 	}
 
-	slices.SortFunc(out, func(left, right usagebased.Charge) int {
+	slices.SortFunc(out, func(left, right usagebased.CreditsOnlyCharge) int {
 		return left.Intent.GetBaseIntent().ServicePeriod.From.Compare(right.Intent.GetBaseIntent().ServicePeriod.From)
 	})
 
@@ -2326,7 +2354,7 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) expectCreditsOnlyUsageBasedCha
 	return out
 }
 
-func (s *CreditsOnlySubscriptionHandlerTestSuite) assertExpectedUsageBasedCharges(ctx context.Context, subscriptionID string, out []usagebased.Charge, expected []expectedUsageBasedCharge) {
+func (s *CreditsOnlySubscriptionHandlerTestSuite) assertExpectedUsageBasedCharges(ctx context.Context, subscriptionID string, out []usagebased.CreditsOnlyCharge, expected []expectedUsageBasedCharge) {
 	s.T().Helper()
 
 	expectedChargeCount := lo.SumBy(expected, func(charge expectedUsageBasedCharge) int {
@@ -2336,7 +2364,7 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) assertExpectedUsageBasedCharge
 
 	for expectedIdx, expectedCharge := range expected {
 		for periodIdx, childID := range expectedCharge.ChildUniqueReferenceIDs {
-			charge, found := lo.Find(out, func(charge usagebased.Charge) bool {
+			charge, found := lo.Find(out, func(charge usagebased.CreditsOnlyCharge) bool {
 				return charge.Intent.GetUniqueReferenceID() != nil && *charge.Intent.GetUniqueReferenceID() == childID
 			})
 			if !found {
@@ -2527,7 +2555,9 @@ func (s *CreditsOnlySubscriptionHandlerTestSuite) TestCreditsOnlyUsageBasedTaxCo
 	s.NoError(err)
 	s.Require().NotEmpty(res.Items)
 
-	ubCharge, err := res.Items[0].AsUsageBasedCharge()
+	ubChargeUnion, err := res.Items[0].AsUsageBasedCharge()
+	s.NoError(err)
+	ubCharge, err := ubChargeUnion.AsCreditsOnly()
 	s.NoError(err)
 
 	s.Require().NotNil(ubCharge.Intent.GetTaxConfig().Behavior)

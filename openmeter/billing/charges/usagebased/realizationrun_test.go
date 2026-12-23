@@ -19,8 +19,8 @@ func TestRealizationRuns_MapToBillingMeteredQuantity(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		runs        RealizationRuns
-		currentRun  RealizationRun
+		runs        CreditThenInvoiceRealizationRuns
+		currentRun  CreditThenInvoiceRealizationRun
 		priorRunID  *RealizationRunID
 		wantLine    float64
 		wantPreLine float64
@@ -38,7 +38,7 @@ func TestRealizationRuns_MapToBillingMeteredQuantity(t *testing.T) {
 		},
 		{
 			name: "uses latest prior persisted cumulative quantity",
-			runs: RealizationRuns{
+			runs: CreditThenInvoiceRealizationRuns{
 				newRealizationRunForBillingMeteredQuantityTest(
 					"run-1",
 					RealizationRunTypePartialInvoice,
@@ -64,7 +64,7 @@ func TestRealizationRuns_MapToBillingMeteredQuantity(t *testing.T) {
 		},
 		{
 			name: "preserves a negative raw line period when cumulative quantity falls",
-			runs: RealizationRuns{
+			runs: CreditThenInvoiceRealizationRuns{
 				newRealizationRunForBillingMeteredQuantityTest(
 					"run-1",
 					RealizationRunTypePartialInvoice,
@@ -84,7 +84,7 @@ func TestRealizationRuns_MapToBillingMeteredQuantity(t *testing.T) {
 		},
 		{
 			name: "retains signed cumulative snapshots across a negative first run",
-			runs: RealizationRuns{
+			runs: CreditThenInvoiceRealizationRuns{
 				newRealizationRunForBillingMeteredQuantityTest(
 					"run-1",
 					RealizationRunTypePartialInvoice,
@@ -104,8 +104,8 @@ func TestRealizationRuns_MapToBillingMeteredQuantity(t *testing.T) {
 		},
 		{
 			name: "ignores deleted prior runs",
-			runs: RealizationRuns{
-				func() RealizationRun {
+			runs: CreditThenInvoiceRealizationRuns{
+				func() CreditThenInvoiceRealizationRun {
 					run := newRealizationRunForBillingMeteredQuantityTest(
 						"deleted-run",
 						RealizationRunTypePartialInvoice,
@@ -135,7 +135,7 @@ func TestRealizationRuns_MapToBillingMeteredQuantity(t *testing.T) {
 		},
 		{
 			name: "ignores invalid unsupported credit note prior runs",
-			runs: RealizationRuns{
+			runs: CreditThenInvoiceRealizationRuns{
 				newRealizationRunForBillingMeteredQuantityTest(
 					"run-1",
 					RealizationRunTypePartialInvoice,
@@ -165,7 +165,7 @@ func TestRealizationRuns_MapToBillingMeteredQuantity(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.currentRun.PriorRunID = tt.priorRunID
 
-			billingMeteredQuantity, err := tt.runs.MapToBillingMeteredQuantity(tt.currentRun)
+			billingMeteredQuantity, err := CreditThenInvoiceCharge{Realizations: tt.runs}.MapToBillingMeteredQuantity(tt.currentRun.RealizationRunBase)
 			require.NoError(t, err)
 			require.Equal(t, tt.wantLine, billingMeteredQuantity.LinePeriod.InexactFloat64())
 			require.Equal(t, tt.wantPreLine, billingMeteredQuantity.PreLinePeriod.InexactFloat64())
@@ -185,7 +185,7 @@ func TestRealizationRuns_MapToBillingMeteredQuantityPreservesRatedUsageDecrease(
 	currentRun.PriorRunID = lo.ToPtr(priorRun.ID)
 
 	// When the persisted snapshots are mapped to invoice quantities.
-	quantity, err := (RealizationRuns{priorRun}).MapToBillingMeteredQuantity(currentRun)
+	quantity, err := (CreditThenInvoiceCharge{Realizations: CreditThenInvoiceRealizationRuns{priorRun}}).MapToBillingMeteredQuantity(currentRun.RealizationRunBase)
 	require.NoError(t, err)
 
 	// Then the billable interval reflects the same signed decrease as delta rating.
@@ -197,7 +197,7 @@ func TestRealizationRuns_MapToBillingMeteredQuantityPreservesRatedUsageDecrease(
 
 func TestRealizationRuns_MapToBillingMeteredQuantityUsesPriorRunLineage(t *testing.T) {
 	periodStart := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	runs := RealizationRuns{
+	runs := CreditThenInvoiceRealizationRuns{
 		newRealizationRunForBillingMeteredQuantityTest(
 			"referenced-run",
 			RealizationRunTypePartialInvoice,
@@ -219,7 +219,7 @@ func TestRealizationRuns_MapToBillingMeteredQuantityUsesPriorRunLineage(t *testi
 	)
 	currentRun.PriorRunID = lo.ToPtr(runs[0].ID)
 
-	billingMeteredQuantity, err := runs.MapToBillingMeteredQuantity(currentRun)
+	billingMeteredQuantity, err := CreditThenInvoiceCharge{Realizations: runs}.MapToBillingMeteredQuantity(currentRun.RealizationRunBase)
 	require.NoError(t, err)
 	require.Equal(t, 15.0, billingMeteredQuantity.LinePeriod.InexactFloat64())
 	require.Equal(t, 5.0, billingMeteredQuantity.PreLinePeriod.InexactFloat64())
@@ -227,7 +227,7 @@ func TestRealizationRuns_MapToBillingMeteredQuantityUsesPriorRunLineage(t *testi
 
 func TestRealizationRuns_MapToBillingMeteredQuantityUsesZeroForFirstRun(t *testing.T) {
 	periodStart := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	runs := RealizationRuns{
+	runs := CreditThenInvoiceRealizationRuns{
 		newRealizationRunForBillingMeteredQuantityTest(
 			"unrelated-run",
 			RealizationRunTypePartialInvoice,
@@ -241,7 +241,7 @@ func TestRealizationRuns_MapToBillingMeteredQuantityUsesZeroForFirstRun(t *testi
 		periodStart.Add(48*time.Hour),
 		20,
 	)
-	billingMeteredQuantity, err := runs.MapToBillingMeteredQuantity(currentRun)
+	billingMeteredQuantity, err := CreditThenInvoiceCharge{Realizations: runs}.MapToBillingMeteredQuantity(currentRun.RealizationRunBase)
 	require.NoError(t, err)
 	require.Equal(t, 20.0, billingMeteredQuantity.LinePeriod.InexactFloat64())
 	require.Equal(t, 0.0, billingMeteredQuantity.PreLinePeriod.InexactFloat64())
@@ -257,7 +257,7 @@ func TestRealizationRuns_MapToBillingMeteredQuantityRejectsMissingPriorRun(t *te
 	)
 	currentRun.PriorRunID = lo.ToPtr(RealizationRunID{Namespace: "namespace", ID: "missing-run"})
 
-	_, err := (RealizationRuns{}).MapToBillingMeteredQuantity(currentRun)
+	_, err := (CreditThenInvoiceCharge{Realizations: CreditThenInvoiceRealizationRuns{}}).MapToBillingMeteredQuantity(currentRun.RealizationRunBase)
 	require.ErrorContains(t, err, "resolve prior realization run missing-run")
 }
 
@@ -307,20 +307,20 @@ func TestRealizationRuns_SumSkipsVoidedBillingHistory(t *testing.T) {
 		7,
 	)
 
-	require.Equal(t, float64(7), RealizationRuns{deletedRun, invalidRun, effectiveRun}.Sum().Total.InexactFloat64())
+	require.Equal(t, float64(7), RealizationRunBases{deletedRun.RealizationRunBase, invalidRun.RealizationRunBase, effectiveRun.RealizationRunBase}.Sum().Total.InexactFloat64())
 }
 
 func TestRealizationRuns_Latest(t *testing.T) {
 	periodStart := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 	t.Run("empty", func(t *testing.T) {
-		_, ok := RealizationRuns{}.Latest()
+		_, ok := CreditThenInvoiceRealizationRuns{}.Latest()
 
 		require.False(t, ok)
 	})
 
 	t.Run("latest service period end", func(t *testing.T) {
-		run, ok := RealizationRuns{
+		run, ok := CreditThenInvoiceRealizationRuns{
 			newRealizationRunForBillingMeteredQuantityTest(
 				"run-1",
 				RealizationRunTypePartialInvoice,
@@ -355,7 +355,7 @@ func TestRealizationRuns_Latest(t *testing.T) {
 		)
 		newer.CreatedAt = older.CreatedAt.Add(time.Hour)
 
-		run, ok := RealizationRuns{newer, older}.Latest()
+		run, ok := CreditThenInvoiceRealizationRuns{newer, older}.Latest()
 
 		require.True(t, ok)
 		require.Equal(t, "newer", run.ID.ID)
@@ -366,18 +366,18 @@ func TestRealizationRuns_GetByLineID(t *testing.T) {
 	lineID := "line-1"
 	otherLineID := "line-2"
 
-	runs := RealizationRuns{
+	runs := CreditThenInvoiceRealizationRuns{
 		{
 			RealizationRunBase: RealizationRunBase{
-				ID:     RealizationRunID{Namespace: "namespace", ID: "run-1"},
-				LineID: &otherLineID,
+				ID: RealizationRunID{Namespace: "namespace", ID: "run-1"},
 			},
+			LineID: &otherLineID,
 		},
 		{
 			RealizationRunBase: RealizationRunBase{
-				ID:     RealizationRunID{Namespace: "namespace", ID: "run-2"},
-				LineID: &lineID,
+				ID: RealizationRunID{Namespace: "namespace", ID: "run-2"},
 			},
+			LineID: &lineID,
 		},
 	}
 
@@ -398,8 +398,8 @@ func TestCharge_BisectRealizationRunsByTimestamp(t *testing.T) {
 	at := periodStart.Add(36 * time.Hour)
 
 	deletedAt := periodStart.Add(time.Hour)
-	runs := RealizationRuns{
-		func() RealizationRun {
+	runs := CreditThenInvoiceRealizationRuns{
+		func() CreditThenInvoiceRealizationRun {
 			run := newRealizationRunForBillingMeteredQuantityTest(
 				"deleted-run",
 				RealizationRunTypePartialInvoice,
@@ -434,20 +434,20 @@ func TestCharge_BisectRealizationRunsByTimestamp(t *testing.T) {
 	before, containingOrAfter, err := charge.BisectRealizationRunsByTimestamp(at)
 	require.NoError(t, err)
 
-	require.Equal(t, []string{"before-run"}, lo.Map(before, func(run RealizationRun, _ int) string {
+	require.Equal(t, []string{"before-run"}, lo.Map(before, func(run CreditThenInvoiceRealizationRun, _ int) string {
 		return run.ID.ID
 	}))
-	require.Equal(t, []string{"containing-run", "after-run"}, lo.Map(containingOrAfter, func(run RealizationRun, _ int) string {
+	require.Equal(t, []string{"containing-run", "after-run"}, lo.Map(containingOrAfter, func(run CreditThenInvoiceRealizationRun, _ int) string {
 		return run.ID.ID
 	}))
 
 	before, containingOrAfter, err = charge.BisectRealizationRunsByTimestamp(periodStart.Add(48 * time.Hour))
 	require.NoError(t, err)
 
-	require.Equal(t, []string{"before-run", "containing-run"}, lo.Map(before, func(run RealizationRun, _ int) string {
+	require.Equal(t, []string{"before-run", "containing-run"}, lo.Map(before, func(run CreditThenInvoiceRealizationRun, _ int) string {
 		return run.ID.ID
 	}))
-	require.Equal(t, []string{"after-run"}, lo.Map(containingOrAfter, func(run RealizationRun, _ int) string {
+	require.Equal(t, []string{"after-run"}, lo.Map(containingOrAfter, func(run CreditThenInvoiceRealizationRun, _ int) string {
 		return run.ID.ID
 	}))
 }
@@ -471,9 +471,9 @@ func TestCharge_ServicePeriodForUsesPriorRunLineage(t *testing.T) {
 		20,
 	)
 	currentRun.PriorRunID = lo.ToPtr(priorRun.ID)
-	charge := newChargeWithRealizationsForServicePeriodTest(intentPeriod, RealizationRuns{priorRun, currentRun})
+	charge := newChargeWithRealizationsForServicePeriodTest(intentPeriod, CreditThenInvoiceRealizationRuns{priorRun, currentRun})
 
-	period, err := charge.ServicePeriodFor(currentRun)
+	period, err := charge.ServicePeriodFor(currentRun.RealizationRunBase)
 	require.NoError(t, err)
 	require.Equal(t, priorRun.ServicePeriodTo, period.From)
 	require.Equal(t, currentRun.ServicePeriodTo, period.To)
@@ -491,16 +491,16 @@ func TestCharge_ServicePeriodForFirstRunUsesIntentStart(t *testing.T) {
 		periodStart.Add(24*time.Hour),
 		20,
 	)
-	charge := newChargeWithRealizationsForServicePeriodTest(intentPeriod, RealizationRuns{currentRun})
+	charge := newChargeWithRealizationsForServicePeriodTest(intentPeriod, CreditThenInvoiceRealizationRuns{currentRun})
 
-	period, err := charge.ServicePeriodFor(currentRun)
+	period, err := charge.ServicePeriodFor(currentRun.RealizationRunBase)
 	require.NoError(t, err)
 	require.Equal(t, intentPeriod.From, period.From)
 	require.Equal(t, currentRun.ServicePeriodTo, period.To)
 }
 
-func newChargeWithRealizationsForServicePeriodTest(servicePeriod timeutil.ClosedPeriod, runs RealizationRuns) Charge {
-	return Charge{
+func newChargeWithRealizationsForServicePeriodTest(servicePeriod timeutil.ClosedPeriod, runs CreditThenInvoiceRealizationRuns) CreditThenInvoiceCharge {
+	return CreditThenInvoiceCharge{
 		ChargeBase: ChargeBase{
 			Intent: Intent{
 				IntentMutableFields: IntentMutableFields{
@@ -545,9 +545,9 @@ func TestRealizationRuns_PriorRunIDForNextRunUsesCreatedOrderAndSkipsVoidedHisto
 	)
 	deletedRun.DeletedAt = &deletedAt
 
-	priorRunID := (RealizationRuns{validRun, newerValidRun, invalidRun, deletedRun}).PriorRunIDForNextRun()
+	priorRunID := (RealizationRunBases{validRun.RealizationRunBase, newerValidRun.RealizationRunBase, invalidRun.RealizationRunBase, deletedRun.RealizationRunBase}).PriorRunIDForNextRun()
 	require.Equal(t, &newerValidRun.ID, priorRunID)
-	require.Nil(t, (RealizationRuns{}).PriorRunIDForNextRun())
+	require.Nil(t, (RealizationRunBases{}).PriorRunIDForNextRun())
 }
 
 func TestRealizationRuns_PriorRunIDForNextRunUsesIDToBreakCreatedAtTie(t *testing.T) {
@@ -567,12 +567,12 @@ func TestRealizationRuns_PriorRunIDForNextRunUsesIDToBreakCreatedAtTie(t *testin
 	)
 	secondRun.CreatedAt = createdAt
 
-	priorRunID := (RealizationRuns{secondRun, firstRun}).PriorRunIDForNextRun()
+	priorRunID := (RealizationRunBases{secondRun.RealizationRunBase, firstRun.RealizationRunBase}).PriorRunIDForNextRun()
 	require.Equal(t, &secondRun.ID, priorRunID)
 }
 
-func newRealizationRunForBillingMeteredQuantityTest(id string, typ RealizationRunType, servicePeriodTo time.Time, meteredQuantity int64) RealizationRun {
-	return RealizationRun{
+func newRealizationRunForBillingMeteredQuantityTest(id string, typ RealizationRunType, servicePeriodTo time.Time, meteredQuantity int64) CreditThenInvoiceRealizationRun {
+	return CreditThenInvoiceRealizationRun{
 		RealizationRunBase: RealizationRunBase{
 			ID: RealizationRunID{
 				Namespace: "namespace",

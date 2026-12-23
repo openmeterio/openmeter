@@ -157,7 +157,9 @@ func (s *InvoicableChargesTestSuite) TestInvoicePendingLinesAllGatedReturnsError
 			// then: collection returns an error, the charge stores its validation issues, and the line remains pending.
 			s.Require().ErrorIs(collectionErr, billing.ErrInvoiceCreateAllLinesGated)
 			s.ErrorAs(collectionErr, &billing.ValidationError{})
-			charge, err := s.UsageBasedAdapter.GetByID(ctx, usagebased.GetByIDInput{ChargeID: chargeID})
+			chargeUnion, err := s.UsageBasedAdapter.GetByID(ctx, usagebased.GetByIDInput{ChargeID: chargeID})
+			s.Require().NoError(err)
+			charge, err := chargeUnion.AsCreditThenInvoice()
 			s.Require().NoError(err)
 			s.Require().True(lo.ContainsBy(charge.ValidationIssues, func(issue billing.ValidationIssue) bool {
 				return issue.Code == billing.ErrInvoiceLineFeatureHasNoMeters.Code
@@ -180,7 +182,9 @@ func (s *InvoicableChargesTestSuite) TestInvoicePendingLinesAllGatedReturnsError
 
 			// then: collection creates one invoice and clears the stale dependency issue.
 			s.Require().Len(invoices, 1)
-			charge, err = s.UsageBasedAdapter.GetByID(ctx, usagebased.GetByIDInput{ChargeID: chargeID})
+			chargeUnion, err = s.UsageBasedAdapter.GetByID(ctx, usagebased.GetByIDInput{ChargeID: chargeID})
+			s.Require().NoError(err)
+			charge, err = chargeUnion.AsCreditThenInvoice()
 			s.Require().NoError(err)
 			s.False(lo.ContainsBy(charge.ValidationIssues, func(issue billing.ValidationIssue) bool {
 				return issue.Code == billing.ErrInvoiceLineFeatureHasNoMeters.Code
@@ -373,7 +377,9 @@ func (s *InvoicableChargesTestSuite) TestCreatePendingInvoiceLinesCreatesChargeB
 		Namespace: ns,
 		ID:        lo.FromPtr(result.Lines[0].ChargeID),
 	})
-	usageBasedCharge, err := usageCharge.AsUsageBasedCharge()
+	usageBasedChargeUnion, err := usageCharge.AsUsageBasedCharge()
+	s.NoError(err)
+	usageBasedCharge, err := usageBasedChargeUnion.AsCreditThenInvoice()
 	s.NoError(err)
 	usageBasedIntent := usageBasedCharge.Intent.GetBaseIntent()
 	s.Equal(productcatalog.CreditThenInvoiceSettlementMode, usageBasedCharge.Intent.GetSettlementMode())

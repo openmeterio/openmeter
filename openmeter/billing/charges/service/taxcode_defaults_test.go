@@ -320,7 +320,9 @@ func (s *TaxCodePersistenceTestSuite) requirePersistedChargeTaxCodeConfig(charge
 		s.Require().NoError(err)
 		actual = flatFeeCharge.Intent.GetTaxConfig()
 	case meta.ChargeTypeUsageBased:
-		usageBasedCharge, err := persistedCharge.AsUsageBasedCharge()
+		usageBasedChargeUnion, err := persistedCharge.AsUsageBasedCharge()
+		s.Require().NoError(err)
+		usageBasedCharge, err := usageBasedChargeUnion.AsCreditThenInvoice()
 		s.Require().NoError(err)
 		actual = usageBasedCharge.Intent.GetTaxConfig()
 	default:

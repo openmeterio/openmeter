@@ -432,7 +432,9 @@ func (s *CustomerChargeCustomCurrencyListTestSuite) TestUsageBasedCustomCurrency
 	s.Require().Len(result.Charges.Items, 1)
 	item := result.Charges.Items[0]
 
-	ub, err := item.AsUsageBasedCharge()
+	ubUnion, err := item.AsUsageBasedCharge()
+	s.Require().NoError(err)
+	ub, err := ubUnion.AsCreditThenInvoice()
 	s.Require().NoError(err)
 
 	// then: the charge/run side carries TOKENS ...
@@ -452,9 +454,9 @@ func (s *CustomerChargeCustomCurrencyListTestSuite) TestUsageBasedCustomCurrency
 	s.Require().Len(item.UsageBasedRealizations, 1)
 	entry := item.UsageBasedRealizations[0]
 	s.Require().NotNil(entry.Run)
-	s.True(entry.Run.DetailedLines.IsPresent())
-	s.Require().Len(entry.Run.DetailedLines.OrEmpty(), 1)
-	s.RequireTotals(billingtest.ExpectedTotals{Amount: 10, Total: 10}, entry.Run.DetailedLines.OrEmpty()[0].Totals)
+	s.True(entry.Run.GetDetailedLines().IsPresent())
+	s.Require().Len(entry.Run.GetDetailedLines().OrEmpty(), 1)
+	s.RequireTotals(billingtest.ExpectedTotals{Amount: 10, Total: 10}, entry.Run.GetDetailedLines().OrEmpty()[0].Totals)
 
 	// ... while the booked invoice carries USD
 	s.Require().NotNil(entry.Invoice)

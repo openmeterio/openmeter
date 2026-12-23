@@ -789,7 +789,12 @@ func (l chargeStore) GetByIDs(ctx context.Context, input charges.GetByIDsInput) 
 	}
 
 	for _, charge := range usageBasedCharges {
-		chargesByID[charge.ID] = charges.NewCharge(charge)
+		accessor, err := charge.AsChargeAccessor()
+		if err != nil {
+			return nil, err
+		}
+
+		chargesByID[accessor.GetChargeID().ID] = charges.NewCharge(charge)
 	}
 
 	items := make(charges.Charges, 0, len(searchResult))
@@ -862,7 +867,12 @@ func (l chargeStore) ListCharges(ctx context.Context, input charges.ListChargesI
 	}
 
 	for _, charge := range usageBasedCharges {
-		chargesByID[charge.ID] = charges.NewCharge(charge)
+		accessor, err := charge.AsChargeAccessor()
+		if err != nil {
+			return pagination.Result[charges.Charge]{}, err
+		}
+
+		chargesByID[accessor.GetChargeID().ID] = charges.NewCharge(charge)
 	}
 
 	items := make([]charges.Charge, 0, len(chargesByID))

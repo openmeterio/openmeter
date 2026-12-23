@@ -357,33 +357,39 @@ func newChargePatchTestUsageBasedItemWithServicePeriod(t *testing.T, target targ
 func newChargePatchTestUsageBasedItemWithIntent(t *testing.T, target targetstate.StateItem, id string, settlementMode productcatalog.SettlementMode, intent chargesusagebased.Intent) persistedstate.Item {
 	t.Helper()
 
-	charge := chargesusagebased.Charge{
-		ChargeBase: chargesusagebased.ChargeBase{
-			ManagedResource: newChargePatchTestManagedResource(target.Subscription.Namespace, id),
-			Intent: chargesusagebased.Intent{
-				Intent: intent.Intent,
-				IntentMutableFields: chargesusagebased.IntentMutableFields{
-					IntentMutableFields: intent.IntentMutableFields.IntentMutableFields,
-					InvoiceAt:           target.GetInvoiceAt(),
-					Price: *productcatalog.NewPriceFrom(productcatalog.UnitPrice{
-						Amount: alpacadecimal.NewFromInt(1),
-					}),
-				},
-				SettlementMode: settlementMode,
-				FeatureKey:     "feature-key",
-			}.AsOverridableIntent(),
-			Status: chargesusagebased.StatusActive,
-			State: chargesusagebased.State{
-				FeatureID:    "feature-id",
-				RatingEngine: chargesusagebased.RatingEngineDelta,
+	charge := newChargePatchTestUsageBasedCharge(chargesusagebased.ChargeBase{
+		ManagedResource: newChargePatchTestManagedResource(target.Subscription.Namespace, id),
+		Intent: chargesusagebased.Intent{
+			Intent: intent.Intent,
+			IntentMutableFields: chargesusagebased.IntentMutableFields{
+				IntentMutableFields: intent.IntentMutableFields.IntentMutableFields,
+				InvoiceAt:           target.GetInvoiceAt(),
+				Price: *productcatalog.NewPriceFrom(productcatalog.UnitPrice{
+					Amount: alpacadecimal.NewFromInt(1),
+				}),
 			},
+			SettlementMode: settlementMode,
+			FeatureKey:     "feature-key",
+		}.AsOverridableIntent(),
+		Status: chargesusagebased.StatusActive,
+		State: chargesusagebased.State{
+			FeatureID:    "feature-id",
+			RatingEngine: chargesusagebased.RatingEngineDelta,
 		},
-	}
+	})
 
 	item, err := persistedstate.NewChargeItemFromChargeType(chargesmeta.ChargeTypeUsageBased, &charge, nil)
 	require.NoError(t, err)
 
 	return item
+}
+
+func newChargePatchTestUsageBasedCharge(base chargesusagebased.ChargeBase) chargesusagebased.Charge {
+	if base.Intent.GetSettlementMode() == productcatalog.CreditOnlySettlementMode {
+		return chargesusagebased.NewCharge(chargesusagebased.CreditsOnlyCharge{ChargeBase: base})
+	}
+
+	return chargesusagebased.NewCharge(chargesusagebased.CreditThenInvoiceCharge{ChargeBase: base})
 }
 
 func newChargePatchTestManagedResource(namespace, id string) chargesmeta.ManagedResource {

@@ -22,7 +22,7 @@ import (
 )
 
 func TestFeatureReferenceOwner(t *testing.T) {
-	charge := Charge{
+	charge := CreditThenInvoiceCharge{
 		ChargeBase: ChargeBase{
 			ManagedResource: meta.ManagedResource{ID: "charge-id"},
 		},
@@ -91,7 +91,7 @@ func TestChargeGetFeatureMeterRef(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Given a usage-based charge at a lifecycle boundary with its source key
 			// and any persisted feature snapshot available to that state.
-			charge := Charge{ChargeBase: ChargeBase{
+			charge := CreditThenInvoiceCharge{ChargeBase: ChargeBase{
 				Intent: Intent{FeatureKey: "feature-key"}.AsOverridableIntent(),
 				Status: tt.status,
 				State:  State{FeatureID: tt.featureID},

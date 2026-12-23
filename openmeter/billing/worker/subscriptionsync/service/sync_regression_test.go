@@ -326,8 +326,9 @@ func cancellationRegressionSnapshot(t *testing.T, charge charges.Charge, wantTyp
 			UpdatedAt:         flatFeeCharge.UpdatedAt,
 		}
 	case chargesmeta.ChargeTypeUsageBased:
-		usageBasedCharge, err := charge.AsUsageBasedCharge()
+		usageBasedAccessor, err := charge.UsageBasedAccessor()
 		require.NoError(t, err)
+		usageBasedCharge := usageBasedAccessor.GetBase()
 		intent := usageBasedCharge.Intent.GetBaseIntent()
 
 		return cancellationRegressionChargeSnapshot{

@@ -130,9 +130,11 @@ func (s *UsageBasedIntentOverrideAdapterSuite) TestUpdateAndReadIntentOverride()
 	updated, err := s.adapter.UpdateCharge(ctx, charge.ChargeBase)
 	s.Require().NoError(err)
 	s.NotNil(updated.Intent.GetBaseIntent().IntentDeletedAt)
-	fetchedBeforeOverrideCreate, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{
+	fetchedBeforeOverrideCreateUsageBased, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{
 		ChargeID: charge.GetChargeID(),
 	})
+	s.Require().NoError(err)
+	fetchedBeforeOverrideCreate, err := fetchedBeforeOverrideCreateUsageBased.AsCreditThenInvoice()
 	s.Require().NoError(err)
 	s.Nil(fetchedBeforeOverrideCreate.Intent.GetOverrideLayerMutableFields())
 	s.NotNil(fetchedBeforeOverrideCreate.DeletedAt)
@@ -163,9 +165,11 @@ func (s *UsageBasedIntentOverrideAdapterSuite) TestUpdateAndReadIntentOverride()
 	s.Nil(updated.Intent.GetOverrideLayerMutableFields().Description)
 	s.Nil(updated.Intent.GetOverrideLayerMutableFields().Metadata)
 
-	fetched, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{
+	fetchedUsageBased, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{
 		ChargeID: charge.GetChargeID(),
 	})
+	s.Require().NoError(err)
+	fetched, err := fetchedUsageBased.AsCreditThenInvoice()
 	s.Require().NoError(err)
 	s.Require().NotNil(fetched.Intent.GetOverrideLayerMutableFields())
 	// Plan attribution survives persistence and mutable intent overrides.
@@ -182,18 +186,22 @@ func (s *UsageBasedIntentOverrideAdapterSuite) TestUpdateAndReadIntentOverride()
 	})
 	s.Require().NoError(err)
 	s.Require().Len(fetchedByIDs, 1)
-	s.Require().NotNil(fetchedByIDs[0].Intent.GetOverrideLayerMutableFields())
-	s.Nil(fetchedByIDs[0].Intent.GetOverrideLayerMutableFields().Description)
-	s.Nil(fetchedByIDs[0].Intent.GetOverrideLayerMutableFields().Metadata)
+	fetchedByID, err := fetchedByIDs[0].AsCreditThenInvoice()
+	s.Require().NoError(err)
+	s.Require().NotNil(fetchedByID.Intent.GetOverrideLayerMutableFields())
+	s.Nil(fetchedByID.Intent.GetOverrideLayerMutableFields().Description)
+	s.Nil(fetchedByID.Intent.GetOverrideLayerMutableFields().Metadata)
 
 	cleared, err := s.adapter.DeleteChargeOverride(ctx, fetched.ChargeBase)
 	s.Require().NoError(err)
 	s.Nil(cleared.Intent.GetOverrideLayerMutableFields())
 	s.NotNil(cleared.DeletedAt)
 
-	fetchedAfterClear, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{
+	fetchedAfterClearUsageBased, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{
 		ChargeID: charge.GetChargeID(),
 	})
+	s.Require().NoError(err)
+	fetchedAfterClear, err := fetchedAfterClearUsageBased.AsCreditThenInvoice()
 	s.Require().NoError(err)
 	s.Nil(fetchedAfterClear.Intent.GetOverrideLayerMutableFields())
 	s.NotNil(fetchedAfterClear.DeletedAt)
@@ -235,11 +243,13 @@ func (s *UsageBasedIntentOverrideAdapterSuite) TestDeleteChargeWithIntentOverrid
 	s.Nil(updated.Intent.GetOverrideLayerMutableFields().IntentDeletedAt)
 	s.Nil(updated.DeletedAt)
 
-	s.Require().NoError(s.adapter.DeleteCharge(ctx, usagebased.Charge{ChargeBase: updated}))
+	s.Require().NoError(s.adapter.DeleteCharge(ctx, usagebased.CreditThenInvoiceCharge{ChargeBase: updated}))
 
-	fetched, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{
+	fetchedUsageBased, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{
 		ChargeID: charge.GetChargeID(),
 	})
+	s.Require().NoError(err)
+	fetched, err := fetchedUsageBased.AsCreditThenInvoice()
 	s.Require().NoError(err)
 	s.Equal(usagebased.StatusDeleted, fetched.Status)
 	s.Nil(fetched.Intent.GetBaseIntent().IntentDeletedAt)
@@ -271,7 +281,9 @@ func (s *UsageBasedIntentOverrideAdapterSuite) TestUnitConfigRoundTrip() {
 	charge := s.createCharge(namespace)
 
 	// base create→read: createCharge persisted a base unit_config (divide 1000)
-	fetched, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{ChargeID: charge.GetChargeID()})
+	fetchedUsageBased, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{ChargeID: charge.GetChargeID()})
+	s.Require().NoError(err)
+	fetched, err := fetchedUsageBased.AsCreditThenInvoice()
 	s.Require().NoError(err)
 	s.Require().NotNil(fetched.Intent.GetBaseIntent().UnitConfig)
 	s.True(fetched.Intent.GetBaseIntent().UnitConfig.Equal(newTestUnitConfig(1000, "K")))
@@ -285,7 +297,9 @@ func (s *UsageBasedIntentOverrideAdapterSuite) TestUnitConfigRoundTrip() {
 	s.Require().NoError(err)
 	s.True(updated.Intent.GetBaseIntent().UnitConfig.Equal(newTestUnitConfig(1000000, "M")))
 
-	fetched, err = s.adapter.GetByID(ctx, usagebased.GetByIDInput{ChargeID: charge.GetChargeID()})
+	fetchedUsageBased, err = s.adapter.GetByID(ctx, usagebased.GetByIDInput{ChargeID: charge.GetChargeID()})
+	s.Require().NoError(err)
+	fetched, err = fetchedUsageBased.AsCreditThenInvoice()
 	s.Require().NoError(err)
 	s.True(fetched.Intent.GetBaseIntent().UnitConfig.Equal(newTestUnitConfig(1000000, "M")))
 
@@ -298,7 +312,9 @@ func (s *UsageBasedIntentOverrideAdapterSuite) TestUnitConfigRoundTrip() {
 	s.Require().NoError(err)
 	s.Nil(updated.Intent.GetBaseIntent().UnitConfig)
 
-	fetched, err = s.adapter.GetByID(ctx, usagebased.GetByIDInput{ChargeID: charge.GetChargeID()})
+	fetchedUsageBased, err = s.adapter.GetByID(ctx, usagebased.GetByIDInput{ChargeID: charge.GetChargeID()})
+	s.Require().NoError(err)
+	fetched, err = fetchedUsageBased.AsCreditThenInvoice()
 	s.Require().NoError(err)
 	s.Nil(fetched.Intent.GetBaseIntent().UnitConfig)
 
@@ -321,7 +337,9 @@ func (s *UsageBasedIntentOverrideAdapterSuite) TestUnitConfigRoundTrip() {
 	s.Require().NotNil(withOverride.Intent.GetOverrideLayerMutableFields())
 	s.True(withOverride.Intent.GetOverrideLayerMutableFields().UnitConfig.Equal(newTestUnitConfig(1000, "K")))
 
-	fetched, err = s.adapter.GetByID(ctx, usagebased.GetByIDInput{ChargeID: charge.GetChargeID()})
+	fetchedUsageBased, err = s.adapter.GetByID(ctx, usagebased.GetByIDInput{ChargeID: charge.GetChargeID()})
+	s.Require().NoError(err)
+	fetched, err = fetchedUsageBased.AsCreditThenInvoice()
 	s.Require().NoError(err)
 	s.Require().NotNil(fetched.Intent.GetOverrideLayerMutableFields())
 	s.True(fetched.Intent.GetOverrideLayerMutableFields().UnitConfig.Equal(newTestUnitConfig(1000, "K")))
@@ -334,7 +352,9 @@ func (s *UsageBasedIntentOverrideAdapterSuite) TestUnitConfigRoundTrip() {
 	s.Require().NoError(err)
 	s.True(updated.Intent.GetOverrideLayerMutableFields().UnitConfig.Equal(newTestUnitConfig(1000000, "M")))
 
-	fetched, err = s.adapter.GetByID(ctx, usagebased.GetByIDInput{ChargeID: charge.GetChargeID()})
+	fetchedUsageBased, err = s.adapter.GetByID(ctx, usagebased.GetByIDInput{ChargeID: charge.GetChargeID()})
+	s.Require().NoError(err)
+	fetched, err = fetchedUsageBased.AsCreditThenInvoice()
 	s.Require().NoError(err)
 	s.True(fetched.Intent.GetOverrideLayerMutableFields().UnitConfig.Equal(newTestUnitConfig(1000000, "M")))
 
@@ -346,7 +366,9 @@ func (s *UsageBasedIntentOverrideAdapterSuite) TestUnitConfigRoundTrip() {
 	s.Require().NoError(err)
 	s.Nil(updated.Intent.GetOverrideLayerMutableFields().UnitConfig)
 
-	fetched, err = s.adapter.GetByID(ctx, usagebased.GetByIDInput{ChargeID: charge.GetChargeID()})
+	fetchedUsageBased, err = s.adapter.GetByID(ctx, usagebased.GetByIDInput{ChargeID: charge.GetChargeID()})
+	s.Require().NoError(err)
+	fetched, err = fetchedUsageBased.AsCreditThenInvoice()
 	s.Require().NoError(err)
 	s.Require().NotNil(fetched.Intent.GetOverrideLayerMutableFields())
 	s.Nil(fetched.Intent.GetOverrideLayerMutableFields().UnitConfig)
@@ -463,7 +485,9 @@ func (s *UsageBasedIntentOverrideAdapterSuite) TestUpdateSubscriptionReference()
 	s.Require().NotNil(updatedBase.Intent.GetSubscription())
 	s.Equal(updatedPhaseID, updatedBase.Intent.GetSubscription().PhaseID)
 	s.Equal(updatedItemID, updatedBase.Intent.GetSubscription().ItemID)
-	fetched, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{ChargeID: charge.GetChargeID()})
+	fetchedUsageBased, err := s.adapter.GetByID(ctx, usagebased.GetByIDInput{ChargeID: charge.GetChargeID()})
+	s.Require().NoError(err)
+	fetched, err := fetchedUsageBased.AsCreditThenInvoice()
 	s.Require().NoError(err)
 	s.Require().NotNil(fetched.Intent.GetSubscription())
 	s.Equal(updatedPhaseID, fetched.Intent.GetSubscription().PhaseID)
@@ -493,13 +517,13 @@ func (s *UsageBasedIntentOverrideAdapterSuite) requireOverrideMatches(
 	s.Equal(discounts, override.Discounts)
 }
 
-func (s *UsageBasedIntentOverrideAdapterSuite) createCharge(namespace string) usagebased.Charge {
+func (s *UsageBasedIntentOverrideAdapterSuite) createCharge(namespace string) usagebased.CreditThenInvoiceCharge {
 	s.T().Helper()
 
 	return s.createChargeForCustomer(namespace, s.createCustomer(namespace), nil)
 }
 
-func (s *UsageBasedIntentOverrideAdapterSuite) createChargeForCustomer(namespace, customerID string, subscription *chargesmeta.SubscriptionReference) usagebased.Charge {
+func (s *UsageBasedIntentOverrideAdapterSuite) createChargeForCustomer(namespace, customerID string, subscription *chargesmeta.SubscriptionReference) usagebased.CreditThenInvoiceCharge {
 	s.T().Helper()
 
 	taxCodeID := s.taxCodeEnv.CreateTaxCode(s.T(), namespace).ID
@@ -549,9 +573,11 @@ func (s *UsageBasedIntentOverrideAdapterSuite) createChargeForCustomer(namespace
 	})
 	s.Require().NoError(err)
 	s.Require().Len(createdCharges, 1)
-	s.Nil(createdCharges[0].Intent.GetOverrideLayerMutableFields())
+	charge, err := createdCharges[0].AsCreditThenInvoice()
+	s.Require().NoError(err)
+	s.Nil(charge.Intent.GetOverrideLayerMutableFields())
 
-	return createdCharges[0]
+	return charge
 }
 
 func (s *UsageBasedIntentOverrideAdapterSuite) createCustomer(namespace string) string {

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/alpacahq/alpacadecimal"
+	"github.com/samber/lo"
 	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
@@ -446,54 +447,87 @@ func TestGetBalanceForFlatFeeCreditOnlyInvoiceAtBeforeServiceStart(t *testing.T)
 func TestImpactRealizedCreditsSkipsVoidedUsageBasedBillingHistory(t *testing.T) {
 	deletedAt := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
-	impact, err := NewImpact(charges.NewCharge(usagebased.Charge{
+	finalRunID := usagebased.RealizationRunID{ID: "run-final"}
+	invalidRunID := usagebased.RealizationRunID{ID: "run-invalid"}
+	deletedRunID := usagebased.RealizationRunID{ID: "run-deleted"}
+
+	impact, err := NewImpact(charges.NewCharge(usagebased.NewCharge(usagebased.CreditThenInvoiceCharge{
 		ChargeBase: usagebased.ChargeBase{
 			Intent: usagebased.Intent{
 				SettlementMode: productcatalog.CreditThenInvoiceSettlementMode,
 			}.AsOverridableIntent(),
 		},
-		Realizations: usagebased.RealizationRuns{
+		Realizations: usagebased.CreditThenInvoiceRealizationRuns{
 			{
 				RealizationRunBase: usagebased.RealizationRunBase{
-					Type: usagebased.RealizationRunTypeFinalRealization,
-				},
-				CreditsAllocated: creditrealization.Realizations{
-					{
-						CreateInput: creditrealization.CreateInput{
-							Amount: alpacadecimal.NewFromInt(7),
-						},
-					},
+					ID:                            finalRunID,
+					Type:                          usagebased.RealizationRunTypeFinalRealization,
+					IncludesRecognizedRevenueFrom: []usagebased.RecognizedRevenueID{usagebased.RecognizedRevenueID(finalRunID)},
 				},
 			},
 			{
 				RealizationRunBase: usagebased.RealizationRunBase{
-					Type: usagebased.RealizationRunTypeInvalidDueToUnsupportedCreditNote,
-				},
-				CreditsAllocated: creditrealization.Realizations{
-					{
-						CreateInput: creditrealization.CreateInput{
-							Amount: alpacadecimal.NewFromInt(10),
-						},
-					},
+					ID:                            invalidRunID,
+					Type:                          usagebased.RealizationRunTypeInvalidDueToUnsupportedCreditNote,
+					IncludesRecognizedRevenueFrom: []usagebased.RecognizedRevenueID{usagebased.RecognizedRevenueID(invalidRunID)},
 				},
 			},
 			{
 				RealizationRunBase: usagebased.RealizationRunBase{
+					ID:   deletedRunID,
 					Type: usagebased.RealizationRunTypePartialInvoice,
 					ManagedModel: models.ManagedModel{
 						DeletedAt: &deletedAt,
 					},
+					IncludesRecognizedRevenueFrom: []usagebased.RecognizedRevenueID{usagebased.RecognizedRevenueID(deletedRunID)},
 				},
-				CreditsAllocated: creditrealization.Realizations{
-					{
-						CreateInput: creditrealization.CreateInput{
-							Amount: alpacadecimal.NewFromInt(20),
+			},
+		},
+		RevenueRecognitions: usagebased.CreditThenInvoiceRecognizedRevenues{
+			{
+				RecognizedRevenueBase: usagebased.RecognizedRevenueBase{
+					ID:               usagebased.RecognizedRevenueID(finalRunID),
+					RealizationRunID: lo.ToPtr(finalRunID),
+					CreditsAllocated: creditrealization.Realizations{
+						{
+							CreateInput: creditrealization.CreateInput{
+								Amount: alpacadecimal.NewFromInt(7),
+							},
+						},
+					},
+				},
+			},
+			{
+				RecognizedRevenueBase: usagebased.RecognizedRevenueBase{
+					ID:               usagebased.RecognizedRevenueID(invalidRunID),
+					RealizationRunID: lo.ToPtr(invalidRunID),
+					CreditsAllocated: creditrealization.Realizations{
+						{
+							CreateInput: creditrealization.CreateInput{
+								Amount: alpacadecimal.NewFromInt(10),
+							},
+						},
+					},
+				},
+			},
+			{
+				RecognizedRevenueBase: usagebased.RecognizedRevenueBase{
+					ID: usagebased.RecognizedRevenueID(deletedRunID),
+					ManagedModel: models.ManagedModel{
+						DeletedAt: &deletedAt,
+					},
+					RealizationRunID: lo.ToPtr(deletedRunID),
+					CreditsAllocated: creditrealization.Realizations{
+						{
+							CreateInput: creditrealization.CreateInput{
+								Amount: alpacadecimal.NewFromInt(20),
+							},
 						},
 					},
 				},
 			},
 		},
-	}), alpacadecimal.NewFromInt(50))
+	})), alpacadecimal.NewFromInt(50))
 	require.NoError(t, err)
 
 	require.Equal(t, float64(7), impact.RealizedCredits().InexactFloat64())

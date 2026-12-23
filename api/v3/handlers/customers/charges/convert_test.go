@@ -391,7 +391,7 @@ func TestConvertUsageBasedChargeToAPIMapsLegacyPackagePrice(t *testing.T) {
 	maximumAmount := decimal.NewFromInt(100)
 
 	charge := billingcharges.CustomerCharge{
-		Charge: billingcharges.NewCharge(usagebased.Charge{
+		Charge: billingcharges.NewCharge(usagebased.NewCharge(usagebased.CreditThenInvoiceCharge{
 			ChargeBase: usagebased.ChargeBase{
 				ManagedResource: meta.ManagedResource{ID: "charge-id"},
 				Status:          usagebased.StatusCreated,
@@ -422,7 +422,7 @@ func TestConvertUsageBasedChargeToAPIMapsLegacyPackagePrice(t *testing.T) {
 					FeatureKey:     "feature-key",
 				}, nil),
 			},
-		}),
+		})),
 	}
 	result, err := convertUsageBasedChargeToAPI(charge, meta.ExpandNone)
 	require.NoError(t, err)
@@ -535,7 +535,7 @@ func TestConvertChargeToAPIReadsFeatureIDFromState(t *testing.T) {
 	}
 
 	t.Run("usage based", func(t *testing.T) {
-		charge := usagebased.Charge{
+		charge := usagebased.CreditThenInvoiceCharge{
 			ChargeBase: usagebased.ChargeBase{
 				ManagedResource: meta.ManagedResource{ID: "charge-id"},
 				Status:          usagebased.StatusCreated,
@@ -567,7 +567,7 @@ func TestConvertChargeToAPIReadsFeatureIDFromState(t *testing.T) {
 		}
 
 		out, err := convertUsageBasedChargeToAPI(billingcharges.CustomerCharge{
-			Charge: billingcharges.NewCharge(charge),
+			Charge: billingcharges.NewCharge(usagebased.NewCharge(charge)),
 		}, meta.ExpandNone)
 
 		assert.NoError(t, err)
@@ -680,8 +680,8 @@ func TestConvertUsageBasedRealizationsToAPI(t *testing.T) {
 		To:   now.Add(2 * time.Hour),
 	}
 
-	newRun := func(id string, servicePeriodTo time.Time, meteredQuantity int64) usagebased.RealizationRun {
-		return usagebased.RealizationRun{
+	newRun := func(id string, servicePeriodTo time.Time, meteredQuantity int64) usagebased.CreditThenInvoiceRealizationRun {
+		return usagebased.CreditThenInvoiceRealizationRun{
 			RealizationRunBase: usagebased.RealizationRunBase{
 				ID:              usagebased.RealizationRunID(models.NamespacedID{Namespace: "ns", ID: id}),
 				ManagedModel:    models.ManagedModel{CreatedAt: now},
@@ -739,7 +739,7 @@ func TestConvertUsageBasedRealizationsToAPI(t *testing.T) {
 	})
 
 	// when converting the resolved realizations
-	out, err := convertUsageBasedRealizationsToAPI(realizations, meta.ExpandNone)
+	out, err := convertUsageBasedRealizationsToAPI(realizations, productcatalog.CreditThenInvoiceSettlementMode, meta.ExpandNone)
 	require.NoError(t, err)
 
 	// then the booked runs are ordered and stitched into contiguous service
@@ -781,7 +781,7 @@ func TestConvertUsageBasedRealizationsToAPI(t *testing.T) {
 
 	// and the realization.totals expand gates per-run totals emission
 	t.Run("realization totals expand", func(t *testing.T) {
-		out, err := convertUsageBasedRealizationsToAPI(realizations, meta.Expands{meta.ExpandRealizationTotals})
+		out, err := convertUsageBasedRealizationsToAPI(realizations, productcatalog.CreditThenInvoiceSettlementMode, meta.Expands{meta.ExpandRealizationTotals})
 		require.NoError(t, err)
 
 		require.Len(t, out, 4)
@@ -800,7 +800,7 @@ func TestConvertUsageBasedRealizationsToAPI(t *testing.T) {
 			Quantity:      lo.ToPtr(decimal.NewFromInt(6)),
 		})
 
-		out, err := convertUsageBasedRealizationsToAPI(live, meta.Expands{meta.ExpandRealtimeUsage})
+		out, err := convertUsageBasedRealizationsToAPI(live, productcatalog.CreditThenInvoiceSettlementMode, meta.Expands{meta.ExpandRealtimeUsage})
 		require.NoError(t, err)
 
 		require.Len(t, out, 4)
@@ -811,7 +811,7 @@ func TestConvertUsageBasedRealizationsToAPI(t *testing.T) {
 
 	t.Run("measured zero is present", func(t *testing.T) {
 		resolved := []billingcharges.CustomerChargeUsageBasedRealization{{Quantity: lo.ToPtr(decimal.Zero)}}
-		out, err := convertUsageBasedRealizationsToAPI(resolved, meta.Expands{meta.ExpandRealtimeUsage})
+		out, err := convertUsageBasedRealizationsToAPI(resolved, productcatalog.CreditThenInvoiceSettlementMode, meta.Expands{meta.ExpandRealtimeUsage})
 		require.NoError(t, err)
 		require.Len(t, out, 1)
 		assert.Equal(t, lo.ToPtr("0"), out[0].Usage)
@@ -820,7 +820,7 @@ func TestConvertUsageBasedRealizationsToAPI(t *testing.T) {
 	// and a deleted charge keeps its original service period without ever
 	// realizing the remainder, so no outstanding projection is emitted for it
 	t.Run("deleted charge", func(t *testing.T) {
-		out, err := convertUsageBasedRealizationsToAPI(bookedAndVoided, meta.ExpandNone)
+		out, err := convertUsageBasedRealizationsToAPI(bookedAndVoided, productcatalog.CreditThenInvoiceSettlementMode, meta.ExpandNone)
 		require.NoError(t, err)
 
 		require.Len(t, out, 3)
@@ -909,7 +909,7 @@ func TestConvertChargeToAPISerializesRequiredRealizations(t *testing.T) {
 		To:   now.Add(time.Hour),
 	}
 
-	charge := usagebased.Charge{
+	charge := usagebased.CreditThenInvoiceCharge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{ID: "charge-id"},
 			Status:          usagebased.StatusCreated,
@@ -941,7 +941,7 @@ func TestConvertChargeToAPISerializesRequiredRealizations(t *testing.T) {
 	}
 
 	out, err := convertUsageBasedChargeToAPI(billingcharges.CustomerCharge{
-		Charge: billingcharges.NewCharge(charge),
+		Charge: billingcharges.NewCharge(usagebased.NewCharge(charge)),
 	}, meta.ExpandNone)
 	require.NoError(t, err)
 
@@ -1033,7 +1033,7 @@ func TestConvertCustomCurrencyChargeWithInvoiceExpand(t *testing.T) {
 		// given a usage-based charge priced in TOKENS with a manual USD cost
 		// basis, and a booked realization run whose detailed lines carry TOKENS
 		// amounts but whose invoice is denominated in USD
-		run := usagebased.RealizationRun{
+		run := usagebased.CreditThenInvoiceRealizationRun{
 			RealizationRunBase: usagebased.RealizationRunBase{
 				ID:              usagebased.RealizationRunID(models.NamespacedID{Namespace: "ns", ID: "run-1"}),
 				ManagedModel:    models.ManagedModel{CreatedAt: now},
@@ -1043,27 +1043,27 @@ func TestConvertCustomCurrencyChargeWithInvoiceExpand(t *testing.T) {
 				StoredAtLT:      period.To,
 				ServicePeriodTo: period.To,
 				MeteredQuantity: decimal.NewFromInt(10),
-				InvoiceID:       lo.ToPtr("invoice-1"),
-				LineID:          lo.ToPtr("line-1"),
-			},
-			DetailedLines: mo.Some(usagebased.DetailedLines{
-				{
-					Base: chargedetailedline.Base{
-						Base: stddetailedline.Base{
-							ManagedResource: models.ManagedResource{ID: "dl-1", Name: "usage detailed line"},
-							Category:        stddetailedline.CategoryRegular,
-							ServicePeriod:   period,
-							PerUnitAmount:   decimal.NewFromInt(2),
-							Quantity:        decimal.NewFromInt(10),
-							Totals:          totals.Totals{Total: decimal.NewFromInt(20)},
+				DetailedLines: mo.Some(usagebased.DetailedLines{
+					{
+						Base: chargedetailedline.Base{
+							Base: stddetailedline.Base{
+								ManagedResource: models.ManagedResource{ID: "dl-1", Name: "usage detailed line"},
+								Category:        stddetailedline.CategoryRegular,
+								ServicePeriod:   period,
+								PerUnitAmount:   decimal.NewFromInt(2),
+								Quantity:        decimal.NewFromInt(10),
+								Totals:          totals.Totals{Total: decimal.NewFromInt(20)},
+							},
 						},
 					},
-				},
-			}),
+				}),
+			},
+			InvoiceID: lo.ToPtr("invoice-1"),
+			LineID:    lo.ToPtr("line-1"),
 		}
 
 		charge := billingcharges.CustomerCharge{
-			Charge: billingcharges.NewCharge(usagebased.Charge{
+			Charge: billingcharges.NewCharge(usagebased.NewCharge(usagebased.CreditThenInvoiceCharge{
 				ChargeBase: usagebased.ChargeBase{
 					ManagedResource: meta.ManagedResource{ID: "charge-id"},
 					Status:          usagebased.StatusCreated,
@@ -1091,7 +1091,7 @@ func TestConvertCustomCurrencyChargeWithInvoiceExpand(t *testing.T) {
 						CostBasis:      costBasisIntent,
 					}, nil),
 				},
-			}),
+			})),
 			UsageBasedRealizations: []billingcharges.CustomerChargeUsageBasedRealization{
 				{
 					Run:           &run,

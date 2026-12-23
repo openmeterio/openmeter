@@ -145,7 +145,9 @@ func (s *CustomerChargeAPIDeleteTestSuite) TestDeleteCreatesOverrideForSupported
 				require.NotNil(s.T(), charge.Intent.GetOverrideLayerMutableFields())
 				require.NotNil(s.T(), charge.Intent.GetOverrideLayerMutableFields().IntentDeletedAt)
 			case meta.ChargeTypeUsageBased:
-				charge, err := deletedCharge.AsUsageBasedCharge()
+				chargeUnion, err := deletedCharge.AsUsageBasedCharge()
+				require.NoError(s.T(), err)
+				charge, err := chargeUnion.AsCreditsOnly()
 				require.NoError(s.T(), err)
 				require.Equal(s.T(), usagebased.StatusDeleted, charge.Status)
 				require.Nil(s.T(), charge.Intent.GetBaseIntent().IntentDeletedAt)
@@ -445,7 +447,7 @@ func (s *CustomerChargeAPIDeleteTestSuite) TestDeleteWithNoPaymentAdjustmentPres
 
 		s.UsageBasedTestHandler.onCreditsOnlyUsageAccrued = func(_ context.Context, input usagebased.CreditsOnlyUsageAccruedInput) (creditrealization.CreateAllocationInputs, error) {
 			return creditrealization.CreateAllocationInputs{{
-				ServicePeriod: input.Charge.Intent.GetEffectiveServicePeriod(),
+				ServicePeriod: input.Charge.GetIntent().GetEffectiveServicePeriod(),
 				Amount:        input.AmountToAllocate,
 				LedgerTransaction: ledgertransaction.GroupReference{
 					TransactionGroupID: ulid.Make().String(),
@@ -464,11 +466,15 @@ func (s *CustomerChargeAPIDeleteTestSuite) TestDeleteWithNoPaymentAdjustmentPres
 		require.Len(s.T(), advanced, 1)
 
 		charge := s.mustGetChargeByID(chargeID)
-		usageBased, err := charge.AsUsageBasedCharge()
+		usageBasedUnion, err := charge.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageBased, err := usageBasedUnion.AsCreditsOnly()
 		require.NoError(s.T(), err)
 		require.Len(s.T(), usageBased.Realizations, 1)
-		require.Len(s.T(), usageBased.Realizations[0].CreditsAllocated, 1)
-		realizationID = usageBased.Realizations[0].CreditsAllocated[0].ID
+		revenue, err := usageBased.GetRevenueRecognitionBases().GetByRealizationRun(usageBased.Realizations[0])
+		require.NoError(s.T(), err)
+		require.Len(s.T(), revenue.CreditsAllocated, 1)
+		realizationID = revenue.CreditsAllocated[0].ID
 	})
 
 	s.Run("when deleting with no payment adjustment", func() {
@@ -482,13 +488,17 @@ func (s *CustomerChargeAPIDeleteTestSuite) TestDeleteWithNoPaymentAdjustmentPres
 
 	s.Run("then the allocation remains uncorrected", func() {
 		charge := s.mustGetChargeByID(chargeID)
-		usageBased, err := charge.AsUsageBasedCharge()
+		usageBasedUnion, err := charge.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageBased, err := usageBasedUnion.AsCreditsOnly()
 		require.NoError(s.T(), err)
 		require.Equal(s.T(), usagebased.StatusDeleted, usageBased.Status)
 		require.Len(s.T(), usageBased.Realizations, 1)
-		require.Len(s.T(), usageBased.Realizations[0].CreditsAllocated, 1)
-		require.Equal(s.T(), realizationID, usageBased.Realizations[0].CreditsAllocated[0].ID)
-		require.Equal(s.T(), creditrealization.TypeAllocation, usageBased.Realizations[0].CreditsAllocated[0].Type)
+		revenue, err := usageBased.GetRevenueRecognitionBases().GetByRealizationRun(usageBased.Realizations[0])
+		require.NoError(s.T(), err)
+		require.Len(s.T(), revenue.CreditsAllocated, 1)
+		require.Equal(s.T(), realizationID, revenue.CreditsAllocated[0].ID)
+		require.Equal(s.T(), creditrealization.TypeAllocation, revenue.CreditsAllocated[0].Type)
 	})
 }
 
@@ -789,7 +799,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetCreatesReplacesAndClearsO
 				flatFeeChargeID = flatFee.GetChargeID()
 				flatFeeBase = flatFee.Intent.GetBaseIntent().IntentMutableFields.Clone()
 			case meta.ChargeTypeUsageBased:
-				usageBased, err := charge.AsUsageBasedCharge()
+				usageBasedUnion, err := charge.AsUsageBasedCharge()
+				require.NoError(s.T(), err)
+				usageBased, err := usageBasedUnion.AsCreditsOnly()
 				require.NoError(s.T(), err)
 				usageBasedChargeID = usageBased.GetChargeID()
 				usageBasedBase = usageBased.Intent.GetBaseIntent().IntentMutableFields.Clone()
@@ -826,7 +838,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetCreatesReplacesAndClearsO
 			UsageBased: &usageBasedOverride,
 		})
 		require.NoError(s.T(), err)
-		returnedUsageBased, err := returned.AsUsageBasedCharge()
+		returnedUsageBasedUnion, err := returned.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		returnedUsageBased, err := returnedUsageBasedUnion.AsCreditsOnly()
 		require.NoError(s.T(), err)
 		require.Equal(s.T(), usageBasedOverride, returnedUsageBased.Intent.GetEffectiveIntent().IntentMutableFields)
 	})
@@ -862,7 +876,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetCreatesReplacesAndClearsO
 		require.Equal(s.T(), flatFeeOverride, flatFee.Intent.GetEffectiveIntent().IntentMutableFields)
 
 		usageBasedCharge := s.mustGetChargeByID(usageBasedChargeID)
-		usageBased, err := usageBasedCharge.AsUsageBasedCharge()
+		usageBasedUnion, err := usageBasedCharge.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageBased, err := usageBasedUnion.AsCreditsOnly()
 		require.NoError(s.T(), err)
 		require.Equal(s.T(), usageBasedBase, usageBased.Intent.GetBaseIntent().IntentMutableFields)
 		require.Equal(s.T(), usageBasedOverride, *usageBased.Intent.GetOverrideLayerMutableFields())
@@ -886,7 +902,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetCreatesReplacesAndClearsO
 			ChargeID:   usageBasedChargeID.ID,
 		})
 		require.NoError(s.T(), err)
-		usageBased, err := usageBasedResult.AsUsageBasedCharge()
+		usageBasedUnion, err := usageBasedResult.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageBased, err := usageBasedUnion.AsCreditsOnly()
 		require.NoError(s.T(), err)
 		require.Equal(s.T(), usagebased.StatusCreated, usageBased.Status)
 	})
@@ -900,7 +918,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetCreatesReplacesAndClearsO
 		require.Equal(s.T(), flatFeeBase, flatFee.Intent.GetEffectiveIntent().IntentMutableFields)
 
 		usageBasedResult := s.mustGetChargeByID(usageBasedChargeID)
-		usageBased, err := usageBasedResult.AsUsageBasedCharge()
+		usageBasedUnion, err := usageBasedResult.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageBased, err := usageBasedUnion.AsCreditsOnly()
 		require.NoError(s.T(), err)
 		require.Equal(s.T(), usagebased.StatusCreated, usageBased.Status)
 		require.Nil(s.T(), usageBased.Intent.GetOverrideLayerMutableFields())
@@ -998,7 +1018,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetDeleteOrdering() {
 				flatFeeChargeID = flatFee.GetChargeID()
 				flatFeeBase = flatFee.Intent.GetBaseIntent().IntentMutableFields.Clone()
 			case meta.ChargeTypeUsageBased:
-				usageBased, err := charge.AsUsageBasedCharge()
+				usageBasedUnion, err := charge.AsUsageBasedCharge()
+				require.NoError(s.T(), err)
+				usageBased, err := usageBasedUnion.AsCreditsOnly()
 				require.NoError(s.T(), err)
 				usageBasedChargeID = usageBased.GetChargeID()
 				usageBasedBase = usageBased.Intent.GetBaseIntent().IntentMutableFields.Clone()
@@ -1056,7 +1078,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetDeleteOrdering() {
 		require.Equal(s.T(), flatFeeOverride, actualFlatFeeOverride)
 
 		usageBasedResult := s.mustGetChargeByID(usageBasedChargeID)
-		usageBased, err := usageBasedResult.AsUsageBasedCharge()
+		usageBasedUnion, err := usageBasedResult.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageBased, err := usageBasedUnion.AsCreditsOnly()
 		require.NoError(s.T(), err)
 		require.Equal(s.T(), usagebased.StatusDeleted, usageBased.Status)
 		require.Equal(s.T(), usageBasedBase, usageBased.Intent.GetBaseIntent().IntentMutableFields)
@@ -1102,7 +1126,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetDeleteOrdering() {
 		require.Equal(s.T(), flatFeeOverride, actualFlatFeeOverride)
 
 		usageBasedResult := s.mustGetChargeByID(usageBasedChargeID)
-		usageBased, err := usageBasedResult.AsUsageBasedCharge()
+		usageBasedUnion, err := usageBasedResult.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageBased, err := usageBasedUnion.AsCreditsOnly()
 		require.NoError(s.T(), err)
 		require.Equal(s.T(), usagebased.StatusDeleted, usageBased.Status)
 		require.Equal(s.T(), usageBasedBase, usageBased.Intent.GetBaseIntent().IntentMutableFields)
@@ -1133,7 +1159,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetDeleteOrdering() {
 		require.Equal(s.T(), flatFeeBase, flatFee.Intent.GetEffectiveIntent().IntentMutableFields)
 
 		usageBasedResult := s.mustGetChargeByID(usageBasedChargeID)
-		usageBased, err := usageBasedResult.AsUsageBasedCharge()
+		usageBasedUnion, err := usageBasedResult.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageBased, err := usageBasedUnion.AsCreditsOnly()
 		require.NoError(s.T(), err)
 		require.Equal(s.T(), usagebased.StatusCreated, usageBased.Status)
 		require.Nil(s.T(), usageBased.Intent.GetOverrideLayerMutableFields())
@@ -1167,7 +1195,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetDeleteOrdering() {
 		require.Equal(s.T(), flatFeeOverride, *actualFlatFeeOverride)
 
 		usageBasedResult := s.mustGetChargeByID(usageBasedChargeID)
-		usageBased, err := usageBasedResult.AsUsageBasedCharge()
+		usageBasedUnion, err := usageBasedResult.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageBased, err := usageBasedUnion.AsCreditsOnly()
 		require.NoError(s.T(), err)
 		actualUsageBasedOverride := usageBased.Intent.GetOverrideLayerMutableFields()
 		require.NotNil(s.T(), actualUsageBasedOverride)
@@ -1261,7 +1291,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestClearOverrideAppliesHiddenBa
 				})
 				require.NoError(s.T(), err)
 			case meta.ChargeTypeUsageBased:
-				usageBased, err := charge.AsUsageBasedCharge()
+				usageBasedUnion, err := charge.AsUsageBasedCharge()
+				require.NoError(s.T(), err)
+				usageBased, err := usageBasedUnion.AsCreditsOnly()
 				require.NoError(s.T(), err)
 				usageBasedChargeID = usageBased.GetChargeID()
 				usageBasedOverride = usageBased.Intent.GetEffectiveIntent().IntentMutableFields.Clone()
@@ -1301,7 +1333,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestClearOverrideAppliesHiddenBa
 		require.Equal(s.T(), flatFeeOverride, flatFee.Intent.GetEffectiveIntent().IntentMutableFields)
 
 		usageBasedResult := s.mustGetChargeByID(usageBasedChargeID)
-		usageBased, err := usageBasedResult.AsUsageBasedCharge()
+		usageBasedUnion, err := usageBasedResult.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageBased, err := usageBasedUnion.AsCreditsOnly()
 		require.NoError(s.T(), err)
 		require.Equal(s.T(), usagebased.StatusCreated, usageBased.Status)
 		require.NotNil(s.T(), usageBased.Intent.GetBaseIntent().IntentDeletedAt)
@@ -1329,7 +1363,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestClearOverrideAppliesHiddenBa
 		require.NotNil(s.T(), flatFee.Intent.GetEffectiveIntent().IntentDeletedAt)
 
 		usageBasedResult := s.mustGetChargeByID(usageBasedChargeID)
-		usageBased, err := usageBasedResult.AsUsageBasedCharge()
+		usageBasedUnion, err := usageBasedResult.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageBased, err := usageBasedUnion.AsCreditsOnly()
 		require.NoError(s.T(), err)
 		require.Equal(s.T(), usagebased.StatusDeleted, usageBased.Status)
 		require.Nil(s.T(), usageBased.Intent.GetOverrideLayerMutableFields())
@@ -1407,7 +1443,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetAndClearValidateOwnership
 			case meta.ChargeTypeFlatFee:
 				flatFeeChargeID = lo.Must(charge.GetChargeID())
 			case meta.ChargeTypeUsageBased:
-				usageBased, err := charge.AsUsageBasedCharge()
+				usageBasedUnion, err := charge.AsUsageBasedCharge()
+				require.NoError(s.T(), err)
+				usageBased, err := usageBasedUnion.AsCreditsOnly()
 				require.NoError(s.T(), err)
 				usageBasedFields = usageBased.Intent.GetEffectiveIntent().IntentMutableFields.Clone()
 			}
@@ -1729,7 +1767,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetAndClearUpdateInvoiceBack
 		require.NoError(s.T(), err)
 
 		usageBasedCharge := s.mustGetChargeByID(usageBasedChargeID)
-		usageBased, err := usageBasedCharge.AsUsageBasedCharge()
+		usageBasedUnion, err := usageBasedCharge.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageBased, err := usageBasedUnion.AsCreditThenInvoice()
 		require.NoError(s.T(), err)
 		usageBasedFields := usageBased.Intent.GetEffectiveIntent().IntentMutableFields.Clone()
 		usageBasedFields.Name = "usage-based-override"
@@ -1786,7 +1826,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetAndClearUpdateInvoiceBack
 
 	s.Run("then the usage-based gathering line reflects the restored base", func() {
 		usageBasedResult := s.mustGetChargeByID(usageBasedChargeID)
-		usageBased, err := usageBasedResult.AsUsageBasedCharge()
+		usageBasedUnion, err := usageBasedResult.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageBased, err := usageBasedUnion.AsCreditThenInvoice()
 		require.NoError(s.T(), err)
 		require.Equal(s.T(), usagebased.StatusActive, usageBased.Status)
 		require.Nil(s.T(), usageBased.Intent.GetOverrideLayerMutableFields())
@@ -1993,7 +2035,7 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetAndClearRebuildUsageBased
 
 		s.UsageBasedTestHandler.onCreditsOnlyUsageAccrued = func(_ context.Context, input usagebased.CreditsOnlyUsageAccruedInput) (creditrealization.CreateAllocationInputs, error) {
 			return creditrealization.CreateAllocationInputs{{
-				ServicePeriod: input.Charge.Intent.GetEffectiveServicePeriod(),
+				ServicePeriod: input.Charge.GetIntent().GetEffectiveServicePeriod(),
 				Amount:        input.AmountToAllocate,
 				LedgerTransaction: ledgertransaction.GroupReference{
 					TransactionGroupID: ulid.Make().String(),
@@ -2025,7 +2067,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetAndClearRebuildUsageBased
 		require.Len(s.T(), advanced, 1)
 
 		charge := s.mustGetChargeByID(chargeID)
-		usageBased, err := charge.AsUsageBasedCharge()
+		usageBasedUnion, err := charge.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageBased, err := usageBasedUnion.AsCreditsOnly()
 		require.NoError(s.T(), err)
 		require.Len(s.T(), usageBased.Realizations, 1)
 		runID = usageBased.Realizations[0].ID
@@ -2033,7 +2077,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetAndClearRebuildUsageBased
 
 	s.Run("when setting a new period and price override", func() {
 		charge := s.mustGetChargeByID(chargeID)
-		usageBased, err := charge.AsUsageBasedCharge()
+		usageBasedUnion, err := charge.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageBased, err := usageBasedUnion.AsCreditsOnly()
 		require.NoError(s.T(), err)
 		overrideFields = usageBased.Intent.GetEffectiveIntent().IntentMutableFields.Clone()
 		overrideFields.Name = "usage-based-override"
@@ -2058,7 +2104,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetAndClearRebuildUsageBased
 			Expands:  meta.Expands{meta.ExpandRealizations, meta.ExpandDeletedRealizations},
 		})
 		require.NoError(s.T(), err)
-		usageBased, err := charge.AsUsageBasedCharge()
+		usageBasedUnion, err := charge.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageBased, err := usageBasedUnion.AsCreditsOnly()
 		require.NoError(s.T(), err)
 		require.Equal(s.T(), usagebased.StatusActive, usageBased.Status)
 		require.Nil(s.T(), usageBased.State.CurrentRealizationRunID)
@@ -2087,7 +2135,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetAndClearRebuildUsageBased
 			Expands:  meta.Expands{meta.ExpandRealizations, meta.ExpandDeletedRealizations},
 		})
 		require.NoError(s.T(), err)
-		usageBased, err := charge.AsUsageBasedCharge()
+		usageBasedUnion, err := charge.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageBased, err := usageBasedUnion.AsCreditsOnly()
 		require.NoError(s.T(), err)
 		require.Nil(s.T(), usageBased.Intent.GetOverrideLayerMutableFields())
 		require.Equal(s.T(), servicePeriod, usageBased.Intent.GetEffectiveServicePeriod())
@@ -2155,7 +2205,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetAndClearRejectUsageBasedI
 		require.Len(s.T(), created, 1)
 		chargeID = lo.Must(created[0].GetChargeID())
 		charge := s.mustGetChargeByID(chargeID)
-		usageBased, err := charge.AsUsageBasedCharge()
+		usageBasedUnion, err := charge.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageBased, err := usageBasedUnion.AsCreditThenInvoice()
 		require.NoError(s.T(), err)
 		baseFields = usageBased.Intent.GetBaseIntent().IntentMutableFields.Clone()
 		overrideFields = baseFields.Clone()
@@ -2187,7 +2239,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetAndClearRejectUsageBasedI
 		require.Len(s.T(), invoices, 1)
 
 		charge = s.mustGetChargeByID(chargeID)
-		usageBased, err = charge.AsUsageBasedCharge()
+		usageBasedUnion, err = charge.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageBased, err = usageBasedUnion.AsCreditThenInvoice()
 		require.NoError(s.T(), err)
 		require.NotNil(s.T(), usageBased.State.CurrentRealizationRunID)
 		require.NotEmpty(s.T(), usageBased.Realizations)
@@ -2220,7 +2274,9 @@ func (s *CustomerChargeAPISetOverrideTestSuite) TestSetAndClearRejectUsageBasedI
 
 	s.Run("then the charge remains on its original override", func() {
 		charge := s.mustGetChargeByID(chargeID)
-		usageBased, err := charge.AsUsageBasedCharge()
+		usageBasedUnion, err := charge.AsUsageBasedCharge()
+		require.NoError(s.T(), err)
+		usageBased, err := usageBasedUnion.AsCreditThenInvoice()
 		require.NoError(s.T(), err)
 		require.Equal(s.T(), baseFields, usageBased.Intent.GetBaseIntent().IntentMutableFields)
 		require.Equal(s.T(), overrideFields, *usageBased.Intent.GetOverrideLayerMutableFields())

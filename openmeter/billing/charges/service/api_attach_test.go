@@ -32,22 +32,35 @@ func TestBuildCustomerCharge(t *testing.T) {
 	now := time.Date(2026, 7, 6, 10, 0, 0, 0, time.UTC)
 	period := timeutil.ClosedPeriod{From: now, To: now.Add(2 * time.Hour)}
 
-	run := usagebased.RealizationRun{
-		RealizationRunBase: usagebased.RealizationRunBase{
-			ID:              usagebased.RealizationRunID(models.NamespacedID{Namespace: "ns", ID: "run-1"}),
-			ManagedModel:    models.ManagedModel{CreatedAt: now},
-			FeatureID:       "feat-1",
-			Type:            usagebased.RealizationRunTypePartialInvoice,
-			InitialType:     usagebased.RealizationRunTypePartialInvoice,
-			StoredAtLT:      now.Add(time.Hour),
-			ServicePeriodTo: now.Add(time.Hour),
-			MeteredQuantity: alpacadecimal.NewFromInt(5),
-			InvoiceID:       lo.ToPtr("inv-1"),
-			LineID:          lo.ToPtr("line-1"),
+	runID := usagebased.RealizationRunID(models.NamespacedID{Namespace: "ns", ID: "run-1"})
+	revenue := usagebased.CreditThenInvoiceRecognizedRevenue{
+		RecognizedRevenueBase: usagebased.RecognizedRevenueBase{
+			ID:               usagebased.RecognizedRevenueID(runID),
+			ManagedModel:     models.ManagedModel{CreatedAt: now},
+			FeatureID:        "feat-1",
+			ServicePeriodTo:  now.Add(time.Hour),
+			RealizationRunID: lo.ToPtr(runID),
+			StoredAtLT:       now.Add(time.Hour),
+			MeteredQuantity:  alpacadecimal.NewFromInt(5),
 		},
 	}
+	run := usagebased.CreditThenInvoiceRealizationRun{
+		RealizationRunBase: usagebased.RealizationRunBase{
+			ID:                            runID,
+			ManagedModel:                  models.ManagedModel{CreatedAt: now},
+			FeatureID:                     "feat-1",
+			Type:                          usagebased.RealizationRunTypePartialInvoice,
+			InitialType:                   usagebased.RealizationRunTypePartialInvoice,
+			StoredAtLT:                    now.Add(time.Hour),
+			ServicePeriodTo:               now.Add(time.Hour),
+			MeteredQuantity:               alpacadecimal.NewFromInt(5),
+			IncludesRecognizedRevenueFrom: []usagebased.RecognizedRevenueID{revenue.ID},
+		},
+		InvoiceID: lo.ToPtr("inv-1"),
+		LineID:    lo.ToPtr("line-1"),
+	}
 
-	charge := usagebased.Charge{
+	charge := usagebased.CreditThenInvoiceCharge{
 		ChargeBase: usagebased.ChargeBase{
 			ManagedResource: meta.ManagedResource{ID: "charge-1"},
 			Status:          usagebased.StatusActive,
@@ -82,7 +95,8 @@ func TestBuildCustomerCharge(t *testing.T) {
 				RatingEngine: usagebased.RatingEngineDelta,
 			},
 		},
-		Realizations: usagebased.RealizationRuns{run},
+		Realizations:        usagebased.CreditThenInvoiceRealizationRuns{run},
+		RevenueRecognitions: usagebased.CreditThenInvoiceRecognizedRevenues{revenue},
 	}
 
 	entities := customerChargeEntities{
@@ -98,7 +112,7 @@ func TestBuildCustomerCharge(t *testing.T) {
 	service := &service{logger: slog.New(slog.DiscardHandler)}
 
 	// when attaching the loaded entities
-	out, err := service.buildCustomerCharge(t.Context(), charges.NewCharge(charge), entities, meta.Expands{
+	out, err := service.buildCustomerCharge(t.Context(), charges.NewCharge(usagebased.NewCharge(charge)), entities, meta.Expands{
 		meta.ExpandCustomer,
 		meta.ExpandFeature,
 		meta.ExpandSubscription,
@@ -122,7 +136,7 @@ func TestBuildCustomerCharge(t *testing.T) {
 	require.Nil(t, out.UsageBasedRealizations[1].Invoice, "the outstanding projection never has an invoice")
 
 	// and without loaded entities every expanded member stays nil
-	bare, err := service.buildCustomerCharge(t.Context(), charges.NewCharge(charge), customerChargeEntities{}, meta.ExpandNone)
+	bare, err := service.buildCustomerCharge(t.Context(), charges.NewCharge(usagebased.NewCharge(charge)), customerChargeEntities{}, meta.ExpandNone)
 	require.NoError(t, err)
 	require.Nil(t, bare.Customer)
 	require.Nil(t, bare.Feature)

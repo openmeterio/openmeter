@@ -92,46 +92,53 @@ func (s *UsageBasedCostBasisCreateSuite) TestCreatePersistsManualPinnedAndDynami
 	})
 	s.Require().NoError(err)
 	s.Require().Len(created, 3)
+	createdCharges := make([]usagebased.CreditThenInvoiceCharge, len(created))
+	for idx, result := range created {
+		createdCharges[idx], err = result.Charge.AsCreditThenInvoice()
+		s.Require().NoError(err)
+	}
 
-	s.Require().Equal(costbasis.ModeManual, created[0].Charge.Intent.GetCostBasisIntent().Kind())
-	s.Require().NotNil(created[0].Charge.State.ResolvedCostBasis)
-	s.Require().Equal(float64(0.5), created[0].Charge.State.ResolvedCostBasis.CostBasis.InexactFloat64())
-	s.Require().Nil(created[0].Charge.State.ResolvedCostBasis.CostBasisID)
-	s.Require().Equal(now, created[0].Charge.State.ResolvedCostBasis.ResolvedAt)
+	s.Require().Equal(costbasis.ModeManual, createdCharges[0].Intent.GetCostBasisIntent().Kind())
+	s.Require().NotNil(createdCharges[0].State.ResolvedCostBasis)
+	s.Require().Equal(float64(0.5), createdCharges[0].State.ResolvedCostBasis.CostBasis.InexactFloat64())
+	s.Require().Nil(createdCharges[0].State.ResolvedCostBasis.CostBasisID)
+	s.Require().Equal(now, createdCharges[0].State.ResolvedCostBasis.ResolvedAt)
 
-	s.Require().Equal(costbasis.ModePinned, created[1].Charge.Intent.GetCostBasisIntent().Kind())
-	s.Require().NotNil(created[1].Charge.State.ResolvedCostBasis)
-	s.Require().Equal(float64(0.25), created[1].Charge.State.ResolvedCostBasis.CostBasis.InexactFloat64())
-	s.Require().Equal(pinnedCostBasis.ID, *created[1].Charge.State.ResolvedCostBasis.CostBasisID)
-	s.Require().Equal(now, created[1].Charge.State.ResolvedCostBasis.ResolvedAt)
+	s.Require().Equal(costbasis.ModePinned, createdCharges[1].Intent.GetCostBasisIntent().Kind())
+	s.Require().NotNil(createdCharges[1].State.ResolvedCostBasis)
+	s.Require().Equal(float64(0.25), createdCharges[1].State.ResolvedCostBasis.CostBasis.InexactFloat64())
+	s.Require().Equal(pinnedCostBasis.ID, *createdCharges[1].State.ResolvedCostBasis.CostBasisID)
+	s.Require().Equal(now, createdCharges[1].State.ResolvedCostBasis.ResolvedAt)
 
-	s.Require().Equal(costbasis.ModeDynamic, created[2].Charge.Intent.GetCostBasisIntent().Kind())
-	s.Require().Nil(created[2].Charge.State.ResolvedCostBasis)
+	s.Require().Equal(costbasis.ModeDynamic, createdCharges[2].Intent.GetCostBasisIntent().Kind())
+	s.Require().Nil(createdCharges[2].State.ResolvedCostBasis)
 
 	seenCostBasisIDs := map[string]struct{}{}
 	for idx, result := range created {
 		s.Require().NotNil(result.GatheringLineToCreate, "charge index %d", idx)
 		s.Require().Equal(currencyx.FiatCode("USD"), result.GatheringLineToCreate.Currency, "charge index %d", idx)
-		s.Require().NotNil(result.Charge.State.CostBasisID, "charge index %d", idx)
+		s.Require().NotNil(createdCharges[idx].State.CostBasisID, "charge index %d", idx)
 
-		reloaded, err := s.mustGetChargeByID(result.Charge.GetChargeID()).AsUsageBasedCharge()
+		reloadedUnion, err := s.mustGetChargeByID(createdCharges[idx].GetChargeID()).AsUsageBasedCharge()
 		s.Require().NoError(err)
-		s.Require().Equal(result.Charge.Intent.GetCostBasisIntent().Kind(), reloaded.Intent.GetCostBasisIntent().Kind(), "charge index %d", idx)
-		s.Require().Equal(result.Charge.State.CostBasisID, reloaded.State.CostBasisID, "charge index %d", idx)
-		s.Require().Equal(result.Charge.State.ResolvedCostBasis, reloaded.State.ResolvedCostBasis, "charge index %d", idx)
+		reloaded, err := reloadedUnion.AsCreditThenInvoice()
+		s.Require().NoError(err)
+		s.Require().Equal(createdCharges[idx].Intent.GetCostBasisIntent().Kind(), reloaded.Intent.GetCostBasisIntent().Kind(), "charge index %d", idx)
+		s.Require().Equal(createdCharges[idx].State.CostBasisID, reloaded.State.CostBasisID, "charge index %d", idx)
+		s.Require().Equal(createdCharges[idx].State.ResolvedCostBasis, reloaded.State.ResolvedCostBasis, "charge index %d", idx)
 
-		chargeEntity, err := s.DBClient.ChargeUsageBased.Get(ctx, result.Charge.ID)
+		chargeEntity, err := s.DBClient.ChargeUsageBased.Get(ctx, createdCharges[idx].ID)
 		s.Require().NoError(err)
 		s.Require().NotNil(chargeEntity.CostBasisID)
-		s.Require().Equal(*result.Charge.State.CostBasisID, *chargeEntity.CostBasisID)
+		s.Require().Equal(*createdCharges[idx].State.CostBasisID, *chargeEntity.CostBasisID)
 		seenCostBasisIDs[*chargeEntity.CostBasisID] = struct{}{}
 
 		costBasisEntity, err := s.DBClient.ChargeUsageBasedCostBasis.Get(ctx, *chargeEntity.CostBasisID)
 		s.Require().NoError(err)
 		persisted, err := costbasis.Get(costBasisEntity)
 		s.Require().NoError(err)
-		s.Require().Equal(result.Charge.Intent.GetCostBasisIntent().Kind(), persisted.Intent.Kind(), "charge index %d", idx)
-		s.Require().Equal(result.Charge.State.ResolvedCostBasis, persisted.State, "charge index %d", idx)
+		s.Require().Equal(createdCharges[idx].Intent.GetCostBasisIntent().Kind(), persisted.Intent.Kind(), "charge index %d", idx)
+		s.Require().Equal(createdCharges[idx].State.ResolvedCostBasis, persisted.State, "charge index %d", idx)
 	}
 
 	s.Require().Len(seenCostBasisIDs, 3)
@@ -172,7 +179,9 @@ func (s *UsageBasedCostBasisCreateSuite) TestSetResolvedDynamicCostBasisIsRetryS
 	})
 	s.Require().NoError(err)
 	s.Require().Len(created, 1)
-	s.Require().NotNil(created[0].Charge.State.CostBasisID)
+	createdCharge, err := created[0].Charge.AsCreditThenInvoice()
+	s.Require().NoError(err)
+	s.Require().NotNil(createdCharge.State.CostBasisID)
 
 	firstState := costbasis.State{
 		CostBasis:   currencyCostBasis.Rate,
@@ -182,7 +191,7 @@ func (s *UsageBasedCostBasisCreateSuite) TestSetResolvedDynamicCostBasisIsRetryS
 	first, err := s.UsageBasedAdapter.SetResolvedCostBasis(ctx, costbasis.SetResolvedCostBasisInput{
 		NamespacedID: models.NamespacedID{
 			Namespace: namespace,
-			ID:        *created[0].Charge.State.CostBasisID,
+			ID:        *createdCharge.State.CostBasisID,
 		},
 		State: firstState,
 	})
@@ -201,9 +210,11 @@ func (s *UsageBasedCostBasisCreateSuite) TestSetResolvedDynamicCostBasisIsRetryS
 	s.Require().NoError(err)
 	s.Require().Equal(&firstState, retried.State)
 
-	reloaded, err := s.mustGetChargeByID(created[0].Charge.GetChargeID()).AsUsageBasedCharge()
+	reloadedUnion, err := s.mustGetChargeByID(createdCharge.GetChargeID()).AsUsageBasedCharge()
 	s.Require().NoError(err)
-	s.Require().Equal(created[0].Charge.State.CostBasisID, reloaded.State.CostBasisID)
+	reloaded, err := reloadedUnion.AsCreditThenInvoice()
+	s.Require().NoError(err)
+	s.Require().Equal(createdCharge.State.CostBasisID, reloaded.State.CostBasisID)
 	s.Require().Equal(&firstState, reloaded.State.ResolvedCostBasis)
 }
 
@@ -256,9 +267,11 @@ func (s *UsageBasedCostBasisCreateSuite) TestDynamicCostBasisResolvesWhenChargeB
 	})
 	s.Require().NoError(err)
 	s.Require().Len(created, 1)
-	s.Require().Equal(usagebased.StatusCreated, created[0].Charge.Status)
-	s.Require().NotNil(created[0].Charge.State.CostBasisID)
-	s.Require().Nil(created[0].Charge.State.ResolvedCostBasis)
+	createdCharge, err := created[0].Charge.AsCreditThenInvoice()
+	s.Require().NoError(err)
+	s.Require().Equal(usagebased.StatusCreated, createdCharge.Status)
+	s.Require().NotNil(createdCharge.State.CostBasisID)
+	s.Require().Nil(createdCharge.State.ResolvedCostBasis)
 
 	advanced, err := s.Charges.AdvanceCharges(ctx, charges.AdvanceChargesInput{
 		Customer: customer.GetID(),
@@ -266,10 +279,12 @@ func (s *UsageBasedCostBasisCreateSuite) TestDynamicCostBasisResolvesWhenChargeB
 	s.Require().NoError(err)
 	s.Require().Len(advanced, 1)
 
-	reloaded, err := s.mustGetChargeByID(created[0].Charge.GetChargeID()).AsUsageBasedCharge()
+	reloadedUnion, err := s.mustGetChargeByID(createdCharge.GetChargeID()).AsUsageBasedCharge()
+	s.Require().NoError(err)
+	reloaded, err := reloadedUnion.AsCreditThenInvoice()
 	s.Require().NoError(err)
 	s.Require().Equal(usagebased.StatusActive, reloaded.Status)
-	s.Require().Equal(created[0].Charge.State.CostBasisID, reloaded.State.CostBasisID)
+	s.Require().Equal(createdCharge.State.CostBasisID, reloaded.State.CostBasisID)
 	s.Require().NotNil(reloaded.State.ResolvedCostBasis)
 	s.Require().Equal(first.ID, *reloaded.State.ResolvedCostBasis.CostBasisID)
 	s.Require().Equal(first.Rate.InexactFloat64(), reloaded.State.ResolvedCostBasis.CostBasis.InexactFloat64())
@@ -386,11 +401,13 @@ func (s *UsageBasedCostBasisCreateSuite) TestCreateWithoutCostBasisLeavesChargeR
 	})
 	s.Require().NoError(err)
 	s.Require().Len(created, 1)
-	s.Require().Nil(created[0].Charge.Intent.GetCostBasisIntent())
-	s.Require().Nil(created[0].Charge.State.CostBasisID)
-	s.Require().Nil(created[0].Charge.State.ResolvedCostBasis)
+	createdCharge, err := created[0].Charge.AsCreditsOnly()
+	s.Require().NoError(err)
+	s.Require().Nil(createdCharge.Intent.GetCostBasisIntent())
+	s.Require().Nil(createdCharge.State.CostBasisID)
+	s.Require().Nil(createdCharge.State.ResolvedCostBasis)
 
-	chargeEntity, err := s.DBClient.ChargeUsageBased.Get(ctx, created[0].Charge.ID)
+	chargeEntity, err := s.DBClient.ChargeUsageBased.Get(ctx, createdCharge.ID)
 	s.Require().NoError(err)
 	s.Require().Nil(chargeEntity.CostBasisID)
 	s.Require().Equal(0, s.countCostBases(namespace))

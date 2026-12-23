@@ -7,6 +7,7 @@ import (
 
 	"github.com/alpacahq/alpacadecimal"
 	"github.com/oklog/ulid/v2"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 	metricnoop "go.opentelemetry.io/otel/metric/noop"
 
@@ -86,7 +87,7 @@ func TestOnUsageBasedCreditsOnlyUsageAccrued(t *testing.T) {
 
 		priorityOne := env.fundPriority(t, 1, 20)
 		charge := env.newCharge(productcatalog.CreditThenInvoiceSettlementMode)
-		editUsageBasedBaseLayerForTest(t, &charge, func(intent *chargeusagebased.IntentMutableFields) {
+		editUsageBasedBaseLayerForTest(t, &charge.ChargeBase, func(intent *chargeusagebased.IntentMutableFields) {
 			intent.InvoiceAt = env.Now().Add(24 * time.Hour)
 		})
 		run := env.newRun()
@@ -121,7 +122,7 @@ func TestOnUsageBasedCreditsOnlyUsageAccrued(t *testing.T) {
 			PhaseID:        "phase-01JABCDEF0123456789ABCDEF",
 			ItemID:         "item-01JABCDEF0123456789ABCDEF",
 		}
-		setUsageBasedSubscriptionForTest(t, &charge, subscription)
+		setUsageBasedSubscriptionForTest(t, &charge.ChargeBase, subscription)
 
 		realizations, err := env.handler.OnCreditsOnlyUsageAccrued(t.Context(), chargeusagebased.CreditsOnlyUsageAccruedInput{
 			Charge:           charge,
@@ -186,11 +187,11 @@ func TestOnUsageBasedCreditsOnlyUsageAccruedCorrection(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, allocations, 1)
 
-		run.CreditsAllocated = env.realizationsFromAllocations(allocations)
+		revenue := chargeusagebased.RecognizedRevenueBase{CreditsAllocated: env.realizationsFromAllocations(allocations)}
 
 		currency := env.currency
 
-		correctionsRequest, err := run.CreditsAllocated.CreateCorrectionRequest(alpacadecimal.NewFromInt(-30), currency)
+		correctionsRequest, err := revenue.CreditsAllocated.CreateCorrectionRequest(alpacadecimal.NewFromInt(-30), currency)
 		require.NoError(t, err)
 
 		corrections, err := env.handler.OnCreditsOnlyUsageAccruedCorrection(t.Context(), chargeusagebased.CreditsOnlyUsageAccruedCorrectionInput{
@@ -222,11 +223,11 @@ func TestOnUsageBasedCreditsOnlyUsageAccruedCorrection(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, allocations, 1)
 
-		run.CreditsAllocated = env.realizationsFromAllocations(allocations)
+		revenue := chargeusagebased.RecognizedRevenueBase{CreditsAllocated: env.realizationsFromAllocations(allocations)}
 
 		currency := env.currency
 
-		correctionsRequest, err := run.CreditsAllocated.CreateCorrectionRequest(alpacadecimal.NewFromInt(-20), currency)
+		correctionsRequest, err := revenue.CreditsAllocated.CreateCorrectionRequest(alpacadecimal.NewFromInt(-20), currency)
 		require.NoError(t, err)
 
 		corrections, err := env.handler.OnCreditsOnlyUsageAccruedCorrection(t.Context(), chargeusagebased.CreditsOnlyUsageAccruedCorrectionInput{
@@ -259,16 +260,16 @@ func TestOnUsageBasedCreditsOnlyUsageAccruedCorrection(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, allocations, 1)
 
-		run.CreditsAllocated = env.realizationsFromAllocations(allocations)
+		revenue := chargeusagebased.RecognizedRevenueBase{CreditsAllocated: env.realizationsFromAllocations(allocations)}
 
-		env.createInitialLineages(t, charge.ID, run.CreditsAllocated)
+		env.createInitialLineages(t, charge.ID, revenue.CreditsAllocated)
 		recognitionGroupID := env.recognizeCreditAccrued(t, alpacadecimal.NewFromInt(20))
 		require.True(t, env.sumBalance(t, env.creditAccruedSubAccount(t)).Equal(alpacadecimal.Zero))
 		require.Equal(t, float64(20), env.sumBalance(t, env.creditEarningsSubAccount(t)).InexactFloat64())
 
 		currency := env.currency
 
-		correctionsRequest, err := run.CreditsAllocated.CreateCorrectionRequest(alpacadecimal.NewFromInt(-20), currency)
+		correctionsRequest, err := revenue.CreditsAllocated.CreateCorrectionRequest(alpacadecimal.NewFromInt(-20), currency)
 		require.NoError(t, err)
 
 		corrections, err := env.handler.OnCreditsOnlyUsageAccruedCorrection(t.Context(), chargeusagebased.CreditsOnlyUsageAccruedCorrectionInput{
@@ -276,7 +277,7 @@ func TestOnUsageBasedCreditsOnlyUsageAccruedCorrection(t *testing.T) {
 			Run:                          run,
 			BookedAt:                     env.Now(),
 			Corrections:                  correctionsRequest,
-			LineageSegmentsByRealization: env.assertRecognizedSegments(t, run.CreditsAllocated, recognitionGroupID),
+			LineageSegmentsByRealization: env.assertRecognizedSegments(t, revenue.CreditsAllocated, recognitionGroupID),
 		})
 		require.NoError(t, err)
 		require.Len(t, corrections, 1)
@@ -302,16 +303,16 @@ func TestOnUsageBasedCreditsOnlyUsageAccruedCorrection(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, allocations, 1)
 
-		run.CreditsAllocated = env.realizationsFromAllocations(allocations)
+		revenue := chargeusagebased.RecognizedRevenueBase{CreditsAllocated: env.realizationsFromAllocations(allocations)}
 
-		env.createInitialLineages(t, charge.ID, run.CreditsAllocated)
+		env.createInitialLineages(t, charge.ID, revenue.CreditsAllocated)
 		recognitionGroupID := env.recognizeCreditAccrued(t, alpacadecimal.NewFromInt(20))
 		require.True(t, env.sumBalance(t, env.creditAccruedSubAccount(t)).Equal(alpacadecimal.Zero))
 		require.Equal(t, float64(20), env.sumBalance(t, env.creditEarningsSubAccount(t)).InexactFloat64())
 
 		currency := env.currency
 
-		correctionsRequest, err := run.CreditsAllocated.CreateCorrectionRequest(alpacadecimal.NewFromInt(-20), currency)
+		correctionsRequest, err := revenue.CreditsAllocated.CreateCorrectionRequest(alpacadecimal.NewFromInt(-20), currency)
 		require.NoError(t, err)
 
 		corrections, err := env.handler.OnCreditsOnlyUsageAccruedCorrection(t.Context(), chargeusagebased.CreditsOnlyUsageAccruedCorrectionInput{
@@ -319,7 +320,7 @@ func TestOnUsageBasedCreditsOnlyUsageAccruedCorrection(t *testing.T) {
 			Run:                          run,
 			BookedAt:                     env.Now(),
 			Corrections:                  correctionsRequest,
-			LineageSegmentsByRealization: env.assertRecognizedSegments(t, run.CreditsAllocated, recognitionGroupID),
+			LineageSegmentsByRealization: env.assertRecognizedSegments(t, revenue.CreditsAllocated, recognitionGroupID),
 		})
 		require.NoError(t, err)
 		require.Len(t, corrections, 1)
@@ -349,7 +350,7 @@ func TestOnUsageBasedInvoiceUsageAccrued(t *testing.T) {
 
 		ref, err := env.handler.OnInvoiceUsageAccrued(t.Context(), chargeusagebased.OnInvoiceUsageAccruedInput{
 			Charge:        env.newCharge(productcatalog.CreditThenInvoiceSettlementMode),
-			Run:           env.newRun(),
+			Run:           env.newCreditThenInvoiceRun(),
 			ServicePeriod: timeutil.ClosedPeriod{From: env.Now().Add(-time.Hour), To: env.Now()},
 			BookedAt:      env.Now(),
 			Amount:        alpacadecimal.Zero,
@@ -366,7 +367,7 @@ func TestOnUsageBasedInvoiceUsageAccrued(t *testing.T) {
 			To:   env.Now().Add(-time.Hour),
 		}
 		charge := env.newCharge(productcatalog.CreditThenInvoiceSettlementMode)
-		editUsageBasedBaseLayerForTest(t, &charge, func(intent *chargeusagebased.IntentMutableFields) {
+		editUsageBasedBaseLayerForTest(t, &charge.ChargeBase, func(intent *chargeusagebased.IntentMutableFields) {
 			intent.InvoiceAt = servicePeriod.To.Add(24 * time.Hour)
 		})
 
@@ -391,7 +392,7 @@ func TestOnUsageBasedInvoiceUsageAccrued(t *testing.T) {
 
 		ref, err := env.handler.OnInvoiceUsageAccrued(t.Context(), chargeusagebased.OnInvoiceUsageAccruedInput{
 			Charge:        env.newCharge(productcatalog.CreditThenInvoiceSettlementMode),
-			Run:           env.newRun(),
+			Run:           env.newCreditThenInvoiceRun(),
 			ServicePeriod: timeutil.ClosedPeriod{From: env.Now().Add(-time.Hour), To: env.Now()},
 			BookedAt:      time.Time{},
 			Amount:        alpacadecimal.NewFromInt(30),
@@ -416,7 +417,7 @@ func TestOnUsageBasedPaymentAuthorized(t *testing.T) {
 		require.NoError(t, err)
 
 		charge := env.newCharge(productcatalog.CreditThenInvoiceSettlementMode)
-		editUsageBasedBaseLayerForTest(t, &charge, func(intent *chargeusagebased.IntentMutableFields) {
+		editUsageBasedBaseLayerForTest(t, &charge.ChargeBase, func(intent *chargeusagebased.IntentMutableFields) {
 			intent.InvoiceAt = env.Now().Add(-24 * time.Hour)
 		})
 		eventTime := env.Now().Add(15 * time.Minute)
@@ -425,7 +426,7 @@ func TestOnUsageBasedPaymentAuthorized(t *testing.T) {
 
 		ref, err := env.handler.OnPaymentAuthorized(t.Context(), chargeusagebased.OnPaymentAuthorizedInput{
 			Charge:     charge,
-			Run:        env.newRunWithInvoiceUsage("line-1", total),
+			Run:        env.newRunWithInvoiceUsage("line-1", total).RealizationRun,
 			EventAt:    env.Now(),
 			FiatAmount: total,
 		})
@@ -457,7 +458,7 @@ func TestOnUsageBasedPaymentAuthorized(t *testing.T) {
 
 		ref, err := env.handler.OnPaymentAuthorized(t.Context(), chargeusagebased.OnPaymentAuthorizedInput{
 			Charge:     env.newCharge(productcatalog.CreditThenInvoiceSettlementMode),
-			Run:        env.newRunWithInvoiceUsage("line-1", alpacadecimal.Zero),
+			Run:        env.newRunWithInvoiceUsage("line-1", alpacadecimal.Zero).RealizationRun,
 			EventAt:    env.Now(),
 			FiatAmount: alpacadecimal.Zero,
 		})
@@ -470,7 +471,7 @@ func TestOnUsageBasedPaymentAuthorized(t *testing.T) {
 
 		ref, err := env.handler.OnPaymentAuthorized(t.Context(), chargeusagebased.OnPaymentAuthorizedInput{
 			Charge:     env.newCharge(productcatalog.CreditThenInvoiceSettlementMode),
-			Run:        env.newRunWithInvoiceUsage("line-1", alpacadecimal.NewFromInt(10)),
+			Run:        env.newRunWithInvoiceUsage("line-1", alpacadecimal.NewFromInt(10)).RealizationRun,
 			EventAt:    time.Time{},
 			FiatAmount: alpacadecimal.NewFromInt(10),
 		})
@@ -494,19 +495,19 @@ func TestOnUsageBasedPaymentSettled(t *testing.T) {
 		require.NoError(t, err)
 
 		authorizedCharge := env.newCharge(productcatalog.CreditThenInvoiceSettlementMode)
-		editUsageBasedBaseLayerForTest(t, &authorizedCharge, func(intent *chargeusagebased.IntentMutableFields) {
+		editUsageBasedBaseLayerForTest(t, &authorizedCharge.ChargeBase, func(intent *chargeusagebased.IntentMutableFields) {
 			intent.InvoiceAt = env.Now().Add(-24 * time.Hour)
 		})
 		_, err = env.handler.OnPaymentAuthorized(t.Context(), chargeusagebased.OnPaymentAuthorizedInput{
 			Charge:     authorizedCharge,
-			Run:        env.newRunWithInvoiceUsage("line-1", total),
+			Run:        env.newRunWithInvoiceUsage("line-1", total).RealizationRun,
 			EventAt:    env.Now(),
 			FiatAmount: total,
 		})
 		require.NoError(t, err)
 
 		settledCharge := env.newCharge(productcatalog.CreditThenInvoiceSettlementMode)
-		editUsageBasedBaseLayerForTest(t, &settledCharge, func(intent *chargeusagebased.IntentMutableFields) {
+		editUsageBasedBaseLayerForTest(t, &settledCharge.ChargeBase, func(intent *chargeusagebased.IntentMutableFields) {
 			intent.InvoiceAt = env.Now().Add(-48 * time.Hour)
 		})
 		eventTime := env.Now().Add(30 * time.Minute)
@@ -515,7 +516,7 @@ func TestOnUsageBasedPaymentSettled(t *testing.T) {
 
 		ref, err := env.handler.OnPaymentSettled(t.Context(), chargeusagebased.OnPaymentSettledInput{
 			Charge:     settledCharge,
-			Run:        env.newRunWithAuthorizedPayment("line-1", total),
+			Run:        env.newRunWithAuthorizedPayment("line-1", total).RealizationRun,
 			EventAt:    eventTime,
 			FiatAmount: total,
 		})
@@ -543,7 +544,7 @@ func TestOnUsageBasedPaymentSettled(t *testing.T) {
 
 		ref, err := env.handler.OnPaymentSettled(t.Context(), chargeusagebased.OnPaymentSettledInput{
 			Charge:     env.newCharge(productcatalog.CreditThenInvoiceSettlementMode),
-			Run:        env.newRunWithAuthorizedPaymentAndInvoiceUsage("line-1", alpacadecimal.NewFromInt(1), alpacadecimal.Zero),
+			Run:        env.newRunWithAuthorizedPaymentAndInvoiceUsage("line-1", alpacadecimal.NewFromInt(1), alpacadecimal.Zero).RealizationRun,
 			EventAt:    env.Now(),
 			FiatAmount: alpacadecimal.Zero,
 		})
@@ -556,7 +557,7 @@ func TestOnUsageBasedPaymentSettled(t *testing.T) {
 
 		ref, err := env.handler.OnPaymentSettled(t.Context(), chargeusagebased.OnPaymentSettledInput{
 			Charge:     env.newCharge(productcatalog.CreditThenInvoiceSettlementMode),
-			Run:        env.newRunWithAuthorizedPayment("line-1", alpacadecimal.NewFromInt(10)),
+			Run:        env.newRunWithAuthorizedPayment("line-1", alpacadecimal.NewFromInt(10)).RealizationRun,
 			EventAt:    time.Time{},
 			FiatAmount: alpacadecimal.NewFromInt(10),
 		})
@@ -637,11 +638,15 @@ func newUsageBasedHandlerTestEnv(t *testing.T) *usageBasedHandlerTestEnv {
 	}
 }
 
-func (e *usageBasedHandlerTestEnv) newCreditsOnlyCharge() chargeusagebased.Charge {
-	return e.newCharge(productcatalog.CreditOnlySettlementMode)
+func (e *usageBasedHandlerTestEnv) newCreditsOnlyCharge() chargeusagebased.CreditsOnlyCharge {
+	return chargeusagebased.CreditsOnlyCharge{ChargeBase: e.newChargeBase(productcatalog.CreditOnlySettlementMode)}
 }
 
-func (e *usageBasedHandlerTestEnv) newCharge(settlementMode productcatalog.SettlementMode) chargeusagebased.Charge {
+func (e *usageBasedHandlerTestEnv) newCharge(settlementMode productcatalog.SettlementMode) chargeusagebased.CreditThenInvoiceCharge {
+	return chargeusagebased.CreditThenInvoiceCharge{ChargeBase: e.newChargeBase(settlementMode)}
+}
+
+func (e *usageBasedHandlerTestEnv) newChargeBase(settlementMode productcatalog.SettlementMode) chargeusagebased.ChargeBase {
 	now := e.Now()
 	featureID := "feature-api-requests"
 	servicePeriod := timeutil.ClosedPeriod{
@@ -649,104 +654,120 @@ func (e *usageBasedHandlerTestEnv) newCharge(settlementMode productcatalog.Settl
 		To:   now,
 	}
 
-	return chargeusagebased.Charge{
-		ChargeBase: chargeusagebased.ChargeBase{
-			ManagedResource: meta.ManagedResource{
-				NamespacedModel: models.NamespacedModel{
-					Namespace: e.Namespace,
-				},
-				ManagedModel: models.ManagedModel{
-					CreatedAt: now,
-					UpdatedAt: now,
-				},
-				ID: "01J00000000000000000000002",
-			},
-			Intent: chargeusagebased.Intent{
-				Intent: meta.Intent{
-					ManagedBy:  billing.SystemManagedLine,
-					CustomerID: e.CustomerID.ID,
-					Currency:   e.currency,
-					TaxConfig: productcatalog.TaxCodeConfig{
-						TaxCodeID: testChargeTaxCodeID,
-					},
-				},
-				IntentMutableFields: chargeusagebased.IntentMutableFields{
-					IntentMutableFields: meta.IntentMutableFields{
-						Name:          "Usage based",
-						ServicePeriod: servicePeriod,
-						BillingPeriod: servicePeriod,
-					},
-					InvoiceAt: now,
-					Price:     *productcatalog.NewPriceFrom(productcatalog.UnitPrice{Amount: alpacadecimal.NewFromInt(1)}),
-				},
-				FeatureKey:     "api_requests",
-				SettlementMode: settlementMode,
-			}.AsOverridableIntent(),
-			Status: chargeusagebased.StatusActiveRealizationProcessing,
-			State: chargeusagebased.State{
-				FeatureID:    featureID,
-				RatingEngine: chargeusagebased.RatingEngineDelta,
-			},
-		},
-	}
-}
-
-func (e *usageBasedHandlerTestEnv) newRun() chargeusagebased.RealizationRun {
-	now := e.Now()
-	featureID := "feature-api-requests"
-
-	return chargeusagebased.RealizationRun{
-		RealizationRunBase: chargeusagebased.RealizationRunBase{
-			ID: chargeusagebased.RealizationRunID(models.NamespacedID{
+	return chargeusagebased.ChargeBase{
+		ManagedResource: meta.ManagedResource{
+			NamespacedModel: models.NamespacedModel{
 				Namespace: e.Namespace,
-				ID:        "run-1",
-			}),
+			},
 			ManagedModel: models.ManagedModel{
 				CreatedAt: now,
 				UpdatedAt: now,
 			},
-			Type:            chargeusagebased.RealizationRunTypeFinalRealization,
-			InitialType:     chargeusagebased.RealizationRunTypeFinalRealization,
-			StoredAtLT:      now,
-			ServicePeriodTo: now,
-			MeteredQuantity: alpacadecimal.NewFromInt(30),
-			FeatureID:       featureID,
-			Totals: totals.DeltaTotals{
-				Amount:       alpacadecimal.NewFromInt(30),
-				CreditsTotal: alpacadecimal.NewFromInt(30),
-				Total:        alpacadecimal.Zero,
+			ID: "01J00000000000000000000002",
+		},
+		Intent: chargeusagebased.Intent{
+			Intent: meta.Intent{
+				ManagedBy:  billing.SystemManagedLine,
+				CustomerID: e.CustomerID.ID,
+				Currency:   e.currency,
+				TaxConfig: productcatalog.TaxCodeConfig{
+					TaxCodeID: testChargeTaxCodeID,
+				},
 			},
+			IntentMutableFields: chargeusagebased.IntentMutableFields{
+				IntentMutableFields: meta.IntentMutableFields{
+					Name:          "Usage based",
+					ServicePeriod: servicePeriod,
+					BillingPeriod: servicePeriod,
+				},
+				InvoiceAt: now,
+				Price:     *productcatalog.NewPriceFrom(productcatalog.UnitPrice{Amount: alpacadecimal.NewFromInt(1)}),
+			},
+			FeatureKey:     "api_requests",
+			SettlementMode: settlementMode,
+		}.AsOverridableIntent(),
+		Status: chargeusagebased.StatusActiveRealizationProcessing,
+		State: chargeusagebased.State{
+			FeatureID:    featureID,
+			RatingEngine: chargeusagebased.RatingEngineDelta,
 		},
 	}
 }
 
-func (e *usageBasedHandlerTestEnv) newRunWithLine(lineID string) chargeusagebased.RealizationRun {
-	run := e.newRun()
+func (e *usageBasedHandlerTestEnv) newRun() chargeusagebased.RealizationRunBase {
+	now := e.Now()
+	featureID := "feature-api-requests"
+
+	return chargeusagebased.RealizationRunBase{
+		ID: chargeusagebased.RealizationRunID(models.NamespacedID{
+			Namespace: e.Namespace,
+			ID:        "run-1",
+		}),
+		ManagedModel: models.ManagedModel{
+			CreatedAt: now,
+			UpdatedAt: now,
+		},
+		Type:            chargeusagebased.RealizationRunTypeFinalRealization,
+		InitialType:     chargeusagebased.RealizationRunTypeFinalRealization,
+		StoredAtLT:      now,
+		ServicePeriodTo: now,
+		MeteredQuantity: alpacadecimal.NewFromInt(30),
+		FeatureID:       featureID,
+		Totals: totals.DeltaTotals{
+			Amount:       alpacadecimal.NewFromInt(30),
+			CreditsTotal: alpacadecimal.NewFromInt(30),
+			Total:        alpacadecimal.Zero,
+		},
+	}
+}
+
+func (e *usageBasedHandlerTestEnv) newCreditThenInvoiceRun() chargeusagebased.CreditThenInvoiceRealizationRun {
+	return chargeusagebased.CreditThenInvoiceRealizationRun{RealizationRunBase: e.newRun()}
+}
+
+func (e *usageBasedHandlerTestEnv) newRunWithLine(lineID string) chargeusagebased.CreditThenInvoiceRealizationRun {
+	run := e.newCreditThenInvoiceRun()
 	run.LineID = &lineID
 
 	return run
 }
 
-func (e *usageBasedHandlerTestEnv) newRunWithInvoiceUsage(lineID string, total alpacadecimal.Decimal) chargeusagebased.RealizationRun {
+func (e *usageBasedHandlerTestEnv) newRunWithInvoiceUsage(lineID string, total alpacadecimal.Decimal) chargeusagebased.CreditThenInvoiceRealizationRevenueRecord {
 	run := e.newRunWithLine(lineID)
-	run.InvoiceUsage = &invoicedusage.AccruedUsage{
-		ServicePeriod: e.newCharge(productcatalog.CreditThenInvoiceSettlementMode).Intent.GetEffectiveServicePeriod(),
-		Totals: totals.DeltaTotals{
-			Amount: total,
-			Total:  total,
+	revenue := chargeusagebased.CreditThenInvoiceRecognizedRevenue{
+		RecognizedRevenueBase: chargeusagebased.RecognizedRevenueBase{
+			ID:               chargeusagebased.RecognizedRevenueID(run.ID),
+			ManagedModel:     run.ManagedModel,
+			FeatureID:        run.FeatureID,
+			ServicePeriodTo:  run.ServicePeriodTo,
+			RealizationRunID: lo.ToPtr(run.ID),
+			StoredAtLT:       run.StoredAtLT,
+			MeteredQuantity:  run.MeteredQuantity,
+			Totals:           run.Totals,
+		},
+		InvoiceUsage: &invoicedusage.AccruedUsage{
+			ServicePeriod: e.newCharge(productcatalog.CreditThenInvoiceSettlementMode).Intent.GetEffectiveServicePeriod(),
+			Totals: totals.DeltaTotals{
+				Amount: total,
+				Total:  total,
+			},
 		},
 	}
+	run.IncludesRecognizedRevenueFrom = []chargeusagebased.RecognizedRevenueID{revenue.ID}
 
-	return run
+	return chargeusagebased.CreditThenInvoiceRealizationRevenueRecord{
+		RealizationRun:    run,
+		RecognizedRevenue: revenue,
+	}
 }
 
-func (e *usageBasedHandlerTestEnv) newRunWithAuthorizedPayment(lineID string, total alpacadecimal.Decimal) chargeusagebased.RealizationRun {
+func (e *usageBasedHandlerTestEnv) newRunWithAuthorizedPayment(lineID string, total alpacadecimal.Decimal) chargeusagebased.CreditThenInvoiceRealizationRevenueRecord {
 	return e.newRunWithAuthorizedPaymentAndInvoiceUsage(lineID, total, total)
 }
 
-func (e *usageBasedHandlerTestEnv) newRunWithAuthorizedPaymentAndInvoiceUsage(lineID string, paymentAmount, invoiceUsageTotal alpacadecimal.Decimal) chargeusagebased.RealizationRun {
-	run := e.newRunWithInvoiceUsage(lineID, invoiceUsageTotal)
-	run.Payment = &payment.Invoiced{
+func (e *usageBasedHandlerTestEnv) newRunWithAuthorizedPaymentAndInvoiceUsage(lineID string, paymentAmount, invoiceUsageTotal alpacadecimal.Decimal) chargeusagebased.CreditThenInvoiceRealizationRevenueRecord {
+	record := e.newRunWithInvoiceUsage(lineID, invoiceUsageTotal)
+	record.RealizationRun.Payment = &payment.Invoiced{
 		Payment: payment.Payment{
 			NamespacedID: models.NamespacedID{
 				Namespace: e.Namespace,
@@ -757,7 +778,7 @@ func (e *usageBasedHandlerTestEnv) newRunWithAuthorizedPaymentAndInvoiceUsage(li
 				UpdatedAt: e.Now(),
 			},
 			Base: payment.Base{
-				ServicePeriod: run.InvoiceUsage.ServicePeriod,
+				ServicePeriod: record.RecognizedRevenue.InvoiceUsage.ServicePeriod,
 				Status:        payment.StatusAuthorized,
 				FiatAmount:    paymentAmount,
 				Authorized: &ledgertransaction.TimedGroupReference{
@@ -772,7 +793,7 @@ func (e *usageBasedHandlerTestEnv) newRunWithAuthorizedPaymentAndInvoiceUsage(li
 		InvoiceID: "invoice-1",
 	}
 
-	return run
+	return record
 }
 
 func (e *usageBasedHandlerTestEnv) fundPriority(t *testing.T, priority int, amount int64) ledger.SubAccount {

@@ -156,7 +156,7 @@ func (s *CustomCurrencyCreditsSuite) TestUsageBasedCreditOnlyAllocatesEligibleBu
 
 	// when:
 	// - the already-closed usage period is collected as a 12 TOKENS credit-only charge
-	usageCharge := s.createCustomCurrencyUsageCharge(ctx, customCurrencyUsageChargeInput{
+	usageBasedCharge := s.createCustomCurrencyUsageCharge(ctx, customCurrencyUsageChargeInput{
 		Namespace:      ns,
 		Customer:       customer.GetID(),
 		Currency:       tokens,
@@ -169,10 +169,14 @@ func (s *CustomCurrencyCreditsSuite) TestUsageBasedCreditOnlyAllocatesEligibleBu
 			TaxCodeID: defaults.InvoicingTaxCodeID,
 		},
 	})
+	usageCharge, err := usageBasedCharge.AsCreditsOnly()
+	s.Require().NoError(err)
 	s.Equal(usagebased.StatusFinal, usageCharge.Status)
 	s.Require().Len(usageCharge.Realizations, 1)
 
-	s.Equal(float64(12), usageCharge.Realizations[0].CreditsAllocated.Sum().InexactFloat64())
+	revenue, err := usageCharge.GetRevenueRecognitionBases().GetByRealizationRun(usageCharge.Realizations[0])
+	s.Require().NoError(err)
+	s.Equal(float64(12), revenue.CreditsAllocated.Sum().InexactFloat64())
 
 	// then:
 	// - only matching and unrestricted TOKENS are consumed
@@ -538,7 +542,7 @@ func (s *CustomCurrencyCreditsSuite) TestUsageBasedCreditOnlyBackfillRespectsFea
 	// given:
 	// - 10 TOKENS of already-closed usage has no credit backing
 	s.MockStreamingConnector.AddSimpleEvent(usageFeature, 10, usageAt)
-	usageCharge := s.createCustomCurrencyUsageCharge(ctx, customCurrencyUsageChargeInput{
+	usageBasedCharge := s.createCustomCurrencyUsageCharge(ctx, customCurrencyUsageChargeInput{
 		Namespace:      ns,
 		Customer:       customer.GetID(),
 		Currency:       tokens,
@@ -551,10 +555,14 @@ func (s *CustomCurrencyCreditsSuite) TestUsageBasedCreditOnlyBackfillRespectsFea
 			TaxCodeID: defaults.InvoicingTaxCodeID,
 		},
 	})
+	usageCharge, err := usageBasedCharge.AsCreditsOnly()
+	s.Require().NoError(err)
 	s.Equal(usagebased.StatusFinal, usageCharge.Status)
 	s.Require().Len(usageCharge.Realizations, 1)
 
-	s.Equal(float64(10), usageCharge.Realizations[0].CreditsAllocated.Sum().InexactFloat64())
+	revenue, err := usageCharge.GetRevenueRecognitionBases().GetByRealizationRun(usageCharge.Realizations[0])
+	s.Require().NoError(err)
+	s.Equal(float64(10), revenue.CreditsAllocated.Sum().InexactFloat64())
 
 	accounts := s.mustCustomerAccounts(customer.GetID())
 	openStatus := ledger.TransactionAuthorizationStatusOpen
