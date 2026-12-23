@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/samber/lo"
 )
@@ -849,7 +850,7 @@ func parseCommaSeparated(value string) ([]string, error) {
 	return items, nil
 }
 
-// singleValue enforces single-value and max-length constraints on a query parameter.
+// singleValue validates a decoded filter parameter value.
 func singleValue(key string, values []string) (string, error) {
 	if len(values) > 1 {
 		return "", fmt.Errorf("filter parameter %q: repeated query parameter not allowed (got %d values)", key, len(values))
@@ -862,6 +863,14 @@ func singleValue(key string, values []string) (string, error) {
 	v := values[0]
 	if len(v) > maxFilterValueLength {
 		return "", fmt.Errorf("filter parameter %q: value too long (max %d bytes)", key, maxFilterValueLength)
+	}
+
+	if !utf8.ValidString(v) {
+		return "", fmt.Errorf("filter parameter %q: value must be valid UTF-8", key)
+	}
+
+	if strings.ContainsRune(v, '\x00') {
+		return "", fmt.Errorf("filter parameter %q: value must not contain NUL bytes", key)
 	}
 
 	return v, nil

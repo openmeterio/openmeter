@@ -764,31 +764,80 @@ func TestParse_EmptyTypedValueRejected(t *testing.T) {
 }
 
 func TestParse_AdversarialInputs(t *testing.T) {
-	cases := map[string]string{
-		"null bytes":         "abc\x00def",
-		"invalid utf-8":      "\xff\xfe",
-		"control characters": "\x01\x02\x03",
-		"newlines":           "a\r\nb",
-	}
-	for name, value := range cases {
-		t.Run(name, func(t *testing.T) {
-			var f testFilter
-			require.NotPanics(t, func() {
-				_ = Parse(url.Values{"filter[field][eq]": {value}}, &f)
-			})
-		})
+	type test struct {
+		name    string
+		query   string
+		want    string
+		wantErr string
 	}
 
-	t.Run("oversized value rejected, no panic", func(t *testing.T) {
-		huge := strings.Repeat("A", 1<<20) // 1 MiB
-		var f testFilter
-		require.NotPanics(t, func() {
-			err := Parse(url.Values{"filter[field][eq]": {huge}}, &f)
-			// Must be rejected by the value length cap; never accepted.
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), "value too long")
+	tests := []test{
+		{
+			name:    "rejects embedded NUL byte",
+			query:   "filter%5Bfield%5D%5Beq%5D=abc%00def",
+			wantErr: "value must not contain NUL bytes",
+		},
+		{
+			name:    "rejects invalid UTF-8",
+			query:   "filter%5Bfield%5D%5Beq%5D=%FF%FE",
+			wantErr: "value must be valid UTF-8",
+		},
+		{
+			name:    "rejects invalid UTF-8 in exact string filter",
+			query:   "filter%5Bstatus%5D%5Beq%5D=abc%FF",
+			wantErr: "value must be valid UTF-8",
+		},
+		{
+			name:    "rejects NUL byte in label value",
+			query:   "filter%5Blabels.env%5D%5Beq%5D=prod%00",
+			wantErr: "value must not contain NUL bytes",
+		},
+		{
+			name:  "accepts control characters",
+			query: "filter%5Bfield%5D%5Beq%5D=%01%02%03",
+			want:  "\x01\x02\x03",
+		},
+		{
+			name:  "accepts newlines",
+			query: "filter%5Bfield%5D%5Beq%5D=a%0D%0Ab",
+			want:  "a\r\nb",
+		},
+		{
+			name:  "accepts valid UTF-8",
+			query: "filter%5Bfield%5D%5Beq%5D=caf%C3%A9",
+			want:  "café",
+		},
+		{
+			name:  "preserves literal percent-encoded text",
+			query: "filter%5Bfield%5D%5Beq%5D=abc%25FF",
+			want:  "abc%FF",
+		},
+		{
+			name:    "rejects oversized value",
+			query:   "filter%5Bfield%5D%5Beq%5D=" + strings.Repeat("A", 1<<20),
+			wantErr: "value too long",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			qs, err := url.ParseQuery(test.query)
+			require.NoError(t, err)
+
+			var actual testFilter
+
+			err = Parse(qs, &actual)
+			if test.wantErr != "" {
+				require.ErrorContains(t, err, test.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.NotNil(t, actual.Field)
+			assert.Equal(t, lo.ToPtr(test.want), actual.Field.Eq)
 		})
-	})
+	}
 }
 
 // testFilterWithLabels exercises the FilterLabels (map[string]FilterLabel) path.
