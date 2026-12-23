@@ -7,6 +7,11 @@ compatibility:
   disable-required-readonly-as-pointer: true
   always-prefix-enum-values: true
 output-options:
+  # Match the legacy server's omission of unset optional fields.
+  struct-tags:
+    tags:
+      - name: json
+        template: '{{.FieldName}}{{if or .OmitEmpty .IsOptional}},omitempty{{end}}{{if .OmitZero}},omitzero{{end}}'
   overlay:
     path: ../../models/legacy-models.overlay.yaml
   type-mapping:

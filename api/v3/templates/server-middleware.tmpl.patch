@@ -1,6 +1,6 @@
---- a/chi-middleware.tmpl
-+++ b/chi-middleware.tmpl
-@@ -77,16 +77,26 @@
+--- a/server-middleware.tmpl
++++ b/server-middleware.tmpl
+@@ -92,6 +92,15 @@
          }{{end}}
        {{end}}
        {{if .IsStyled}}
@@ -13,13 +13,10 @@
 +        return
 +      }
 +      {{- else }}
-       err = runtime.BindQueryParameterWithOptions("{{.Style}}", {{.Explode}}, {{.Required}}, "{{.ParamName}}", r.URL.Query(), &params.{{.GoName}}, runtime.BindQueryParameterOptions{Type: "{{.SchemaType}}", Format: "{{.SchemaFormat}}"})
+       err = runtime.BindQueryParameterWithOptions("{{.Style}}", {{.Explode}}, {{.Required}}, "{{.ParamName}}", r.URL.Query(), &params.{{.GoName}}, runtime.BindQueryParameterOptions{Type: "{{.SchemaType}}", Format: "{{.SchemaFormat}}"{{unionTypes .SchemaTypes}}})
        if err != nil {
          var requiredError *runtime.RequiredParameterError
-         if errors.As(err, &requiredError) {
-           siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "{{.ParamName}}"})
-         } else {
-           siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "{{.ParamName}}", Err: err})
+@@ -102,5 +111,6 @@
          }
          return
        }
