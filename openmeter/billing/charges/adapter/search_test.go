@@ -18,6 +18,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/billing/charges"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/flatfee"
 	"github.com/openmeterio/openmeter/openmeter/billing/charges/meta"
+	"github.com/openmeterio/openmeter/openmeter/currencies"
 	"github.com/openmeterio/openmeter/openmeter/customer"
 	"github.com/openmeterio/openmeter/openmeter/ent/db"
 	"github.com/openmeterio/openmeter/openmeter/productcatalog"
@@ -298,6 +299,30 @@ func (s *ListCustomersToAdvanceSuite) TestListChargesCustomerIDFilter() {
 		CustomerIDs: []string{firstCustomerID, secondCustomerID},
 		CustomerID:  &filter.FilterULID{FilterString: filter.FilterString{Ne: &firstCustomerID}},
 	}))
+}
+
+func (s *ListCustomersToAdvanceSuite) TestListChargesByCurrency() {
+	ctx := s.T().Context()
+	ns := "test-list-charge-currency"
+	customerID := s.createCustomer(ns)
+
+	// Given two active charges with different denominations.
+	s.insertFlatFeeCharge(ns, customerID, meta.ChargeStatusActive, nil)
+	eur, err := s.newFlatFeeCharge(ns, customerID, meta.ChargeStatusActive).
+		SetFiatCurrencyCode("EUR").Save(ctx)
+	s.Require().NoError(err)
+
+	// The currency filter applies before counting and paginating the charges.
+	currency := currencies.NewCurrencyReference("EUR")
+	result, err := s.adapter.ListCharges(ctx, charges.ListChargesInput{
+		Page:           pagination.Page{PageSize: 1, PageNumber: 1},
+		Namespace:      ns,
+		ChargeCurrency: &currency,
+	})
+	s.Require().NoError(err)
+	s.Require().Equal(1, result.TotalCount)
+	s.Require().Len(result.Items, 1)
+	s.Equal(eur.ID, result.Items[0].ID.ID)
 }
 
 func (s *ListCustomersToAdvanceSuite) TestListNonFinalCustomerCharges() {

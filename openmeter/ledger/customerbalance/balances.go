@@ -29,10 +29,11 @@ func (s *service) GetBalances(ctx context.Context, input GetBalancesInput) ([]Ba
 			return fmt.Errorf("get customer accounts: %w", err)
 		}
 
+		ledgerRead := balanceLedgerRead{service: s, accounts: accounts, at: read.at}
 		if discover {
-			refs, err = s.ledgerCurrenciesForAccounts(ctx, accounts, nil, read.at)
+			refs, err = ledgerRead.currencies(ctx, nil)
 		} else {
-			refs, err = s.getRequestedBalanceCurrencies(ctx, input.CustomerID, dedupeCurrencies(input.Currencies.Codes), read.at)
+			refs, err = ledgerRead.requestedCurrencies(ctx, dedupeCurrencies(input.Currencies.Codes))
 		}
 
 		if err != nil {
@@ -63,7 +64,7 @@ func (s *service) GetBalances(ctx context.Context, input GetBalancesInput) ([]Ba
 				BalanceQuery:  ledger.BalanceQuery{AsOf: input.AsOf},
 			}
 
-			values, err := s.readLedger(ctx, request, accounts, read.at)
+			values, err := ledgerRead.balance(ctx, request)
 			if err != nil {
 				return err
 			}

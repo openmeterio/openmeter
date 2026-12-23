@@ -65,6 +65,14 @@ func (a *adapter) ListCharges(ctx context.Context, input charges.ListChargesInpu
 			query = query.Where(dbchargessearchv1.CustomerIDIn(input.CustomerIDs...))
 		}
 
+		if currency := input.ChargeCurrency; currency != nil {
+			if currency.CustomCurrencyID != nil {
+				query = query.Where(dbchargessearchv1.CustomCurrencyIDEQ(*currency.CustomCurrencyID))
+			} else {
+				query = query.Where(dbchargessearchv1.FiatCurrencyCodeEQ(currency.GetCode()))
+			}
+		}
+
 		if len(input.ChargeTypes) > 0 {
 			query = query.Where(dbchargessearchv1.TypeIn(input.ChargeTypes...))
 		}
