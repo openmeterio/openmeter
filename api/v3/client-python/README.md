@@ -97,7 +97,7 @@ A misspelled field name raises `pydantic.ValidationError` when you build a model
 
 Text given to `model_validate_json` is read the way a response is, so unknown fields in it are ignored. To build a request from JSON you wrote yourself, parse it first: `models.UpdateFeatureRequest.model_validate(json.loads(text))` refuses a misspelled field. A field given under both of its names, such as `from` and `from_`, is refused too.
 
-A request field you never set is left out of the request. A field you set to `None` is sent as `null`. The API tells the two apart: for example, `UpdateFeatureRequest(unit_cost=None)` clears the unit cost, and `UpdateFeatureRequest()` leaves it alone.
+An optional request field you never set is left out of the request. A required field that has a default, such as `Event.specversion`, is sent with it. A field you set to `None` is sent as `null`. The API tells the two apart: for example, `UpdateFeatureRequest(unit_cost=None)` clears the unit cost, and `UpdateFeatureRequest()` leaves it alone.
 
 A field the API fills in itself and refuses in a request, such as the resolved `pricing` of an LLM unit cost, is left out of request bodies. You can take a model from a response and send it back.
 
