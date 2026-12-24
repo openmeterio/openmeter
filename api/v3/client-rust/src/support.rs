@@ -207,6 +207,15 @@ where
     Option::<T>::deserialize(deserializer).map(Some)
 }
 
+/// Deserializes a required list or map, which the server writes as `null` when it has no entries.
+pub(crate) fn null_as_empty<'de, T, D>(deserializer: D) -> Result<T, D::Error>
+where
+    T: Default + Deserialize<'de>,
+    D: Deserializer<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Option::unwrap_or_default)
+}
+
 /// Deserializes a count that the API description types as `number`, where `10.0` is as valid as `10`.
 pub(crate) fn count<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
     let number = serde_json::Number::deserialize(deserializer)?;

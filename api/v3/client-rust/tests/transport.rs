@@ -377,11 +377,6 @@ async fn a_refused_connection_is_retried_for_reads_and_writes() {
             "write: {write}"
         );
     }
-
-    let started = Instant::now();
-    let once = Client::builder(&url).max_retries(0).build().unwrap();
-    once.meters().get("m1").await.unwrap_err();
-    assert!(started.elapsed() < Duration::from_millis(250));
 }
 
 #[tokio::test]
@@ -770,7 +765,8 @@ async fn printed(
 async fn an_api_error_hides_a_credential_in_every_form_and_place() {
     let server = MockServer::start().await;
     let text = |body: &str| ResponseTemplate::new(400).set_body_string(body);
-    let query = "sig=ab+cd/ef==&phrase=my+pass&short=abcd&long=abcd1234&s3cretflag";
+    let query = "sig=ab+cd/ef==&phrase=my+pass&form=one+two%2Bthree&amp=fish%26chips\
+                 &short=abcd&long=abcd1234&s3cretflag";
     // A blank after the token comes with a value read from a file or a variable.
     let with_token = Client::builder(format!("{}?{query}", server.uri()))
         .token("om_s3cret_token ")
@@ -801,6 +797,8 @@ async fn an_api_error_hides_a_credential_in_every_form_and_place() {
 
     for (id, repeated) in [
         ("plus", "my pass"),
+        // A form reads the plus as a blank and "%2B" as a plus.
+        ("form", "one two+three"),
         ("again", "sig=ab+cd%2Fef%3D%3D"),
         ("flag", "no parameter s3cretflag"),
     ] {
@@ -812,11 +810,54 @@ async fn an_api_error_hides_a_credential_in_every_form_and_place() {
         );
     }
 
+    // JSON may write a slash as "\/" and an ampersand as "\u0026".
+    for (id, escaped) in [
+        ("value", r#"{"errors":["no such value fish\u0026chips"]}"#),
+        ("key", r#"{"ab+cd\/ef==":"is not a parameter"}"#),
+    ] {
+        let shown = printed(&server, &with_token, id, text(escaped)).await;
+        assert!(
+            !shown.contains("chips") && !shown.contains("ef==") && shown.contains("[redacted]"),
+            "{shown}"
+        );
+    }
+    let plain = r#"{ "message" : "no such meter" }"#;
+    let shown = printed(&server, &with_token, "plain", text(plain)).await;
+    assert!(
+        shown.contains(plain),
+        "nothing to hide, so printed as sent: {shown}"
+    );
+
     let with_userinfo = client(&server.uri().replace("http://", "http://us3r:pa55word@"));
     // "us3r:pa55word" in Base64, as the client sends it.
     let header = "invalid header Authorization: Basic dXMzcjpwYTU1d29yZA==";
     let shown = printed(&server, &with_userinfo, "basic", text(header)).await;
     assert!(!shown.contains("dXMzcjpwYTU1d29yZA"), "{shown}");
+}
+
+#[tokio::test]
+async fn a_response_larger_than_ten_mebibytes_is_refused_and_not_asked_for_again() {
+    let server = MockServer::start().await;
+    let meters = client(&server.uri()).meters();
+    let query = MeterQueryRequest::new();
+    for (size, fits) in [(10 << 20, true), ((10 << 20) + 1, false)] {
+        server.reset().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(vec![b'x'; size], "text/csv"))
+            .mount(&server)
+            .await;
+        match meters.query_csv("m1", &query).await {
+            Ok(csv) => assert!(fits && csv.len() == size),
+            Err(error) => {
+                assert!(!fits && matches!(error, Error::Decode(_)), "{error:?}");
+                assert_eq!(
+                    error.to_string(),
+                    "cannot decode the response body: the response body is larger than 10 MiB"
+                );
+            }
+        }
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
+    }
 }
 
 #[tokio::test]

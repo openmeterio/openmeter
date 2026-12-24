@@ -14,6 +14,7 @@ use serde_json::Value;
 #[non_exhaustive]
 pub struct IngestedEventPaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<IngestedEvent>,
     /// Where this page is in the list.
     pub meta: CursorMeta,

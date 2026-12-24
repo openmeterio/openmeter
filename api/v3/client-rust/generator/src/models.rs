@@ -425,6 +425,13 @@ impl File<'_> {
             if count {
                 serde.push("deserialize_with = \"crate::support::count\"".to_owned());
             }
+            // The Go server writes a list or map that it never filled as null.
+            if ["Vec<", "BTreeMap<", "serde_json::Map<"]
+                .iter()
+                .any(|collection| inner.rust.starts_with(collection))
+            {
+                serde.push("deserialize_with = \"crate::support::null_as_empty\"".to_owned());
+            }
             inner.rust.clone()
         } else if required {
             assert!(

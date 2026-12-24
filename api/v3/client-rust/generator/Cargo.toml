@@ -8,4 +8,4 @@ description = "Generates the models and resources of openmeter-sdk from the v3 O
 [dependencies]
 regex = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
-serde_yaml_ng = "0.10"
+serde-saphyr = { version = "3", default-features = false, features = ["deserialize"] }

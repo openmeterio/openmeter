@@ -65,6 +65,7 @@ pub struct Addon {
     /// - `archived`: `effective_to <= now`.
     pub status: AddonStatus,
     /// The rate cards of the add-on.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub rate_cards: Vec<RateCard>,
     /// List of validation errors.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -89,6 +90,7 @@ string_enum! {
 #[non_exhaustive]
 pub struct AddonPagePaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<Addon>,
     /// Where this page is in the list.
     pub meta: PaginatedMeta,
@@ -170,6 +172,7 @@ pub struct Plan {
     pub status: PlanStatus,
     /// The plan phases define the pricing ramp for a subscription. A phase switch
     /// occurs only at the end of a billing period. At least one phase is required.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub phases: Vec<PlanPhase>,
     /// Settlement mode for plan.
     ///
@@ -231,6 +234,7 @@ pub struct CreateAddonRequest {
     /// The currency code of the add-on.
     pub currency: String,
     /// The rate cards of the add-on.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub rate_cards: Vec<RateCard>,
 }
 
@@ -364,6 +368,7 @@ pub struct CreatePlanRequest {
     pub pro_rating_enabled: Option<bool>,
     /// The plan phases define the pricing ramp for a subscription. A phase switch
     /// occurs only at the end of a billing period. At least one phase is required.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub phases: Vec<PlanPhase>,
     /// Settlement mode for the plan. Defaults to `credit_then_invoice` when omitted.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -656,6 +661,7 @@ pub struct PlanAddon {
 #[non_exhaustive]
 pub struct PlanAddonPagePaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<PlanAddon>,
     /// Where this page is in the list.
     pub meta: PaginatedMeta,
@@ -666,6 +672,7 @@ pub struct PlanAddonPagePaginatedResponse {
 #[non_exhaustive]
 pub struct PlanPagePaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<Plan>,
     /// Where this page is in the list.
     pub meta: PaginatedMeta,
@@ -707,6 +714,7 @@ pub struct UpsertAddonRequest {
     /// The InstanceType of the add-ons. Can be "single" or "multiple".
     pub instance_type: AddonInstanceType,
     /// The rate cards of the add-on.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub rate_cards: Vec<RateCard>,
 }
 
@@ -822,6 +830,7 @@ pub struct UpsertPlanRequest {
     pub pro_rating_enabled: Option<bool>,
     /// The plan phases define the pricing ramp for a subscription. A phase switch
     /// occurs only at the end of a billing period. At least one phase is required.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub phases: Vec<PlanPhase>,
     /// Settlement mode for the plan. When omitted, the existing settlement mode is
     /// preserved.

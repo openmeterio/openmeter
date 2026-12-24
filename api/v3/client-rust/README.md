@@ -113,13 +113,15 @@ Services, methods and parameter types such as `MeterListParams` have their Go SD
 
 Some names are Rust keywords and need the raw form: the field `r#type` on models and the accessor of the same name on `ApiError`, the field `r#in` on string filters, and the method `r#override` of customer entitlements.
 
+A filter in a request body has the object form of the API, such as `eq`. The models write that form and do not read the bare value that the API accepts as a short form of `eq`.
+
 ## Models
 
 Request models have a `new` function that takes the required fields, and a setter for each optional one. A required field that the API gives a default, such as the `specversion` of an event, is filled in by `new` and has a setter too. The structs are `#[non_exhaustive]`: you create one through `new`, and a later version can add fields without breaking your code. All fields are public.
 
 Models that only come back from the API have no `new`. A test that needs one can read it from JSON with `serde_json::from_value`.
 
-Responses can carry more than this version of the SDK knows. Unknown fields are ignored. An enum value the SDK does not list becomes `Unrecognized(String)`. A union member the SDK does not know becomes `Unrecognized(UnrecognizedVariant)`, which keeps the whole object, so it can still be inspected and sent back.
+Responses can carry more than this version of the SDK knows. Unknown fields are ignored. A required list or map that the server writes as `null` is read as empty. An enum value the SDK does not list becomes `Unrecognized(String)`. A union member the SDK does not know becomes `Unrecognized(UnrecognizedVariant)`, which keeps the whole object, so it can still be inspected and sent back.
 
 ```rust,no_run
 use openmeter_sdk::models::{Price, UpdateFeatureRequest};
@@ -215,6 +217,8 @@ A `GET` request is retried after a network failure, a timeout, or a 408, 429, 50
 The wait before a retry starts at half a second and doubles each time, up to 20 seconds, and a random factor between 0.5 and 1 is applied to it. When the response has a `Retry-After` header in seconds, the SDK waits that long instead. When the header asks for more than 20 seconds, the SDK does not wait and returns the error, with the header on the `ApiError`. Reading the body of that error still counts toward the time limit of the attempt.
 
 Each attempt may take 30 seconds, from sending the request to reading the whole response. `timeout` changes the limit, and `timeout(None)` removes it. For a streamed response such as `query_csv_stream` the limit ends when the headers arrive.
+
+A response that the SDK holds in memory may be 10 MiB at most, and a larger one is `Error::Decode`. A streamed response has no size limit.
 
 With the defaults, a `GET` whose every attempt times out returns after about 90 seconds. Waits that the server asks for through `Retry-After` can bring a call to 130 seconds.
 

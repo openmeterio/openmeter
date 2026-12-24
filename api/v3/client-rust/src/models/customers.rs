@@ -1032,6 +1032,7 @@ pub struct CreditBalances {
     /// The timestamp of the balance retrieval.
     pub retrieved_at: DateTime<Utc>,
     /// The balances by currencies.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub balances: Vec<CreditBalance>,
 }
 
@@ -2388,6 +2389,7 @@ pub struct CreditBalance {
 #[non_exhaustive]
 pub struct CreditGrantPagePaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<CreditGrant>,
     /// Where this page is in the list.
     pub meta: PaginatedMeta,
@@ -2398,6 +2400,7 @@ pub struct CreditGrantPagePaginatedResponse {
 #[non_exhaustive]
 pub struct CreditTransactionPaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<CreditTransaction>,
     /// Where this page is in the list.
     pub meta: CursorMeta,
@@ -2416,6 +2419,7 @@ pub struct CurrencyCustomReference {
 #[non_exhaustive]
 pub struct CustomerPagePaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<Customer>,
     /// Where this page is in the list.
     pub meta: PaginatedMeta,
@@ -2497,6 +2501,7 @@ impl InvoiceCustomerChargesInput {
 #[non_exhaustive]
 pub struct InvoiceCustomerChargesResult {
     /// Created standard invoices, one per collected currency.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub invoices: Vec<Invoice>,
 }
 

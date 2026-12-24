@@ -80,7 +80,7 @@ fn the_generator_writes_the_checked_in_code_into_the_checkout_it_is_run_in() {
 
 #[test]
 fn a_response_with_a_text_or_an_object_stops_the_generator() {
-    let mut document: Value = serde_yaml_ng::from_str(&document()).unwrap();
+    let mut document: Value = serde_saphyr::from_str(&document()).unwrap();
     document["components"]["schemas"]["Meter"]["properties"]["source_alias"] = json!({"oneOf": [
         {"type": "string"},
         {"type": "object", "properties": {"id": {"type": "string"}}},

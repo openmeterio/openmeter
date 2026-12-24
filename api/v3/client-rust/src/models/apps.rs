@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 #[non_exhaustive]
 pub struct AppCatalogItemPagePaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<AppCatalogItem>,
     /// Where this page is in the list.
     pub meta: PaginatedMeta,
@@ -22,6 +23,7 @@ pub struct AppCatalogItemPagePaginatedResponse {
 #[non_exhaustive]
 pub struct AppPagePaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<App>,
     /// Where this page is in the list.
     pub meta: PaginatedMeta,
@@ -111,8 +113,10 @@ pub struct AppCatalogItem {
     /// Description of the app.
     pub description: String,
     /// Capabilities of the app.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub capabilities: Vec<AppCapability>,
     /// Available install methods of the app.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub install_methods: Vec<AppInstallMethods>,
 }
 
@@ -472,6 +476,7 @@ pub struct InstalledAppExternalInvoicing {
     /// immediately marked as issued.
     pub enable_issuing_sync_hook: bool,
     /// Default capabilities of the installed app.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub default_for_capability_types: Vec<AppCapabilityType>,
 }
 
@@ -512,6 +517,7 @@ pub struct InstalledAppSandbox {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub actions: Option<Vec<AppAction>>,
     /// Default capabilities of the installed app.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub default_for_capability_types: Vec<AppCapabilityType>,
 }
 
@@ -558,6 +564,7 @@ pub struct InstalledAppStripe {
     /// The masked Stripe API key that only exposes the first and last few characters.
     pub masked_api_key: String,
     /// Default capabilities of the installed app.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub default_for_capability_types: Vec<AppCapabilityType>,
 }
 

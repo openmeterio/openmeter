@@ -72,6 +72,7 @@ pub struct EntitlementAccessValue {
     /// time.
     pub total_available_grant_amount: String,
     /// The remaining balance of each grant, keyed by grant ID.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub grant_balances: BTreeMap<String, String>,
 }
 
@@ -127,8 +128,10 @@ pub struct EntitlementBurndownBalance {
 #[non_exhaustive]
 pub struct EntitlementBurndownGrantBalances {
     /// The balance of each active grant at the start of the segment.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub start: BTreeMap<String, String>,
     /// The balance of each active grant at the end of the segment.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub end: BTreeMap<String, String>,
 }
 
@@ -148,6 +151,7 @@ pub struct EntitlementBurndownSegment {
     /// keyed by grant ID.
     pub grant_balances: EntitlementBurndownGrantBalances,
     /// The grants consumed in the segment and the usage taken from each.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub grant_usages: Vec<EntitlementGrantUsage>,
 }
 
@@ -352,9 +356,11 @@ pub struct EntitlementHistory {
     /// Usage in half-open windows of the requested size, aligned to the requested time
     /// zone. Empty windows are included; windows before usage measurement began are
     /// omitted.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub windowed_history: Vec<EntitlementHistoryWindow>,
     /// Periods in which grants were consumed in a fixed order. A new segment starts
     /// whenever grant priorities change or a usage period starts.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub burndown_history: Vec<EntitlementBurndownSegment>,
 }
 
@@ -870,6 +876,7 @@ pub struct EntitlementAccessQueryRequestCustomers {
     /// Each entry can be a customer `key` or a usage-attribution subject `key`.
     /// Identifiers that cannot be resolved to a customer are reported in the response
     /// `errors` array.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub keys: Vec<String>,
 }
 
@@ -887,6 +894,7 @@ impl EntitlementAccessQueryRequestCustomers {
 #[non_exhaustive]
 pub struct EntitlementAccessQueryRequestFeatures {
     /// List of feature keys to evaluate access for.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub keys: Vec<String>,
 }
 
@@ -902,8 +910,10 @@ impl EntitlementAccessQueryRequestFeatures {
 #[non_exhaustive]
 pub struct EntitlementAccessQueryResponse {
     /// Access evaluation results, one entry per resolved customer.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<EntitlementAccessQueryResult>,
     /// Partial errors encountered while processing the request.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub errors: Vec<EntitlementAccessQueryError>,
     /// Pagination metadata. The endpoint may return a partial response if the full
     /// response would exceed server-side limits.
@@ -920,6 +930,7 @@ pub struct EntitlementAccessQueryResult {
     ///
     /// Duplicate or aliased identifiers that resolve to the same customer collapse to a
     /// single result entry, with every requested identifier listed here.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub matched: Vec<String>,
     /// The customer the matched identifiers resolved to.
     pub customer: Customer,
@@ -927,6 +938,7 @@ pub struct EntitlementAccessQueryResult {
     ///
     /// Map keys are the feature keys requested in `feature.keys`, or every feature
     /// `key` available in the organization when the feature filter was omitted.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub features: BTreeMap<String, EntitlementFeatureAccess>,
     /// Timestamp of the most recent change to the customer's access state reflected in
     /// this result.
@@ -984,6 +996,7 @@ string_enum! {
 #[non_exhaustive]
 pub struct EntitlementGrantPagePaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<EntitlementGrant>,
     /// Where this page is in the list.
     pub meta: PaginatedMeta,
@@ -994,6 +1007,7 @@ pub struct EntitlementGrantPagePaginatedResponse {
 #[non_exhaustive]
 pub struct EntitlementPagePaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<Entitlement>,
     /// Where this page is in the list.
     pub meta: PaginatedMeta,
@@ -1004,6 +1018,7 @@ pub struct EntitlementPagePaginatedResponse {
 #[non_exhaustive]
 pub struct ListCustomerEntitlementAccessResponseData {
     /// The list of entitlement access results.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<EntitlementValueResult>,
 }
 

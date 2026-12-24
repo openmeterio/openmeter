@@ -28,9 +28,12 @@ async fn main() -> Result<(), Error> {
     println!("created meter {} ({})", meter.key, meter.id);
 
     let outcome = report_and_query(&client, &meter).await;
-    client.meters().delete(&meter.id).await?;
+    // The meter is deleted either way, and a failure above is the one to report.
+    let deleted = client.meters().delete(&meter.id).await;
+    outcome?;
+    deleted?;
     println!("deleted meter {}", meter.key);
-    outcome
+    Ok(())
 }
 
 async fn report_and_query(client: &Client, meter: &Meter) -> Result<(), Error> {
@@ -48,17 +51,21 @@ async fn report_and_query(client: &Client, meter: &Meter) -> Result<(), Error> {
     client.events().ingest_events(&events).await?;
     println!("ingested {} events", events.len());
 
-    // The server stores events in the background, so the usage takes a moment to show up.
+    // The server stores events in the background, so the total grows until all three are in.
     let last_hour = MeterQueryRequest::new().from(Utc::now() - Duration::from_secs(3600));
+    let mut total = 0.0;
     for _ in 0..30 {
         let rows = client.meters().query(&meter.id, &last_hour).await?.data;
-        if let Some(row) = rows.first() {
-            println!("usage since {}: {} tokens", row.from, row.value);
-            return Ok(());
+        total = rows
+            .first()
+            .and_then(|row| row.value.parse().ok())
+            .unwrap_or(total);
+        if total == 250.0 {
+            break;
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
-    println!("no usage showed up within 30 seconds");
+    println!("usage in the last hour: {total} of 250 tokens");
     Ok(())
 }
 

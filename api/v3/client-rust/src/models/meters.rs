@@ -217,6 +217,7 @@ string_enum! {
 #[non_exhaustive]
 pub struct MeterPagePaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<Meter>,
     /// Where this page is in the list.
     pub meta: PaginatedMeta,
@@ -233,6 +234,7 @@ pub struct MeterQueryResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<DateTime<Utc>>,
     /// The usage data. If no data is available, an empty array is returned.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<MeterQueryRow>,
 }
 
@@ -248,6 +250,7 @@ pub struct MeterQueryRow {
     pub to: DateTime<Utc>,
     /// The dimensions the value is aggregated over. `subject` and `customer_id` are
     /// reserved dimensions.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub dimensions: BTreeMap<String, String>,
 }
 

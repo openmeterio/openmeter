@@ -10,7 +10,7 @@ use openmeter_sdk::models::{
     AppCustomerData, AppStripeCreateCheckoutSessionResult,
     AppStripeCreateCustomerPortalSessionResult, CreateNotificationChannelRequest,
     CustomerOrReference, EntitlementAccessQueryErrorCode, Event, FeatureLLMUnitCost,
-    InstallAppRequest, InstallAppStripeWithApiKey, Meter, MeterAggregation,
+    InstallAppRequest, InstallAppStripeWithApiKey, Meter, MeterAggregation, MeterQueryResult,
     NotificationBalanceThreshold, NotificationChannel, NotificationEventDeliveryAttemptResponse,
     NotificationEventV1PriceTier, PageMeta, Party, Price, PriceFlat, PriceFree, RateCardDiscounts,
     SubscriptionCreateTiming, SubscriptionCreateTimingEnum, SubscriptionOrReference,
@@ -417,6 +417,27 @@ fn an_explicit_null_differs_from_an_absent_field() {
     assert_eq!(read, cleared);
     let absent: AppCustomerData = serde_json::from_value(json!({})).unwrap();
     assert_eq!(absent.stripe, None);
+}
+
+#[test]
+fn a_required_list_or_map_written_as_null_is_read_as_empty() {
+    // The Go server writes a list or map that it never filled as null.
+    let row = json!({
+        "value": "1",
+        "from": "2026-01-01T00:00:00Z",
+        "to": "2026-01-02T00:00:00Z",
+        "dimensions": null,
+    });
+    let result: MeterQueryResult = serde_json::from_value(json!({"data": [row]})).unwrap();
+    assert!(result.data[0].dimensions.is_empty());
+    let result: MeterQueryResult = serde_json::from_value(json!({"data": null})).unwrap();
+    assert!(result.data.is_empty());
+
+    let missing = serde_json::from_value::<MeterQueryResult>(json!({})).unwrap_err();
+    assert!(
+        missing.to_string().contains("missing field `data`"),
+        "{missing}"
+    );
 }
 
 #[test]

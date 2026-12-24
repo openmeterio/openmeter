@@ -378,6 +378,7 @@ pub struct NotificationEvent {
     /// The rule that generated the event.
     pub rule: NotificationRuleReference,
     /// The delivery status of the event, one entry per channel of the rule.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub delivery_status: Vec<NotificationEventDeliveryStatus>,
     /// The payload delivered to the channels.
     pub payload: NotificationEventPayload,
@@ -471,6 +472,7 @@ pub struct NotificationEventDeliveryStatus {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_attempt: Option<DateTime<Utc>>,
     /// The delivery attempts made so far, most recent first.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub attempts: Vec<NotificationEventDeliveryAttempt>,
 }
 
@@ -559,6 +561,7 @@ pub struct NotificationEventTypeDefinition {
     /// that only the system emits.
     pub rule_based: bool,
     /// The JSON Schema (draft 2020-12) of the event payload.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub payload_json_schema: serde_json::Map<String, Value>,
 }
 
@@ -2165,10 +2168,12 @@ pub struct NotificationEventV1MarketplaceListing {
     /// The app's description.
     pub description: String,
     /// The app's capabilities.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub capabilities: Vec<NotificationEventV1AppCapability>,
     /// Install methods.
     ///
     /// List of methods to install the app.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub install_methods: Vec<NotificationEventV1InstallMethod>,
 }
 
@@ -2220,6 +2225,7 @@ pub struct NotificationEventV1PaymentTermDueDate {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
     /// When the payment is due.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub due_at: Vec<NotificationEventV1PaymentDueDate>,
 }
 
@@ -2570,6 +2576,7 @@ pub struct NotificationEventV1Subscription {
     /// when their currency pair is introduced to the subscription.
     pub cost_basis_mode: NotificationEventV1SubscriptionCostBasisMode,
     /// Cost bases pinned to custom-currency pairs for this subscription.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub cost_basis_pins: Vec<NotificationEventV1SubscriptionCostBasisPin>,
     /// The billing cadence for the subscriptions. Defines how often customers are
     /// billed using ISO8601 duration format. Examples: "P1M" (monthly), "P3M"
@@ -2690,6 +2697,7 @@ pub struct NotificationEventV1TieredPriceWithCommitments {
     pub mode: NotificationEventV1TieredPriceMode,
     /// The tiers of the tiered price. At least one price component is required in each
     /// tier.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub tiers: Vec<NotificationEventV1PriceTier>,
     /// The customer is committed to spend at least the amount.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2813,8 +2821,10 @@ pub struct NotificationRuleBalanceThreshold {
     /// The channels the rule delivers its events to. At least one and at most five
     /// channels are required. Responses omit channels that have since been disabled or
     /// deleted.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub channels: Vec<NotificationChannelReference>,
     /// The thresholds that generate an event when crossed.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub thresholds: Vec<NotificationBalanceThreshold>,
     /// The features the rule applies to. When omitted, the rule applies to every
     /// feature.
@@ -2842,8 +2852,10 @@ pub struct NotificationRuleBalanceThresholdRequest {
     /// The channels the rule delivers its events to. At least one and at most five
     /// channels are required. Responses omit channels that have since been disabled or
     /// deleted.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub channels: Vec<NotificationChannelReference>,
     /// The thresholds that generate an event when crossed.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub thresholds: Vec<NotificationBalanceThreshold>,
     /// The features the rule applies to. When omitted, the rule applies to every
     /// feature.
@@ -2916,6 +2928,7 @@ pub struct NotificationRuleEntitlementReset {
     /// The channels the rule delivers its events to. At least one and at most five
     /// channels are required. Responses omit channels that have since been disabled or
     /// deleted.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub channels: Vec<NotificationChannelReference>,
     /// The features the rule applies to. When omitted, the rule applies to every
     /// feature.
@@ -2943,6 +2956,7 @@ pub struct NotificationRuleEntitlementResetRequest {
     /// The channels the rule delivers its events to. At least one and at most five
     /// channels are required. Responses omit channels that have since been disabled or
     /// deleted.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub channels: Vec<NotificationChannelReference>,
     /// The features the rule applies to. When omitted, the rule applies to every
     /// feature.
@@ -3013,6 +3027,7 @@ pub struct NotificationRuleInvoiceCreated {
     /// The channels the rule delivers its events to. At least one and at most five
     /// channels are required. Responses omit channels that have since been disabled or
     /// deleted.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub channels: Vec<NotificationChannelReference>,
 }
 
@@ -3036,6 +3051,7 @@ pub struct NotificationRuleInvoiceCreatedRequest {
     /// The channels the rule delivers its events to. At least one and at most five
     /// channels are required. Responses omit channels that have since been disabled or
     /// deleted.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub channels: Vec<NotificationChannelReference>,
 }
 
@@ -3095,6 +3111,7 @@ pub struct NotificationRuleInvoiceUpdated {
     /// The channels the rule delivers its events to. At least one and at most five
     /// channels are required. Responses omit channels that have since been disabled or
     /// deleted.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub channels: Vec<NotificationChannelReference>,
 }
 
@@ -3118,6 +3135,7 @@ pub struct NotificationRuleInvoiceUpdatedRequest {
     /// The channels the rule delivers its events to. At least one and at most five
     /// channels are required. Responses omit channels that have since been disabled or
     /// deleted.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub channels: Vec<NotificationChannelReference>,
 }
 
@@ -3631,6 +3649,7 @@ impl ListNotificationRulesParamsFilter {
 #[non_exhaustive]
 pub struct NotificationChannelPagePaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<NotificationChannel>,
     /// Where this page is in the list.
     pub meta: PaginatedMeta,
@@ -3656,6 +3675,7 @@ impl NotificationChannelReference {
 #[non_exhaustive]
 pub struct NotificationEventPagePaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<NotificationEvent>,
     /// Where this page is in the list.
     pub meta: PaginatedMeta,
@@ -3666,6 +3686,7 @@ pub struct NotificationEventPagePaginatedResponse {
 #[non_exhaustive]
 pub struct NotificationEventTypeSummaryPaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<NotificationEventTypeSummary>,
     /// Where this page is in the list.
     pub meta: CursorMeta,
@@ -3676,6 +3697,7 @@ pub struct NotificationEventTypeSummaryPaginatedResponse {
 #[non_exhaustive]
 pub struct NotificationRulePagePaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<NotificationRule>,
     /// Where this page is in the list.
     pub meta: PaginatedMeta,

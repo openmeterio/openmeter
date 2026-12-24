@@ -240,6 +240,7 @@ impl ListLLMCostPricesParamsFilter {
 #[non_exhaustive]
 pub struct PricePagePaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<LLMCostPrice>,
     /// Where this page is in the list.
     pub meta: PaginatedMeta,

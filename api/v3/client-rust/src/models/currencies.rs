@@ -131,6 +131,7 @@ string_enum! {
 #[non_exhaustive]
 pub struct CostBasisPagePaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<CostBasis>,
     /// Where this page is in the list.
     pub meta: PaginatedMeta,
@@ -237,6 +238,7 @@ impl CreateCurrencyCustomRequest {
 #[non_exhaustive]
 pub struct CurrencyPagePaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<Currency>,
     /// Where this page is in the list.
     pub meta: PaginatedMeta,

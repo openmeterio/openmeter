@@ -63,7 +63,7 @@ impl Spec {
     pub fn load(path: &Path) -> Self {
         let text = std::fs::read_to_string(path)
             .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
-        let root: Value = serde_yaml_ng::from_str(&text)
+        let root: Value = serde_saphyr::from_str(&text)
             .unwrap_or_else(|error| panic!("cannot parse {}: {error}", path.display()));
         Self::new(root)
     }

@@ -36,6 +36,7 @@ pub struct TaxCode {
     /// A key is a unique string that is used to identify a resource.
     pub key: String,
     /// Mapping of app types to tax codes.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub app_mappings: Vec<TaxCodeAppMapping>,
 }
 
@@ -80,6 +81,7 @@ pub struct CreateTaxCodeRequest {
     /// A key is a unique string that is used to identify a resource.
     pub key: String,
     /// Mapping of app types to tax codes.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub app_mappings: Vec<TaxCodeAppMapping>,
 }
 
@@ -117,6 +119,7 @@ impl CreateTaxCodeRequest {
 #[non_exhaustive]
 pub struct TaxCodePagePaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<TaxCode>,
     /// Where this page is in the list.
     pub meta: PaginatedMeta,
@@ -141,6 +144,7 @@ pub struct UpsertTaxCodeRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub labels: Option<BTreeMap<String, String>>,
     /// Mapping of app types to tax codes.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub app_mappings: Vec<TaxCodeAppMapping>,
 }
 

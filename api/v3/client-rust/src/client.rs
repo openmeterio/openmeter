@@ -253,8 +253,9 @@ fn secrets(base_url: &Url, token: Option<&str>, basic: Option<String>) -> Arc<[S
         .chain([base_url.username(), base_url.password().unwrap_or_default()].map(str::to_owned));
     let mut secrets: Vec<String> = written
         .flat_map(|text| {
-            let decoded = percent_decode_str(&text).decode_utf8_lossy().into_owned();
-            [decoded.replace('+', " "), decoded, text]
+            let decoded = |text: &str| percent_decode_str(text).decode_utf8_lossy().into_owned();
+            // A form reads a plus as a blank before it decodes the rest.
+            [decoded(&text.replace('+', " ")), decoded(&text), text]
         })
         // A server reads the token without the blanks around it.
         .chain(

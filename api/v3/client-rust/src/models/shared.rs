@@ -223,6 +223,7 @@ pub struct ChargeFlatFee {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tax_config: Option<TaxConfig>,
     /// The realization runs of the charge, sorted by `created_at`.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub realizations: Vec<ChargeRealization>,
     /// Payment term of the flat fee charge.
     pub payment_term: PricePaymentTerm,
@@ -461,6 +462,7 @@ pub struct ChargeRealizationDetailedLineFlatFee {
     /// The unit price of the detailed line.
     pub unit_price: String,
     /// The amount discounts applied to the detailed line.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub amount_discounts: Vec<ChargeRealizationAmountDiscount>,
 }
 
@@ -490,6 +492,7 @@ pub struct ChargeRealizationDetailedLineUsageBased {
     /// The unit price of the detailed line.
     pub unit_price: String,
     /// The amount discounts applied to the detailed line.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub amount_discounts: Vec<ChargeRealizationAmountDiscount>,
     /// The quantity of the detailed line.
     pub quantity: String,
@@ -776,6 +779,7 @@ pub struct ChargeUsageBased {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tax_config: Option<TaxConfig>,
     /// The realization runs of the charge, sorted by `created_at`.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub realizations: Vec<ChargeRealization>,
     /// Discounts applied to the usage-based charge.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -978,6 +982,7 @@ pub struct Customer {
 pub struct CustomerUsageAttribution {
     /// The subjects that are attributed to the customer. Can be empty when no usage
     /// event subjects are associated with the customer.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub subject_keys: Vec<String>,
 }
 
@@ -1586,6 +1591,7 @@ pub struct InvoiceStandardLine {
     /// Detailed sub-lines that this line has been broken down into.
     ///
     /// Present when line has individual details.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub detailed_lines: Vec<InvoiceDetailedLine>,
     /// Usage quantity details for this line when UnitConfig is in effect.
     ///
@@ -1798,6 +1804,7 @@ pub struct PlanPhase {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration: Option<String>,
     /// The rate cards of the plan.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub rate_cards: Vec<RateCard>,
 }
 
@@ -1896,6 +1903,7 @@ impl PriceFree {
 #[serde(tag = "type", rename = "graduated")]
 pub struct PriceGraduated {
     /// The tiers of the graduated price. At least one tier is required.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub tiers: Vec<PriceTier>,
 }
 
@@ -2015,6 +2023,7 @@ tagged_union! {
 #[serde(tag = "type", rename = "volume")]
 pub struct PriceVolume {
     /// The tiers of the volume price. At least one tier is required.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub tiers: Vec<PriceTier>,
 }
 
@@ -2459,6 +2468,7 @@ pub struct Subscription {
     /// when their currency pair is introduced to the subscription.
     pub cost_basis_mode: SubscriptionCostBasisMode,
     /// Cost bases pinned to custom-currency pairs for this subscription.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub cost_basis_pins: Vec<SubscriptionCostBasisPin>,
     /// The billing cadence of the subscription in ISO-8601 duration format. Defines how
     /// often the customer is billed. Examples: `P1M` (monthly), `P3M` (quarterly),
@@ -2506,6 +2516,7 @@ pub struct Subscription {
     pub current_period: Option<ClosedPeriod>,
     /// The phases of the subscription in chronological order. A phase groups the rate
     /// cards that are in effect for a segment of the subscription's lifetime.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub phases: Vec<SubscriptionPhase>,
 }
 
@@ -2586,6 +2597,7 @@ pub struct SubscriptionPhase {
     /// The rate cards in effect for this phase, resolved to the version active at the
     /// queried time (the currently active version for the current phase, the first
     /// version for future phases, and the last version for past phases).
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub items: Vec<SubscriptionItem>,
 }
 
@@ -3021,6 +3033,7 @@ tagged_union! {
 #[non_exhaustive]
 pub struct ChargePagePaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<Charge>,
     /// Where this page is in the list.
     pub meta: PaginatedMeta,

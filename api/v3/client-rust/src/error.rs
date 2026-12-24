@@ -120,6 +120,19 @@ impl ApiError {
         })
     }
 
+    /// `value` without the credentials the client sends in its strings and keys.
+    fn redacted(&self, value: Value) -> Value {
+        match value {
+            Value::String(text) => Value::String(self.without_secrets(&text)),
+            Value::Array(items) => items.into_iter().map(|item| self.redacted(item)).collect(),
+            Value::Object(fields) => fields
+                .into_iter()
+                .map(|(key, field)| (self.without_secrets(&key), self.redacted(field)))
+                .collect(),
+            other => other,
+        }
+    }
+
     /// The HTTP status of the response.
     pub fn status(&self) -> StatusCode {
         self.status
@@ -180,8 +193,17 @@ impl fmt::Display for ApiError {
             }
             (Some(title), None) => write!(f, "{status} {}", self.without_secrets(title)),
             _ => {
+                // JSON can write a credential with escapes, such as `\/` for a slash. The text
+                // of the body does not show it then, so the body is printed as it reads.
+                let reread = serde_json::from_slice(&self.body)
+                    .ok()
+                    .and_then(|value: Value| {
+                        let clean = self.redacted(value.clone());
+                        (clean != value).then(|| clean.to_string())
+                    });
+                let body = String::from_utf8_lossy(&self.body);
                 // The whole body is searched, so a credential cut in two by the limit stays out.
-                let text = self.without_secrets(&String::from_utf8_lossy(&self.body));
+                let text = self.without_secrets(reread.as_deref().unwrap_or(&body));
                 let inline: String = text.chars().take(MAX_INLINE_BODY).collect();
                 let suffix = if inline.len() < text.len() {
                     "… (truncated)"

@@ -5,7 +5,7 @@ use std::hash::{BuildHasher, Hasher};
 use std::sync::Arc;
 use std::time::Duration;
 
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use http::{HeaderMap, Method, header};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use reqwest::Url;
@@ -22,6 +22,8 @@ const INITIAL_BACKOFF: Duration = Duration::from_millis(500);
 const MAX_RETRY_DELAY: Duration = Duration::from_secs(20);
 /// Bounds reading an error body when the client has no timeout of its own.
 const ERROR_BODY_TIMEOUT: Duration = Duration::from_secs(30);
+/// The largest response the SDK holds in memory, as in the Go SDK.
+const MAX_BUFFERED_RESPONSE: usize = 10 << 20;
 /// A request that only reads can be sent again after any failure that may pass.
 const READ_RETRY_STATUS_CODES: [u16; 6] = [408, 429, 500, 502, 503, 504];
 /// A request that writes is only sent again when the server did not act on the first one.
@@ -140,7 +142,11 @@ impl Request {
     }
 
     async fn buffered(self) -> Result<Bytes, Error> {
-        self.send(reqwest::Response::bytes).await
+        self.send(within_limit).await?.ok_or_else(|| {
+            Error::Decode(DecodeError::message(
+                "the response body is larger than 10 MiB",
+            ))
+        })
     }
 
     fn build(&self) -> Result<reqwest::Request, Error> {
@@ -364,6 +370,18 @@ async fn api_error(
         body,
         secrets.clone(),
     )
+}
+
+/// The body of `response`, or `None` when it is larger than [`MAX_BUFFERED_RESPONSE`].
+async fn within_limit(mut response: reqwest::Response) -> Result<Option<Bytes>, reqwest::Error> {
+    let mut body = BytesMut::new();
+    while let Some(chunk) = response.chunk().await? {
+        if body.len() + chunk.len() > MAX_BUFFERED_RESPONSE {
+            return Ok(None);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(Some(body.freeze()))
 }
 
 /// A response body that is read in chunks, for exports too large to hold in memory.

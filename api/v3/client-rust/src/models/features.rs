@@ -89,6 +89,7 @@ pub struct FeatureCostQueryResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<DateTime<Utc>>,
     /// The cost data rows.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<FeatureCostQueryRow>,
 }
 
@@ -113,6 +114,7 @@ pub struct FeatureCostQueryRow {
     pub to: DateTime<Utc>,
     /// The dimensions the value is aggregated over. `subject` and `customer_id` are
     /// reserved dimensions.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub dimensions: BTreeMap<String, String>,
 }
 
@@ -121,6 +123,7 @@ pub struct FeatureCostQueryRow {
 #[non_exhaustive]
 pub struct FeaturePagePaginatedResponse {
     /// The items on this page.
+    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub data: Vec<Feature>,
     /// Where this page is in the list.
     pub meta: PaginatedMeta,
