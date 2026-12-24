@@ -1,0 +1,52 @@
+[workspace]
+members = [".", "generator"]
+
+[package]
+name = "openmeter-sdk"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+description = "Rust SDK for the OpenMeter API v3: usage metering and billing"
+license = "Apache-2.0"
+repository = "https://github.com/openmeterio/openmeter"
+homepage = "https://openmeter.io"
+readme = "README.md"
+keywords = ["openmeter", "metering", "billing", "api", "sdk"]
+categories = ["api-bindings", "web-programming::http-client"]
+include = ["src/**", "examples/**", "README.md", "LICENSE"]
+
+[features]
+default = ["rustls"]
+# TLS through rustls. On by default.
+rustls = ["reqwest/rustls"]
+# TLS through the platform's native library instead of rustls.
+native-tls = ["reqwest/native-tls"]
+# Adds `openmeter_sdk::blocking`, a client that does not need an async runtime.
+blocking = ["tokio/rt-multi-thread"]
+
+[dependencies]
+bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
+futures-core = "0.3"
+# The version hyper uses, because the SDK reads hyper's HTTP/2 errors.
+h2 = "0.4"
+http = "1"
+percent-encoding = "2"
+reqwest = { version = "0.13", default-features = false, features = ["http2", "system-proxy"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", default-features = false, features = ["time"] }
+
+[dev-dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+futures-util = { version = "0.3", default-features = false }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util", "net", "io-util"] }
+wiremock = "0.6"
+
+[[example]]
+name = "blocking"
+required-features = ["blocking"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

@@ -9,3 +9,8 @@ ent/db/** linguist-generated
 api/v3/client/** linguist-generated=true
 api/v3/client/*_test.go linguist-generated=false
 api/v3/client/testdata/** linguist-generated=false
+
+# Written by api/v3/client-rust/generator.
+api/v3/client-rust/src/models/** linguist-generated=true
+api/v3/client-rust/src/resources/** linguist-generated=true
+api/v3/client-rust/src/blocking/resources.rs linguist-generated=true

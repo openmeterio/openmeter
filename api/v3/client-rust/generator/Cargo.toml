@@ -1,0 +1,11 @@
+[package]
+name = "openmeter-sdk-generator"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Generates the models and resources of openmeter-sdk from the v3 OpenAPI document"
+
+[dependencies]
+regex = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+serde-saphyr = { version = "3", default-features = false, features = ["deserialize"] }
