@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"net/http"
 	"net/url"
@@ -69,8 +68,8 @@ func (s *CustomersService) Create(ctx context.Context, request CreateCustomerReq
 }
 
 func (s *CustomersService) Get(ctx context.Context, customerID string) (*Customer, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}"
@@ -122,8 +121,8 @@ func (s *CustomersService) ListAll(ctx context.Context, params CustomerListParam
 }
 
 func (s *CustomersService) Upsert(ctx context.Context, customerID string, request UpsertCustomerRequest) (*Customer, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}"
@@ -144,8 +143,8 @@ func (s *CustomersService) Upsert(ctx context.Context, customerID string, reques
 }
 
 func (s *CustomersService) Delete(ctx context.Context, customerID string) error {
-	if customerID == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return err
 	}
 
 	path := "/openmeter/customers/{customerId}"

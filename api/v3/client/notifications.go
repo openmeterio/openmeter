@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"net/http"
 	"net/url"
@@ -212,8 +211,8 @@ func (s *NotificationsService) CreateBillingChannel(ctx context.Context, request
 
 // Get a notification channel by id.
 func (s *NotificationsService) GetBillingChannel(ctx context.Context, notificationChannelID string) (*NotificationChannel, error) {
-	if notificationChannelID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "notificationChannelID", ErrEmptyID)
+	if err := checkID("notificationChannelID", notificationChannelID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/notification/channels/{notificationChannelId}"
@@ -235,8 +234,8 @@ func (s *NotificationsService) GetBillingChannel(ctx context.Context, notificati
 
 // Update a notification channel by id.
 func (s *NotificationsService) UpdateBillingChannel(ctx context.Context, notificationChannelID string, request UpdateBillingNotificationChannelRequest) (*NotificationChannel, error) {
-	if notificationChannelID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "notificationChannelID", ErrEmptyID)
+	if err := checkID("notificationChannelID", notificationChannelID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/notification/channels/{notificationChannelId}"
@@ -258,8 +257,8 @@ func (s *NotificationsService) UpdateBillingChannel(ctx context.Context, notific
 
 // Delete a notification channel by id.
 func (s *NotificationsService) DeleteBillingChannel(ctx context.Context, notificationChannelID string) error {
-	if notificationChannelID == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "notificationChannelID", ErrEmptyID)
+	if err := checkID("notificationChannelID", notificationChannelID); err != nil {
+		return err
 	}
 
 	path := "/openmeter/notification/channels/{notificationChannelId}"
@@ -326,8 +325,8 @@ func (s *NotificationsService) CreateBillingRule(ctx context.Context, request No
 
 // Get a notification rule by id.
 func (s *NotificationsService) GetBillingRule(ctx context.Context, notificationRuleID string) (*NotificationRule, error) {
-	if notificationRuleID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "notificationRuleID", ErrEmptyID)
+	if err := checkID("notificationRuleID", notificationRuleID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/notification/rules/{notificationRuleId}"
@@ -349,8 +348,8 @@ func (s *NotificationsService) GetBillingRule(ctx context.Context, notificationR
 
 // Update a notification rule by id.
 func (s *NotificationsService) UpdateBillingRule(ctx context.Context, notificationRuleID string, request NotificationRuleRequest) (*NotificationRule, error) {
-	if notificationRuleID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "notificationRuleID", ErrEmptyID)
+	if err := checkID("notificationRuleID", notificationRuleID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/notification/rules/{notificationRuleId}"
@@ -372,8 +371,8 @@ func (s *NotificationsService) UpdateBillingRule(ctx context.Context, notificati
 
 // Delete a notification rule by id.
 func (s *NotificationsService) DeleteBillingRule(ctx context.Context, notificationRuleID string) error {
-	if notificationRuleID == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "notificationRuleID", ErrEmptyID)
+	if err := checkID("notificationRuleID", notificationRuleID); err != nil {
+		return err
 	}
 
 	path := "/openmeter/notification/rules/{notificationRuleId}"
@@ -393,8 +392,8 @@ func (s *NotificationsService) DeleteBillingRule(ctx context.Context, notificati
 // it to the rule's channels. The test event is persisted and listed like any other
 // event.
 func (s *NotificationsService) TestBillingRule(ctx context.Context, notificationRuleID string) (*NotificationEvent, error) {
-	if notificationRuleID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "notificationRuleID", ErrEmptyID)
+	if err := checkID("notificationRuleID", notificationRuleID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/notification/rules/{notificationRuleId}/test"
@@ -448,8 +447,8 @@ func (s *NotificationsService) ListBillingEventsAll(ctx context.Context, params 
 
 // Get a notification event by id.
 func (s *NotificationsService) GetBillingEvent(ctx context.Context, notificationEventID string) (*NotificationEvent, error) {
-	if notificationEventID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "notificationEventID", ErrEmptyID)
+	if err := checkID("notificationEventID", notificationEventID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/notification/events/{notificationEventId}"
@@ -475,8 +474,8 @@ func (s *NotificationsService) GetBillingEvent(ctx context.Context, notification
 // and returns immediately. Channels whose delivery is still pending or already
 // being resent are left untouched.
 func (s *NotificationsService) ResendBillingEvent(ctx context.Context, notificationEventID string, request ResendBillingNotificationEventRequest) error {
-	if notificationEventID == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "notificationEventID", ErrEmptyID)
+	if err := checkID("notificationEventID", notificationEventID); err != nil {
+		return err
 	}
 
 	path := "/openmeter/notification/events/{notificationEventId}/resend"
@@ -527,8 +526,8 @@ func (s *NotificationsService) ListBillingEventTypesAll(ctx context.Context, par
 
 // Get a notification event type with the JSON Schema of its payload.
 func (s *NotificationsService) GetBillingEventType(ctx context.Context, notificationEventType string) (*NotificationEventTypeDefinition, error) {
-	if notificationEventType == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "notificationEventType", ErrEmptyID)
+	if err := checkID("notificationEventType", notificationEventType); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/notification/event-types/{notificationEventType}"

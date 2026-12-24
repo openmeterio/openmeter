@@ -383,8 +383,8 @@ The full call path, HTTP route, and a short description are listed below.
 
 A non-2xx response returns an `*APIError` carrying the problem-details
 fields (`StatusCode`, `Status`, `Type`, `Title`, `Detail`, `Instance`) from
-the response where available. Client-side validation errors such as an empty
-path ID are returned before any HTTP request is made.
+the response where available. Client-side validation errors such as a path
+ID that is empty, `.` or `..` are returned before any HTTP request is made.
 
 ```go
 package main

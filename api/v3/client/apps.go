@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"net/http"
 	"net/url"
@@ -90,8 +89,8 @@ func (s *AppsService) ListAll(ctx context.Context, params AppListParams) iter.Se
 
 // Get an installed app.
 func (s *AppsService) Get(ctx context.Context, appID string) (*App, error) {
-	if appID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "appID", ErrEmptyID)
+	if err := checkID("appID", appID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/apps/{appId}"
@@ -113,8 +112,8 @@ func (s *AppsService) Get(ctx context.Context, appID string) (*App, error) {
 
 // Uninstall an app by ID.
 func (s *AppsService) Uninstall(ctx context.Context, appID string) error {
-	if appID == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "appID", ErrEmptyID)
+	if err := checkID("appID", appID); err != nil {
+		return err
 	}
 
 	path := "/openmeter/apps/{appId}"
@@ -132,8 +131,8 @@ func (s *AppsService) Uninstall(ctx context.Context, appID string) error {
 
 // Update an installed app.
 func (s *AppsService) Update(ctx context.Context, appID string, request UpdateAppRequest) (*App, error) {
-	if appID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "appID", ErrEmptyID)
+	if err := checkID("appID", appID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/apps/{appId}"
@@ -156,8 +155,8 @@ func (s *AppsService) Update(ctx context.Context, appID string, request UpdateAp
 // Execute an operator action on an installed app. The action must be listed in the
 // app's `actions`; otherwise the request is rejected.
 func (s *AppsService) ExecuteAction(ctx context.Context, appID string, request AppActionRequest) (*App, error) {
-	if appID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "appID", ErrEmptyID)
+	if err := checkID("appID", appID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/apps/{appId}/action"
@@ -211,8 +210,8 @@ func (s *AppsService) ListCatalogAll(ctx context.Context, params AppCatalogItemL
 
 // Get an app catalog item by type.
 func (s *AppsService) GetCatalogItem(ctx context.Context, appType string) (*AppCatalogItem, error) {
-	if appType == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "appType", ErrEmptyID)
+	if err := checkID("appType", appType); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/app-catalog/{appType}"

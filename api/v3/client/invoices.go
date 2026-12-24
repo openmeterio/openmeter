@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"net/http"
 	"net/url"
@@ -92,8 +91,8 @@ func (s *InvoicesService) ListAll(ctx context.Context, params InvoiceListParams)
 // Returns the full invoice resource including line items, status details, totals,
 // and workflow configuration snapshot.
 func (s *InvoicesService) Get(ctx context.Context, invoiceID string) (*Invoice, error) {
-	if invoiceID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "invoiceID", ErrEmptyID)
+	if err := checkID("invoiceID", invoiceID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/billing/invoices/{invoiceId}"
@@ -121,8 +120,8 @@ func (s *InvoicesService) Get(ctx context.Context, invoiceID string) (*Invoice, 
 // from `lines` are deleted. Detailed (child) lines are always computed and cannot
 // be edited directly. Only invoices in draft status can be updated.
 func (s *InvoicesService) Update(ctx context.Context, invoiceID string, request UpdateInvoiceRequest) (*Invoice, error) {
-	if invoiceID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "invoiceID", ErrEmptyID)
+	if err := checkID("invoiceID", invoiceID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/billing/invoices/{invoiceId}"
@@ -147,8 +146,8 @@ func (s *InvoicesService) Update(ctx context.Context, invoiceID string, request 
 // Only standard invoices in draft status can be deleted. Deleting an invoice will
 // also delete all associated line items and workflow configuration.
 func (s *InvoicesService) Delete(ctx context.Context, invoiceID string) error {
-	if invoiceID == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "invoiceID", ErrEmptyID)
+	if err := checkID("invoiceID", invoiceID); err != nil {
+		return err
 	}
 
 	path := "/openmeter/billing/invoices/{invoiceId}"
@@ -170,8 +169,8 @@ func (s *InvoicesService) Delete(ctx context.Context, invoiceID string) error {
 // the invoice's current status and workflow configuration. Only invoices in draft
 // or issued status can be advanced.
 func (s *InvoicesService) Advance(ctx context.Context, invoiceID string) (*Invoice, error) {
-	if invoiceID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "invoiceID", ErrEmptyID)
+	if err := checkID("invoiceID", invoiceID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/billing/invoices/{invoiceId}/advance"
@@ -203,8 +202,8 @@ func (s *InvoicesService) Advance(ctx context.Context, invoiceID string) (*Invoi
 // - manual_approval_needed: the invoice will be sent to the customer, the invoice
 // state becomes issued
 func (s *InvoicesService) Approve(ctx context.Context, invoiceID string) (*Invoice, error) {
-	if invoiceID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "invoiceID", ErrEmptyID)
+	if err := checkID("invoiceID", invoiceID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/billing/invoices/{invoiceId}/approve"
@@ -231,8 +230,8 @@ func (s *InvoicesService) Approve(ctx context.Context, invoiceID string) (*Invoi
 // The action can be called when the invoice's statusDetails' actions field contain
 // the "retry" action.
 func (s *InvoicesService) Retry(ctx context.Context, invoiceID string) (*Invoice, error) {
-	if invoiceID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "invoiceID", ErrEmptyID)
+	if err := checkID("invoiceID", invoiceID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/billing/invoices/{invoiceId}/retry"
@@ -260,8 +259,8 @@ func (s *InvoicesService) Retry(ctx context.Context, invoiceID string) (*Invoice
 // This call is only valid in draft.waiting_for_collection status, where the
 // collection period can be skipped using this action.
 func (s *InvoicesService) SnapshotQuantities(ctx context.Context, invoiceID string) (*Invoice, error) {
-	if invoiceID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "invoiceID", ErrEmptyID)
+	if err := checkID("invoiceID", invoiceID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/billing/invoices/{invoiceId}/snapshot-quantities"

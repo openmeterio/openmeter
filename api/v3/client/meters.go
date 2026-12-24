@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"iter"
 	"net/http"
@@ -62,8 +61,8 @@ func (s *MetersService) Create(ctx context.Context, request CreateMeterRequest) 
 
 // Get a meter by ID.
 func (s *MetersService) Get(ctx context.Context, meterID string) (*Meter, error) {
-	if meterID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "meterID", ErrEmptyID)
+	if err := checkID("meterID", meterID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/meters/{meterId}"
@@ -117,8 +116,8 @@ func (s *MetersService) ListAll(ctx context.Context, params MeterListParams) ite
 
 // Update a meter.
 func (s *MetersService) Update(ctx context.Context, meterID string, request UpdateMeterRequest) (*Meter, error) {
-	if meterID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "meterID", ErrEmptyID)
+	if err := checkID("meterID", meterID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/meters/{meterId}"
@@ -140,8 +139,8 @@ func (s *MetersService) Update(ctx context.Context, meterID string, request Upda
 
 // Delete a meter.
 func (s *MetersService) Delete(ctx context.Context, meterID string) error {
-	if meterID == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "meterID", ErrEmptyID)
+	if err := checkID("meterID", meterID); err != nil {
+		return err
 	}
 
 	path := "/openmeter/meters/{meterId}"
@@ -169,8 +168,8 @@ func (s *MetersService) Delete(ctx context.Context, meterID string) error {
 // `group_by_dimensions`. The three `customer_*` columns are emitted together only
 // when `customer_id` is in the query's `group_by_dimensions`.
 func (s *MetersService) Query(ctx context.Context, meterID string, request MeterQueryRequest) (*MeterQueryResult, error) {
-	if meterID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "meterID", ErrEmptyID)
+	if err := checkID("meterID", meterID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/meters/{meterId}/query"
@@ -191,8 +190,8 @@ func (s *MetersService) Query(ctx context.Context, meterID string, request Meter
 }
 
 func (s *MetersService) QueryCSV(ctx context.Context, meterID string, request MeterQueryRequest) ([]byte, error) {
-	if meterID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "meterID", ErrEmptyID)
+	if err := checkID("meterID", meterID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/meters/{meterId}/query"
@@ -208,8 +207,8 @@ func (s *MetersService) QueryCSV(ctx context.Context, meterID string, request Me
 }
 
 func (s *MetersService) QueryCSVStream(ctx context.Context, meterID string, request MeterQueryRequest) (io.ReadCloser, error) {
-	if meterID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "meterID", ErrEmptyID)
+	if err := checkID("meterID", meterID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/meters/{meterId}/query"

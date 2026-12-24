@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 )
 
@@ -13,8 +12,8 @@ type CustomersBillingService struct {
 }
 
 func (s *CustomersBillingService) Get(ctx context.Context, customerID string) (*CustomerData, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/billing"
@@ -38,8 +37,8 @@ func (s *CustomersBillingService) Get(ctx context.Context, customerID string) (*
 // billing_profile is omitted or null. Use the dedicated billing profile endpoint
 // to remove the selection.
 func (s *CustomersBillingService) Update(ctx context.Context, customerID string, request UpsertCustomerBillingDataRequest) (*CustomerData, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/billing"
@@ -63,8 +62,8 @@ func (s *CustomersBillingService) Update(ctx context.Context, customerID string,
 // or setting it to null removes the selection and uses the current namespace
 // default.
 func (s *CustomersBillingService) UpdateProfile(ctx context.Context, customerID string, request UpsertCustomerBillingProfileRequest) (*CustomerProfile, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/billing/profile"
@@ -85,8 +84,8 @@ func (s *CustomersBillingService) UpdateProfile(ctx context.Context, customerID 
 }
 
 func (s *CustomersBillingService) UpdateAppData(ctx context.Context, customerID string, request UpsertAppCustomerDataRequest) (*AppCustomerData, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/billing/app-data"
@@ -118,8 +117,8 @@ func (s *CustomersBillingService) UpdateAppData(ctx context.Context, customerID 
 // embedded sessions, use the client_secret to initialize Stripe.js in your
 // application.
 func (s *CustomersBillingService) CreateStripeCheckoutSession(ctx context.Context, customerID string, request CustomerStripeCreateCheckoutSessionRequest) (*AppStripeCreateCheckoutSessionResult, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/billing/stripe/checkout-sessions"
@@ -146,8 +145,8 @@ func (s *CustomersBillingService) CreateStripeCheckoutSession(ctx context.Contex
 // Only returns URL if the customer billing profile is linked to a stripe app and
 // customer.
 func (s *CustomersBillingService) CreateStripePortalSession(ctx context.Context, customerID string, request CustomerStripeCreateCustomerPortalSessionRequest) (*AppStripeCreateCustomerPortalSessionResult, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/billing/stripe/portal-sessions"

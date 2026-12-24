@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/url"
 	"time"
@@ -45,8 +44,8 @@ func (p GetCustomerCreditBalanceParams) values() url.Values {
 
 // Get a credit balance.
 func (s *CustomersCreditsBalanceService) Get(ctx context.Context, customerID string, params GetCustomerCreditBalanceParams) (*CreditBalances, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/credits/balance"

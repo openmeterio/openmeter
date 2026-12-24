@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"net/http"
 	"net/url"
@@ -49,8 +48,8 @@ func (s *TaxService) CreateCode(ctx context.Context, request CreateTaxCodeReques
 }
 
 func (s *TaxService) GetCode(ctx context.Context, taxCodeID string) (*TaxCode, error) {
-	if taxCodeID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "taxCodeID", ErrEmptyID)
+	if err := checkID("taxCodeID", taxCodeID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/tax-codes/{taxCodeId}"
@@ -102,8 +101,8 @@ func (s *TaxService) ListCodesAll(ctx context.Context, params TaxCodeListParams)
 }
 
 func (s *TaxService) UpsertCode(ctx context.Context, taxCodeID string, request UpsertTaxCodeRequest) (*TaxCode, error) {
-	if taxCodeID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "taxCodeID", ErrEmptyID)
+	if err := checkID("taxCodeID", taxCodeID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/tax-codes/{taxCodeId}"
@@ -124,8 +123,8 @@ func (s *TaxService) UpsertCode(ctx context.Context, taxCodeID string, request U
 }
 
 func (s *TaxService) DeleteCode(ctx context.Context, taxCodeID string) error {
-	if taxCodeID == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "taxCodeID", ErrEmptyID)
+	if err := checkID("taxCodeID", taxCodeID); err != nil {
+		return err
 	}
 
 	path := "/openmeter/tax-codes/{taxCodeId}"

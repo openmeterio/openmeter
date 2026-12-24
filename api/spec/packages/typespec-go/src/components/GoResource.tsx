@@ -717,8 +717,8 @@ function pathCode(operation: GoOperation): ay.Children {
     operation.response || isTextResponse(operation) ? 'nil, ' : ''
   const guards: ay.Children[] = operation.pathParams.map(
     (parameter) =>
-      ay.code`if ${localName(parameter.name)} == "" {
-          return ${errPrefix}${go.std.fmt.Errorf}("openmeter: %s must not be empty: %w", ${JSON.stringify(localName(parameter.name))}, ErrEmptyID)
+      ay.code`if err := checkID(${JSON.stringify(localName(parameter.name))}, ${localName(parameter.name)}); err != nil {
+          return ${errPrefix}err
         }`,
   )
   const substitutions: ay.Children[] = operation.pathParams.map(

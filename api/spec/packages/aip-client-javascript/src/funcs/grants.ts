@@ -3,7 +3,11 @@
 import { type Client, http } from '../core.js'
 import { type Result, type RequestOptions } from '../lib/types.js'
 import { request } from '../lib/request.js'
-import { toURLSearchParams, encodeSort } from '../lib/encodings.js'
+import {
+  encodePathParam,
+  toURLSearchParams,
+  encodeSort,
+} from '../lib/encodings.js'
 import {
   toWire,
   toPathWire,
@@ -87,12 +91,7 @@ export function voidGrant(
     if (client._options.validate) {
       assertValid(schemas.voidGrantPathParamsWire, pathParams)
     }
-    const path = `openmeter/grants/${(() => {
-      if (pathParams.grantId === undefined) {
-        throw new Error('missing path parameter: grantId')
-      }
-      return encodeURIComponent(String(pathParams.grantId))
-    })()}`
+    const path = `openmeter/grants/${encodePathParam('grantId', pathParams.grantId)}`
     const query = toWire(
       {
         voidedAt: req.voidedAt,

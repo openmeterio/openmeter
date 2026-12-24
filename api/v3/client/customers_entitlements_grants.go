@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"net/http"
 	"net/url"
@@ -41,12 +40,12 @@ func (p ListCustomerEntitlementGrantsParams) values() url.Values {
 // Grants are immutable. The amount is added to the balance from `effective_at`,
 // which cannot be earlier than the start of the current usage period.
 func (s *CustomersEntitlementsGrantsService) Create(ctx context.Context, customerID string, entitlementID string, request EntitlementGrantCreateRequest) (*EntitlementGrant, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
-	if entitlementID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "entitlementID", ErrEmptyID)
+	if err := checkID("entitlementID", entitlementID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/entitlements/{entitlementId}/grants"
@@ -74,12 +73,12 @@ func (s *CustomersEntitlementsGrantsService) Create(ctx context.Context, custome
 // Deleted grants are excluded unless `include_deleted` is set. Voided and expired
 // grants are always included, as they are part of the balance history.
 func (s *CustomersEntitlementsGrantsService) List(ctx context.Context, customerID string, entitlementID string, params ListCustomerEntitlementGrantsParams) (*EntitlementGrantPagePaginatedResponse, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
-	if entitlementID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "entitlementID", ErrEmptyID)
+	if err := checkID("entitlementID", entitlementID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/entitlements/{entitlementId}/grants"

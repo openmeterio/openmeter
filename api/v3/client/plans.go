@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"net/http"
 	"net/url"
@@ -95,8 +94,8 @@ func (s *PlansService) Create(ctx context.Context, request CreatePlanRequest) (*
 
 // Update a plan by id.
 func (s *PlansService) Update(ctx context.Context, planID string, request UpsertPlanRequest) (*Plan, error) {
-	if planID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "planID", ErrEmptyID)
+	if err := checkID("planID", planID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/plans/{planId}"
@@ -118,8 +117,8 @@ func (s *PlansService) Update(ctx context.Context, planID string, request Upsert
 
 // Get a plan by id.
 func (s *PlansService) Get(ctx context.Context, planID string) (*Plan, error) {
-	if planID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "planID", ErrEmptyID)
+	if err := checkID("planID", planID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/plans/{planId}"
@@ -141,8 +140,8 @@ func (s *PlansService) Get(ctx context.Context, planID string) (*Plan, error) {
 
 // Delete a plan by id.
 func (s *PlansService) Delete(ctx context.Context, planID string) error {
-	if planID == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "planID", ErrEmptyID)
+	if err := checkID("planID", planID); err != nil {
+		return err
 	}
 
 	path := "/openmeter/plans/{planId}"
@@ -160,8 +159,8 @@ func (s *PlansService) Delete(ctx context.Context, planID string) error {
 
 // Archive a plan version.
 func (s *PlansService) Archive(ctx context.Context, planID string) (*Plan, error) {
-	if planID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "planID", ErrEmptyID)
+	if err := checkID("planID", planID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/plans/{planId}/archive"
@@ -183,8 +182,8 @@ func (s *PlansService) Archive(ctx context.Context, planID string) (*Plan, error
 
 // Publish a plan version.
 func (s *PlansService) Publish(ctx context.Context, planID string) (*Plan, error) {
-	if planID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "planID", ErrEmptyID)
+	if err := checkID("planID", planID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/plans/{planId}/publish"

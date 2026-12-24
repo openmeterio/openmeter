@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"net/http"
 	"net/url"
@@ -55,8 +54,8 @@ func (p CreditTransactionListParams) values() url.Values {
 // and consumed credits. Transactions are returned in reverse chronological order
 // by default.
 func (s *CustomersCreditsTransactionsService) List(ctx context.Context, customerID string, params CreditTransactionListParams) (*CreditTransactionPaginatedResponse, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/credits/transactions"

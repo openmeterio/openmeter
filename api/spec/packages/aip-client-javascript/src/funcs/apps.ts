@@ -3,7 +3,11 @@
 import { type Client, http } from '../core.js'
 import { type Result, type RequestOptions } from '../lib/types.js'
 import { request } from '../lib/request.js'
-import { toURLSearchParams, encodeSort } from '../lib/encodings.js'
+import {
+  encodePathParam,
+  toURLSearchParams,
+  encodeSort,
+} from '../lib/encodings.js'
 import {
   toWire,
   toPathWire,
@@ -93,12 +97,7 @@ export function getApp(
     if (client._options.validate) {
       assertValid(schemas.getAppPathParamsWire, pathParams)
     }
-    const path = `openmeter/apps/${(() => {
-      if (pathParams.appId === undefined) {
-        throw new Error('missing path parameter: appId')
-      }
-      return encodeURIComponent(String(pathParams.appId))
-    })()}`
+    const path = `openmeter/apps/${encodePathParam('appId', pathParams.appId)}`
     return http(client)
       .get(path, options)
       .json()
@@ -133,12 +132,7 @@ export function uninstallApp(
     if (client._options.validate) {
       assertValid(schemas.uninstallAppPathParamsWire, pathParams)
     }
-    const path = `openmeter/apps/${(() => {
-      if (pathParams.appId === undefined) {
-        throw new Error('missing path parameter: appId')
-      }
-      return encodeURIComponent(String(pathParams.appId))
-    })()}`
+    const path = `openmeter/apps/${encodePathParam('appId', pathParams.appId)}`
     await http(client).delete(path, options)
   })
 }
@@ -165,12 +159,7 @@ export function updateApp(
     if (client._options.validate) {
       assertValid(schemas.updateAppPathParamsWire, pathParams)
     }
-    const path = `openmeter/apps/${(() => {
-      if (pathParams.appId === undefined) {
-        throw new Error('missing path parameter: appId')
-      }
-      return encodeURIComponent(String(pathParams.appId))
-    })()}`
+    const path = `openmeter/apps/${encodePathParam('appId', pathParams.appId)}`
     const body = toWire(req.body, schemas.updateAppBody)
     if (client._options.validate) {
       assertValid(schemas.updateAppBodyWire, body)
@@ -210,12 +199,7 @@ export function executeAppAction(
     if (client._options.validate) {
       assertValid(schemas.executeAppActionPathParamsWire, pathParams)
     }
-    const path = `openmeter/apps/${(() => {
-      if (pathParams.appId === undefined) {
-        throw new Error('missing path parameter: appId')
-      }
-      return encodeURIComponent(String(pathParams.appId))
-    })()}/action`
+    const path = `openmeter/apps/${encodePathParam('appId', pathParams.appId)}/action`
     const body = toWire(req.body, schemas.executeAppActionBody)
     if (client._options.validate) {
       assertValid(schemas.executeAppActionBodyWire, body)
@@ -289,12 +273,7 @@ export function getAppCatalogItem(
     if (client._options.validate) {
       assertValid(schemas.getAppCatalogItemPathParamsWire, pathParams)
     }
-    const path = `openmeter/app-catalog/${(() => {
-      if (pathParams.appType === undefined) {
-        throw new Error('missing path parameter: appType')
-      }
-      return encodeURIComponent(String(pathParams.appType))
-    })()}`
+    const path = `openmeter/app-catalog/${encodePathParam('appType', pathParams.appType)}`
     return http(client)
       .get(path, options)
       .json()

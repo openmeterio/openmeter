@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"net/http"
 	"net/url"
@@ -128,8 +127,8 @@ func (s *CurrenciesService) CreateCustomCurrency(ctx context.Context, request Cr
 
 // Get a custom currency.
 func (s *CurrenciesService) GetCustomCurrency(ctx context.Context, currencyID string) (*CurrencyCustom, error) {
-	if currencyID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "currencyID", ErrEmptyID)
+	if err := checkID("currencyID", currencyID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/currencies/custom/{currencyId}"
@@ -152,8 +151,8 @@ func (s *CurrenciesService) GetCustomCurrency(ctx context.Context, currencyID st
 // List cost bases for a currency. For custom currencies, there can be multiple
 // cost bases with different `effective_from` dates.
 func (s *CurrenciesService) ListCostBases(ctx context.Context, currencyID string, params CostBasisListParams) (*CostBasisPagePaginatedResponse, error) {
-	if currencyID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "currencyID", ErrEmptyID)
+	if err := checkID("currencyID", currencyID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/currencies/custom/{currencyId}/cost-bases"
@@ -190,8 +189,8 @@ func (s *CurrenciesService) ListCostBasesAll(ctx context.Context, currencyID str
 
 // Create a cost basis for a currency.
 func (s *CurrenciesService) CreateCostBasis(ctx context.Context, currencyID string, request CreateCostBasisRequest) (*CostBasis, error) {
-	if currencyID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "currencyID", ErrEmptyID)
+	if err := checkID("currencyID", currencyID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/currencies/custom/{currencyId}/cost-bases"

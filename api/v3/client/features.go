@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"net/http"
 	"net/url"
@@ -93,8 +92,8 @@ func (s *FeaturesService) Create(ctx context.Context, request CreateFeatureReque
 
 // Get a feature by id.
 func (s *FeaturesService) Get(ctx context.Context, featureID string) (*Feature, error) {
-	if featureID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "featureID", ErrEmptyID)
+	if err := checkID("featureID", featureID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/features/{featureId}"
@@ -116,8 +115,8 @@ func (s *FeaturesService) Get(ctx context.Context, featureID string) (*Feature, 
 
 // Update a feature by id. Currently only the unit_cost field can be updated.
 func (s *FeaturesService) Update(ctx context.Context, featureID string, request UpdateFeatureRequest) (*Feature, error) {
-	if featureID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "featureID", ErrEmptyID)
+	if err := checkID("featureID", featureID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/features/{featureId}"
@@ -139,8 +138,8 @@ func (s *FeaturesService) Update(ctx context.Context, featureID string, request 
 
 // Delete a feature by id.
 func (s *FeaturesService) Delete(ctx context.Context, featureID string) error {
-	if featureID == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "featureID", ErrEmptyID)
+	if err := checkID("featureID", featureID); err != nil {
+		return err
 	}
 
 	path := "/openmeter/features/{featureId}"
@@ -158,8 +157,8 @@ func (s *FeaturesService) Delete(ctx context.Context, featureID string) error {
 
 // Query the cost of a feature.
 func (s *FeaturesService) QueryCost(ctx context.Context, featureID string, request *MeterQueryRequest) (*FeatureCostQueryResult, error) {
-	if featureID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "featureID", ErrEmptyID)
+	if err := checkID("featureID", featureID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/features/{featureId}/cost/query"

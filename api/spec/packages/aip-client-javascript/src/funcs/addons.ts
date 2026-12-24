@@ -3,7 +3,11 @@
 import { type Client, http } from '../core.js'
 import { type Result, type RequestOptions } from '../lib/types.js'
 import { request } from '../lib/request.js'
-import { toURLSearchParams, encodeSort } from '../lib/encodings.js'
+import {
+  encodePathParam,
+  toURLSearchParams,
+  encodeSort,
+} from '../lib/encodings.js'
 import {
   toWire,
   toPathWire,
@@ -120,12 +124,7 @@ export function updateAddon(
     if (client._options.validate) {
       assertValid(schemas.updateAddonPathParamsWire, pathParams)
     }
-    const path = `openmeter/addons/${(() => {
-      if (pathParams.addonId === undefined) {
-        throw new Error('missing path parameter: addonId')
-      }
-      return encodeURIComponent(String(pathParams.addonId))
-    })()}`
+    const path = `openmeter/addons/${encodePathParam('addonId', pathParams.addonId)}`
     const body = toWire(req.body, schemas.updateAddonBody)
     if (client._options.validate) {
       assertValid(schemas.updateAddonBodyWire, body)
@@ -164,12 +163,7 @@ export function getAddon(
     if (client._options.validate) {
       assertValid(schemas.getAddonPathParamsWire, pathParams)
     }
-    const path = `openmeter/addons/${(() => {
-      if (pathParams.addonId === undefined) {
-        throw new Error('missing path parameter: addonId')
-      }
-      return encodeURIComponent(String(pathParams.addonId))
-    })()}`
+    const path = `openmeter/addons/${encodePathParam('addonId', pathParams.addonId)}`
     return http(client)
       .get(path, options)
       .json()
@@ -204,12 +198,7 @@ export function deleteAddon(
     if (client._options.validate) {
       assertValid(schemas.deleteAddonPathParamsWire, pathParams)
     }
-    const path = `openmeter/addons/${(() => {
-      if (pathParams.addonId === undefined) {
-        throw new Error('missing path parameter: addonId')
-      }
-      return encodeURIComponent(String(pathParams.addonId))
-    })()}`
+    const path = `openmeter/addons/${encodePathParam('addonId', pathParams.addonId)}`
     await http(client).delete(path, options)
   })
 }
@@ -236,12 +225,7 @@ export function archiveAddon(
     if (client._options.validate) {
       assertValid(schemas.archiveAddonPathParamsWire, pathParams)
     }
-    const path = `openmeter/addons/${(() => {
-      if (pathParams.addonId === undefined) {
-        throw new Error('missing path parameter: addonId')
-      }
-      return encodeURIComponent(String(pathParams.addonId))
-    })()}/archive`
+    const path = `openmeter/addons/${encodePathParam('addonId', pathParams.addonId)}/archive`
     return http(client)
       .post(path, options)
       .json()
@@ -276,12 +260,7 @@ export function publishAddon(
     if (client._options.validate) {
       assertValid(schemas.publishAddonPathParamsWire, pathParams)
     }
-    const path = `openmeter/addons/${(() => {
-      if (pathParams.addonId === undefined) {
-        throw new Error('missing path parameter: addonId')
-      }
-      return encodeURIComponent(String(pathParams.addonId))
-    })()}/publish`
+    const path = `openmeter/addons/${encodePathParam('addonId', pathParams.addonId)}/publish`
     return http(client)
       .post(path, options)
       .json()

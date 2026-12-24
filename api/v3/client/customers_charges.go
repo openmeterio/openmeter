@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"net/http"
 	"net/url"
@@ -75,8 +74,8 @@ func (p ListCustomerChargesParams) values() url.Values {
 // Returns the customer's charges that are represented as either flat fee or
 // usage-based charges.
 func (s *CustomersChargesService) List(ctx context.Context, customerID string, params ListCustomerChargesParams) (*ChargePagePaginatedResponse, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/charges"
@@ -113,8 +112,8 @@ func (s *CustomersChargesService) ListAll(ctx context.Context, customerID string
 
 // Create customer charge.
 func (s *CustomersChargesService) Create(ctx context.Context, customerID string, request CreateChargeRequest) (*Charge, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/charges"
@@ -142,8 +141,8 @@ func (s *CustomersChargesService) Create(ctx context.Context, customerID string,
 // by their owning engine remain pending. If all eligible lines are blocked or no
 // lines are eligible, returns a validation error.
 func (s *CustomersChargesService) Invoice(ctx context.Context, customerID string, request *InvoiceCustomerChargesInput) (*InvoiceCustomerChargesResult, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/charges/invoice"

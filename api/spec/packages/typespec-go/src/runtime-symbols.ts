@@ -13,6 +13,7 @@ export const RESERVED_GO_SYMBOL_NAMES = new Set([
   'CursorPageParams',
   'DateTimeFilter',
   'DecodeAPIError',
+  'ErrDotSegmentID',
   'ErrEmptyID',
   'Int',
   'Many',

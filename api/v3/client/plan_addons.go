@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"net/http"
 	"net/url"
@@ -50,8 +49,8 @@ func (p PlanAddonListParams) values() url.Values {
 
 // List add-ons associated with a plan.
 func (s *PlanAddonsService) List(ctx context.Context, planID string, params PlanAddonListParams) (*PlanAddonPagePaginatedResponse, error) {
-	if planID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "planID", ErrEmptyID)
+	if err := checkID("planID", planID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/plans/{planId}/addons"
@@ -88,8 +87,8 @@ func (s *PlanAddonsService) ListAll(ctx context.Context, planID string, params P
 
 // Add an add-on to a plan.
 func (s *PlanAddonsService) Create(ctx context.Context, planID string, request CreatePlanAddonRequest) (*PlanAddon, error) {
-	if planID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "planID", ErrEmptyID)
+	if err := checkID("planID", planID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/plans/{planId}/addons"
@@ -111,12 +110,12 @@ func (s *PlanAddonsService) Create(ctx context.Context, planID string, request C
 
 // Get an add-on association for a plan.
 func (s *PlanAddonsService) Get(ctx context.Context, planID string, planAddonID string) (*PlanAddon, error) {
-	if planID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "planID", ErrEmptyID)
+	if err := checkID("planID", planID); err != nil {
+		return nil, err
 	}
 
-	if planAddonID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "planAddonID", ErrEmptyID)
+	if err := checkID("planAddonID", planAddonID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/plans/{planId}/addons/{planAddonId}"
@@ -140,12 +139,12 @@ func (s *PlanAddonsService) Get(ctx context.Context, planID string, planAddonID 
 
 // Update an add-on association for a plan.
 func (s *PlanAddonsService) Update(ctx context.Context, planID string, planAddonID string, request UpsertPlanAddonRequest) (*PlanAddon, error) {
-	if planID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "planID", ErrEmptyID)
+	if err := checkID("planID", planID); err != nil {
+		return nil, err
 	}
 
-	if planAddonID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "planAddonID", ErrEmptyID)
+	if err := checkID("planAddonID", planAddonID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/plans/{planId}/addons/{planAddonId}"
@@ -169,12 +168,12 @@ func (s *PlanAddonsService) Update(ctx context.Context, planID string, planAddon
 
 // Remove an add-on from a plan.
 func (s *PlanAddonsService) Delete(ctx context.Context, planID string, planAddonID string) error {
-	if planID == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "planID", ErrEmptyID)
+	if err := checkID("planID", planID); err != nil {
+		return err
 	}
 
-	if planAddonID == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "planAddonID", ErrEmptyID)
+	if err := checkID("planAddonID", planAddonID); err != nil {
+		return err
 	}
 
 	path := "/openmeter/plans/{planId}/addons/{planAddonId}"

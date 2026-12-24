@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"net/http"
 	"net/url"
@@ -120,8 +119,8 @@ func (s *LLMCostService) ListPricesAll(ctx context.Context, params ListLLMCostPr
 // Get a specific LLM cost price by ID. Returns the price with overrides applied if
 // any.
 func (s *LLMCostService) GetPrice(ctx context.Context, priceID string) (*LLMCostPrice, error) {
-	if priceID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "priceID", ErrEmptyID)
+	if err := checkID("priceID", priceID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/llm-cost/prices/{priceId}"
@@ -192,8 +191,8 @@ func (s *LLMCostService) CreateOverride(ctx context.Context, request LLMCostOver
 
 // Delete a per-namespace price override.
 func (s *LLMCostService) DeleteOverride(ctx context.Context, priceID string) error {
-	if priceID == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "priceID", ErrEmptyID)
+	if err := checkID("priceID", priceID); err != nil {
+		return err
 	}
 
 	path := "/openmeter/llm-cost/overrides/{priceId}"

@@ -9,20 +9,14 @@ import type { RequestTypes } from './request-types.js'
 import { toCamelCase } from './casing.js'
 
 function pathExpr(op: SdkOperation, source = 'req'): string {
-  // Inline the path as a template literal: each `{param}` becomes the
-  // URL-encoded request field. Path params are typed as required strings, but
-  // that only holds under the TS compiler — a caller on `any`/plain JS, or one
-  // that builds the request object dynamically, can still omit one. Without a
-  // runtime check, `String(undefined)` renders the literal segment "undefined"
-  // into the URL, turning a client-side mistake into a confusing server request
-  // instead of an immediate, clear error (matching the guard `encodePath` has
-  // always thrown for the server-variable baseUrl).
+  // Path params are typed as required strings, but that only holds under the
+  // TS compiler: a caller on `any`/plain JS can still omit one, so
+  // encodePathParam checks each value at runtime.
   const path = op.path
     .replace(/^\//, '')
     .replace(
       /\{(\w+)\}/g,
-      (_, p: string) =>
-        `\${(() => { if (${source}.${p} === undefined) { throw new Error('missing path parameter: ${p}') } return encodeURIComponent(String(${source}.${p})) })()}`,
+      (_, p: string) => `\${encodePathParam('${p}', ${source}.${p})}`,
     )
   return `\`${path}\``
 }
@@ -294,10 +288,10 @@ export function funcsFile(tag: string, ops: SdkOperation[]): string {
   ]
   // The funcs reference only the per-op `…Request`/`…Response` aliases, which
   // live in the operations types module.
-  // Path params are now inlined as template literals, so encodePath is no longer
-  // imported; only query ops use the URL serializer and sort encoder.
+  const hasAnyPath = ops.some((op) => op.pathParams.length > 0)
   const hasAnyQuery = ops.some((op) => op.queryParams.length > 0)
   const encodingNames = [
+    ...(hasAnyPath ? ['encodePathParam'] : []),
     ...(hasAnyQuery ? ['toURLSearchParams'] : []),
     ...(usesSort ? ['encodeSort'] : []),
   ]

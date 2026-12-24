@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 )
 
@@ -19,8 +18,8 @@ type CustomersCreditsAdjustmentsService struct {
 //
 // - Usage correction
 func (s *CustomersCreditsAdjustmentsService) Create(ctx context.Context, customerID string, request CreateCreditAdjustmentRequest) (*CreditAdjustment, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/credits/adjustments"

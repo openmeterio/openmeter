@@ -11,6 +11,19 @@ export function encodePath(
   })
 }
 
+export function encodePathParam(name: string, value: unknown): string {
+  if (value === undefined) {
+    throw new Error(`missing path parameter: ${name}`)
+  }
+  const segment = String(value)
+  // URL resolution collapses "." and ".." segments, and an empty segment
+  // leaves the collection path, so each would address another resource.
+  if (segment === '' || segment === '.' || segment === '..') {
+    throw new Error(`invalid path parameter: ${name}`)
+  }
+  return encodeURIComponent(segment)
+}
+
 function serializeDeepObject(
   prefix: string,
   value: unknown,

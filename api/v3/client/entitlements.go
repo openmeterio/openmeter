@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"net/http"
 	"net/url"
@@ -97,8 +96,8 @@ func (p GetCustomerEntitlementValueParams) values() url.Values {
 }
 
 func (s *EntitlementsService) ListCustomerAccess(ctx context.Context, customerID string) (*ListCustomerEntitlementAccessResponseData, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/entitlement-access"
@@ -120,12 +119,12 @@ func (s *EntitlementsService) ListCustomerAccess(ctx context.Context, customerID
 
 // Get the customer's access to a single feature.
 func (s *EntitlementsService) GetCustomerAccess(ctx context.Context, customerID string, featureKey string) (*EntitlementAccessCheckResult, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
-	if featureKey == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "featureKey", ErrEmptyID)
+	if err := checkID("featureKey", featureKey); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/entitlement-access/features/{featureKey}"
@@ -150,12 +149,12 @@ func (s *EntitlementsService) GetCustomerAccess(ctx context.Context, customerID 
 // Get the customer's entitlement value for a feature at a point in time. Without
 // an active entitlement, the result denies access and omits the type.
 func (s *EntitlementsService) GetCustomerValueByFeatureKey(ctx context.Context, customerID string, featureKey string, params GetCustomerEntitlementValueByFeatureKeyParams) (*EntitlementFeatureValueResult, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
-	if featureKey == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "featureKey", ErrEmptyID)
+	if err := checkID("featureKey", featureKey); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/entitlement-access/features/{featureKey}/value"
@@ -214,8 +213,8 @@ func (s *EntitlementsService) ListAll(ctx context.Context, params ListEntitlemen
 // Get an entitlement by ID. To check entitlement access, use the entitlement
 // access endpoints instead.
 func (s *EntitlementsService) Get(ctx context.Context, entitlementID string) (*Entitlement, error) {
-	if entitlementID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "entitlementID", ErrEmptyID)
+	if err := checkID("entitlementID", entitlementID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/entitlements/{entitlementId}"
@@ -238,12 +237,12 @@ func (s *EntitlementsService) Get(ctx context.Context, entitlementID string) (*E
 // Get the customer's access through a single entitlement, optionally evaluated at
 // a point in time.
 func (s *EntitlementsService) GetCustomerValue(ctx context.Context, customerID string, entitlementID string, params GetCustomerEntitlementValueParams) (*EntitlementValueResult, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
-	if entitlementID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "entitlementID", ErrEmptyID)
+	if err := checkID("entitlementID", entitlementID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/entitlements/{entitlementId}/value"

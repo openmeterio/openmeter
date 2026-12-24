@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"net/http"
 	"net/url"
@@ -97,8 +96,8 @@ func (s *AddonsService) Create(ctx context.Context, request CreateAddonRequest) 
 
 // Update an add-on by id.
 func (s *AddonsService) Update(ctx context.Context, addonID string, request UpsertAddonRequest) (*Addon, error) {
-	if addonID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "addonID", ErrEmptyID)
+	if err := checkID("addonID", addonID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/addons/{addonId}"
@@ -120,8 +119,8 @@ func (s *AddonsService) Update(ctx context.Context, addonID string, request Upse
 
 // Get add-on by id.
 func (s *AddonsService) Get(ctx context.Context, addonID string) (*Addon, error) {
-	if addonID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "addonID", ErrEmptyID)
+	if err := checkID("addonID", addonID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/addons/{addonId}"
@@ -143,8 +142,8 @@ func (s *AddonsService) Get(ctx context.Context, addonID string) (*Addon, error)
 
 // Soft delete add-on by id.
 func (s *AddonsService) Delete(ctx context.Context, addonID string) error {
-	if addonID == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "addonID", ErrEmptyID)
+	if err := checkID("addonID", addonID); err != nil {
+		return err
 	}
 
 	path := "/openmeter/addons/{addonId}"
@@ -162,8 +161,8 @@ func (s *AddonsService) Delete(ctx context.Context, addonID string) error {
 
 // Archive an add-on version.
 func (s *AddonsService) Archive(ctx context.Context, addonID string) (*Addon, error) {
-	if addonID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "addonID", ErrEmptyID)
+	if err := checkID("addonID", addonID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/addons/{addonId}/archive"
@@ -185,8 +184,8 @@ func (s *AddonsService) Archive(ctx context.Context, addonID string) (*Addon, er
 
 // Publish an add-on version.
 func (s *AddonsService) Publish(ctx context.Context, addonID string) (*Addon, error) {
-	if addonID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "addonID", ErrEmptyID)
+	if err := checkID("addonID", addonID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/addons/{addonId}/publish"

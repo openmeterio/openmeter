@@ -3,7 +3,11 @@
 import { type Client, http } from '../core.js'
 import { type Result, type RequestOptions } from '../lib/types.js'
 import { request } from '../lib/request.js'
-import { toURLSearchParams, encodeSort } from '../lib/encodings.js'
+import {
+  encodePathParam,
+  toURLSearchParams,
+  encodeSort,
+} from '../lib/encodings.js'
 import {
   toWire,
   toPathWire,
@@ -88,12 +92,7 @@ export function getLlmCostPrice(
     if (client._options.validate) {
       assertValid(schemas.getLlmCostPricePathParamsWire, pathParams)
     }
-    const path = `openmeter/llm-cost/prices/${(() => {
-      if (pathParams.priceId === undefined) {
-        throw new Error('missing path parameter: priceId')
-      }
-      return encodeURIComponent(String(pathParams.priceId))
-    })()}`
+    const path = `openmeter/llm-cost/prices/${encodePathParam('priceId', pathParams.priceId)}`
     return http(client)
       .get(path, options)
       .json()
@@ -193,12 +192,7 @@ export function deleteLlmCostOverride(
     if (client._options.validate) {
       assertValid(schemas.deleteLlmCostOverridePathParamsWire, pathParams)
     }
-    const path = `openmeter/llm-cost/overrides/${(() => {
-      if (pathParams.priceId === undefined) {
-        throw new Error('missing path parameter: priceId')
-      }
-      return encodeURIComponent(String(pathParams.priceId))
-    })()}`
+    const path = `openmeter/llm-cost/overrides/${encodePathParam('priceId', pathParams.priceId)}`
     await http(client).delete(path, options)
   })
 }

@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"net/http"
 	"net/url"
@@ -99,8 +98,8 @@ func (p ListChargesParams) values() url.Values {
 //
 // Deleted charges are returned with their status and realization history.
 func (s *ChargesService) Get(ctx context.Context, chargeID string, params GetChargeParams) (*Charge, error) {
-	if chargeID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "chargeID", ErrEmptyID)
+	if err := checkID("chargeID", chargeID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/charges/{chargeId}"
