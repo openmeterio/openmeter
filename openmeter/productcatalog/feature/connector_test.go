@@ -34,14 +34,12 @@ func TestUpdateFeatureInputsValidate(t *testing.T) {
 		assert.NoError(t, input.Validate())
 	})
 
-	t.Run("invalid without unit cost specified", func(t *testing.T) {
+	t.Run("valid without unit cost (leave it unchanged)", func(t *testing.T) {
 		input := UpdateFeatureInputs{
 			Namespace: "ns",
 			ID:        "feat-1",
 		}
-		err := input.Validate()
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "unitCost is required")
+		assert.NoError(t, input.Validate())
 	})
 
 	t.Run("invalid missing namespace", func(t *testing.T) {
