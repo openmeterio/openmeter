@@ -63,6 +63,11 @@ KEPT_FORMATS = {"date-time", "date"}
 
 # Credentials the document describes only in prose, without ``format: password``.
 SECRET_PROPERTIES = {"signing_secret", "custom_headers", "client_secret"}
+# Links that open a Stripe session for one customer, for whoever holds them.
+SECRET_LINKS = [
+    ("BillingAppStripeCreateCheckoutSessionResult", "url"),
+    ("BillingAppStripeCreateCustomerPortalSessionResult", "url"),
+]
 
 
 def snake(name: str) -> str:
@@ -155,6 +160,8 @@ def simplify(schemas: dict[str, Any]) -> None:
     properties = {key for schema in schemas.values() for node in walk(schema) for key in node.get("properties", {})}
     if not SECRET_PROPERTIES <= properties:
         raise SystemExit(f"no schema has these secret properties: {sorted(SECRET_PROPERTIES - properties)}")
+    for name, key in SECRET_LINKS:
+        schemas[name]["properties"][key]["repr"] = False
     for schema in schemas.values():
         for node in list(walk(schema)):
             for key in [key for key in node if key in VALIDATION_KEYWORDS | NOISE_KEYWORDS or key.startswith("x-")]:

@@ -4055,7 +4055,7 @@ class AppStripeCreateCheckoutSessionResult(Model):
     See:
     https://docs.stripe.com/api/checkout/sessions/object#checkout_session_object-status
     """
-    url: str | None = None
+    url: Annotated[str | None, Field(repr=False)] = None
     """
     URL to redirect customers to the checkout page (for hosted mode).
     """
@@ -4153,7 +4153,7 @@ class AppStripeCreateCustomerPortalSessionResult(Model):
     See:
     https://docs.stripe.com/api/customer_portal/sessions/object#portal_session_object-locale
     """
-    url: str
+    url: Annotated[str, Field(repr=False)]
     """
     The URL to redirect the customer to after they have completed their requested
     actions.

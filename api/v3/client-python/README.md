@@ -101,7 +101,7 @@ A field the API fills in itself and refuses in a request, such as the resolved `
 
 Decimal amounts are strings, as on the wire, so no precision is lost. Timestamps are timezone-aware `datetime` objects. A `NaN` or infinite number raises `ValueError` before the request is sent, because JSON cannot carry it.
 
-`repr()` and `str()` of a model leave out credentials: API keys, signing secrets, client secrets and custom webhook headers. A validation error names the field and the problem without printing the values it was given. An `UnknownVariant` prints its field names only.
+`repr()` and `str()` of a model leave out credentials: API keys, signing secrets, client secrets, custom webhook headers and the links that open a Stripe checkout or customer portal session. A validation error names the field and the problem without printing the values it was given. An `UnknownVariant` prints its field names only.
 
 Responses stay readable when the API grows. Unknown fields in a response are ignored, and an enum value added after this SDK was generated arrives as a plain string. A new variant of a tagged union, for example a new price type, arrives as an `UnknownVariant` that keeps every field it came with, so you can read its fields and send it back unchanged:
 

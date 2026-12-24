@@ -208,7 +208,11 @@ def encode_query(query: Mapping[str, Any]) -> dict[str, str]:
 
 @cache
 def _adapter(tp: Any) -> TypeAdapter[Any]:
-    return TypeAdapter(tp)
+    # Pydantic takes hide_input_in_errors from the outermost type only. A model class
+    # has it in its own config and refuses a second one; a union or a list has none.
+    if isinstance(tp, type) and issubclass(tp, BaseModel):
+        return TypeAdapter(tp)
+    return TypeAdapter(tp, config=ConfigDict(hide_input_in_errors=True))
 
 
 def parse(tp: Any, response: httpx.Response) -> Any:
