@@ -41,7 +41,7 @@ pub struct Client {
 pub(crate) struct Inner {
     pub(crate) http: reqwest::Client,
     /// Without a fragment and without a trailing slash in the path. Its query goes out with
-    /// every request, as it was written.
+    /// every request as it was written, except for a key the request sets itself.
     pub(crate) base_url: Url,
     pub(crate) authorization: Option<HeaderValue>,
     pub(crate) user_agent: HeaderValue,

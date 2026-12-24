@@ -78,7 +78,7 @@ fn client() -> Result<Client, Error> {
 }
 ```
 
-The base URL is the root of the API, `/api/v3` included. A path prefix in front of it is kept. So is a query string: it goes out with every request as it is written, ahead of the request's own parameters, so a parameter that appears twice is sent twice. Only characters a URL cannot carry, such as a space or a quote, are percent-encoded.
+The base URL is the root of the API, `/api/v3` included. A path prefix in front of it is kept. So is a query string: it goes out with every request as it is written, ahead of the request's own parameters. A parameter the request sets replaces one of the same name in the base URL, because the API refuses a parameter that is sent twice. Only characters a URL cannot carry, such as a space or a quote, are percent-encoded.
 
 A user name and password in the base URL are sent as basic authentication. They cannot be combined with a token: `build` returns `Error::Config` when both are set.
 

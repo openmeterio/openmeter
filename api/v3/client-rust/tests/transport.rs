@@ -1122,7 +1122,7 @@ async fn the_base_url_keeps_its_path_and_query() {
         .mount(&server)
         .await;
     let client = client(&format!(
-        "{}/api/v3/?tenant=a&tenant=b&flag&v=a%20b&sig=%FF%80&sort=base#fragment",
+        "{}/api/v3/?tenant=a&tenant=b&flag&v=a%20b&sig=%FF%80&sort=base&page%5Bsize%5D=1#fragment",
         server.uri()
     ));
     let params = MeterListParams::new()
@@ -1135,12 +1135,21 @@ async fn the_base_url_keeps_its_path_and_query() {
     assert_eq!(requests[0].url.path(), "/api/v3/openmeter/meters");
     assert_eq!(requests[0].url.fragment(), None);
     // The query of the base URL arrives as it was written, ahead of what the call adds.
+    // The call sets `sort` and `page[size]` itself, so the base URL's are left out.
     assert_eq!(
         requests[0].url.query(),
         Some(
-            "tenant=a&tenant=b&flag&v=a%20b&sig=%FF%80&sort=base\
+            "tenant=a&tenant=b&flag&v=a%20b&sig=%FF%80\
              &filter%5Bkey%5D%5Beq%5D=a%26b%3Dc&page%5Bnumber%5D=2&page%5Bsize%5D=5&sort=name+desc"
         )
+    );
+
+    // The mock answers with a list, which is no meter. Only the request matters here.
+    let _ = client.meters().get("m1").await;
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(
+        requests[1].url.query(),
+        Some("tenant=a&tenant=b&flag&v=a%20b&sig=%FF%80&sort=base&page%5Bsize%5D=1")
     );
 }
 

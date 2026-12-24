@@ -25,6 +25,7 @@ macro_rules! string_enum {
 
         impl $name {
             /// The value as the API spells it.
+            #[must_use]
             pub fn as_str(&self) -> &str {
                 match self {
                     $(Self::$variant => $value,)+

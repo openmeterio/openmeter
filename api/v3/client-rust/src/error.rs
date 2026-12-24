@@ -39,6 +39,7 @@ impl Error {
     }
 
     /// The HTTP status, when the server answered with a status outside 2xx.
+    #[must_use]
     pub fn status(&self) -> Option<StatusCode> {
         self.as_api().map(ApiError::status)
     }
@@ -135,41 +136,49 @@ impl ApiError {
     }
 
     /// The HTTP status of the response.
+    #[must_use]
     pub fn status(&self) -> StatusCode {
         self.status
     }
 
     /// The response headers, for example `Retry-After` on a 429.
+    #[must_use]
     pub fn headers(&self) -> &HeaderMap {
         &self.headers
     }
 
     /// The raw response body, cut off after 1 MiB.
+    #[must_use]
     pub fn body(&self) -> &[u8] {
         &self.body
     }
 
     /// The problem document, or an empty map when the body is not one.
+    #[must_use]
     pub fn problem(&self) -> &Map<String, Value> {
         &self.problem
     }
 
     /// A short summary of the problem.
+    #[must_use]
     pub fn title(&self) -> Option<&str> {
         self.text("title")
     }
 
     /// A URI that identifies the kind of problem.
+    #[must_use]
     pub fn r#type(&self) -> Option<&str> {
         self.text("type")
     }
 
     /// An explanation of this occurrence of the problem.
+    #[must_use]
     pub fn detail(&self) -> Option<&str> {
         self.text("detail")
     }
 
     /// The correlation ID of the request, for example `kong:trace:1234567890`.
+    #[must_use]
     pub fn instance(&self) -> Option<&str> {
         self.text("instance")
     }

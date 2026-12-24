@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
 use http::{HeaderMap, Method, header};
-use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use reqwest::Url;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -152,8 +152,17 @@ impl Request {
     fn build(&self) -> Result<reqwest::Request, Error> {
         let inner = &self.client.inner;
         let mut url = self.url.clone();
-        // A query on the base URL stays as it was written, ahead of the request's own.
         if !self.query.is_empty() {
+            // A key the request sets replaces the one in the base URL, as in the Go SDK: the
+            // API refuses a key that is sent twice. The rest of the base URL's query stays as
+            // it was written, ahead of the request's own.
+            if let Some(base) = self.url.query() {
+                let kept: Vec<&str> = base
+                    .split('&')
+                    .filter(|pair| !self.query.iter().any(|(key, _)| has_key(pair, key)))
+                    .collect();
+                url.set_query(Some(&kept.join("&")));
+            }
             url.query_pairs_mut().extend_pairs(&self.query);
         }
 
@@ -370,6 +379,12 @@ async fn api_error(
         body,
         secrets.clone(),
     )
+}
+
+/// Whether `pair`, one `key=value` of a query string as it is written, has the key `key`.
+fn has_key(pair: &str, key: &str) -> bool {
+    let written = pair.split_once('=').map_or(pair, |(written, _)| written);
+    percent_decode_str(&written.replace('+', " ")).decode_utf8_lossy() == key
 }
 
 /// The body of `response`, or `None` when it is larger than [`MAX_BUFFERED_RESPONSE`].
