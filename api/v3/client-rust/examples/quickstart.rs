@@ -18,7 +18,7 @@ use openmeter_sdk::models::{
 use openmeter_sdk::{Client, Error};
 
 #[tokio::main]
-async fn main() -> Result<(), Error> {
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let client = client()?;
     let key = format!("example_tokens_{}", Utc::now().timestamp_millis());
 
@@ -36,7 +36,10 @@ async fn main() -> Result<(), Error> {
     Ok(())
 }
 
-async fn report_and_query(client: &Client, meter: &Meter) -> Result<(), Error> {
+async fn report_and_query(
+    client: &Client,
+    meter: &Meter,
+) -> Result<(), Box<dyn std::error::Error>> {
     let events: Vec<Event> = [120, 80, 50]
         .into_iter()
         .enumerate()
@@ -61,12 +64,12 @@ async fn report_and_query(client: &Client, meter: &Meter) -> Result<(), Error> {
             .and_then(|row| row.value.parse().ok())
             .unwrap_or(total);
         if total == 250.0 {
-            break;
+            println!("usage in the last hour: {total} tokens");
+            return Ok(());
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
-    println!("usage in the last hour: {total} of 250 tokens");
-    Ok(())
+    Err(format!("only {total} of 250 tokens showed up within 30 seconds").into())
 }
 
 fn client() -> Result<Client, Error> {

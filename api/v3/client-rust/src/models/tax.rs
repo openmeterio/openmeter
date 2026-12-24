@@ -81,7 +81,6 @@ pub struct CreateTaxCodeRequest {
     /// A key is a unique string that is used to identify a resource.
     pub key: String,
     /// Mapping of app types to tax codes.
-    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub app_mappings: Vec<TaxCodeAppMapping>,
 }
 
@@ -144,7 +143,6 @@ pub struct UpsertTaxCodeRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub labels: Option<BTreeMap<String, String>>,
     /// Mapping of app types to tax codes.
-    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub app_mappings: Vec<TaxCodeAppMapping>,
 }
 

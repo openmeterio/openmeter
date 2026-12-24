@@ -507,7 +507,6 @@ pub struct SubscriptionCustomPlan {
     pub pro_rating_enabled: Option<bool>,
     /// The plan phases define the pricing ramp for a subscription. A phase switch
     /// occurs only at the end of a billing period. At least one phase is required.
-    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub phases: Vec<PlanPhase>,
 }
 
@@ -556,7 +555,6 @@ impl SubscriptionCustomPlan {
 #[non_exhaustive]
 pub struct SubscriptionEdit {
     /// The ordered batch of customizations to apply to the running subscription.
-    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub customizations: Vec<SubscriptionEditOperation>,
     /// When the requested changes should take effect. Defaults to immediate.
     #[serde(skip_serializing_if = "Option::is_none")]

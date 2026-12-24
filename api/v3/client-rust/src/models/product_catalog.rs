@@ -234,7 +234,6 @@ pub struct CreateAddonRequest {
     /// The currency code of the add-on.
     pub currency: String,
     /// The rate cards of the add-on.
-    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub rate_cards: Vec<RateCard>,
 }
 
@@ -368,7 +367,6 @@ pub struct CreatePlanRequest {
     pub pro_rating_enabled: Option<bool>,
     /// The plan phases define the pricing ramp for a subscription. A phase switch
     /// occurs only at the end of a billing period. At least one phase is required.
-    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub phases: Vec<PlanPhase>,
     /// Settlement mode for the plan. Defaults to `credit_then_invoice` when omitted.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -714,7 +712,6 @@ pub struct UpsertAddonRequest {
     /// The InstanceType of the add-ons. Can be "single" or "multiple".
     pub instance_type: AddonInstanceType,
     /// The rate cards of the add-on.
-    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub rate_cards: Vec<RateCard>,
 }
 
@@ -830,7 +827,6 @@ pub struct UpsertPlanRequest {
     pub pro_rating_enabled: Option<bool>,
     /// The plan phases define the pricing ramp for a subscription. A phase switch
     /// occurs only at the end of a billing period. At least one phase is required.
-    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub phases: Vec<PlanPhase>,
     /// Settlement mode for the plan. When omitted, the existing settlement mode is
     /// preserved.

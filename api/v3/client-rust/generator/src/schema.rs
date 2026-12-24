@@ -57,6 +57,8 @@ pub struct Spec {
     tags: BTreeMap<String, String>,
     /// Schemas a request body or a query parameter can contain.
     pub request_reachable: BTreeSet<String>,
+    /// Schemas a response can contain.
+    pub response_reachable: BTreeSet<String>,
 }
 
 impl Spec {
@@ -74,6 +76,7 @@ impl Spec {
             names: BTreeMap::new(),
             tags: BTreeMap::new(),
             request_reachable: BTreeSet::new(),
+            response_reachable: BTreeSet::new(),
         };
         collect_tags(&spec.root, &mut spec.tags);
         spec.names = spec.strip_name_prefixes();

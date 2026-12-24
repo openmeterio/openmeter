@@ -32,6 +32,8 @@ fn main() {
     let received = spec.reachable(roots.iter().flat_map(|operation| &operation.received));
     spec.hoist(received);
     spec.request_reachable = spec.reachable(roots.iter().flat_map(|operation| &operation.sent));
+    spec.response_reachable =
+        spec.reachable(roots.iter().flat_map(|operation| &operation.received));
 
     // A schema lives in the module of the one tag that uses it, or in `shared`.
     let mut tags: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();

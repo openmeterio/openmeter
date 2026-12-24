@@ -14,7 +14,7 @@ use openmeter_sdk::models::{
     NotificationBalanceThreshold, NotificationChannel, NotificationEventDeliveryAttemptResponse,
     NotificationEventV1PriceTier, PageMeta, Party, Price, PriceFlat, PriceFree, RateCardDiscounts,
     SubscriptionCreateTiming, SubscriptionCreateTimingEnum, SubscriptionOrReference,
-    UpdateAppStripeRequest, UpdateBillingNotificationChannelRequest,
+    UpdateAppStripeRequest, UpdateBillingNotificationChannelRequest, UpsertTaxCodeRequest,
 };
 use serde_json::{Value, json};
 
@@ -432,6 +432,13 @@ fn a_required_list_or_map_written_as_null_is_read_as_empty() {
     assert!(result.data[0].dimensions.is_empty());
     let result: MeterQueryResult = serde_json::from_value(json!({"data": null})).unwrap();
     assert!(result.data.is_empty());
+
+    // A model that only a request contains stays strict. Read as empty, the null would be
+    // sent as an empty list, which asks the server to remove every mapping.
+    let request = json!({"name": "VAT", "app_mappings": null});
+    assert!(serde_json::from_value::<UpsertTaxCodeRequest>(request).is_err());
+    let request = json!({"name": "VAT", "app_mappings": []});
+    assert!(serde_json::from_value::<UpsertTaxCodeRequest>(request).is_ok());
 
     let missing = serde_json::from_value::<MeterQueryResult>(json!({})).unwrap_err();
     assert!(

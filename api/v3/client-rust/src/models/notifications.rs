@@ -2852,10 +2852,8 @@ pub struct NotificationRuleBalanceThresholdRequest {
     /// The channels the rule delivers its events to. At least one and at most five
     /// channels are required. Responses omit channels that have since been disabled or
     /// deleted.
-    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub channels: Vec<NotificationChannelReference>,
     /// The thresholds that generate an event when crossed.
-    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub thresholds: Vec<NotificationBalanceThreshold>,
     /// The features the rule applies to. When omitted, the rule applies to every
     /// feature.
@@ -2956,7 +2954,6 @@ pub struct NotificationRuleEntitlementResetRequest {
     /// The channels the rule delivers its events to. At least one and at most five
     /// channels are required. Responses omit channels that have since been disabled or
     /// deleted.
-    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub channels: Vec<NotificationChannelReference>,
     /// The features the rule applies to. When omitted, the rule applies to every
     /// feature.
@@ -3051,7 +3048,6 @@ pub struct NotificationRuleInvoiceCreatedRequest {
     /// The channels the rule delivers its events to. At least one and at most five
     /// channels are required. Responses omit channels that have since been disabled or
     /// deleted.
-    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub channels: Vec<NotificationChannelReference>,
 }
 
@@ -3135,7 +3131,6 @@ pub struct NotificationRuleInvoiceUpdatedRequest {
     /// The channels the rule delivers its events to. At least one and at most five
     /// channels are required. Responses omit channels that have since been disabled or
     /// deleted.
-    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub channels: Vec<NotificationChannelReference>,
 }
 

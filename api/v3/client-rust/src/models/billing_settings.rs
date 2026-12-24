@@ -988,7 +988,6 @@ impl UpdateClosedPeriod {
 pub struct UpdateCustomerUsageAttribution {
     /// The subjects that are attributed to the customer. Can be empty when no usage
     /// event subjects are associated with the customer.
-    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub subject_keys: Vec<String>,
 }
 
@@ -1392,7 +1391,6 @@ impl UpdatePriceFree {
 #[serde(tag = "type", rename = "graduated")]
 pub struct UpdatePriceGraduated {
     /// The tiers of the graduated price. At least one tier is required.
-    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub tiers: Vec<UpdatePriceTier>,
 }
 
@@ -1487,7 +1485,6 @@ impl UpdatePriceUnit {
 #[serde(tag = "type", rename = "volume")]
 pub struct UpdatePriceVolume {
     /// The tiers of the volume price. At least one tier is required.
-    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub tiers: Vec<UpdatePriceTier>,
 }
 

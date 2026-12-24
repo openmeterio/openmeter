@@ -876,7 +876,6 @@ pub struct EntitlementAccessQueryRequestCustomers {
     /// Each entry can be a customer `key` or a usage-attribution subject `key`.
     /// Identifiers that cannot be resolved to a customer are reported in the response
     /// `errors` array.
-    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub keys: Vec<String>,
 }
 
@@ -894,7 +893,6 @@ impl EntitlementAccessQueryRequestCustomers {
 #[non_exhaustive]
 pub struct EntitlementAccessQueryRequestFeatures {
     /// List of feature keys to evaluate access for.
-    #[serde(deserialize_with = "crate::support::null_as_empty")]
     pub keys: Vec<String>,
 }
 
