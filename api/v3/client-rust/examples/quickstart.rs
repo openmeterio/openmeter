@@ -9,7 +9,7 @@
 //!
 //! Set `OPENMETER_API_KEY` as well when the server asks for one.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use openmeter_sdk::models::{
@@ -56,8 +56,9 @@ async fn report_and_query(
 
     // The server stores events in the background, so the total grows until all three are in.
     let last_hour = MeterQueryRequest::new().from(Utc::now() - Duration::from_secs(3600));
+    let deadline = Instant::now() + Duration::from_secs(30);
     let mut total = 0.0;
-    for _ in 0..30 {
+    loop {
         let rows = client.meters().query(&meter.id, &last_hour).await?.data;
         total = rows
             .first()
@@ -67,9 +68,11 @@ async fn report_and_query(
             println!("usage in the last hour: {total} tokens");
             return Ok(());
         }
+        if Instant::now() >= deadline {
+            return Err(format!("only {total} of 250 tokens showed up within 30 seconds").into());
+        }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
-    Err(format!("only {total} of 250 tokens showed up within 30 seconds").into())
 }
 
 fn client() -> Result<Client, Error> {
