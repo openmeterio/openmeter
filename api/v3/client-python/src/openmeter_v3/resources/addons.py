@@ -17,10 +17,10 @@ class Addons(Resource):
         filter: models.ListAddonsParamsFilter | None = None,
     ) -> models.AddonPagePaginatedResponse:
         """List all add-ons."""
-        response = self._client._request(
+        content = self._client._request(
             "GET", "/openmeter/addons", query={"page": page, "sort": sort, "filter": filter}, accept="application/json"
         )
-        return parse(models.AddonPagePaginatedResponse, response)
+        return parse(models.AddonPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -36,26 +36,26 @@ class Addons(Resource):
 
     def create(self, request: models.CreateAddonRequest) -> models.Addon:
         """Create a new add-on."""
-        response = self._client._request("POST", "/openmeter/addons", body=request, accept="application/json")
-        return parse(models.Addon, response)
+        content = self._client._request("POST", "/openmeter/addons", body=request, accept="application/json")
+        return parse(models.Addon, content)
 
     def update(self, addon_id: str, request: models.UpsertAddonRequest) -> models.Addon:
         """Update an add-on by id."""
-        response = self._client._request(
+        content = self._client._request(
             "PUT",
             "/openmeter/addons/{addon_id}",
             path_params={"addon_id": addon_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.Addon, response)
+        return parse(models.Addon, content)
 
     def get(self, addon_id: str) -> models.Addon:
         """Get add-on by id."""
-        response = self._client._request(
+        content = self._client._request(
             "GET", "/openmeter/addons/{addon_id}", path_params={"addon_id": addon_id}, accept="application/json"
         )
-        return parse(models.Addon, response)
+        return parse(models.Addon, content)
 
     def delete(self, addon_id: str) -> None:
         """Soft delete add-on by id."""
@@ -63,23 +63,23 @@ class Addons(Resource):
 
     def archive(self, addon_id: str) -> models.Addon:
         """Archive an add-on version."""
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/addons/{addon_id}/archive",
             path_params={"addon_id": addon_id},
             accept="application/json",
         )
-        return parse(models.Addon, response)
+        return parse(models.Addon, content)
 
     def publish(self, addon_id: str) -> models.Addon:
         """Publish an add-on version."""
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/addons/{addon_id}/publish",
             path_params={"addon_id": addon_id},
             accept="application/json",
         )
-        return parse(models.Addon, response)
+        return parse(models.Addon, content)
 
 
 class AsyncAddons(AsyncResource):
@@ -91,10 +91,10 @@ class AsyncAddons(AsyncResource):
         filter: models.ListAddonsParamsFilter | None = None,
     ) -> models.AddonPagePaginatedResponse:
         """List all add-ons."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET", "/openmeter/addons", query={"page": page, "sort": sort, "filter": filter}, accept="application/json"
         )
-        return parse(models.AddonPagePaginatedResponse, response)
+        return parse(models.AddonPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -110,26 +110,26 @@ class AsyncAddons(AsyncResource):
 
     async def create(self, request: models.CreateAddonRequest) -> models.Addon:
         """Create a new add-on."""
-        response = await self._client._request("POST", "/openmeter/addons", body=request, accept="application/json")
-        return parse(models.Addon, response)
+        content = await self._client._request("POST", "/openmeter/addons", body=request, accept="application/json")
+        return parse(models.Addon, content)
 
     async def update(self, addon_id: str, request: models.UpsertAddonRequest) -> models.Addon:
         """Update an add-on by id."""
-        response = await self._client._request(
+        content = await self._client._request(
             "PUT",
             "/openmeter/addons/{addon_id}",
             path_params={"addon_id": addon_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.Addon, response)
+        return parse(models.Addon, content)
 
     async def get(self, addon_id: str) -> models.Addon:
         """Get add-on by id."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET", "/openmeter/addons/{addon_id}", path_params={"addon_id": addon_id}, accept="application/json"
         )
-        return parse(models.Addon, response)
+        return parse(models.Addon, content)
 
     async def delete(self, addon_id: str) -> None:
         """Soft delete add-on by id."""
@@ -137,20 +137,20 @@ class AsyncAddons(AsyncResource):
 
     async def archive(self, addon_id: str) -> models.Addon:
         """Archive an add-on version."""
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/addons/{addon_id}/archive",
             path_params={"addon_id": addon_id},
             accept="application/json",
         )
-        return parse(models.Addon, response)
+        return parse(models.Addon, content)
 
     async def publish(self, addon_id: str) -> models.Addon:
         """Publish an add-on version."""
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/addons/{addon_id}/publish",
             path_params={"addon_id": addon_id},
             accept="application/json",
         )
-        return parse(models.Addon, response)
+        return parse(models.Addon, content)

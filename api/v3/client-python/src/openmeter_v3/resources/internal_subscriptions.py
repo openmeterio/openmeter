@@ -11,14 +11,14 @@ class InternalSubscriptions(Resource):
         self, subscription_id: str, request: models.CreateSubscriptionAddonRequest
     ) -> models.SubscriptionAddon:
         """Add add-on to a subscription."""
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/subscriptions/{subscription_id}/addons",
             path_params={"subscription_id": subscription_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.SubscriptionAddon, response)
+        return parse(models.SubscriptionAddon, content)
 
     def update_addon(
         self, subscription_id: str, subscription_addon_id: str, request: models.SubscriptionAddonUpdate
@@ -27,14 +27,14 @@ class InternalSubscriptions(Resource):
         when the new quantity takes effect. A new entry is appended to the add-on's
         timeline.
         """
-        response = self._client._request(
+        content = self._client._request(
             "PATCH",
             "/openmeter/subscriptions/{subscription_id}/addons/{subscription_addon_id}",
             path_params={"subscription_id": subscription_id, "subscription_addon_id": subscription_addon_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.SubscriptionAddon, response)
+        return parse(models.SubscriptionAddon, content)
 
 
 class AsyncInternalSubscriptions(AsyncResource):
@@ -42,14 +42,14 @@ class AsyncInternalSubscriptions(AsyncResource):
         self, subscription_id: str, request: models.CreateSubscriptionAddonRequest
     ) -> models.SubscriptionAddon:
         """Add add-on to a subscription."""
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/subscriptions/{subscription_id}/addons",
             path_params={"subscription_id": subscription_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.SubscriptionAddon, response)
+        return parse(models.SubscriptionAddon, content)
 
     async def update_addon(
         self, subscription_id: str, subscription_addon_id: str, request: models.SubscriptionAddonUpdate
@@ -58,11 +58,11 @@ class AsyncInternalSubscriptions(AsyncResource):
         when the new quantity takes effect. A new entry is appended to the add-on's
         timeline.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "PATCH",
             "/openmeter/subscriptions/{subscription_id}/addons/{subscription_addon_id}",
             path_params={"subscription_id": subscription_id, "subscription_addon_id": subscription_addon_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.SubscriptionAddon, response)
+        return parse(models.SubscriptionAddon, content)

@@ -14,15 +14,15 @@ from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, pag
 class Meters(Resource):
     def create(self, request: models.CreateMeterRequest) -> models.Meter:
         """Create a meter."""
-        response = self._client._request("POST", "/openmeter/meters", body=request, accept="application/json")
-        return parse(models.Meter, response)
+        content = self._client._request("POST", "/openmeter/meters", body=request, accept="application/json")
+        return parse(models.Meter, content)
 
     def get(self, meter_id: str) -> models.Meter:
         """Get a meter by ID."""
-        response = self._client._request(
+        content = self._client._request(
             "GET", "/openmeter/meters/{meter_id}", path_params={"meter_id": meter_id}, accept="application/json"
         )
-        return parse(models.Meter, response)
+        return parse(models.Meter, content)
 
     def list(
         self,
@@ -32,10 +32,10 @@ class Meters(Resource):
         filter: models.ListMetersParamsFilter | None = None,
     ) -> models.MeterPagePaginatedResponse:
         """List meters."""
-        response = self._client._request(
+        content = self._client._request(
             "GET", "/openmeter/meters", query={"page": page, "sort": sort, "filter": filter}, accept="application/json"
         )
-        return parse(models.MeterPagePaginatedResponse, response)
+        return parse(models.MeterPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -51,14 +51,14 @@ class Meters(Resource):
 
     def update(self, meter_id: str, request: models.UpdateMeterRequest) -> models.Meter:
         """Update a meter."""
-        response = self._client._request(
+        content = self._client._request(
             "PUT",
             "/openmeter/meters/{meter_id}",
             path_params={"meter_id": meter_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.Meter, response)
+        return parse(models.Meter, content)
 
     def delete(self, meter_id: str) -> None:
         """Delete a meter."""
@@ -77,14 +77,14 @@ class Meters(Resource):
         `group_by_dimensions`. The three `customer_*` columns are emitted together only
         when `customer_id` is in the query's `group_by_dimensions`.
         """
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/meters/{meter_id}/query",
             path_params={"meter_id": meter_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.MeterQueryResult, response)
+        return parse(models.MeterQueryResult, content)
 
     def query_csv(self, meter_id: str, request: models.MeterQueryRequest) -> str:
         """Query a meter for usage.
@@ -99,14 +99,14 @@ class Meters(Resource):
         `group_by_dimensions`. The three `customer_*` columns are emitted together only
         when `customer_id` is in the query's `group_by_dimensions`.
         """
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/meters/{meter_id}/query",
             path_params={"meter_id": meter_id},
             body=request,
             accept="text/csv",
         )
-        return response.text
+        return content.decode(errors="replace")
 
     def query_csv_stream(
         self, meter_id: str, request: models.MeterQueryRequest
@@ -137,15 +137,15 @@ class Meters(Resource):
 class AsyncMeters(AsyncResource):
     async def create(self, request: models.CreateMeterRequest) -> models.Meter:
         """Create a meter."""
-        response = await self._client._request("POST", "/openmeter/meters", body=request, accept="application/json")
-        return parse(models.Meter, response)
+        content = await self._client._request("POST", "/openmeter/meters", body=request, accept="application/json")
+        return parse(models.Meter, content)
 
     async def get(self, meter_id: str) -> models.Meter:
         """Get a meter by ID."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET", "/openmeter/meters/{meter_id}", path_params={"meter_id": meter_id}, accept="application/json"
         )
-        return parse(models.Meter, response)
+        return parse(models.Meter, content)
 
     async def list(
         self,
@@ -155,10 +155,10 @@ class AsyncMeters(AsyncResource):
         filter: models.ListMetersParamsFilter | None = None,
     ) -> models.MeterPagePaginatedResponse:
         """List meters."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET", "/openmeter/meters", query={"page": page, "sort": sort, "filter": filter}, accept="application/json"
         )
-        return parse(models.MeterPagePaginatedResponse, response)
+        return parse(models.MeterPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -174,14 +174,14 @@ class AsyncMeters(AsyncResource):
 
     async def update(self, meter_id: str, request: models.UpdateMeterRequest) -> models.Meter:
         """Update a meter."""
-        response = await self._client._request(
+        content = await self._client._request(
             "PUT",
             "/openmeter/meters/{meter_id}",
             path_params={"meter_id": meter_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.Meter, response)
+        return parse(models.Meter, content)
 
     async def delete(self, meter_id: str) -> None:
         """Delete a meter."""
@@ -200,14 +200,14 @@ class AsyncMeters(AsyncResource):
         `group_by_dimensions`. The three `customer_*` columns are emitted together only
         when `customer_id` is in the query's `group_by_dimensions`.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/meters/{meter_id}/query",
             path_params={"meter_id": meter_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.MeterQueryResult, response)
+        return parse(models.MeterQueryResult, content)
 
     async def query_csv(self, meter_id: str, request: models.MeterQueryRequest) -> str:
         """Query a meter for usage.
@@ -222,14 +222,14 @@ class AsyncMeters(AsyncResource):
         `group_by_dimensions`. The three `customer_*` columns are emitted together only
         when `customer_id` is in the query's `group_by_dimensions`.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/meters/{meter_id}/query",
             path_params={"meter_id": meter_id},
             body=request,
             accept="text/csv",
         )
-        return response.text
+        return content.decode(errors="replace")
 
     def query_csv_stream(
         self, meter_id: str, request: models.MeterQueryRequest

@@ -18,14 +18,14 @@ class CustomersEntitlementsGrants(Resource):
         Grants are immutable. The amount is added to the balance from `effective_at`,
         which cannot be earlier than the start of the current usage period.
         """
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/grants",
             path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.EntitlementGrant, response)
+        return parse(models.EntitlementGrant, content)
 
     def list(
         self,
@@ -42,14 +42,14 @@ class CustomersEntitlementsGrants(Resource):
         Deleted grants are excluded unless `include_deleted` is set. Voided and expired
         grants are always included, as they are part of the balance history.
         """
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/grants",
             path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
             query={"page": page, "sort": sort, "include_deleted": include_deleted},
             accept="application/json",
         )
-        return parse(models.EntitlementGrantPagePaginatedResponse, response)
+        return parse(models.EntitlementGrantPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -77,14 +77,14 @@ class AsyncCustomersEntitlementsGrants(AsyncResource):
         Grants are immutable. The amount is added to the balance from `effective_at`,
         which cannot be earlier than the start of the current usage period.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/grants",
             path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.EntitlementGrant, response)
+        return parse(models.EntitlementGrant, content)
 
     async def list(
         self,
@@ -101,14 +101,14 @@ class AsyncCustomersEntitlementsGrants(AsyncResource):
         Deleted grants are excluded unless `include_deleted` is set. Voided and expired
         grants are always included, as they are part of the balance history.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/grants",
             path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
             query={"page": page, "sort": sort, "include_deleted": include_deleted},
             accept="application/json",
         )
-        return parse(models.EntitlementGrantPagePaginatedResponse, response)
+        return parse(models.EntitlementGrantPagePaginatedResponse, content)
 
     def list_all(
         self,

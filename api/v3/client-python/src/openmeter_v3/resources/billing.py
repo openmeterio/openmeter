@@ -17,13 +17,13 @@ class Billing(Resource):
         filter: models.ListBillingProfilesParamsFilter | None = None,
     ) -> models.ProfilePagePaginatedResponse:
         """List billing profiles."""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/profiles",
             query={"page": page, "sort": sort, "filter": filter},
             accept="application/json",
         )
-        return parse(models.ProfilePagePaginatedResponse, response)
+        return parse(models.ProfilePagePaginatedResponse, content)
 
     def list_profiles_all(
         self,
@@ -46,22 +46,22 @@ class Billing(Resource):
         billing profile is linked to a specific app. This association is established
         during the billing profile's creation and remains immutable.
         """
-        response = self._client._request("POST", "/openmeter/profiles", body=request, accept="application/json")
-        return parse(models.Profile, response)
+        content = self._client._request("POST", "/openmeter/profiles", body=request, accept="application/json")
+        return parse(models.Profile, content)
 
     def get_profile(self, id: str) -> models.Profile:
         """Get a billing profile."""
-        response = self._client._request(
+        content = self._client._request(
             "GET", "/openmeter/profiles/{id}", path_params={"id": id}, accept="application/json"
         )
-        return parse(models.Profile, response)
+        return parse(models.Profile, content)
 
     def update_profile(self, id: str, request: models.UpsertBillingProfileRequest) -> models.Profile:
         """Update a billing profile."""
-        response = self._client._request(
+        content = self._client._request(
             "PUT", "/openmeter/profiles/{id}", path_params={"id": id}, body=request, accept="application/json"
         )
-        return parse(models.Profile, response)
+        return parse(models.Profile, content)
 
     def delete_profile(self, id: str) -> None:
         """Delete a billing profile.
@@ -84,13 +84,13 @@ class AsyncBilling(AsyncResource):
         filter: models.ListBillingProfilesParamsFilter | None = None,
     ) -> models.ProfilePagePaginatedResponse:
         """List billing profiles."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/profiles",
             query={"page": page, "sort": sort, "filter": filter},
             accept="application/json",
         )
-        return parse(models.ProfilePagePaginatedResponse, response)
+        return parse(models.ProfilePagePaginatedResponse, content)
 
     def list_profiles_all(
         self,
@@ -113,22 +113,22 @@ class AsyncBilling(AsyncResource):
         billing profile is linked to a specific app. This association is established
         during the billing profile's creation and remains immutable.
         """
-        response = await self._client._request("POST", "/openmeter/profiles", body=request, accept="application/json")
-        return parse(models.Profile, response)
+        content = await self._client._request("POST", "/openmeter/profiles", body=request, accept="application/json")
+        return parse(models.Profile, content)
 
     async def get_profile(self, id: str) -> models.Profile:
         """Get a billing profile."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET", "/openmeter/profiles/{id}", path_params={"id": id}, accept="application/json"
         )
-        return parse(models.Profile, response)
+        return parse(models.Profile, content)
 
     async def update_profile(self, id: str, request: models.UpsertBillingProfileRequest) -> models.Profile:
         """Update a billing profile."""
-        response = await self._client._request(
+        content = await self._client._request(
             "PUT", "/openmeter/profiles/{id}", path_params={"id": id}, body=request, accept="application/json"
         )
-        return parse(models.Profile, response)
+        return parse(models.Profile, content)
 
     async def delete_profile(self, id: str) -> None:
         """Delete a billing profile.

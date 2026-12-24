@@ -17,10 +17,10 @@ class Apps(Resource):
         filter: models.ListAppsParamsFilter | None = None,
     ) -> models.AppPagePaginatedResponse:
         """List installed apps."""
-        response = self._client._request(
+        content = self._client._request(
             "GET", "/openmeter/apps", query={"page": page, "sort": sort, "filter": filter}, accept="application/json"
         )
-        return parse(models.AppPagePaginatedResponse, response)
+        return parse(models.AppPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -36,10 +36,10 @@ class Apps(Resource):
 
     def get(self, app_id: str) -> models.App:
         """Get an installed app."""
-        response = self._client._request(
+        content = self._client._request(
             "GET", "/openmeter/apps/{app_id}", path_params={"app_id": app_id}, accept="application/json"
         )
-        return parse(models.App, response)
+        return parse(models.App, content)
 
     def uninstall(self, app_id: str) -> None:
         """Uninstall an app by ID."""
@@ -47,17 +47,17 @@ class Apps(Resource):
 
     def update(self, app_id: str, request: models.UpdateAppRequest) -> models.App:
         """Update an installed app."""
-        response = self._client._request(
+        content = self._client._request(
             "PUT", "/openmeter/apps/{app_id}", path_params={"app_id": app_id}, body=request, accept="application/json"
         )
-        return parse(models.App, response)
+        return parse(models.App, content)
 
     def list_catalog(self, *, page: PageParams | None = None) -> models.AppCatalogItemPagePaginatedResponse:
         """List available apps."""
-        response = self._client._request(
+        content = self._client._request(
             "GET", "/openmeter/app-catalog", query={"page": page}, accept="application/json"
         )
-        return parse(models.AppCatalogItemPagePaginatedResponse, response)
+        return parse(models.AppCatalogItemPagePaginatedResponse, content)
 
     def list_catalog_all(self, *, page: PageParams | None = None) -> Iterator[models.AppCatalogItem]:
         """Iterate over every item of `list_catalog`, fetching further pages as needed."""
@@ -65,17 +65,17 @@ class Apps(Resource):
 
     def get_catalog_item(self, app_type: str) -> models.AppCatalogItem:
         """Get an app catalog item by type."""
-        response = self._client._request(
+        content = self._client._request(
             "GET", "/openmeter/app-catalog/{app_type}", path_params={"app_type": app_type}, accept="application/json"
         )
-        return parse(models.AppCatalogItem, response)
+        return parse(models.AppCatalogItem, content)
 
     def install(self, request: models.InstallAppRequest) -> models.InstallAppResponse:
         """Install an app from the catalog."""
-        response = self._client._request(
+        content = self._client._request(
             "POST", "/openmeter/app-catalog/install", body=request, accept="application/json"
         )
-        return parse(models.InstallAppResponse, response)
+        return parse(models.InstallAppResponse, content)
 
 
 class AsyncApps(AsyncResource):
@@ -87,10 +87,10 @@ class AsyncApps(AsyncResource):
         filter: models.ListAppsParamsFilter | None = None,
     ) -> models.AppPagePaginatedResponse:
         """List installed apps."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET", "/openmeter/apps", query={"page": page, "sort": sort, "filter": filter}, accept="application/json"
         )
-        return parse(models.AppPagePaginatedResponse, response)
+        return parse(models.AppPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -106,10 +106,10 @@ class AsyncApps(AsyncResource):
 
     async def get(self, app_id: str) -> models.App:
         """Get an installed app."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET", "/openmeter/apps/{app_id}", path_params={"app_id": app_id}, accept="application/json"
         )
-        return parse(models.App, response)
+        return parse(models.App, content)
 
     async def uninstall(self, app_id: str) -> None:
         """Uninstall an app by ID."""
@@ -117,17 +117,17 @@ class AsyncApps(AsyncResource):
 
     async def update(self, app_id: str, request: models.UpdateAppRequest) -> models.App:
         """Update an installed app."""
-        response = await self._client._request(
+        content = await self._client._request(
             "PUT", "/openmeter/apps/{app_id}", path_params={"app_id": app_id}, body=request, accept="application/json"
         )
-        return parse(models.App, response)
+        return parse(models.App, content)
 
     async def list_catalog(self, *, page: PageParams | None = None) -> models.AppCatalogItemPagePaginatedResponse:
         """List available apps."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET", "/openmeter/app-catalog", query={"page": page}, accept="application/json"
         )
-        return parse(models.AppCatalogItemPagePaginatedResponse, response)
+        return parse(models.AppCatalogItemPagePaginatedResponse, content)
 
     def list_catalog_all(self, *, page: PageParams | None = None) -> AsyncIterator[models.AppCatalogItem]:
         """Iterate over every item of `list_catalog`, fetching further pages as needed."""
@@ -135,14 +135,14 @@ class AsyncApps(AsyncResource):
 
     async def get_catalog_item(self, app_type: str) -> models.AppCatalogItem:
         """Get an app catalog item by type."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET", "/openmeter/app-catalog/{app_type}", path_params={"app_type": app_type}, accept="application/json"
         )
-        return parse(models.AppCatalogItem, response)
+        return parse(models.AppCatalogItem, content)
 
     async def install(self, request: models.InstallAppRequest) -> models.InstallAppResponse:
         """Install an app from the catalog."""
-        response = await self._client._request(
+        content = await self._client._request(
             "POST", "/openmeter/app-catalog/install", body=request, accept="application/json"
         )
-        return parse(models.InstallAppResponse, response)
+        return parse(models.InstallAppResponse, content)

@@ -22,13 +22,13 @@ class Invoices(Resource):
         to narrow by status, customer, dates, or service period start. Use `sort` to
         control ordering.
         """
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/billing/invoices",
             query={"page": page, "sort": sort, "filter": filter},
             accept="application/json",
         )
-        return parse(models.InvoicePagePaginatedResponse, response)
+        return parse(models.InvoicePagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -48,13 +48,13 @@ class Invoices(Resource):
         Returns the full invoice resource including line items, status details, totals,
         and workflow configuration snapshot.
         """
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/billing/invoices/{invoice_id}",
             path_params={"invoice_id": invoice_id},
             accept="application/json",
         )
-        return parse(models.Invoice, response)
+        return parse(models.Invoice, content)
 
     def update(self, invoice_id: str, request: models.UpdateInvoiceRequest) -> models.Invoice:
         """Update a billing invoice.
@@ -65,14 +65,14 @@ class Invoices(Resource):
         from `lines` are deleted. Detailed (child) lines are always computed and cannot
         be edited directly. Only invoices in draft status can be updated.
         """
-        response = self._client._request(
+        content = self._client._request(
             "PUT",
             "/openmeter/billing/invoices/{invoice_id}",
             path_params={"invoice_id": invoice_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.Invoice, response)
+        return parse(models.Invoice, content)
 
     def delete(self, invoice_id: str) -> None:
         """Delete a billing invoice.
@@ -91,13 +91,13 @@ class Invoices(Resource):
         the invoice's current status and workflow configuration. Only invoices in draft
         or issued status can be advanced.
         """
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/billing/invoices/{invoice_id}/advance",
             path_params={"invoice_id": invoice_id},
             accept="application/json",
         )
-        return parse(models.Invoice, response)
+        return parse(models.Invoice, content)
 
     def approve(self, invoice_id: str) -> models.Invoice:
         """Approve a billing invoice.
@@ -112,13 +112,13 @@ class Invoices(Resource):
         - manual_approval_needed: the invoice will be sent to the customer, the invoice
         state becomes issued
         """
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/billing/invoices/{invoice_id}/approve",
             path_params={"invoice_id": invoice_id},
             accept="application/json",
         )
-        return parse(models.Invoice, response)
+        return parse(models.Invoice, content)
 
     def retry(self, invoice_id: str) -> models.Invoice:
         """Retry sending a billing invoice.
@@ -128,13 +128,13 @@ class Invoices(Resource):
         The action can be called when the invoice's statusDetails' actions field contain
         the "retry" action.
         """
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/billing/invoices/{invoice_id}/retry",
             path_params={"invoice_id": invoice_id},
             accept="application/json",
         )
-        return parse(models.Invoice, response)
+        return parse(models.Invoice, content)
 
     def snapshot_quantities(self, invoice_id: str) -> models.Invoice:
         """Snapshot quantities for usage-based line items.
@@ -145,13 +145,13 @@ class Invoices(Resource):
         This call is only valid in draft.waiting_for_collection status, where the
         collection period can be skipped using this action.
         """
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/billing/invoices/{invoice_id}/snapshot-quantities",
             path_params={"invoice_id": invoice_id},
             accept="application/json",
         )
-        return parse(models.Invoice, response)
+        return parse(models.Invoice, content)
 
 
 class AsyncInvoices(AsyncResource):
@@ -168,13 +168,13 @@ class AsyncInvoices(AsyncResource):
         to narrow by status, customer, dates, or service period start. Use `sort` to
         control ordering.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/billing/invoices",
             query={"page": page, "sort": sort, "filter": filter},
             accept="application/json",
         )
-        return parse(models.InvoicePagePaginatedResponse, response)
+        return parse(models.InvoicePagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -194,13 +194,13 @@ class AsyncInvoices(AsyncResource):
         Returns the full invoice resource including line items, status details, totals,
         and workflow configuration snapshot.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/billing/invoices/{invoice_id}",
             path_params={"invoice_id": invoice_id},
             accept="application/json",
         )
-        return parse(models.Invoice, response)
+        return parse(models.Invoice, content)
 
     async def update(self, invoice_id: str, request: models.UpdateInvoiceRequest) -> models.Invoice:
         """Update a billing invoice.
@@ -211,14 +211,14 @@ class AsyncInvoices(AsyncResource):
         from `lines` are deleted. Detailed (child) lines are always computed and cannot
         be edited directly. Only invoices in draft status can be updated.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "PUT",
             "/openmeter/billing/invoices/{invoice_id}",
             path_params={"invoice_id": invoice_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.Invoice, response)
+        return parse(models.Invoice, content)
 
     async def delete(self, invoice_id: str) -> None:
         """Delete a billing invoice.
@@ -237,13 +237,13 @@ class AsyncInvoices(AsyncResource):
         the invoice's current status and workflow configuration. Only invoices in draft
         or issued status can be advanced.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/billing/invoices/{invoice_id}/advance",
             path_params={"invoice_id": invoice_id},
             accept="application/json",
         )
-        return parse(models.Invoice, response)
+        return parse(models.Invoice, content)
 
     async def approve(self, invoice_id: str) -> models.Invoice:
         """Approve a billing invoice.
@@ -258,13 +258,13 @@ class AsyncInvoices(AsyncResource):
         - manual_approval_needed: the invoice will be sent to the customer, the invoice
         state becomes issued
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/billing/invoices/{invoice_id}/approve",
             path_params={"invoice_id": invoice_id},
             accept="application/json",
         )
-        return parse(models.Invoice, response)
+        return parse(models.Invoice, content)
 
     async def retry(self, invoice_id: str) -> models.Invoice:
         """Retry sending a billing invoice.
@@ -274,13 +274,13 @@ class AsyncInvoices(AsyncResource):
         The action can be called when the invoice's statusDetails' actions field contain
         the "retry" action.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/billing/invoices/{invoice_id}/retry",
             path_params={"invoice_id": invoice_id},
             accept="application/json",
         )
-        return parse(models.Invoice, response)
+        return parse(models.Invoice, content)
 
     async def snapshot_quantities(self, invoice_id: str) -> models.Invoice:
         """Snapshot quantities for usage-based line items.
@@ -291,10 +291,10 @@ class AsyncInvoices(AsyncResource):
         This call is only valid in draft.waiting_for_collection status, where the
         collection period can be skipped using this action.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/billing/invoices/{invoice_id}/snapshot-quantities",
             path_params={"invoice_id": invoice_id},
             accept="application/json",
         )
-        return parse(models.Invoice, response)
+        return parse(models.Invoice, content)

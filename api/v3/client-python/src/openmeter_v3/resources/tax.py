@@ -11,30 +11,30 @@ from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, pag
 class Tax(Resource):
     def create_code(self, request: models.CreateTaxCodeRequest) -> models.TaxCode:
         """Create tax code"""
-        response = self._client._request("POST", "/openmeter/tax-codes", body=request, accept="application/json")
-        return parse(models.TaxCode, response)
+        content = self._client._request("POST", "/openmeter/tax-codes", body=request, accept="application/json")
+        return parse(models.TaxCode, content)
 
     def get_code(self, tax_code_id: str) -> models.TaxCode:
         """Get tax code"""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/tax-codes/{tax_code_id}",
             path_params={"tax_code_id": tax_code_id},
             accept="application/json",
         )
-        return parse(models.TaxCode, response)
+        return parse(models.TaxCode, content)
 
     def list_codes(
         self, *, page: PageParams | None = None, include_deleted: bool | None = None
     ) -> models.TaxCodePagePaginatedResponse:
         """List tax codes"""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/tax-codes",
             query={"page": page, "include_deleted": include_deleted},
             accept="application/json",
         )
-        return parse(models.TaxCodePagePaginatedResponse, response)
+        return parse(models.TaxCodePagePaginatedResponse, content)
 
     def list_codes_all(
         self, *, page: PageParams | None = None, include_deleted: bool | None = None
@@ -47,14 +47,14 @@ class Tax(Resource):
 
     def upsert_code(self, tax_code_id: str, request: models.UpsertTaxCodeRequest) -> models.TaxCode:
         """Upsert tax code"""
-        response = self._client._request(
+        content = self._client._request(
             "PUT",
             "/openmeter/tax-codes/{tax_code_id}",
             path_params={"tax_code_id": tax_code_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.TaxCode, response)
+        return parse(models.TaxCode, content)
 
     def delete_code(self, tax_code_id: str) -> None:
         """Delete tax code"""
@@ -64,30 +64,30 @@ class Tax(Resource):
 class AsyncTax(AsyncResource):
     async def create_code(self, request: models.CreateTaxCodeRequest) -> models.TaxCode:
         """Create tax code"""
-        response = await self._client._request("POST", "/openmeter/tax-codes", body=request, accept="application/json")
-        return parse(models.TaxCode, response)
+        content = await self._client._request("POST", "/openmeter/tax-codes", body=request, accept="application/json")
+        return parse(models.TaxCode, content)
 
     async def get_code(self, tax_code_id: str) -> models.TaxCode:
         """Get tax code"""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/tax-codes/{tax_code_id}",
             path_params={"tax_code_id": tax_code_id},
             accept="application/json",
         )
-        return parse(models.TaxCode, response)
+        return parse(models.TaxCode, content)
 
     async def list_codes(
         self, *, page: PageParams | None = None, include_deleted: bool | None = None
     ) -> models.TaxCodePagePaginatedResponse:
         """List tax codes"""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/tax-codes",
             query={"page": page, "include_deleted": include_deleted},
             accept="application/json",
         )
-        return parse(models.TaxCodePagePaginatedResponse, response)
+        return parse(models.TaxCodePagePaginatedResponse, content)
 
     def list_codes_all(
         self, *, page: PageParams | None = None, include_deleted: bool | None = None
@@ -100,14 +100,14 @@ class AsyncTax(AsyncResource):
 
     async def upsert_code(self, tax_code_id: str, request: models.UpsertTaxCodeRequest) -> models.TaxCode:
         """Upsert tax code"""
-        response = await self._client._request(
+        content = await self._client._request(
             "PUT",
             "/openmeter/tax-codes/{tax_code_id}",
             path_params={"tax_code_id": tax_code_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.TaxCode, response)
+        return parse(models.TaxCode, content)
 
     async def delete_code(self, tax_code_id: str) -> None:
         """Delete tax code"""

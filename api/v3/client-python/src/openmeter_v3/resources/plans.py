@@ -17,10 +17,10 @@ class Plans(Resource):
         filter: models.ListPlansParamsFilter | None = None,
     ) -> models.PlanPagePaginatedResponse:
         """List all plans."""
-        response = self._client._request(
+        content = self._client._request(
             "GET", "/openmeter/plans", query={"page": page, "sort": sort, "filter": filter}, accept="application/json"
         )
-        return parse(models.PlanPagePaginatedResponse, response)
+        return parse(models.PlanPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -36,26 +36,26 @@ class Plans(Resource):
 
     def create(self, request: models.CreatePlanRequest) -> models.Plan:
         """Create a new plan."""
-        response = self._client._request("POST", "/openmeter/plans", body=request, accept="application/json")
-        return parse(models.Plan, response)
+        content = self._client._request("POST", "/openmeter/plans", body=request, accept="application/json")
+        return parse(models.Plan, content)
 
     def update(self, plan_id: str, request: models.UpsertPlanRequest) -> models.Plan:
         """Update a plan by id."""
-        response = self._client._request(
+        content = self._client._request(
             "PUT",
             "/openmeter/plans/{plan_id}",
             path_params={"plan_id": plan_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.Plan, response)
+        return parse(models.Plan, content)
 
     def get(self, plan_id: str) -> models.Plan:
         """Get a plan by id."""
-        response = self._client._request(
+        content = self._client._request(
             "GET", "/openmeter/plans/{plan_id}", path_params={"plan_id": plan_id}, accept="application/json"
         )
-        return parse(models.Plan, response)
+        return parse(models.Plan, content)
 
     def delete(self, plan_id: str) -> None:
         """Delete a plan by id."""
@@ -63,17 +63,17 @@ class Plans(Resource):
 
     def archive(self, plan_id: str) -> models.Plan:
         """Archive a plan version."""
-        response = self._client._request(
+        content = self._client._request(
             "POST", "/openmeter/plans/{plan_id}/archive", path_params={"plan_id": plan_id}, accept="application/json"
         )
-        return parse(models.Plan, response)
+        return parse(models.Plan, content)
 
     def publish(self, plan_id: str) -> models.Plan:
         """Publish a plan version."""
-        response = self._client._request(
+        content = self._client._request(
             "POST", "/openmeter/plans/{plan_id}/publish", path_params={"plan_id": plan_id}, accept="application/json"
         )
-        return parse(models.Plan, response)
+        return parse(models.Plan, content)
 
 
 class AsyncPlans(AsyncResource):
@@ -85,10 +85,10 @@ class AsyncPlans(AsyncResource):
         filter: models.ListPlansParamsFilter | None = None,
     ) -> models.PlanPagePaginatedResponse:
         """List all plans."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET", "/openmeter/plans", query={"page": page, "sort": sort, "filter": filter}, accept="application/json"
         )
-        return parse(models.PlanPagePaginatedResponse, response)
+        return parse(models.PlanPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -104,26 +104,26 @@ class AsyncPlans(AsyncResource):
 
     async def create(self, request: models.CreatePlanRequest) -> models.Plan:
         """Create a new plan."""
-        response = await self._client._request("POST", "/openmeter/plans", body=request, accept="application/json")
-        return parse(models.Plan, response)
+        content = await self._client._request("POST", "/openmeter/plans", body=request, accept="application/json")
+        return parse(models.Plan, content)
 
     async def update(self, plan_id: str, request: models.UpsertPlanRequest) -> models.Plan:
         """Update a plan by id."""
-        response = await self._client._request(
+        content = await self._client._request(
             "PUT",
             "/openmeter/plans/{plan_id}",
             path_params={"plan_id": plan_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.Plan, response)
+        return parse(models.Plan, content)
 
     async def get(self, plan_id: str) -> models.Plan:
         """Get a plan by id."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET", "/openmeter/plans/{plan_id}", path_params={"plan_id": plan_id}, accept="application/json"
         )
-        return parse(models.Plan, response)
+        return parse(models.Plan, content)
 
     async def delete(self, plan_id: str) -> None:
         """Delete a plan by id."""
@@ -131,14 +131,14 @@ class AsyncPlans(AsyncResource):
 
     async def archive(self, plan_id: str) -> models.Plan:
         """Archive a plan version."""
-        response = await self._client._request(
+        content = await self._client._request(
             "POST", "/openmeter/plans/{plan_id}/archive", path_params={"plan_id": plan_id}, accept="application/json"
         )
-        return parse(models.Plan, response)
+        return parse(models.Plan, content)
 
     async def publish(self, plan_id: str) -> models.Plan:
         """Publish a plan version."""
-        response = await self._client._request(
+        content = await self._client._request(
             "POST", "/openmeter/plans/{plan_id}/publish", path_params={"plan_id": plan_id}, accept="application/json"
         )
-        return parse(models.Plan, response)
+        return parse(models.Plan, content)

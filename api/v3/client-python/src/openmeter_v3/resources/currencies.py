@@ -18,13 +18,13 @@ class Currencies(Resource):
         expand: Sequence[models.CurrencyExpand] | None = None,
     ) -> models.CurrencyPagePaginatedResponse:
         """List currencies supported by the billing system."""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/currencies",
             query={"page": page, "sort": sort, "filter": filter, "expand": expand},
             accept="application/json",
         )
-        return parse(models.CurrencyPagePaginatedResponse, response)
+        return parse(models.CurrencyPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -44,20 +44,18 @@ class Currencies(Resource):
         """Create a custom currency. This operation allows defining your own custom
         currency for billing purposes.
         """
-        response = self._client._request(
-            "POST", "/openmeter/currencies/custom", body=request, accept="application/json"
-        )
-        return parse(models.CurrencyCustom, response)
+        content = self._client._request("POST", "/openmeter/currencies/custom", body=request, accept="application/json")
+        return parse(models.CurrencyCustom, content)
 
     def get_custom_currency(self, currency_id: str) -> models.CurrencyCustom:
         """Get a custom currency."""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/currencies/custom/{currency_id}",
             path_params={"currency_id": currency_id},
             accept="application/json",
         )
-        return parse(models.CurrencyCustom, response)
+        return parse(models.CurrencyCustom, content)
 
     def list_cost_bases(
         self,
@@ -69,14 +67,14 @@ class Currencies(Resource):
         """List cost bases for a currency. For custom currencies, there can be multiple
         cost bases with different `effective_from` dates.
         """
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/currencies/custom/{currency_id}/cost-bases",
             path_params={"currency_id": currency_id},
             query={"filter": filter, "page": page},
             accept="application/json",
         )
-        return parse(models.CostBasisPagePaginatedResponse, response)
+        return parse(models.CostBasisPagePaginatedResponse, content)
 
     def list_cost_bases_all(
         self,
@@ -93,14 +91,14 @@ class Currencies(Resource):
 
     def create_cost_basis(self, currency_id: str, request: models.CreateCostBasisRequest) -> models.CostBasis:
         """Create a cost basis for a currency."""
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/currencies/custom/{currency_id}/cost-bases",
             path_params={"currency_id": currency_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.CostBasis, response)
+        return parse(models.CostBasis, content)
 
 
 class AsyncCurrencies(AsyncResource):
@@ -113,13 +111,13 @@ class AsyncCurrencies(AsyncResource):
         expand: Sequence[models.CurrencyExpand] | None = None,
     ) -> models.CurrencyPagePaginatedResponse:
         """List currencies supported by the billing system."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/currencies",
             query={"page": page, "sort": sort, "filter": filter, "expand": expand},
             accept="application/json",
         )
-        return parse(models.CurrencyPagePaginatedResponse, response)
+        return parse(models.CurrencyPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -139,20 +137,20 @@ class AsyncCurrencies(AsyncResource):
         """Create a custom currency. This operation allows defining your own custom
         currency for billing purposes.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "POST", "/openmeter/currencies/custom", body=request, accept="application/json"
         )
-        return parse(models.CurrencyCustom, response)
+        return parse(models.CurrencyCustom, content)
 
     async def get_custom_currency(self, currency_id: str) -> models.CurrencyCustom:
         """Get a custom currency."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/currencies/custom/{currency_id}",
             path_params={"currency_id": currency_id},
             accept="application/json",
         )
-        return parse(models.CurrencyCustom, response)
+        return parse(models.CurrencyCustom, content)
 
     async def list_cost_bases(
         self,
@@ -164,14 +162,14 @@ class AsyncCurrencies(AsyncResource):
         """List cost bases for a currency. For custom currencies, there can be multiple
         cost bases with different `effective_from` dates.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/currencies/custom/{currency_id}/cost-bases",
             path_params={"currency_id": currency_id},
             query={"filter": filter, "page": page},
             accept="application/json",
         )
-        return parse(models.CostBasisPagePaginatedResponse, response)
+        return parse(models.CostBasisPagePaginatedResponse, content)
 
     def list_cost_bases_all(
         self,
@@ -188,11 +186,11 @@ class AsyncCurrencies(AsyncResource):
 
     async def create_cost_basis(self, currency_id: str, request: models.CreateCostBasisRequest) -> models.CostBasis:
         """Create a cost basis for a currency."""
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/currencies/custom/{currency_id}/cost-bases",
             path_params={"currency_id": currency_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.CostBasis, response)
+        return parse(models.CostBasis, content)

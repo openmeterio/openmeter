@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import httpx
 import pytest
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from typing_extensions import TypeAliasType
@@ -120,10 +119,8 @@ def test_validation_error_does_not_print_the_values_it_was_given() -> None:
 
 
 def test_error_in_a_response_that_is_a_union_does_not_print_its_values() -> None:
-    response = httpx.Response(200, json={"type": "standard", "id": {"nested": "s3cret"}})
-
     with pytest.raises(ValidationError) as raised:
-        parse(models.Invoice, response)
+        parse(models.Invoice, b'{"type": "standard", "id": {"nested": "s3cret"}}')
 
     assert "s3cret" not in str(raised.value)
 

@@ -18,14 +18,14 @@ class InternalCustomersCharges(Resource):
         by their owning engine remain pending. If all eligible lines are blocked or no
         lines are eligible, returns a validation error.
         """
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/customers/{customer_id}/charges/invoice",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.InvoiceCustomerChargesResult, response)
+        return parse(models.InvoiceCustomerChargesResult, content)
 
 
 class AsyncInternalCustomersCharges(AsyncResource):
@@ -40,11 +40,11 @@ class AsyncInternalCustomersCharges(AsyncResource):
         by their owning engine remain pending. If all eligible lines are blocked or no
         lines are eligible, returns a validation error.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/customers/{customer_id}/charges/invoice",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.InvoiceCustomerChargesResult, response)
+        return parse(models.InvoiceCustomerChargesResult, content)

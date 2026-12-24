@@ -22,14 +22,14 @@ class CustomersEntitlements(Resource):
         compatible with the entitlement type. Entitlements cannot be modified after
         creation, only deleted.
         """
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/customers/{customer_id}/entitlements",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.Entitlement, response)
+        return parse(models.Entitlement, content)
 
     def override(
         self, customer_id: str, entitlement_id: str, request: models.CreateEntitlementRequest
@@ -43,14 +43,14 @@ class CustomersEntitlements(Resource):
         Fails if the referenced entitlement does not exist, is deleted, or is no longer
         active.
         """
-        response = self._client._request(
+        content = self._client._request(
             "PUT",
             "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/override",
             path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.Entitlement, response)
+        return parse(models.Entitlement, content)
 
     def get_history(
         self,
@@ -70,26 +70,26 @@ class CustomersEntitlements(Resource):
         which grants were consumed in a fixed order, together with the usage taken from
         each grant.
         """
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/history",
             path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
             query={"from": from_, "to": to, "window_size": window_size, "time_zone": time_zone},
             accept="application/json",
         )
-        return parse(models.EntitlementHistory, response)
+        return parse(models.EntitlementHistory, content)
 
     def get(self, customer_id: str, entitlement_id: str) -> models.Entitlement:
         """Get an entitlement of the customer by ID. For checking entitlement access, use
         the entitlement access endpoints instead.
         """
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}",
             path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
             accept="application/json",
         )
-        return parse(models.Entitlement, response)
+        return parse(models.Entitlement, content)
 
     def list(
         self,
@@ -103,14 +103,14 @@ class CustomersEntitlements(Resource):
         request. For checking entitlement access, use the entitlement access endpoints
         instead.
         """
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/entitlements",
             path_params={"customer_id": customer_id},
             query={"page": page, "sort": sort, "filter": filter},
             accept="application/json",
         )
-        return parse(models.EntitlementPagePaginatedResponse, response)
+        return parse(models.EntitlementPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -171,14 +171,14 @@ class AsyncCustomersEntitlements(AsyncResource):
         compatible with the entitlement type. Entitlements cannot be modified after
         creation, only deleted.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/customers/{customer_id}/entitlements",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.Entitlement, response)
+        return parse(models.Entitlement, content)
 
     async def override(
         self, customer_id: str, entitlement_id: str, request: models.CreateEntitlementRequest
@@ -192,14 +192,14 @@ class AsyncCustomersEntitlements(AsyncResource):
         Fails if the referenced entitlement does not exist, is deleted, or is no longer
         active.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "PUT",
             "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/override",
             path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.Entitlement, response)
+        return parse(models.Entitlement, content)
 
     async def get_history(
         self,
@@ -219,26 +219,26 @@ class AsyncCustomersEntitlements(AsyncResource):
         which grants were consumed in a fixed order, together with the usage taken from
         each grant.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/history",
             path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
             query={"from": from_, "to": to, "window_size": window_size, "time_zone": time_zone},
             accept="application/json",
         )
-        return parse(models.EntitlementHistory, response)
+        return parse(models.EntitlementHistory, content)
 
     async def get(self, customer_id: str, entitlement_id: str) -> models.Entitlement:
         """Get an entitlement of the customer by ID. For checking entitlement access, use
         the entitlement access endpoints instead.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}",
             path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
             accept="application/json",
         )
-        return parse(models.Entitlement, response)
+        return parse(models.Entitlement, content)
 
     async def list(
         self,
@@ -252,14 +252,14 @@ class AsyncCustomersEntitlements(AsyncResource):
         request. For checking entitlement access, use the entitlement access endpoints
         instead.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/entitlements",
             path_params={"customer_id": customer_id},
             query={"page": page, "sort": sort, "filter": filter},
             accept="application/json",
         )
-        return parse(models.EntitlementPagePaginatedResponse, response)
+        return parse(models.EntitlementPagePaginatedResponse, content)
 
     def list_all(
         self,

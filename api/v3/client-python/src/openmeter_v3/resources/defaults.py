@@ -9,30 +9,28 @@ from .._base import AsyncResource, Resource, parse
 class Defaults(Resource):
     def get_organization_tax_codes(self) -> models.OrganizationDefaultTaxCodes:
         """Get organization default tax codes"""
-        response = self._client._request("GET", "/openmeter/defaults/tax-codes", accept="application/json")
-        return parse(models.OrganizationDefaultTaxCodes, response)
+        content = self._client._request("GET", "/openmeter/defaults/tax-codes", accept="application/json")
+        return parse(models.OrganizationDefaultTaxCodes, content)
 
     def update_organization_tax_codes(
         self, request: models.UpdateOrganizationDefaultTaxCodesRequest
     ) -> models.OrganizationDefaultTaxCodes:
         """Update organization default tax codes"""
-        response = self._client._request(
-            "PUT", "/openmeter/defaults/tax-codes", body=request, accept="application/json"
-        )
-        return parse(models.OrganizationDefaultTaxCodes, response)
+        content = self._client._request("PUT", "/openmeter/defaults/tax-codes", body=request, accept="application/json")
+        return parse(models.OrganizationDefaultTaxCodes, content)
 
 
 class AsyncDefaults(AsyncResource):
     async def get_organization_tax_codes(self) -> models.OrganizationDefaultTaxCodes:
         """Get organization default tax codes"""
-        response = await self._client._request("GET", "/openmeter/defaults/tax-codes", accept="application/json")
-        return parse(models.OrganizationDefaultTaxCodes, response)
+        content = await self._client._request("GET", "/openmeter/defaults/tax-codes", accept="application/json")
+        return parse(models.OrganizationDefaultTaxCodes, content)
 
     async def update_organization_tax_codes(
         self, request: models.UpdateOrganizationDefaultTaxCodesRequest
     ) -> models.OrganizationDefaultTaxCodes:
         """Update organization default tax codes"""
-        response = await self._client._request(
+        content = await self._client._request(
             "PUT", "/openmeter/defaults/tax-codes", body=request, accept="application/json"
         )
-        return parse(models.OrganizationDefaultTaxCodes, response)
+        return parse(models.OrganizationDefaultTaxCodes, content)

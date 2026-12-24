@@ -17,13 +17,13 @@ class Features(Resource):
         filter: models.ListFeatureParamsFilter | None = None,
     ) -> models.FeaturePagePaginatedResponse:
         """List all features."""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/features",
             query={"page": page, "sort": sort, "filter": filter},
             accept="application/json",
         )
-        return parse(models.FeaturePagePaginatedResponse, response)
+        return parse(models.FeaturePagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -39,26 +39,26 @@ class Features(Resource):
 
     def create(self, request: models.CreateFeatureRequest) -> models.Feature:
         """Create a feature."""
-        response = self._client._request("POST", "/openmeter/features", body=request, accept="application/json")
-        return parse(models.Feature, response)
+        content = self._client._request("POST", "/openmeter/features", body=request, accept="application/json")
+        return parse(models.Feature, content)
 
     def get(self, feature_id: str) -> models.Feature:
         """Get a feature by id."""
-        response = self._client._request(
+        content = self._client._request(
             "GET", "/openmeter/features/{feature_id}", path_params={"feature_id": feature_id}, accept="application/json"
         )
-        return parse(models.Feature, response)
+        return parse(models.Feature, content)
 
     def update(self, feature_id: str, request: models.UpdateFeatureRequest) -> models.Feature:
         """Update a feature by id. Currently only the unit_cost field can be updated."""
-        response = self._client._request(
+        content = self._client._request(
             "PATCH",
             "/openmeter/features/{feature_id}",
             path_params={"feature_id": feature_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.Feature, response)
+        return parse(models.Feature, content)
 
     def delete(self, feature_id: str) -> None:
         """Delete a feature by id."""
@@ -68,14 +68,14 @@ class Features(Resource):
         self, feature_id: str, request: models.MeterQueryRequest | None = None
     ) -> models.FeatureCostQueryResult:
         """Query the cost of a feature."""
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/features/{feature_id}/cost/query",
             path_params={"feature_id": feature_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.FeatureCostQueryResult, response)
+        return parse(models.FeatureCostQueryResult, content)
 
 
 class AsyncFeatures(AsyncResource):
@@ -87,13 +87,13 @@ class AsyncFeatures(AsyncResource):
         filter: models.ListFeatureParamsFilter | None = None,
     ) -> models.FeaturePagePaginatedResponse:
         """List all features."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/features",
             query={"page": page, "sort": sort, "filter": filter},
             accept="application/json",
         )
-        return parse(models.FeaturePagePaginatedResponse, response)
+        return parse(models.FeaturePagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -109,26 +109,26 @@ class AsyncFeatures(AsyncResource):
 
     async def create(self, request: models.CreateFeatureRequest) -> models.Feature:
         """Create a feature."""
-        response = await self._client._request("POST", "/openmeter/features", body=request, accept="application/json")
-        return parse(models.Feature, response)
+        content = await self._client._request("POST", "/openmeter/features", body=request, accept="application/json")
+        return parse(models.Feature, content)
 
     async def get(self, feature_id: str) -> models.Feature:
         """Get a feature by id."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET", "/openmeter/features/{feature_id}", path_params={"feature_id": feature_id}, accept="application/json"
         )
-        return parse(models.Feature, response)
+        return parse(models.Feature, content)
 
     async def update(self, feature_id: str, request: models.UpdateFeatureRequest) -> models.Feature:
         """Update a feature by id. Currently only the unit_cost field can be updated."""
-        response = await self._client._request(
+        content = await self._client._request(
             "PATCH",
             "/openmeter/features/{feature_id}",
             path_params={"feature_id": feature_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.Feature, response)
+        return parse(models.Feature, content)
 
     async def delete(self, feature_id: str) -> None:
         """Delete a feature by id."""
@@ -140,11 +140,11 @@ class AsyncFeatures(AsyncResource):
         self, feature_id: str, request: models.MeterQueryRequest | None = None
     ) -> models.FeatureCostQueryResult:
         """Query the cost of a feature."""
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/features/{feature_id}/cost/query",
             path_params={"feature_id": feature_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.FeatureCostQueryResult, response)
+        return parse(models.FeatureCostQueryResult, content)

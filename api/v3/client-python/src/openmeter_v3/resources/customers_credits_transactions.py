@@ -22,14 +22,14 @@ class CustomersCreditsTransactions(Resource):
         and consumed credits. Transactions are returned in reverse chronological order
         by default.
         """
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/credits/transactions",
             path_params={"customer_id": customer_id},
             query={"page": page, "filter": filter},
             accept="application/json",
         )
-        return parse(models.CreditTransactionPaginatedResponse, response)
+        return parse(models.CreditTransactionPaginatedResponse, content)
 
     def list_all(
         self,
@@ -59,14 +59,14 @@ class AsyncCustomersCreditsTransactions(AsyncResource):
         and consumed credits. Transactions are returned in reverse chronological order
         by default.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/credits/transactions",
             path_params={"customer_id": customer_id},
             query={"page": page, "filter": filter},
             accept="application/json",
         )
-        return parse(models.CreditTransactionPaginatedResponse, response)
+        return parse(models.CreditTransactionPaginatedResponse, content)
 
     def list_all(
         self,

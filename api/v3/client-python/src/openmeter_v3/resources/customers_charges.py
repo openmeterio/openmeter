@@ -23,14 +23,14 @@ class CustomersCharges(Resource):
         Returns the customer's charges that are represented as either flat fee or
         usage-based charges.
         """
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/charges",
             path_params={"customer_id": customer_id},
             query={"page": page, "sort": sort, "filter": filter, "expand": expand},
             accept="application/json",
         )
-        return parse(models.ChargePagePaginatedResponse, response)
+        return parse(models.ChargePagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -49,14 +49,14 @@ class CustomersCharges(Resource):
 
     def create(self, customer_id: str, request: models.CreateChargeRequest) -> models.Charge:
         """Create customer charge."""
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/customers/{customer_id}/charges",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.Charge, response)
+        return parse(models.Charge, content)
 
 
 class AsyncCustomersCharges(AsyncResource):
@@ -74,14 +74,14 @@ class AsyncCustomersCharges(AsyncResource):
         Returns the customer's charges that are represented as either flat fee or
         usage-based charges.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/charges",
             path_params={"customer_id": customer_id},
             query={"page": page, "sort": sort, "filter": filter, "expand": expand},
             accept="application/json",
         )
-        return parse(models.ChargePagePaginatedResponse, response)
+        return parse(models.ChargePagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -100,11 +100,11 @@ class AsyncCustomersCharges(AsyncResource):
 
     async def create(self, customer_id: str, request: models.CreateChargeRequest) -> models.Charge:
         """Create customer charge."""
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/customers/{customer_id}/charges",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.Charge, response)
+        return parse(models.Charge, content)

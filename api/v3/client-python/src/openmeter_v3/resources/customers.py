@@ -32,18 +32,18 @@ class Customers(Resource):
 
     def create(self, request: models.CreateCustomerRequest) -> models.Customer:
         """Create customer"""
-        response = self._client._request("POST", "/openmeter/customers", body=request, accept="application/json")
-        return parse(models.Customer, response)
+        content = self._client._request("POST", "/openmeter/customers", body=request, accept="application/json")
+        return parse(models.Customer, content)
 
     def get(self, customer_id: str) -> models.Customer:
         """Get customer"""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}",
             path_params={"customer_id": customer_id},
             accept="application/json",
         )
-        return parse(models.Customer, response)
+        return parse(models.Customer, content)
 
     def list(
         self,
@@ -53,13 +53,13 @@ class Customers(Resource):
         filter: models.ListCustomersParamsFilter | None = None,
     ) -> models.CustomerPagePaginatedResponse:
         """List customers"""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/customers",
             query={"page": page, "sort": sort, "filter": filter},
             accept="application/json",
         )
-        return parse(models.CustomerPagePaginatedResponse, response)
+        return parse(models.CustomerPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -75,14 +75,14 @@ class Customers(Resource):
 
     def upsert(self, customer_id: str, request: models.UpsertCustomerRequest) -> models.Customer:
         """Upsert customer"""
-        response = self._client._request(
+        content = self._client._request(
             "PUT",
             "/openmeter/customers/{customer_id}",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.Customer, response)
+        return parse(models.Customer, content)
 
     def delete(self, customer_id: str) -> None:
         """Delete customer"""
@@ -108,18 +108,18 @@ class AsyncCustomers(AsyncResource):
 
     async def create(self, request: models.CreateCustomerRequest) -> models.Customer:
         """Create customer"""
-        response = await self._client._request("POST", "/openmeter/customers", body=request, accept="application/json")
-        return parse(models.Customer, response)
+        content = await self._client._request("POST", "/openmeter/customers", body=request, accept="application/json")
+        return parse(models.Customer, content)
 
     async def get(self, customer_id: str) -> models.Customer:
         """Get customer"""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}",
             path_params={"customer_id": customer_id},
             accept="application/json",
         )
-        return parse(models.Customer, response)
+        return parse(models.Customer, content)
 
     async def list(
         self,
@@ -129,13 +129,13 @@ class AsyncCustomers(AsyncResource):
         filter: models.ListCustomersParamsFilter | None = None,
     ) -> models.CustomerPagePaginatedResponse:
         """List customers"""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/customers",
             query={"page": page, "sort": sort, "filter": filter},
             accept="application/json",
         )
-        return parse(models.CustomerPagePaginatedResponse, response)
+        return parse(models.CustomerPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -151,14 +151,14 @@ class AsyncCustomers(AsyncResource):
 
     async def upsert(self, customer_id: str, request: models.UpsertCustomerRequest) -> models.Customer:
         """Upsert customer"""
-        response = await self._client._request(
+        content = await self._client._request(
             "PUT",
             "/openmeter/customers/{customer_id}",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.Customer, response)
+        return parse(models.Customer, content)
 
     async def delete(self, customer_id: str) -> None:
         """Delete customer"""

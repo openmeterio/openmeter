@@ -17,13 +17,13 @@ class InternalNotifications(Resource):
         filter: models.ListNotificationRulesParamsFilter | None = None,
     ) -> models.NotificationRulePagePaginatedResponse:
         """List all notification rules."""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/notification/rules",
             query={"page": page, "sort": sort, "filter": filter},
             accept="application/json",
         )
-        return parse(models.NotificationRulePagePaginatedResponse, response)
+        return parse(models.NotificationRulePagePaginatedResponse, content)
 
     def list_billing_rules_all(
         self,
@@ -40,33 +40,33 @@ class InternalNotifications(Resource):
 
     def create_billing_rule(self, request: models.NotificationRuleRequest) -> models.NotificationRule:
         """Create a notification rule."""
-        response = self._client._request(
+        content = self._client._request(
             "POST", "/openmeter/notification/rules", body=request, accept="application/json"
         )
-        return parse(models.NotificationRule, response)
+        return parse(models.NotificationRule, content)
 
     def get_billing_rule(self, notification_rule_id: str) -> models.NotificationRule:
         """Get a notification rule by id."""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/notification/rules/{notification_rule_id}",
             path_params={"notification_rule_id": notification_rule_id},
             accept="application/json",
         )
-        return parse(models.NotificationRule, response)
+        return parse(models.NotificationRule, content)
 
     def update_billing_rule(
         self, notification_rule_id: str, request: models.NotificationRuleRequest
     ) -> models.NotificationRule:
         """Update a notification rule by id."""
-        response = self._client._request(
+        content = self._client._request(
             "PUT",
             "/openmeter/notification/rules/{notification_rule_id}",
             path_params={"notification_rule_id": notification_rule_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.NotificationRule, response)
+        return parse(models.NotificationRule, content)
 
     def delete_billing_rule(self, notification_rule_id: str) -> None:
         """Delete a notification rule by id."""
@@ -81,13 +81,13 @@ class InternalNotifications(Resource):
         it to the rule's channels. The test event is persisted and listed like any other
         event.
         """
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/notification/rules/{notification_rule_id}/test",
             path_params={"notification_rule_id": notification_rule_id},
             accept="application/json",
         )
-        return parse(models.NotificationEvent, response)
+        return parse(models.NotificationEvent, content)
 
     def list_billing_events(
         self,
@@ -97,13 +97,13 @@ class InternalNotifications(Resource):
         filter: models.ListNotificationEventsParamsFilter | None = None,
     ) -> models.NotificationEventPagePaginatedResponse:
         """List all notification events."""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/notification/events",
             query={"page": page, "sort": sort, "filter": filter},
             accept="application/json",
         )
-        return parse(models.NotificationEventPagePaginatedResponse, response)
+        return parse(models.NotificationEventPagePaginatedResponse, content)
 
     def list_billing_events_all(
         self,
@@ -120,13 +120,13 @@ class InternalNotifications(Resource):
 
     def get_billing_event(self, notification_event_id: str) -> models.NotificationEvent:
         """Get a notification event by id."""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/notification/events/{notification_event_id}",
             path_params={"notification_event_id": notification_event_id},
             accept="application/json",
         )
-        return parse(models.NotificationEvent, response)
+        return parse(models.NotificationEvent, content)
 
     def resend_billing_event(
         self, notification_event_id: str, request: models.ResendBillingNotificationEventRequest
@@ -153,13 +153,13 @@ class InternalNotifications(Resource):
         """List the notification event types, without their payload JSON Schema. Event
         types are the same in every namespace. Deprecated event types stay listed.
         """
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/notification/event-types",
             query={"page": page, "filter": filter},
             accept="application/json",
         )
-        return parse(models.NotificationEventTypeSummaryPaginatedResponse, response)
+        return parse(models.NotificationEventTypeSummaryPaginatedResponse, content)
 
     def list_billing_event_types_all(
         self,
@@ -175,13 +175,13 @@ class InternalNotifications(Resource):
 
     def get_billing_event_type(self, notification_event_type: str) -> models.NotificationEventTypeDefinition:
         """Get a notification event type with the JSON Schema of its payload."""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/notification/event-types/{notification_event_type}",
             path_params={"notification_event_type": notification_event_type},
             accept="application/json",
         )
-        return parse(models.NotificationEventTypeDefinition, response)
+        return parse(models.NotificationEventTypeDefinition, content)
 
 
 class AsyncInternalNotifications(AsyncResource):
@@ -193,13 +193,13 @@ class AsyncInternalNotifications(AsyncResource):
         filter: models.ListNotificationRulesParamsFilter | None = None,
     ) -> models.NotificationRulePagePaginatedResponse:
         """List all notification rules."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/notification/rules",
             query={"page": page, "sort": sort, "filter": filter},
             accept="application/json",
         )
-        return parse(models.NotificationRulePagePaginatedResponse, response)
+        return parse(models.NotificationRulePagePaginatedResponse, content)
 
     def list_billing_rules_all(
         self,
@@ -216,33 +216,33 @@ class AsyncInternalNotifications(AsyncResource):
 
     async def create_billing_rule(self, request: models.NotificationRuleRequest) -> models.NotificationRule:
         """Create a notification rule."""
-        response = await self._client._request(
+        content = await self._client._request(
             "POST", "/openmeter/notification/rules", body=request, accept="application/json"
         )
-        return parse(models.NotificationRule, response)
+        return parse(models.NotificationRule, content)
 
     async def get_billing_rule(self, notification_rule_id: str) -> models.NotificationRule:
         """Get a notification rule by id."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/notification/rules/{notification_rule_id}",
             path_params={"notification_rule_id": notification_rule_id},
             accept="application/json",
         )
-        return parse(models.NotificationRule, response)
+        return parse(models.NotificationRule, content)
 
     async def update_billing_rule(
         self, notification_rule_id: str, request: models.NotificationRuleRequest
     ) -> models.NotificationRule:
         """Update a notification rule by id."""
-        response = await self._client._request(
+        content = await self._client._request(
             "PUT",
             "/openmeter/notification/rules/{notification_rule_id}",
             path_params={"notification_rule_id": notification_rule_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.NotificationRule, response)
+        return parse(models.NotificationRule, content)
 
     async def delete_billing_rule(self, notification_rule_id: str) -> None:
         """Delete a notification rule by id."""
@@ -257,13 +257,13 @@ class AsyncInternalNotifications(AsyncResource):
         it to the rule's channels. The test event is persisted and listed like any other
         event.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/notification/rules/{notification_rule_id}/test",
             path_params={"notification_rule_id": notification_rule_id},
             accept="application/json",
         )
-        return parse(models.NotificationEvent, response)
+        return parse(models.NotificationEvent, content)
 
     async def list_billing_events(
         self,
@@ -273,13 +273,13 @@ class AsyncInternalNotifications(AsyncResource):
         filter: models.ListNotificationEventsParamsFilter | None = None,
     ) -> models.NotificationEventPagePaginatedResponse:
         """List all notification events."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/notification/events",
             query={"page": page, "sort": sort, "filter": filter},
             accept="application/json",
         )
-        return parse(models.NotificationEventPagePaginatedResponse, response)
+        return parse(models.NotificationEventPagePaginatedResponse, content)
 
     def list_billing_events_all(
         self,
@@ -296,13 +296,13 @@ class AsyncInternalNotifications(AsyncResource):
 
     async def get_billing_event(self, notification_event_id: str) -> models.NotificationEvent:
         """Get a notification event by id."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/notification/events/{notification_event_id}",
             path_params={"notification_event_id": notification_event_id},
             accept="application/json",
         )
-        return parse(models.NotificationEvent, response)
+        return parse(models.NotificationEvent, content)
 
     async def resend_billing_event(
         self, notification_event_id: str, request: models.ResendBillingNotificationEventRequest
@@ -329,13 +329,13 @@ class AsyncInternalNotifications(AsyncResource):
         """List the notification event types, without their payload JSON Schema. Event
         types are the same in every namespace. Deprecated event types stay listed.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/notification/event-types",
             query={"page": page, "filter": filter},
             accept="application/json",
         )
-        return parse(models.NotificationEventTypeSummaryPaginatedResponse, response)
+        return parse(models.NotificationEventTypeSummaryPaginatedResponse, content)
 
     def list_billing_event_types_all(
         self,
@@ -351,10 +351,10 @@ class AsyncInternalNotifications(AsyncResource):
 
     async def get_billing_event_type(self, notification_event_type: str) -> models.NotificationEventTypeDefinition:
         """Get a notification event type with the JSON Schema of its payload."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/notification/event-types/{notification_event_type}",
             path_params={"notification_event_type": notification_event_type},
             accept="application/json",
         )
-        return parse(models.NotificationEventTypeDefinition, response)
+        return parse(models.NotificationEventTypeDefinition, content)

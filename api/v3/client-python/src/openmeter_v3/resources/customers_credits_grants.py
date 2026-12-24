@@ -13,24 +13,24 @@ class CustomersCreditsGrants(Resource):
         """Create a new credit grant. A credit grant represents an allocation of prepaid
         credits to a customer.
         """
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/customers/{customer_id}/credits/grants",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.CreditGrant, response)
+        return parse(models.CreditGrant, content)
 
     def get(self, customer_id: str, credit_grant_id: str) -> models.CreditGrant:
         """Get a credit grant."""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/credits/grants/{credit_grant_id}",
             path_params={"customer_id": customer_id, "credit_grant_id": credit_grant_id},
             accept="application/json",
         )
-        return parse(models.CreditGrant, response)
+        return parse(models.CreditGrant, content)
 
     def list(
         self,
@@ -41,14 +41,14 @@ class CustomersCreditsGrants(Resource):
         filter: models.ListCreditGrantsParamsFilter | None = None,
     ) -> models.CreditGrantPagePaginatedResponse:
         """List credit grants."""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/credits/grants",
             path_params={"customer_id": customer_id},
             query={"page": page, "sort": sort, "filter": filter},
             accept="application/json",
         )
-        return parse(models.CreditGrantPagePaginatedResponse, response)
+        return parse(models.CreditGrantPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -77,14 +77,14 @@ class CustomersCreditsGrants(Resource):
         voided; voiding a pending, expired, or fully consumed grant returns a conflict.
         Retrying a successful void is an idempotent success.
         """
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/customers/{customer_id}/credits/grants/{credit_grant_id}/void",
             path_params={"customer_id": customer_id, "credit_grant_id": credit_grant_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.CreditGrant, response)
+        return parse(models.CreditGrant, content)
 
     def update_external_settlement(
         self, customer_id: str, credit_grant_id: str, request: models.UpdateCreditGrantExternalSettlementRequest
@@ -94,14 +94,14 @@ class CustomersCreditsGrants(Resource):
         Use this endpoint to synchronize the payment state of an external payment with
         the system so that revenue recognition and credit availability work as expected.
         """
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/customers/{customer_id}/credits/grants/{credit_grant_id}/settlement/external",
             path_params={"customer_id": customer_id, "credit_grant_id": credit_grant_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.CreditGrant, response)
+        return parse(models.CreditGrant, content)
 
 
 class AsyncCustomersCreditsGrants(AsyncResource):
@@ -109,24 +109,24 @@ class AsyncCustomersCreditsGrants(AsyncResource):
         """Create a new credit grant. A credit grant represents an allocation of prepaid
         credits to a customer.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/customers/{customer_id}/credits/grants",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.CreditGrant, response)
+        return parse(models.CreditGrant, content)
 
     async def get(self, customer_id: str, credit_grant_id: str) -> models.CreditGrant:
         """Get a credit grant."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/credits/grants/{credit_grant_id}",
             path_params={"customer_id": customer_id, "credit_grant_id": credit_grant_id},
             accept="application/json",
         )
-        return parse(models.CreditGrant, response)
+        return parse(models.CreditGrant, content)
 
     async def list(
         self,
@@ -137,14 +137,14 @@ class AsyncCustomersCreditsGrants(AsyncResource):
         filter: models.ListCreditGrantsParamsFilter | None = None,
     ) -> models.CreditGrantPagePaginatedResponse:
         """List credit grants."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/credits/grants",
             path_params={"customer_id": customer_id},
             query={"page": page, "sort": sort, "filter": filter},
             accept="application/json",
         )
-        return parse(models.CreditGrantPagePaginatedResponse, response)
+        return parse(models.CreditGrantPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -173,14 +173,14 @@ class AsyncCustomersCreditsGrants(AsyncResource):
         voided; voiding a pending, expired, or fully consumed grant returns a conflict.
         Retrying a successful void is an idempotent success.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/customers/{customer_id}/credits/grants/{credit_grant_id}/void",
             path_params={"customer_id": customer_id, "credit_grant_id": credit_grant_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.CreditGrant, response)
+        return parse(models.CreditGrant, content)
 
     async def update_external_settlement(
         self, customer_id: str, credit_grant_id: str, request: models.UpdateCreditGrantExternalSettlementRequest
@@ -190,11 +190,11 @@ class AsyncCustomersCreditsGrants(AsyncResource):
         Use this endpoint to synchronize the payment state of an external payment with
         the system so that revenue recognition and credit availability work as expected.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/customers/{customer_id}/credits/grants/{credit_grant_id}/settlement/external",
             path_params={"customer_id": customer_id, "credit_grant_id": credit_grant_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.CreditGrant, response)
+        return parse(models.CreditGrant, content)

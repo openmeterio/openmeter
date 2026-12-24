@@ -165,6 +165,8 @@ with client.meters.query_csv_stream(meter.id, models.MeterQueryRequest()) as res
         ...
 ```
 
+Apart from the stream method, a response is read into memory, up to 10 MiB. A larger one raises `OpenMeterError`. The Go SDK has the same limit.
+
 ## Development
 
 `models.py`, `_client.py` and the `resources` package under `src/openmeter_v3` are generated. `_base.py`, `errors.py`, `__init__.py` and `py.typed` are written by hand. After the OpenAPI document or the Go SDK changes, run the generator from this directory:

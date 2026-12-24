@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import pickle
 from collections import UserList
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import datetime, timezone
 
 import httpx
 import pytest
 
-from openmeter_v3 import APIError, AsyncClient, Client, PageParams, _base, models
+from openmeter_v3 import APIError, AsyncClient, Client, OpenMeterError, PageParams, _base, models
 
 from .conftest import BASE_URL, Server, event_type_page, meter
 
@@ -343,6 +343,65 @@ def test_huge_error_body_is_cut_off_and_not_read_to_the_end(client: Client, serv
 
     assert len(raised.value.body) == _base.MAX_ERROR_BODY
     assert flood.pieces_sent == 16
+
+
+class Pieces(httpx.SyncByteStream, httpx.AsyncByteStream):
+    """A body of 100 bytes sent in ten pieces, which counts the pieces it has handed out."""
+
+    sent = 0
+
+    def __iter__(self) -> Iterator[bytes]:
+        for _ in range(10):
+            self.sent += 1
+            yield b"x" * 10
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        for piece in self:
+            yield piece
+
+
+def test_response_over_the_size_limit_is_refused_and_not_read_to_the_end(
+    client: Client, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_base, "MAX_BUFFERED_RESPONSE", 25)
+    pieces = Pieces()
+    server.reply(200, stream=pieces)
+
+    with pytest.raises(OpenMeterError, match="exceeds the limit of 25 bytes"):
+        client.meters.query_csv("m1", models.MeterQueryRequest())
+
+    assert pieces.sent == 3
+
+
+def test_response_at_the_size_limit_is_returned(
+    client: Client, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_base, "MAX_BUFFERED_RESPONSE", 100)
+    server.reply(200, stream=Pieces())
+
+    assert client.meters.query_csv("m1", models.MeterQueryRequest()) == "x" * 100
+
+
+def test_stream_has_no_size_limit(client: Client, server: Server, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_base, "MAX_BUFFERED_RESPONSE", 25)
+    server.reply(200, stream=Pieces())
+
+    with client.meters.query_csv_stream("m1", models.MeterQueryRequest()) as response:
+        assert response.read() == b"x" * 100
+
+
+@pytest.mark.anyio
+async def test_async_response_over_the_size_limit_is_refused_and_not_read_to_the_end(
+    async_client: AsyncClient, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_base, "MAX_BUFFERED_RESPONSE", 25)
+    pieces = Pieces()
+    server.reply(200, stream=pieces)
+
+    with pytest.raises(OpenMeterError, match="exceeds the limit of 25 bytes"):
+        await async_client.meters.get("m1")
+
+    assert pieces.sent == 3
 
 
 def test_title_only_problem_message() -> None:

@@ -40,6 +40,8 @@ MAX_RETRY_DELAY = 20.0
 MAX_BACKOFF_EXPONENT = 6
 # The Go SDK keeps the same amount of an error body.
 MAX_ERROR_BODY = 1 << 20
+# The Go SDK holds the same amount of a successful response in memory.
+MAX_BUFFERED_RESPONSE = 10 << 20
 # A request that only reads can be sent again after any failure that may pass.
 READ_METHODS = frozenset({"GET", "HEAD"})
 READ_RETRY_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
@@ -215,8 +217,8 @@ def _adapter(tp: Any) -> TypeAdapter[Any]:
     return TypeAdapter(tp, config=ConfigDict(hide_input_in_errors=True))
 
 
-def parse(tp: Any, response: httpx.Response) -> Any:
-    return _adapter(tp).validate_json(response.content)
+def parse(tp: Any, content: bytes) -> Any:
+    return _adapter(tp).validate_json(content)
 
 
 def _retry_delay(
@@ -244,6 +246,16 @@ def _retry_delay(
 
 def _api_error(response: httpx.Response, body: bytes) -> APIError:
     return APIError(response.status_code, body[:MAX_ERROR_BODY], response.headers)
+
+
+def _too_large() -> OpenMeterError:
+    return OpenMeterError(
+        f"response body exceeds the limit of {MAX_BUFFERED_RESPONSE} bytes: "
+        "ask for a smaller page, or use the stream method where the operation has one"
+    )
+
+
+_T = TypeVar("_T")
 
 
 class _Transport:
@@ -346,7 +358,7 @@ class BaseClient(_Transport):
         self._owns_http = http_client is None
         self._http = httpx.Client(timeout=DEFAULT_TIMEOUT) if http_client is None else http_client
 
-    def _send(self, method: str, path: str, stream: bool, options: RequestOptions) -> httpx.Response:
+    def _send(self, method: str, path: str, options: RequestOptions, on_success: Callable[[httpx.Response], _T]) -> _T:
         # Built once, so every attempt sends the same bytes even if the caller changes its objects.
         request = self._build_request(method, path, **options)
         attempt = 0
@@ -357,7 +369,7 @@ class BaseClient(_Transport):
                 response = self._http.send(request, stream=True, follow_redirects=self._follow_redirects(method))
                 delay = _retry_delay(method, attempt, self._max_retries, response)
                 if delay is None:
-                    return self._finish(response, stream)
+                    return self._finish(response, on_success)
                 response.close()
             except httpx.TransportError as error:
                 delay = _retry_delay(method, attempt, self._max_retries, error)
@@ -366,15 +378,25 @@ class BaseClient(_Transport):
             time.sleep(delay)
             attempt += 1
 
-    def _finish(self, response: httpx.Response, stream: bool) -> httpx.Response:
+    def _finish(self, response: httpx.Response, on_success: Callable[[httpx.Response], _T]) -> _T:
         try:
             if not response.is_success:
                 raise _api_error(response, self._error_body(response))
-            if not stream:
-                response.read()
+            return on_success(response)
         except BaseException:
             response.close()
             raise
+
+    def _content(self, response: httpx.Response) -> bytes:
+        chunks, size = [], 0
+        for chunk in response.iter_bytes():
+            size += len(chunk)
+            if size > MAX_BUFFERED_RESPONSE:
+                raise _too_large()
+            chunks.append(chunk)
+        return b"".join(chunks)
+
+    def _leave_open(self, response: httpx.Response) -> httpx.Response:
         return response
 
     def _error_body(self, response: httpx.Response) -> bytes:
@@ -389,12 +411,12 @@ class BaseClient(_Transport):
             pass
         return body
 
-    def _request(self, method: str, path: str, **options: Unpack[RequestOptions]) -> httpx.Response:
-        return self._send(method, path, False, options)
+    def _request(self, method: str, path: str, **options: Unpack[RequestOptions]) -> bytes:
+        return self._send(method, path, options, self._content)
 
     @contextmanager
     def _stream(self, method: str, path: str, **options: Unpack[RequestOptions]) -> Iterator[httpx.Response]:
-        response = self._send(method, path, True, options)
+        response = self._send(method, path, options, self._leave_open)
         try:
             yield response
         finally:
@@ -447,7 +469,9 @@ class AsyncBaseClient(_Transport):
         self._owns_http = http_client is None
         self._http = httpx.AsyncClient(timeout=DEFAULT_TIMEOUT) if http_client is None else http_client
 
-    async def _send(self, method: str, path: str, stream: bool, options: RequestOptions) -> httpx.Response:
+    async def _send(
+        self, method: str, path: str, options: RequestOptions, on_success: Callable[[httpx.Response], Awaitable[_T]]
+    ) -> _T:
         request = self._build_request(method, path, **options)
         attempt = 0
         while True:
@@ -455,7 +479,7 @@ class AsyncBaseClient(_Transport):
                 response = await self._http.send(request, stream=True, follow_redirects=self._follow_redirects(method))
                 delay = _retry_delay(method, attempt, self._max_retries, response)
                 if delay is None:
-                    return await self._finish(response, stream)
+                    return await self._finish(response, on_success)
                 await response.aclose()
             except httpx.TransportError as error:
                 delay = _retry_delay(method, attempt, self._max_retries, error)
@@ -464,15 +488,25 @@ class AsyncBaseClient(_Transport):
             await anyio.sleep(delay)
             attempt += 1
 
-    async def _finish(self, response: httpx.Response, stream: bool) -> httpx.Response:
+    async def _finish(self, response: httpx.Response, on_success: Callable[[httpx.Response], Awaitable[_T]]) -> _T:
         try:
             if not response.is_success:
                 raise _api_error(response, await self._error_body(response))
-            if not stream:
-                await response.aread()
+            return await on_success(response)
         except BaseException:
             await response.aclose()
             raise
+
+    async def _content(self, response: httpx.Response) -> bytes:
+        chunks, size = [], 0
+        async for chunk in response.aiter_bytes():
+            size += len(chunk)
+            if size > MAX_BUFFERED_RESPONSE:
+                raise _too_large()
+            chunks.append(chunk)
+        return b"".join(chunks)
+
+    async def _leave_open(self, response: httpx.Response) -> httpx.Response:
         return response
 
     async def _error_body(self, response: httpx.Response) -> bytes:
@@ -486,12 +520,12 @@ class AsyncBaseClient(_Transport):
             pass
         return body
 
-    async def _request(self, method: str, path: str, **options: Unpack[RequestOptions]) -> httpx.Response:
-        return await self._send(method, path, False, options)
+    async def _request(self, method: str, path: str, **options: Unpack[RequestOptions]) -> bytes:
+        return await self._send(method, path, options, self._content)
 
     @asynccontextmanager
     async def _stream(self, method: str, path: str, **options: Unpack[RequestOptions]) -> AsyncIterator[httpx.Response]:
-        response = await self._send(method, path, True, options)
+        response = await self._send(method, path, options, self._leave_open)
         try:
             yield response
         finally:

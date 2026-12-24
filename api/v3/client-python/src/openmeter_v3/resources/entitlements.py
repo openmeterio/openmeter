@@ -11,23 +11,23 @@ from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, pag
 class Entitlements(Resource):
     def list_customer_access(self, customer_id: str) -> models.ListCustomerEntitlementAccessResponseData:
         """List customer entitlement access"""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/entitlement-access",
             path_params={"customer_id": customer_id},
             accept="application/json",
         )
-        return parse(models.ListCustomerEntitlementAccessResponseData, response)
+        return parse(models.ListCustomerEntitlementAccessResponseData, content)
 
     def get_customer_access(self, customer_id: str, feature_key: str) -> models.EntitlementAccessCheckResult:
         """Get the customer's access to a single feature."""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/entitlement-access/features/{feature_key}",
             path_params={"customer_id": customer_id, "feature_key": feature_key},
             accept="application/json",
         )
-        return parse(models.EntitlementAccessCheckResult, response)
+        return parse(models.EntitlementAccessCheckResult, content)
 
     def get_customer_value_by_feature_key(
         self,
@@ -40,14 +40,14 @@ class Entitlements(Resource):
         """Get the customer's entitlement value for a feature at a point in time. Without
         an active entitlement, the result denies access and omits the type.
         """
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/entitlement-access/features/{feature_key}/value",
             path_params={"customer_id": customer_id, "feature_key": feature_key},
             query={"expand": expand, "at": at},
             accept="application/json",
         )
-        return parse(models.EntitlementFeatureValueResult, response)
+        return parse(models.EntitlementFeatureValueResult, content)
 
     def list(
         self,
@@ -60,13 +60,13 @@ class Entitlements(Resource):
         To list the entitlements of a single customer, use the customer entitlements
         endpoints; to check entitlement access, use the entitlement access endpoints.
         """
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/entitlements",
             query={"page": page, "sort": sort, "filter": filter},
             accept="application/json",
         )
-        return parse(models.EntitlementPagePaginatedResponse, response)
+        return parse(models.EntitlementPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -84,13 +84,13 @@ class Entitlements(Resource):
         """Get an entitlement by ID. To check entitlement access, use the entitlement
         access endpoints instead.
         """
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/entitlements/{entitlement_id}",
             path_params={"entitlement_id": entitlement_id},
             accept="application/json",
         )
-        return parse(models.Entitlement, response)
+        return parse(models.Entitlement, content)
 
     def get_customer_value(
         self,
@@ -103,36 +103,36 @@ class Entitlements(Resource):
         """Get the customer's access through a single entitlement, optionally evaluated at
         a point in time.
         """
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/value",
             path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
             query={"expand": expand, "at": at},
             accept="application/json",
         )
-        return parse(models.EntitlementValueResult, response)
+        return parse(models.EntitlementValueResult, content)
 
 
 class AsyncEntitlements(AsyncResource):
     async def list_customer_access(self, customer_id: str) -> models.ListCustomerEntitlementAccessResponseData:
         """List customer entitlement access"""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/entitlement-access",
             path_params={"customer_id": customer_id},
             accept="application/json",
         )
-        return parse(models.ListCustomerEntitlementAccessResponseData, response)
+        return parse(models.ListCustomerEntitlementAccessResponseData, content)
 
     async def get_customer_access(self, customer_id: str, feature_key: str) -> models.EntitlementAccessCheckResult:
         """Get the customer's access to a single feature."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/entitlement-access/features/{feature_key}",
             path_params={"customer_id": customer_id, "feature_key": feature_key},
             accept="application/json",
         )
-        return parse(models.EntitlementAccessCheckResult, response)
+        return parse(models.EntitlementAccessCheckResult, content)
 
     async def get_customer_value_by_feature_key(
         self,
@@ -145,14 +145,14 @@ class AsyncEntitlements(AsyncResource):
         """Get the customer's entitlement value for a feature at a point in time. Without
         an active entitlement, the result denies access and omits the type.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/entitlement-access/features/{feature_key}/value",
             path_params={"customer_id": customer_id, "feature_key": feature_key},
             query={"expand": expand, "at": at},
             accept="application/json",
         )
-        return parse(models.EntitlementFeatureValueResult, response)
+        return parse(models.EntitlementFeatureValueResult, content)
 
     async def list(
         self,
@@ -165,13 +165,13 @@ class AsyncEntitlements(AsyncResource):
         To list the entitlements of a single customer, use the customer entitlements
         endpoints; to check entitlement access, use the entitlement access endpoints.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/entitlements",
             query={"page": page, "sort": sort, "filter": filter},
             accept="application/json",
         )
-        return parse(models.EntitlementPagePaginatedResponse, response)
+        return parse(models.EntitlementPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -189,13 +189,13 @@ class AsyncEntitlements(AsyncResource):
         """Get an entitlement by ID. To check entitlement access, use the entitlement
         access endpoints instead.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/entitlements/{entitlement_id}",
             path_params={"entitlement_id": entitlement_id},
             accept="application/json",
         )
-        return parse(models.Entitlement, response)
+        return parse(models.Entitlement, content)
 
     async def get_customer_value(
         self,
@@ -208,11 +208,11 @@ class AsyncEntitlements(AsyncResource):
         """Get the customer's access through a single entitlement, optionally evaluated at
         a point in time.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/value",
             path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
             query={"expand": expand, "at": at},
             accept="application/json",
         )
-        return parse(models.EntitlementValueResult, response)
+        return parse(models.EntitlementValueResult, content)

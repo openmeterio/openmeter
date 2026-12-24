@@ -11,14 +11,14 @@ class InternalApps(Resource):
         """Execute an operator action on an installed app. The action must be listed in the
         app's `actions`; otherwise the request is rejected.
         """
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/apps/{app_id}/action",
             path_params={"app_id": app_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.App, response)
+        return parse(models.App, content)
 
 
 class AsyncInternalApps(AsyncResource):
@@ -26,11 +26,11 @@ class AsyncInternalApps(AsyncResource):
         """Execute an operator action on an installed app. The action must be listed in the
         app's `actions`; otherwise the request is rejected.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/apps/{app_id}/action",
             path_params={"app_id": app_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.App, response)
+        return parse(models.App, content)

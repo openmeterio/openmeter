@@ -9,27 +9,27 @@ from .._base import AsyncResource, Resource, parse
 class CustomersBilling(Resource):
     def get(self, customer_id: str) -> models.CustomerData:
         """Get customer billing data"""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/billing",
             path_params={"customer_id": customer_id},
             accept="application/json",
         )
-        return parse(models.CustomerData, response)
+        return parse(models.CustomerData, content)
 
     def update(self, customer_id: str, request: models.UpsertCustomerBillingDataRequest) -> models.CustomerData:
         """Update billing data while preserving the current profile selection when
         billing_profile is omitted or null. Use the dedicated billing profile endpoint
         to remove the selection.
         """
-        response = self._client._request(
+        content = self._client._request(
             "PUT",
             "/openmeter/customers/{customer_id}/billing",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.CustomerData, response)
+        return parse(models.CustomerData, content)
 
     def update_profile(
         self, customer_id: str, request: models.UpsertCustomerBillingProfileRequest
@@ -38,25 +38,25 @@ class CustomersBilling(Resource):
         or setting it to null removes the selection and uses the current namespace
         default.
         """
-        response = self._client._request(
+        content = self._client._request(
             "PUT",
             "/openmeter/customers/{customer_id}/billing/profile",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.CustomerProfile, response)
+        return parse(models.CustomerProfile, content)
 
     def update_app_data(self, customer_id: str, request: models.UpsertAppCustomerDataRequest) -> models.AppCustomerData:
         """Update customer billing app data"""
-        response = self._client._request(
+        content = self._client._request(
             "PUT",
             "/openmeter/customers/{customer_id}/billing/app-data",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.AppCustomerData, response)
+        return parse(models.AppCustomerData, content)
 
     def create_stripe_checkout_session(
         self, customer_id: str, request: models.CustomerStripeCreateCheckoutSessionRequest
@@ -73,14 +73,14 @@ class CustomersBilling(Resource):
         embedded sessions, use the client_secret to initialize Stripe.js in your
         application.
         """
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/customers/{customer_id}/billing/stripe/checkout-sessions",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.AppStripeCreateCheckoutSessionResult, response)
+        return parse(models.AppStripeCreateCheckoutSessionResult, content)
 
     def create_stripe_portal_session(
         self, customer_id: str, request: models.CustomerStripeCreateCustomerPortalSessionRequest
@@ -92,40 +92,40 @@ class CustomersBilling(Resource):
         Only returns URL if the customer billing profile is linked to a stripe app and
         customer.
         """
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/customers/{customer_id}/billing/stripe/portal-sessions",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.AppStripeCreateCustomerPortalSessionResult, response)
+        return parse(models.AppStripeCreateCustomerPortalSessionResult, content)
 
 
 class AsyncCustomersBilling(AsyncResource):
     async def get(self, customer_id: str) -> models.CustomerData:
         """Get customer billing data"""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/billing",
             path_params={"customer_id": customer_id},
             accept="application/json",
         )
-        return parse(models.CustomerData, response)
+        return parse(models.CustomerData, content)
 
     async def update(self, customer_id: str, request: models.UpsertCustomerBillingDataRequest) -> models.CustomerData:
         """Update billing data while preserving the current profile selection when
         billing_profile is omitted or null. Use the dedicated billing profile endpoint
         to remove the selection.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "PUT",
             "/openmeter/customers/{customer_id}/billing",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.CustomerData, response)
+        return parse(models.CustomerData, content)
 
     async def update_profile(
         self, customer_id: str, request: models.UpsertCustomerBillingProfileRequest
@@ -134,27 +134,27 @@ class AsyncCustomersBilling(AsyncResource):
         or setting it to null removes the selection and uses the current namespace
         default.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "PUT",
             "/openmeter/customers/{customer_id}/billing/profile",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.CustomerProfile, response)
+        return parse(models.CustomerProfile, content)
 
     async def update_app_data(
         self, customer_id: str, request: models.UpsertAppCustomerDataRequest
     ) -> models.AppCustomerData:
         """Update customer billing app data"""
-        response = await self._client._request(
+        content = await self._client._request(
             "PUT",
             "/openmeter/customers/{customer_id}/billing/app-data",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.AppCustomerData, response)
+        return parse(models.AppCustomerData, content)
 
     async def create_stripe_checkout_session(
         self, customer_id: str, request: models.CustomerStripeCreateCheckoutSessionRequest
@@ -171,14 +171,14 @@ class AsyncCustomersBilling(AsyncResource):
         embedded sessions, use the client_secret to initialize Stripe.js in your
         application.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/customers/{customer_id}/billing/stripe/checkout-sessions",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.AppStripeCreateCheckoutSessionResult, response)
+        return parse(models.AppStripeCreateCheckoutSessionResult, content)
 
     async def create_stripe_portal_session(
         self, customer_id: str, request: models.CustomerStripeCreateCustomerPortalSessionRequest
@@ -190,11 +190,11 @@ class AsyncCustomersBilling(AsyncResource):
         Only returns URL if the customer billing profile is linked to a stripe app and
         customer.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/customers/{customer_id}/billing/stripe/portal-sessions",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.AppStripeCreateCustomerPortalSessionResult, response)
+        return parse(models.AppStripeCreateCustomerPortalSessionResult, content)

@@ -15,14 +15,14 @@ class CustomersCreditsBalance(Resource):
         filter: models.GetCreditBalanceParamsFilter | None = None,
     ) -> models.CreditBalances:
         """Get a credit balance."""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/credits/balance",
             path_params={"customer_id": customer_id},
             query={"timestamp": timestamp, "filter": filter},
             accept="application/json",
         )
-        return parse(models.CreditBalances, response)
+        return parse(models.CreditBalances, content)
 
 
 class AsyncCustomersCreditsBalance(AsyncResource):
@@ -34,11 +34,11 @@ class AsyncCustomersCreditsBalance(AsyncResource):
         filter: models.GetCreditBalanceParamsFilter | None = None,
     ) -> models.CreditBalances:
         """Get a credit balance."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/customers/{customer_id}/credits/balance",
             path_params={"customer_id": customer_id},
             query={"timestamp": timestamp, "filter": filter},
             accept="application/json",
         )
-        return parse(models.CreditBalances, response)
+        return parse(models.CreditBalances, content)

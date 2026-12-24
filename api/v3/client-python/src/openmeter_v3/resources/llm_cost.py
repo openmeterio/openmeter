@@ -17,13 +17,13 @@ class LLMCost(Resource):
         page: PageParams | None = None,
     ) -> models.PricePagePaginatedResponse:
         """List global LLM cost prices. Returns prices with overrides applied if any."""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/llm-cost/prices",
             query={"filter": filter, "sort": sort, "page": page},
             accept="application/json",
         )
-        return parse(models.PricePagePaginatedResponse, response)
+        return parse(models.PricePagePaginatedResponse, content)
 
     def list_prices_all(
         self,
@@ -42,22 +42,22 @@ class LLMCost(Resource):
         """Get a specific LLM cost price by ID. Returns the price with overrides applied if
         any.
         """
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/llm-cost/prices/{price_id}",
             path_params={"price_id": price_id},
             accept="application/json",
         )
-        return parse(models.LLMCostPrice, response)
+        return parse(models.LLMCostPrice, content)
 
     def list_overrides(
         self, *, filter: models.ListLLMCostPricesParamsFilter | None = None, page: PageParams | None = None
     ) -> models.PricePagePaginatedResponse:
         """List per-namespace price overrides."""
-        response = self._client._request(
+        content = self._client._request(
             "GET", "/openmeter/llm-cost/overrides", query={"filter": filter, "page": page}, accept="application/json"
         )
-        return parse(models.PricePagePaginatedResponse, response)
+        return parse(models.PricePagePaginatedResponse, content)
 
     def list_overrides_all(
         self, *, filter: models.ListLLMCostPricesParamsFilter | None = None, page: PageParams | None = None
@@ -69,10 +69,10 @@ class LLMCost(Resource):
 
     def create_override(self, request: models.LLMCostOverrideCreate) -> models.LLMCostPrice:
         """Create a per-namespace price override."""
-        response = self._client._request(
+        content = self._client._request(
             "POST", "/openmeter/llm-cost/overrides", body=request, accept="application/json"
         )
-        return parse(models.LLMCostPrice, response)
+        return parse(models.LLMCostPrice, content)
 
     def delete_override(self, price_id: str) -> None:
         """Delete a per-namespace price override."""
@@ -88,13 +88,13 @@ class AsyncLLMCost(AsyncResource):
         page: PageParams | None = None,
     ) -> models.PricePagePaginatedResponse:
         """List global LLM cost prices. Returns prices with overrides applied if any."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/llm-cost/prices",
             query={"filter": filter, "sort": sort, "page": page},
             accept="application/json",
         )
-        return parse(models.PricePagePaginatedResponse, response)
+        return parse(models.PricePagePaginatedResponse, content)
 
     def list_prices_all(
         self,
@@ -113,22 +113,22 @@ class AsyncLLMCost(AsyncResource):
         """Get a specific LLM cost price by ID. Returns the price with overrides applied if
         any.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/llm-cost/prices/{price_id}",
             path_params={"price_id": price_id},
             accept="application/json",
         )
-        return parse(models.LLMCostPrice, response)
+        return parse(models.LLMCostPrice, content)
 
     async def list_overrides(
         self, *, filter: models.ListLLMCostPricesParamsFilter | None = None, page: PageParams | None = None
     ) -> models.PricePagePaginatedResponse:
         """List per-namespace price overrides."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET", "/openmeter/llm-cost/overrides", query={"filter": filter, "page": page}, accept="application/json"
         )
-        return parse(models.PricePagePaginatedResponse, response)
+        return parse(models.PricePagePaginatedResponse, content)
 
     def list_overrides_all(
         self, *, filter: models.ListLLMCostPricesParamsFilter | None = None, page: PageParams | None = None
@@ -140,10 +140,10 @@ class AsyncLLMCost(AsyncResource):
 
     async def create_override(self, request: models.LLMCostOverrideCreate) -> models.LLMCostPrice:
         """Create a per-namespace price override."""
-        response = await self._client._request(
+        content = await self._client._request(
             "POST", "/openmeter/llm-cost/overrides", body=request, accept="application/json"
         )
-        return parse(models.LLMCostPrice, response)
+        return parse(models.LLMCostPrice, content)
 
     async def delete_override(self, price_id: str) -> None:
         """Delete a per-namespace price override."""

@@ -14,14 +14,14 @@ class Charges(Resource):
 
         Deleted charges are returned with their status and realization history.
         """
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/charges/{charge_id}",
             path_params={"charge_id": charge_id},
             query={"expand": expand},
             accept="application/json",
         )
-        return parse(models.Charge, response)
+        return parse(models.Charge, content)
 
     def list(
         self,
@@ -36,13 +36,13 @@ class Charges(Resource):
         Returns the charges of every customer that are represented as either flat fee or
         usage-based charges.
         """
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/charges",
             query={"page": page, "sort": sort, "filter": filter, "expand": expand},
             accept="application/json",
         )
-        return parse(models.ChargePagePaginatedResponse, response)
+        return parse(models.ChargePagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -65,14 +65,14 @@ class AsyncCharges(AsyncResource):
 
         Deleted charges are returned with their status and realization history.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/charges/{charge_id}",
             path_params={"charge_id": charge_id},
             query={"expand": expand},
             accept="application/json",
         )
-        return parse(models.Charge, response)
+        return parse(models.Charge, content)
 
     async def list(
         self,
@@ -87,13 +87,13 @@ class AsyncCharges(AsyncResource):
         Returns the charges of every customer that are represented as either flat fee or
         usage-based charges.
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/charges",
             query={"page": page, "sort": sort, "filter": filter, "expand": expand},
             accept="application/json",
         )
-        return parse(models.ChargePagePaginatedResponse, response)
+        return parse(models.ChargePagePaginatedResponse, content)
 
     def list_all(
         self,

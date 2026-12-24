@@ -15,14 +15,14 @@ class CustomersCreditsAdjustments(Resource):
 
         - Usage correction
         """
-        response = self._client._request(
+        content = self._client._request(
             "POST",
             "/openmeter/customers/{customer_id}/credits/adjustments",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.CreditAdjustment, response)
+        return parse(models.CreditAdjustment, content)
 
 
 class AsyncCustomersCreditsAdjustments(AsyncResource):
@@ -34,11 +34,11 @@ class AsyncCustomersCreditsAdjustments(AsyncResource):
 
         - Usage correction
         """
-        response = await self._client._request(
+        content = await self._client._request(
             "POST",
             "/openmeter/customers/{customer_id}/credits/adjustments",
             path_params={"customer_id": customer_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.CreditAdjustment, response)
+        return parse(models.CreditAdjustment, content)

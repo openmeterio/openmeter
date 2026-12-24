@@ -17,13 +17,13 @@ class Notifications(Resource):
         filter: models.ListNotificationChannelsParamsFilter | None = None,
     ) -> models.NotificationChannelPagePaginatedResponse:
         """List all notification channels."""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/notification/channels",
             query={"page": page, "sort": sort, "filter": filter},
             accept="application/json",
         )
-        return parse(models.NotificationChannelPagePaginatedResponse, response)
+        return parse(models.NotificationChannelPagePaginatedResponse, content)
 
     def list_billing_channels_all(
         self,
@@ -40,33 +40,33 @@ class Notifications(Resource):
 
     def create_billing_channel(self, request: models.CreateNotificationChannelRequest) -> models.NotificationChannel:
         """Create a notification channel."""
-        response = self._client._request(
+        content = self._client._request(
             "POST", "/openmeter/notification/channels", body=request, accept="application/json"
         )
-        return parse(models.NotificationChannel, response)
+        return parse(models.NotificationChannel, content)
 
     def get_billing_channel(self, notification_channel_id: str) -> models.NotificationChannel:
         """Get a notification channel by id."""
-        response = self._client._request(
+        content = self._client._request(
             "GET",
             "/openmeter/notification/channels/{notification_channel_id}",
             path_params={"notification_channel_id": notification_channel_id},
             accept="application/json",
         )
-        return parse(models.NotificationChannel, response)
+        return parse(models.NotificationChannel, content)
 
     def update_billing_channel(
         self, notification_channel_id: str, request: models.UpdateBillingNotificationChannelRequest
     ) -> models.NotificationChannel:
         """Update a notification channel by id."""
-        response = self._client._request(
+        content = self._client._request(
             "PUT",
             "/openmeter/notification/channels/{notification_channel_id}",
             path_params={"notification_channel_id": notification_channel_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.NotificationChannel, response)
+        return parse(models.NotificationChannel, content)
 
     def delete_billing_channel(self, notification_channel_id: str) -> None:
         """Delete a notification channel by id."""
@@ -86,13 +86,13 @@ class AsyncNotifications(AsyncResource):
         filter: models.ListNotificationChannelsParamsFilter | None = None,
     ) -> models.NotificationChannelPagePaginatedResponse:
         """List all notification channels."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/notification/channels",
             query={"page": page, "sort": sort, "filter": filter},
             accept="application/json",
         )
-        return parse(models.NotificationChannelPagePaginatedResponse, response)
+        return parse(models.NotificationChannelPagePaginatedResponse, content)
 
     def list_billing_channels_all(
         self,
@@ -111,33 +111,33 @@ class AsyncNotifications(AsyncResource):
         self, request: models.CreateNotificationChannelRequest
     ) -> models.NotificationChannel:
         """Create a notification channel."""
-        response = await self._client._request(
+        content = await self._client._request(
             "POST", "/openmeter/notification/channels", body=request, accept="application/json"
         )
-        return parse(models.NotificationChannel, response)
+        return parse(models.NotificationChannel, content)
 
     async def get_billing_channel(self, notification_channel_id: str) -> models.NotificationChannel:
         """Get a notification channel by id."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET",
             "/openmeter/notification/channels/{notification_channel_id}",
             path_params={"notification_channel_id": notification_channel_id},
             accept="application/json",
         )
-        return parse(models.NotificationChannel, response)
+        return parse(models.NotificationChannel, content)
 
     async def update_billing_channel(
         self, notification_channel_id: str, request: models.UpdateBillingNotificationChannelRequest
     ) -> models.NotificationChannel:
         """Update a notification channel by id."""
-        response = await self._client._request(
+        content = await self._client._request(
             "PUT",
             "/openmeter/notification/channels/{notification_channel_id}",
             path_params={"notification_channel_id": notification_channel_id},
             body=request,
             accept="application/json",
         )
-        return parse(models.NotificationChannel, response)
+        return parse(models.NotificationChannel, content)
 
     async def delete_billing_channel(self, notification_channel_id: str) -> None:
         """Delete a notification channel by id."""

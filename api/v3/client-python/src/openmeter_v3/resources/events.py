@@ -17,10 +17,10 @@ class Events(Resource):
         sort: models.SortQuery | None = None,
     ) -> models.IngestedEventPaginatedResponse:
         """List ingested events."""
-        response = self._client._request(
+        content = self._client._request(
             "GET", "/openmeter/events", query={"page": page, "filter": filter, "sort": sort}, accept="application/json"
         )
-        return parse(models.IngestedEventPaginatedResponse, response)
+        return parse(models.IngestedEventPaginatedResponse, content)
 
     def list_all(
         self,
@@ -59,10 +59,10 @@ class AsyncEvents(AsyncResource):
         sort: models.SortQuery | None = None,
     ) -> models.IngestedEventPaginatedResponse:
         """List ingested events."""
-        response = await self._client._request(
+        content = await self._client._request(
             "GET", "/openmeter/events", query={"page": page, "filter": filter, "sort": sort}, accept="application/json"
         )
-        return parse(models.IngestedEventPaginatedResponse, response)
+        return parse(models.IngestedEventPaginatedResponse, content)
 
     def list_all(
         self,

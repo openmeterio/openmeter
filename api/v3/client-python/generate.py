@@ -503,12 +503,15 @@ class Emitter:
                 schema = self.resolve(success)["content"]["application/json"]["schema"]
                 returns = self.annotation(schema)
                 body = [
-                    f"response = {call}self._client._request({', '.join(options)})",
-                    f"return parse({returns}, response)",
+                    f"content = {call}self._client._request({', '.join(options)})",
+                    f"return parse({returns}, content)",
                 ]
             elif target.accept:
                 returns = "str"
-                body = [f"response = {call}self._client._request({', '.join(options)})", "return response.text"]
+                body = [
+                    f"content = {call}self._client._request({', '.join(options)})",
+                    'return content.decode(errors="replace")',
+                ]
             else:
                 returns = "None"
                 body = [f"{call}self._client._request({', '.join(options)})"]
