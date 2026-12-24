@@ -435,17 +435,23 @@ func MapSubscriptionViewToAPI(view subscription.SubscriptionView, taxCodes produ
 		BillablesMustAlign: lo.ToPtr(true), // this field is deprecated on API, we'll get rid of it eventually
 	}
 
-	{
-		period, err := view.Spec.GetAlignedBillingPeriodAt(clock.Now())
+	// Only a running subscription has a current period. A canceled one keeps it until
+	// it ends. The spec lookup also answers after the end, because billing sync needs
+	// the last period, so check the status here. The response reports this same status,
+	// so the two cannot disagree when the subscription ends during the request.
+	now := clock.Now()
+	status := view.Subscription.GetStatusAt(now)
+
+	switch status {
+	case subscription.SubscriptionStatusActive, subscription.SubscriptionStatusCanceled:
+		period, err := view.Spec.GetAlignedBillingPeriodAt(now)
 		if err != nil {
-			if !subscription.IsErrSubscriptionBillingPeriodQueriedBeforeSubscriptionStart(err) {
-				return apiv1models.SubscriptionExpanded{}, err
-			}
-		} else {
-			alg.CurrentAlignedBillingPeriod = &apiv1models.Period{
-				From: period.From,
-				To:   period.To,
-			}
+			return apiv1models.SubscriptionExpanded{}, err
+		}
+
+		alg.CurrentAlignedBillingPeriod = &apiv1models.Period{
+			From: period.From,
+			To:   period.To,
 		}
 	}
 
@@ -470,7 +476,7 @@ func MapSubscriptionViewToAPI(view subscription.SubscriptionView, taxCodes produ
 		Phases:          nil,
 		Plan:            apiSub.Plan,
 		UpdatedAt:       apiSub.UpdatedAt,
-		Status:          apiSub.Status,
+		Status:          apiv1models.SubscriptionStatus(status),
 		Alignment:       &alg,
 		SettlementMode:  apiSub.SettlementMode,
 	}
