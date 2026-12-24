@@ -47,6 +47,8 @@ with Client("https://openmeter.cloud/api/v3", token=os.environ["OPENMETER_API_KE
         print(row.dimensions, row.value)
 ```
 
+Events are processed in the background, so a query sent right after `ingest_event` can come back without the new event. It shows up a moment later.
+
 Konnect regions and self-hosted deployments use their own base URL, for example `https://eu.api.konghq.com/v3` or `http://localhost:8888/api/v3`.
 
 Resources are attributes of the client, and nested resources follow the URL: `client.customers.credits.grants.create(customer_id, ...)`. Arguments come in the order path parameters, request body, then keyword-only query parameters.

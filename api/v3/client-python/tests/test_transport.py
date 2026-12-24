@@ -87,6 +87,13 @@ def test_token_is_refused_next_to_credentials_that_would_replace_it(
         Client(base_url, token="test-token", http_client=httpx.Client(auth=auth))
 
 
+def test_refused_base_url_is_not_printed() -> None:
+    with pytest.raises(ValueError, match="absolute") as raised:
+        Client(URL_WITH_CREDENTIALS.replace("https", "ftp"))
+
+    assert "password" not in str(raised.value)
+
+
 def test_path_parameters_are_escaped(client: Client, server: Server) -> None:
     server.reply(200, meter())
 

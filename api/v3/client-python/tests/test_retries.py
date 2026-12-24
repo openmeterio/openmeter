@@ -235,6 +235,15 @@ def test_status_is_reported_when_the_error_body_never_arrives(server: Server, de
     assert (raised.value.status_code, raised.value.body) == (500, b"")
 
 
+def test_status_is_reported_when_the_error_body_cannot_be_decoded(server: Server) -> None:
+    server.reply(500, content=iter([b"not gzip"]), headers={"Content-Encoding": "gzip"})
+
+    with pytest.raises(APIError) as raised:
+        retrying(server, max_retries=0).events.ingest_event(EVENT)
+
+    assert (raised.value.status_code, raised.value.body) == (500, b"")
+
+
 def test_read_is_sent_again_when_the_body_breaks_off(server: Server, delays: list[float]) -> None:
     server.reply(200, stream=OpenBody(stalls=True))
     server.reply(200, meter())
@@ -337,6 +346,20 @@ async def test_async_rejected_write_is_sent_again_and_a_lost_error_body_keeps_th
 
     assert (raised.value.status_code, raised.value.body) == (500, b"")
     assert len(server.requests) == 2
+
+
+@pytest.mark.anyio
+async def test_async_status_is_reported_when_the_error_body_cannot_be_decoded(server: Server) -> None:
+    async def not_gzip() -> AsyncIterator[bytes]:
+        yield b"not gzip"
+
+    client = AsyncClient(BASE_URL, http_client=httpx.AsyncClient(transport=httpx.MockTransport(server)), max_retries=0)
+    server.reply(500, content=not_gzip(), headers={"Content-Encoding": "gzip"})
+
+    with pytest.raises(APIError) as raised:
+        await client.events.ingest_event(EVENT)
+
+    assert (raised.value.status_code, raised.value.body) == (500, b"")
 
 
 @pytest.mark.anyio

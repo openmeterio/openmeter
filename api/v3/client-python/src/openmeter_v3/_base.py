@@ -259,7 +259,8 @@ class _Transport:
     ) -> None:
         self._base_url = httpx.URL(base_url)
         if self._base_url.scheme not in ("http", "https") or not self._base_url.host:
-            raise ValueError(f"base_url {base_url!r} must be an absolute http(s) URL")
+            # The value is left out: a base URL can carry credentials.
+            raise ValueError("base_url must be an absolute http(s) URL")
         if not isinstance(max_retries, int) or max_retries < 0:
             raise ValueError(f"max_retries must be a whole number that is not negative: got {max_retries!r}")
         # httpx sends such credentials in the Authorization header, in place of the token.
@@ -383,8 +384,8 @@ class BaseClient(_Transport):
                 body += chunk
                 if len(body) >= MAX_ERROR_BODY:
                     break
-        except httpx.TransportError:
-            # The status is the error to report. A body that fails to arrive must not replace it.
+        except (httpx.TransportError, httpx.DecodingError):
+            # The status is the error to report. A body that fails to arrive or decode must not replace it.
             pass
         return body
 
@@ -481,7 +482,7 @@ class AsyncBaseClient(_Transport):
                 body += chunk
                 if len(body) >= MAX_ERROR_BODY:
                     break
-        except httpx.TransportError:
+        except (httpx.TransportError, httpx.DecodingError):
             pass
         return body
 
