@@ -18,9 +18,12 @@ include = ["src/**", "examples/**", "README.md", "LICENSE"]
 [features]
 default = ["rustls"]
 # TLS through rustls. On by default.
-rustls = ["reqwest/rustls"]
-# TLS through the platform's native library instead of rustls.
-native-tls = ["reqwest/native-tls"]
+#
+# Cargo.lock is kept free of r-efi, whose license list includes LGPL-2.1. Two things keep
+# it out: reqwest's `rustls-no-provider` in place of its `rustls`, which puts quinn in
+# Cargo.lock, and jobserver held at 0.1.32 in Cargo.lock. quinn and later versions of
+# jobserver depend on r-efi through getrandom.
+rustls = ["reqwest/rustls-no-provider", "dep:rustls"]
 # Adds `openmeter_sdk::blocking`, a client that does not need an async runtime.
 blocking = ["tokio/rt-multi-thread"]
 
@@ -33,6 +36,8 @@ h2 = "0.4"
 http = "1"
 percent-encoding = "2"
 reqwest = { version = "0.13", default-features = false, features = ["http2", "system-proxy"] }
+# The version reqwest uses, because the SDK installs the crypto provider that reqwest reads.
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", default-features = false, features = ["time"] }
