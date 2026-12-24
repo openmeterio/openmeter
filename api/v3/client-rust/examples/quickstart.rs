@@ -28,8 +28,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("created meter {} ({})", meter.key, meter.id);
 
     let outcome = report_and_query(&client, &meter).await;
-    // The meter is deleted either way, and a failure above is the one to report.
+    // The meter is deleted either way, and a failure above is the one to return.
     let deleted = client.meters().delete(&meter.id).await;
+    if let Err(error) = &deleted {
+        eprintln!("meter {} was not deleted: {error}", meter.id);
+    }
     outcome?;
     deleted?;
     println!("deleted meter {}", meter.key);
