@@ -52,6 +52,7 @@ pub struct ListEventsParamsFilter {
 
 impl ListEventsParamsFilter {
     /// Creates a new `ListEventsParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             id: None,
@@ -66,48 +67,56 @@ impl ListEventsParamsFilter {
     }
 
     /// Sets `id`.
+    #[must_use]
     pub fn id(mut self, id: impl Into<StringFieldFilter>) -> Self {
         self.id = Some(id.into());
         self
     }
 
     /// Sets `source`.
+    #[must_use]
     pub fn source(mut self, source: impl Into<StringFieldFilter>) -> Self {
         self.source = Some(source.into());
         self
     }
 
     /// Sets `subject`.
+    #[must_use]
     pub fn subject(mut self, subject: impl Into<StringFieldFilter>) -> Self {
         self.subject = Some(subject.into());
         self
     }
 
     /// Sets `type`.
+    #[must_use]
     pub fn r#type(mut self, r#type: impl Into<StringFieldFilter>) -> Self {
         self.r#type = Some(r#type.into());
         self
     }
 
     /// Sets `customer_id`.
+    #[must_use]
     pub fn customer_id(mut self, customer_id: impl Into<ULIDFieldFilter>) -> Self {
         self.customer_id = Some(customer_id.into());
         self
     }
 
     /// Sets `time`.
+    #[must_use]
     pub fn time(mut self, time: impl Into<DateTimeFieldFilter>) -> Self {
         self.time = Some(time.into());
         self
     }
 
     /// Sets `ingested_at`.
+    #[must_use]
     pub fn ingested_at(mut self, ingested_at: impl Into<DateTimeFieldFilter>) -> Self {
         self.ingested_at = Some(ingested_at.into());
         self
     }
 
     /// Sets `stored_at`.
+    #[must_use]
     pub fn stored_at(mut self, stored_at: impl Into<DateTimeFieldFilter>) -> Self {
         self.stored_at = Some(stored_at.into());
         self
@@ -163,6 +172,7 @@ pub struct Event {
 
 impl Event {
     /// Creates a new `Event` from its required fields.
+    #[must_use]
     pub fn new(
         id: impl Into<String>,
         source: impl Into<String>,
@@ -183,12 +193,14 @@ impl Event {
     }
 
     /// Sets `specversion` in place of the default, `"1.0"`.
+    #[must_use]
     pub fn specversion(mut self, specversion: impl Into<String>) -> Self {
         self.specversion = specversion.into();
         self
     }
 
     /// Sets `datacontenttype`. `None` sends `null`.
+    #[must_use]
     pub fn datacontenttype(
         mut self,
         datacontenttype: impl Into<Option<EventDatacontenttype>>,
@@ -198,18 +210,21 @@ impl Event {
     }
 
     /// Sets `dataschema`. `None` sends `null`.
+    #[must_use]
     pub fn dataschema(mut self, dataschema: impl Into<Option<String>>) -> Self {
         self.dataschema = Some(dataschema.into());
         self
     }
 
     /// Sets `time`. `None` sends `null`.
+    #[must_use]
     pub fn time(mut self, time: impl Into<Option<DateTime<Utc>>>) -> Self {
         self.time = Some(time.into());
         self
     }
 
     /// Sets `data`. `None` sends `null`.
+    #[must_use]
     pub fn data(mut self, data: impl Into<Option<serde_json::Map<String, Value>>>) -> Self {
         self.data = Some(data.into());
         self
@@ -275,6 +290,7 @@ pub struct IngestedEventListParams {
 
 impl IngestedEventListParams {
     /// Creates a new `IngestedEventListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -284,18 +300,21 @@ impl IngestedEventListParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<CursorPageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListEventsParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self

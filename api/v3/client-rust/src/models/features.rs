@@ -42,6 +42,7 @@ pub struct CreateFeatureRequest {
 
 impl CreateFeatureRequest {
     /// Creates a new `CreateFeatureRequest` from its required fields.
+    #[must_use]
     pub fn new(name: impl Into<String>, key: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -54,24 +55,28 @@ impl CreateFeatureRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `meter`.
+    #[must_use]
     pub fn meter(mut self, meter: impl Into<FeatureMeterReference>) -> Self {
         self.meter = Some(meter.into());
         self
     }
 
     /// Sets `unit_cost`.
+    #[must_use]
     pub fn unit_cost(mut self, unit_cost: impl Into<FeatureUnitCost>) -> Self {
         self.unit_cost = Some(unit_cost.into());
         self
@@ -146,6 +151,7 @@ pub struct ListFeatureParamsFilter {
 
 impl ListFeatureParamsFilter {
     /// Creates a new `ListFeatureParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             meter_id: None,
@@ -155,18 +161,21 @@ impl ListFeatureParamsFilter {
     }
 
     /// Sets `meter_id`.
+    #[must_use]
     pub fn meter_id(mut self, meter_id: impl Into<ULIDFieldFilter>) -> Self {
         self.meter_id = Some(meter_id.into());
         self
     }
 
     /// Sets `key`.
+    #[must_use]
     pub fn key(mut self, key: impl Into<StringFieldFilter>) -> Self {
         self.key = Some(key.into());
         self
     }
 
     /// Sets `name`.
+    #[must_use]
     pub fn name(mut self, name: impl Into<StringFieldFilter>) -> Self {
         self.name = Some(name.into());
         self
@@ -192,11 +201,13 @@ pub struct UpdateFeatureRequest {
 
 impl UpdateFeatureRequest {
     /// Creates a new `UpdateFeatureRequest` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { unit_cost: None }
     }
 
     /// Sets `unit_cost`. `None` sends `null`.
+    #[must_use]
     pub fn unit_cost(mut self, unit_cost: impl Into<Option<FeatureUnitCost>>) -> Self {
         self.unit_cost = Some(unit_cost.into());
         self
@@ -231,6 +242,7 @@ pub struct FeatureListParams {
 
 impl FeatureListParams {
     /// Creates a new `FeatureListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -240,18 +252,21 @@ impl FeatureListParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListFeatureParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self

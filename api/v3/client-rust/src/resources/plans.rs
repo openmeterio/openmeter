@@ -12,6 +12,10 @@ pub struct PlansService {
 
 impl PlansService {
     /// List all plans.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
         params: &models::PlanListParams,
@@ -41,6 +45,10 @@ impl PlansService {
     }
 
     /// Create a new plan.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create(&self, request: &models::CreatePlanRequest) -> Result<models::Plan, Error> {
         self.client
             .request(Method::POST, "/openmeter/plans", &[])?
@@ -50,6 +58,10 @@ impl PlansService {
     }
 
     /// Update a plan by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn update(
         &self,
         plan_id: &str,
@@ -67,6 +79,10 @@ impl PlansService {
     }
 
     /// Get a plan by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get(&self, plan_id: &str) -> Result<models::Plan, Error> {
         self.client
             .request(
@@ -79,6 +95,10 @@ impl PlansService {
     }
 
     /// Delete a plan by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn delete(&self, plan_id: &str) -> Result<(), Error> {
         self.client
             .request(
@@ -91,6 +111,10 @@ impl PlansService {
     }
 
     /// Archive a plan version.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn archive(&self, plan_id: &str) -> Result<models::Plan, Error> {
         self.client
             .request(
@@ -103,6 +127,10 @@ impl PlansService {
     }
 
     /// Publish a plan version.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn publish(&self, plan_id: &str) -> Result<models::Plan, Error> {
         self.client
             .request(

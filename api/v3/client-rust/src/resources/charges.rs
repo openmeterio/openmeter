@@ -14,6 +14,10 @@ impl ChargesService {
     /// Get a flat fee or usage-based charge by ID.
     ///
     /// Deleted charges are returned with their status and realization history.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get(
         &self,
         charge_id: &str,
@@ -34,6 +38,10 @@ impl ChargesService {
     ///
     /// Returns the charges of every customer that are represented as either flat fee or
     /// usage-based charges.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
         params: &models::ListChargesParams,

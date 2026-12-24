@@ -12,6 +12,10 @@ pub struct CustomersBillingService {
 
 impl CustomersBillingService {
     /// Get customer billing data
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get(&self, customer_id: &str) -> Result<models::CustomerData, Error> {
         self.client
             .request(
@@ -26,6 +30,10 @@ impl CustomersBillingService {
     /// Update billing data while preserving the current profile selection when
     /// billing_profile is omitted or null. Use the dedicated billing profile endpoint
     /// to remove the selection.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn update(
         &self,
         customer_id: &str,
@@ -45,6 +53,10 @@ impl CustomersBillingService {
     /// Set the customer's explicit billing profile selection. Omitting billing_profile
     /// or setting it to null removes the selection and uses the current namespace
     /// default.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn update_profile(
         &self,
         customer_id: &str,
@@ -62,6 +74,10 @@ impl CustomersBillingService {
     }
 
     /// Update customer billing app data
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn update_app_data(
         &self,
         customer_id: &str,
@@ -89,6 +105,10 @@ impl CustomersBillingService {
     /// For hosted checkout sessions, redirect customers to the returned URL. For
     /// embedded sessions, use the client_secret to initialize Stripe.js in your
     /// application.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create_stripe_checkout_session(
         &self,
         customer_id: &str,
@@ -111,6 +131,10 @@ impl CustomersBillingService {
     /// payment methods, change their billing address and access their invoice history.
     /// Only returns URL if the customer billing profile is linked to a stripe app and
     /// customer.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create_stripe_portal_session(
         &self,
         customer_id: &str,

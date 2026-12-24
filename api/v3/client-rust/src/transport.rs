@@ -393,6 +393,10 @@ pub struct ByteStream {
 
 impl ByteStream {
     /// Returns the next chunk of the body, or `None` when the body has ended.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Transport`] when the connection fails before the body ends.
     pub async fn chunk(&mut self) -> Result<Option<Bytes>, Error> {
         self.response
             .chunk()

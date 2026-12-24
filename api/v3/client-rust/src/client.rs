@@ -56,6 +56,11 @@ impl Client {
     /// Creates a client that sends no token, for a self-hosted server without authentication.
     ///
     /// `base_url` is the API root, for example `http://localhost:8888/api/v3`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Config`] when `base_url` is not an absolute `http` or `https` URL,
+    /// or when the HTTP client cannot be built.
     pub fn new(base_url: impl Into<String>) -> Result<Self, Error> {
         Self::builder(base_url).build()
     }
@@ -153,9 +158,11 @@ impl ClientBuilder {
 
     /// Builds the client.
     ///
-    /// Fails with [`Error::Config`] when the base URL is not an absolute
-    /// `http` or `https` URL, when a token is combined with credentials in the
-    /// base URL, or when the token or user agent cannot be sent as a header.
+    /// # Errors
+    ///
+    /// Returns [`Error::Config`] when the base URL is not an absolute `http` or `https`
+    /// URL, when a token is combined with credentials in the base URL, when the token or
+    /// user agent cannot be sent as a header, or when the HTTP client cannot be built.
     pub fn build(self) -> Result<Client, Error> {
         // The value is left out of every message: a base URL can carry credentials.
         let mut base_url = Url::parse(&self.base_url)

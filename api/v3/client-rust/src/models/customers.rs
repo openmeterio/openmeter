@@ -42,6 +42,7 @@ pub struct AppCustomerData {
 
 impl AppCustomerData {
     /// Creates a new `AppCustomerData` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             stripe: None,
@@ -50,12 +51,14 @@ impl AppCustomerData {
     }
 
     /// Sets `stripe`. `None` sends `null`.
+    #[must_use]
     pub fn stripe(mut self, stripe: impl Into<Option<AppCustomerDataStripe>>) -> Self {
         self.stripe = Some(stripe.into());
         self
     }
 
     /// Sets `external_invoicing`. `None` sends `null`.
+    #[must_use]
     pub fn external_invoicing(
         mut self,
         external_invoicing: impl Into<Option<AppCustomerDataExternalInvoicing>>,
@@ -76,11 +79,13 @@ pub struct AppCustomerDataExternalInvoicing {
 
 impl AppCustomerDataExternalInvoicing {
     /// Creates a new `AppCustomerDataExternalInvoicing` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { labels: None }
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
@@ -104,6 +109,7 @@ pub struct AppCustomerDataStripe {
 
 impl AppCustomerDataStripe {
     /// Creates a new `AppCustomerDataStripe` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             customer_id: None,
@@ -113,12 +119,14 @@ impl AppCustomerDataStripe {
     }
 
     /// Sets `customer_id`.
+    #[must_use]
     pub fn customer_id(mut self, customer_id: impl Into<String>) -> Self {
         self.customer_id = Some(customer_id.into());
         self
     }
 
     /// Sets `default_payment_method_id`.
+    #[must_use]
     pub fn default_payment_method_id(
         mut self,
         default_payment_method_id: impl Into<String>,
@@ -128,6 +136,7 @@ impl AppCustomerDataStripe {
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
@@ -155,6 +164,7 @@ pub struct AppStripeCheckoutSessionCustomTextParams {
 
 impl AppStripeCheckoutSessionCustomTextParams {
     /// Creates a new `AppStripeCheckoutSessionCustomTextParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             after_submit: None,
@@ -165,6 +175,7 @@ impl AppStripeCheckoutSessionCustomTextParams {
     }
 
     /// Sets `after_submit`.
+    #[must_use]
     pub fn after_submit(
         mut self,
         after_submit: impl Into<AppStripeCheckoutSessionCustomTextParamsAfterSubmit>,
@@ -174,6 +185,7 @@ impl AppStripeCheckoutSessionCustomTextParams {
     }
 
     /// Sets `shipping_address`.
+    #[must_use]
     pub fn shipping_address(
         mut self,
         shipping_address: impl Into<AppStripeCheckoutSessionCustomTextParamsShippingAddress>,
@@ -183,6 +195,7 @@ impl AppStripeCheckoutSessionCustomTextParams {
     }
 
     /// Sets `submit`.
+    #[must_use]
     pub fn submit(
         mut self,
         submit: impl Into<AppStripeCheckoutSessionCustomTextParamsSubmit>,
@@ -192,6 +205,7 @@ impl AppStripeCheckoutSessionCustomTextParams {
     }
 
     /// Sets `terms_of_service_acceptance`.
+    #[must_use]
     pub fn terms_of_service_acceptance(
         mut self,
         terms_of_service_acceptance: impl Into<
@@ -256,6 +270,7 @@ pub struct AppStripeCreateCheckoutSessionConsentCollection {
 
 impl AppStripeCreateCheckoutSessionConsentCollection {
     /// Creates a new `AppStripeCreateCheckoutSessionConsentCollection` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             payment_method_reuse_agreement: None,
@@ -265,6 +280,7 @@ impl AppStripeCreateCheckoutSessionConsentCollection {
     }
 
     /// Sets `payment_method_reuse_agreement`.
+    #[must_use]
     pub fn payment_method_reuse_agreement(
         mut self,
         payment_method_reuse_agreement: impl Into<
@@ -276,6 +292,7 @@ impl AppStripeCreateCheckoutSessionConsentCollection {
     }
 
     /// Sets `promotions`.
+    #[must_use]
     pub fn promotions(
         mut self,
         promotions: impl Into<AppStripeCreateCheckoutSessionConsentCollectionPromotions>,
@@ -285,6 +302,7 @@ impl AppStripeCreateCheckoutSessionConsentCollection {
     }
 
     /// Sets `terms_of_service`.
+    #[must_use]
     pub fn terms_of_service(
         mut self,
         terms_of_service: impl Into<AppStripeCreateCheckoutSessionConsentCollectionTermsOfService>,
@@ -306,11 +324,13 @@ pub struct AppStripeCreateCheckoutSessionConsentCollectionPaymentMethodReuseAgre
 
 impl AppStripeCreateCheckoutSessionConsentCollectionPaymentMethodReuseAgreement {
     /// Creates a new `AppStripeCreateCheckoutSessionConsentCollectionPaymentMethodReuseAgreement` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { position: None }
     }
 
     /// Sets `position`.
+    #[must_use]
     pub fn position(
         mut self,
         position: impl Into<
@@ -375,6 +395,7 @@ pub struct AppStripeCreateCheckoutSessionCustomerUpdate {
 
 impl AppStripeCreateCheckoutSessionCustomerUpdate {
     /// Creates a new `AppStripeCreateCheckoutSessionCustomerUpdate` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             address: None,
@@ -384,6 +405,7 @@ impl AppStripeCreateCheckoutSessionCustomerUpdate {
     }
 
     /// Sets `address`.
+    #[must_use]
     pub fn address(
         mut self,
         address: impl Into<AppStripeCreateCheckoutSessionCustomerUpdateBehavior>,
@@ -393,6 +415,7 @@ impl AppStripeCreateCheckoutSessionCustomerUpdate {
     }
 
     /// Sets `name`.
+    #[must_use]
     pub fn name(
         mut self,
         name: impl Into<AppStripeCreateCheckoutSessionCustomerUpdateBehavior>,
@@ -402,6 +425,7 @@ impl AppStripeCreateCheckoutSessionCustomerUpdate {
     }
 
     /// Sets `shipping`.
+    #[must_use]
     pub fn shipping(
         mut self,
         shipping: impl Into<AppStripeCreateCheckoutSessionCustomerUpdateBehavior>,
@@ -521,6 +545,7 @@ pub struct AppStripeCreateCheckoutSessionRequestOptions {
 
 impl AppStripeCreateCheckoutSessionRequestOptions {
     /// Creates a new `AppStripeCreateCheckoutSessionRequestOptions` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             billing_address_collection: None,
@@ -543,6 +568,7 @@ impl AppStripeCreateCheckoutSessionRequestOptions {
     }
 
     /// Sets `billing_address_collection`.
+    #[must_use]
     pub fn billing_address_collection(
         mut self,
         billing_address_collection: impl Into<AppStripeCreateCheckoutSessionBillingAddressCollection>,
@@ -552,18 +578,21 @@ impl AppStripeCreateCheckoutSessionRequestOptions {
     }
 
     /// Sets `cancel_url`.
+    #[must_use]
     pub fn cancel_url(mut self, cancel_url: impl Into<String>) -> Self {
         self.cancel_url = Some(cancel_url.into());
         self
     }
 
     /// Sets `client_reference_id`.
+    #[must_use]
     pub fn client_reference_id(mut self, client_reference_id: impl Into<String>) -> Self {
         self.client_reference_id = Some(client_reference_id.into());
         self
     }
 
     /// Sets `customer_update`.
+    #[must_use]
     pub fn customer_update(
         mut self,
         customer_update: impl Into<AppStripeCreateCheckoutSessionCustomerUpdate>,
@@ -573,6 +602,7 @@ impl AppStripeCreateCheckoutSessionRequestOptions {
     }
 
     /// Sets `consent_collection`.
+    #[must_use]
     pub fn consent_collection(
         mut self,
         consent_collection: impl Into<AppStripeCreateCheckoutSessionConsentCollection>,
@@ -582,12 +612,14 @@ impl AppStripeCreateCheckoutSessionRequestOptions {
     }
 
     /// Sets `currency`.
+    #[must_use]
     pub fn currency(mut self, currency: impl Into<String>) -> Self {
         self.currency = Some(currency.into());
         self
     }
 
     /// Sets `custom_text`.
+    #[must_use]
     pub fn custom_text(
         mut self,
         custom_text: impl Into<AppStripeCheckoutSessionCustomTextParams>,
@@ -597,48 +629,56 @@ impl AppStripeCreateCheckoutSessionRequestOptions {
     }
 
     /// Sets `expires_at`.
+    #[must_use]
     pub fn expires_at(mut self, expires_at: i64) -> Self {
         self.expires_at = Some(expires_at);
         self
     }
 
     /// Sets `locale`.
+    #[must_use]
     pub fn locale(mut self, locale: impl Into<String>) -> Self {
         self.locale = Some(locale.into());
         self
     }
 
     /// Sets `metadata`.
+    #[must_use]
     pub fn metadata(mut self, metadata: impl Into<BTreeMap<String, String>>) -> Self {
         self.metadata = Some(metadata.into());
         self
     }
 
     /// Sets `return_url`.
+    #[must_use]
     pub fn return_url(mut self, return_url: impl Into<String>) -> Self {
         self.return_url = Some(return_url.into());
         self
     }
 
     /// Sets `success_url`.
+    #[must_use]
     pub fn success_url(mut self, success_url: impl Into<String>) -> Self {
         self.success_url = Some(success_url.into());
         self
     }
 
     /// Sets `ui_mode`.
+    #[must_use]
     pub fn ui_mode(mut self, ui_mode: impl Into<AppStripeCheckoutSessionUIMode>) -> Self {
         self.ui_mode = Some(ui_mode.into());
         self
     }
 
     /// Sets `payment_method_types`.
+    #[must_use]
     pub fn payment_method_types(mut self, payment_method_types: impl Into<Vec<String>>) -> Self {
         self.payment_method_types = Some(payment_method_types.into());
         self
     }
 
     /// Sets `redirect_on_completion`.
+    #[must_use]
     pub fn redirect_on_completion(
         mut self,
         redirect_on_completion: impl Into<AppStripeCreateCheckoutSessionRedirectOnCompletion>,
@@ -648,6 +688,7 @@ impl AppStripeCreateCheckoutSessionRequestOptions {
     }
 
     /// Sets `tax_id_collection`.
+    #[must_use]
     pub fn tax_id_collection(
         mut self,
         tax_id_collection: impl Into<AppStripeCreateCheckoutSessionTaxIdCollection>,
@@ -763,6 +804,7 @@ pub struct AppStripeCreateCheckoutSessionTaxIdCollection {
 
 impl AppStripeCreateCheckoutSessionTaxIdCollection {
     /// Creates a new `AppStripeCreateCheckoutSessionTaxIdCollection` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             enabled: None,
@@ -771,12 +813,14 @@ impl AppStripeCreateCheckoutSessionTaxIdCollection {
     }
 
     /// Sets `enabled`.
+    #[must_use]
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
 
     /// Sets `required`.
+    #[must_use]
     pub fn required(
         mut self,
         required: impl Into<AppStripeCreateCheckoutSessionTaxIdCollectionRequired>,
@@ -821,6 +865,7 @@ pub struct AppStripeCreateCustomerPortalSessionOptions {
 
 impl AppStripeCreateCustomerPortalSessionOptions {
     /// Creates a new `AppStripeCreateCustomerPortalSessionOptions` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             configuration_id: None,
@@ -830,18 +875,21 @@ impl AppStripeCreateCustomerPortalSessionOptions {
     }
 
     /// Sets `configuration_id`.
+    #[must_use]
     pub fn configuration_id(mut self, configuration_id: impl Into<String>) -> Self {
         self.configuration_id = Some(configuration_id.into());
         self
     }
 
     /// Sets `locale`.
+    #[must_use]
     pub fn locale(mut self, locale: impl Into<String>) -> Self {
         self.locale = Some(locale.into());
         self
     }
 
     /// Sets `return_url`.
+    #[must_use]
     pub fn return_url(mut self, return_url: impl Into<String>) -> Self {
         self.return_url = Some(return_url.into());
         self
@@ -932,6 +980,7 @@ pub struct ChargeCostBasisDynamic {
 
 impl ChargeCostBasisDynamic {
     /// Creates a new `ChargeCostBasisDynamic` from its required fields.
+    #[must_use]
     pub fn new(fiat_currency: impl Into<String>) -> Self {
         Self {
             fiat_currency: fiat_currency.into(),
@@ -953,6 +1002,7 @@ pub struct ChargeCostBasisManual {
 
 impl ChargeCostBasisManual {
     /// Creates a new `ChargeCostBasisManual` from its required fields.
+    #[must_use]
     pub fn new(rate: impl Into<String>) -> Self {
         Self {
             fiat_currency: None,
@@ -961,6 +1011,7 @@ impl ChargeCostBasisManual {
     }
 
     /// Sets `fiat_currency`.
+    #[must_use]
     pub fn fiat_currency(mut self, fiat_currency: impl Into<String>) -> Self {
         self.fiat_currency = Some(fiat_currency.into());
         self
@@ -980,6 +1031,7 @@ pub struct ChargeCostBasisPinned {
 
 impl ChargeCostBasisPinned {
     /// Creates a new `ChargeCostBasisPinned` from its required fields.
+    #[must_use]
     pub fn new(fiat_currency: impl Into<String>, cost_basis_id: impl Into<String>) -> Self {
         Self {
             fiat_currency: fiat_currency.into(),
@@ -1387,6 +1439,7 @@ pub struct CustomerStripeCreateCheckoutSessionRequest {
 
 impl CustomerStripeCreateCheckoutSessionRequest {
     /// Creates a new `CustomerStripeCreateCheckoutSessionRequest` from its required fields.
+    #[must_use]
     pub fn new(stripe_options: impl Into<AppStripeCreateCheckoutSessionRequestOptions>) -> Self {
         Self {
             stripe_options: stripe_options.into(),
@@ -1409,6 +1462,7 @@ pub struct CustomerStripeCreateCustomerPortalSessionRequest {
 
 impl CustomerStripeCreateCustomerPortalSessionRequest {
     /// Creates a new `CustomerStripeCreateCustomerPortalSessionRequest` from its required fields.
+    #[must_use]
     pub fn new(stripe_options: impl Into<AppStripeCreateCustomerPortalSessionOptions>) -> Self {
         Self {
             stripe_options: stripe_options.into(),
@@ -1440,6 +1494,7 @@ pub struct CreateChargeCostBasisDynamic {
 
 impl CreateChargeCostBasisDynamic {
     /// Creates a new `CreateChargeCostBasisDynamic` from its required fields.
+    #[must_use]
     pub fn new(fiat_currency: impl Into<String>) -> Self {
         Self {
             fiat_currency: fiat_currency.into(),
@@ -1461,6 +1516,7 @@ pub struct CreateChargeCostBasisManual {
 
 impl CreateChargeCostBasisManual {
     /// Creates a new `CreateChargeCostBasisManual` from its required fields.
+    #[must_use]
     pub fn new(rate: impl Into<String>) -> Self {
         Self {
             fiat_currency: None,
@@ -1469,6 +1525,7 @@ impl CreateChargeCostBasisManual {
     }
 
     /// Sets `fiat_currency`.
+    #[must_use]
     pub fn fiat_currency(mut self, fiat_currency: impl Into<String>) -> Self {
         self.fiat_currency = Some(fiat_currency.into());
         self
@@ -1488,6 +1545,7 @@ pub struct CreateChargeCostBasisPinned {
 
 impl CreateChargeCostBasisPinned {
     /// Creates a new `CreateChargeCostBasisPinned` from its required fields.
+    #[must_use]
     pub fn new(fiat_currency: impl Into<String>, cost_basis_id: impl Into<String>) -> Self {
         Self {
             fiat_currency: fiat_currency.into(),
@@ -1557,7 +1615,7 @@ pub struct CreateChargeFlatFeeRequest {
 
 impl CreateChargeFlatFeeRequest {
     /// Creates a new `CreateChargeFlatFeeRequest` from its required fields.
-    #[allow(clippy::too_many_arguments)]
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         currency: impl Into<String>,
@@ -1590,54 +1648,63 @@ impl CreateChargeFlatFeeRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `cost_basis`.
+    #[must_use]
     pub fn cost_basis(mut self, cost_basis: impl Into<ChargeCostBasis>) -> Self {
         self.cost_basis = Some(cost_basis.into());
         self
     }
 
     /// Sets `unique_reference_id`.
+    #[must_use]
     pub fn unique_reference_id(mut self, unique_reference_id: impl Into<String>) -> Self {
         self.unique_reference_id = Some(unique_reference_id.into());
         self
     }
 
     /// Sets `tax_config`.
+    #[must_use]
     pub fn tax_config(mut self, tax_config: impl Into<TaxConfig>) -> Self {
         self.tax_config = Some(tax_config.into());
         self
     }
 
     /// Sets `discounts`.
+    #[must_use]
     pub fn discounts(mut self, discounts: impl Into<ChargeFlatFeeDiscounts>) -> Self {
         self.discounts = Some(discounts.into());
         self
     }
 
     /// Sets `feature`.
+    #[must_use]
     pub fn feature(mut self, feature: impl Into<FeatureReference>) -> Self {
         self.feature = Some(feature.into());
         self
     }
 
     /// Sets `full_service_period`.
+    #[must_use]
     pub fn full_service_period(mut self, full_service_period: impl Into<ClosedPeriod>) -> Self {
         self.full_service_period = Some(full_service_period.into());
         self
     }
 
     /// Sets `billing_period`.
+    #[must_use]
     pub fn billing_period(mut self, billing_period: impl Into<ClosedPeriod>) -> Self {
         self.billing_period = Some(billing_period.into());
         self
@@ -1726,6 +1793,7 @@ pub struct CreateChargeUsageBasedRequest {
 
 impl CreateChargeUsageBasedRequest {
     /// Creates a new `CreateChargeUsageBasedRequest` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         currency: impl Into<String>,
@@ -1757,60 +1825,70 @@ impl CreateChargeUsageBasedRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `cost_basis`.
+    #[must_use]
     pub fn cost_basis(mut self, cost_basis: impl Into<ChargeCostBasis>) -> Self {
         self.cost_basis = Some(cost_basis.into());
         self
     }
 
     /// Sets `unique_reference_id`.
+    #[must_use]
     pub fn unique_reference_id(mut self, unique_reference_id: impl Into<String>) -> Self {
         self.unique_reference_id = Some(unique_reference_id.into());
         self
     }
 
     /// Sets `tax_config`.
+    #[must_use]
     pub fn tax_config(mut self, tax_config: impl Into<TaxConfig>) -> Self {
         self.tax_config = Some(tax_config.into());
         self
     }
 
     /// Sets `discounts`.
+    #[must_use]
     pub fn discounts(mut self, discounts: impl Into<RateCardDiscounts>) -> Self {
         self.discounts = Some(discounts.into());
         self
     }
 
     /// Sets `commitments`.
+    #[must_use]
     pub fn commitments(mut self, commitments: impl Into<SpendCommitments>) -> Self {
         self.commitments = Some(commitments.into());
         self
     }
 
     /// Sets `unit_config`.
+    #[must_use]
     pub fn unit_config(mut self, unit_config: impl Into<UnitConfig>) -> Self {
         self.unit_config = Some(unit_config.into());
         self
     }
 
     /// Sets `full_service_period`.
+    #[must_use]
     pub fn full_service_period(mut self, full_service_period: impl Into<ClosedPeriod>) -> Self {
         self.full_service_period = Some(full_service_period.into());
         self
     }
 
     /// Sets `billing_period`.
+    #[must_use]
     pub fn billing_period(mut self, billing_period: impl Into<ClosedPeriod>) -> Self {
         self.billing_period = Some(billing_period.into());
         self
@@ -1843,6 +1921,7 @@ pub struct CreateCreditAdjustmentRequest {
 
 impl CreateCreditAdjustmentRequest {
     /// Creates a new `CreateCreditAdjustmentRequest` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         currency: impl Into<String>,
@@ -1858,12 +1937,14 @@ impl CreateCreditAdjustmentRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
@@ -1887,6 +1968,7 @@ pub struct CreateCreditGrantFilters {
 
 impl CreateCreditGrantFilters {
     /// Creates a new `CreateCreditGrantFilters` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             features: None,
@@ -1895,12 +1977,14 @@ impl CreateCreditGrantFilters {
     }
 
     /// Sets `features`.
+    #[must_use]
     pub fn features(mut self, features: impl Into<Vec<String>>) -> Self {
         self.features = Some(features.into());
         self
     }
 
     /// Sets `plans`.
+    #[must_use]
     pub fn plans(mut self, plans: impl Into<Vec<CreateCreditGrantPlanFilter>>) -> Self {
         self.plans = Some(plans.into());
         self
@@ -1920,6 +2004,7 @@ pub struct CreateCreditGrantPlanFilter {
 
 impl CreateCreditGrantPlanFilter {
     /// Creates a new `CreateCreditGrantPlanFilter` from its required fields.
+    #[must_use]
     pub fn new(key: impl Into<String>) -> Self {
         Self {
             key: key.into(),
@@ -1928,6 +2013,7 @@ impl CreateCreditGrantPlanFilter {
     }
 
     /// Sets `version`.
+    #[must_use]
     pub fn version(mut self, version: impl Into<CreateVersionFilter>) -> Self {
         self.version = Some(version.into());
         self
@@ -1976,6 +2062,7 @@ pub struct CreateCreditGrantPurchase {
 
 impl CreateCreditGrantPurchase {
     /// Creates a new `CreateCreditGrantPurchase` from its required fields.
+    #[must_use]
     pub fn new(currency: impl Into<String>) -> Self {
         Self {
             currency: currency.into(),
@@ -1986,18 +2073,21 @@ impl CreateCreditGrantPurchase {
     }
 
     /// Sets `per_unit_cost_basis`.
+    #[must_use]
     pub fn per_unit_cost_basis(mut self, per_unit_cost_basis: impl Into<String>) -> Self {
         self.per_unit_cost_basis = Some(per_unit_cost_basis.into());
         self
     }
 
     /// Sets `cost_basis`.
+    #[must_use]
     pub fn cost_basis(mut self, cost_basis: impl Into<CreateChargeCostBasis>) -> Self {
         self.cost_basis = Some(cost_basis.into());
         self
     }
 
     /// Sets `availability_policy`.
+    #[must_use]
     pub fn availability_policy(
         mut self,
         availability_policy: impl Into<CreditAvailabilityPolicy>,
@@ -2072,6 +2162,7 @@ pub struct CreateCreditGrantRequest {
 
 impl CreateCreditGrantRequest {
     /// Creates a new `CreateCreditGrantRequest` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         funding_method: impl Into<CreditFundingMethod>,
@@ -2096,54 +2187,63 @@ impl CreateCreditGrantRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `purchase`.
+    #[must_use]
     pub fn purchase(mut self, purchase: impl Into<CreateCreditGrantPurchase>) -> Self {
         self.purchase = Some(purchase.into());
         self
     }
 
     /// Sets `tax_config`.
+    #[must_use]
     pub fn tax_config(mut self, tax_config: impl Into<CreateTaxCodeConfig>) -> Self {
         self.tax_config = Some(tax_config.into());
         self
     }
 
     /// Sets `filters`.
+    #[must_use]
     pub fn filters(mut self, filters: impl Into<CreateCreditGrantFilters>) -> Self {
         self.filters = Some(filters.into());
         self
     }
 
     /// Sets `priority`.
+    #[must_use]
     pub fn priority(mut self, priority: i16) -> Self {
         self.priority = Some(priority);
         self
     }
 
     /// Sets `effective_at`.
+    #[must_use]
     pub fn effective_at(mut self, effective_at: impl Into<DateTime<Utc>>) -> Self {
         self.effective_at = Some(effective_at.into());
         self
     }
 
     /// Sets `expires_after`.
+    #[must_use]
     pub fn expires_after(mut self, expires_after: impl Into<String>) -> Self {
         self.expires_after = Some(expires_after.into());
         self
     }
 
     /// Sets `key`.
+    #[must_use]
     pub fn key(mut self, key: impl Into<String>) -> Self {
         self.key = Some(key.into());
         self
@@ -2187,6 +2287,7 @@ pub struct CreateCustomerRequest {
 
 impl CreateCustomerRequest {
     /// Creates a new `CreateCustomerRequest` from its required fields.
+    #[must_use]
     pub fn new(name: impl Into<String>, key: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -2201,18 +2302,21 @@ impl CreateCustomerRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `usage_attribution`.
+    #[must_use]
     pub fn usage_attribution(
         mut self,
         usage_attribution: impl Into<CustomerUsageAttribution>,
@@ -2222,18 +2326,21 @@ impl CreateCustomerRequest {
     }
 
     /// Sets `primary_email`.
+    #[must_use]
     pub fn primary_email(mut self, primary_email: impl Into<String>) -> Self {
         self.primary_email = Some(primary_email.into());
         self
     }
 
     /// Sets `currency`.
+    #[must_use]
     pub fn currency(mut self, currency: impl Into<String>) -> Self {
         self.currency = Some(currency.into());
         self
     }
 
     /// Sets `billing_address`.
+    #[must_use]
     pub fn billing_address(mut self, billing_address: impl Into<Address>) -> Self {
         self.billing_address = Some(billing_address.into());
         self
@@ -2250,6 +2357,7 @@ pub struct CreateResourceReference {
 
 impl CreateResourceReference {
     /// Creates a new `CreateResourceReference` from its required fields.
+    #[must_use]
     pub fn new(id: impl Into<String>) -> Self {
         Self { id: id.into() }
     }
@@ -2278,6 +2386,7 @@ pub struct CreateTaxCodeConfig {
 
 impl CreateTaxCodeConfig {
     /// Creates a new `CreateTaxCodeConfig` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             behavior: None,
@@ -2286,12 +2395,14 @@ impl CreateTaxCodeConfig {
     }
 
     /// Sets `behavior`.
+    #[must_use]
     pub fn behavior(mut self, behavior: impl Into<TaxBehavior>) -> Self {
         self.behavior = Some(behavior.into());
         self
     }
 
     /// Sets `code`.
+    #[must_use]
     pub fn code(mut self, code: impl Into<CreateResourceReference>) -> Self {
         self.code = Some(code.into());
         self
@@ -2318,6 +2429,7 @@ pub struct CreateVersionFilter {
 
 impl CreateVersionFilter {
     /// Creates a new `CreateVersionFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             eq: None,
@@ -2328,24 +2440,28 @@ impl CreateVersionFilter {
     }
 
     /// Sets `eq`.
+    #[must_use]
     pub fn eq(mut self, eq: i32) -> Self {
         self.eq = Some(eq);
         self
     }
 
     /// Sets `oeq`.
+    #[must_use]
     pub fn oeq(mut self, oeq: impl Into<Vec<i32>>) -> Self {
         self.oeq = Some(oeq.into());
         self
     }
 
     /// Sets `gte`.
+    #[must_use]
     pub fn gte(mut self, gte: i32) -> Self {
         self.gte = Some(gte);
         self
     }
 
     /// Sets `lte`.
+    #[must_use]
     pub fn lte(mut self, lte: i32) -> Self {
         self.lte = Some(lte);
         self
@@ -2441,6 +2557,7 @@ pub struct GetCreditBalanceParamsFilter {
 
 impl GetCreditBalanceParamsFilter {
     /// Creates a new `GetCreditBalanceParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             currency: None,
@@ -2449,12 +2566,14 @@ impl GetCreditBalanceParamsFilter {
     }
 
     /// Sets `currency`.
+    #[must_use]
     pub fn currency(mut self, currency: impl Into<StringFieldFilterExact>) -> Self {
         self.currency = Some(currency.into());
         self
     }
 
     /// Sets `feature_key`.
+    #[must_use]
     pub fn feature_key(mut self, feature_key: impl Into<StringFieldFilter>) -> Self {
         self.feature_key = Some(feature_key.into());
         self
@@ -2476,6 +2595,7 @@ pub struct InvoiceCustomerChargesInput {
 
 impl InvoiceCustomerChargesInput {
     /// Creates a new `InvoiceCustomerChargesInput` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             as_of: None,
@@ -2484,12 +2604,14 @@ impl InvoiceCustomerChargesInput {
     }
 
     /// Sets `as_of`.
+    #[must_use]
     pub fn as_of(mut self, as_of: impl Into<DateTime<Utc>>) -> Self {
         self.as_of = Some(as_of.into());
         self
     }
 
     /// Sets `progressive_billing_override`.
+    #[must_use]
     pub fn progressive_billing_override(mut self, progressive_billing_override: bool) -> Self {
         self.progressive_billing_override = Some(progressive_billing_override);
         self
@@ -2528,6 +2650,7 @@ pub struct ListCreditGrantsParamsFilter {
 
 impl ListCreditGrantsParamsFilter {
     /// Creates a new `ListCreditGrantsParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             status: None,
@@ -2538,24 +2661,28 @@ impl ListCreditGrantsParamsFilter {
     }
 
     /// Sets `status`.
+    #[must_use]
     pub fn status(mut self, status: impl Into<CreditGrantStatus>) -> Self {
         self.status = Some(status.into());
         self
     }
 
     /// Sets `currency`.
+    #[must_use]
     pub fn currency(mut self, currency: impl Into<String>) -> Self {
         self.currency = Some(currency.into());
         self
     }
 
     /// Sets `key`.
+    #[must_use]
     pub fn key(mut self, key: impl Into<StringFieldFilter>) -> Self {
         self.key = Some(key.into());
         self
     }
 
     /// Sets `feature_key`.
+    #[must_use]
     pub fn feature_key(mut self, feature_key: impl Into<StringFieldFilter>) -> Self {
         self.feature_key = Some(feature_key.into());
         self
@@ -2582,6 +2709,7 @@ pub struct ListCreditTransactionsParamsFilter {
 
 impl ListCreditTransactionsParamsFilter {
     /// Creates a new `ListCreditTransactionsParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             r#type: None,
@@ -2591,18 +2719,21 @@ impl ListCreditTransactionsParamsFilter {
     }
 
     /// Sets `type`.
+    #[must_use]
     pub fn r#type(mut self, r#type: impl Into<CreditTransactionType>) -> Self {
         self.r#type = Some(r#type.into());
         self
     }
 
     /// Sets `currency`.
+    #[must_use]
     pub fn currency(mut self, currency: impl Into<String>) -> Self {
         self.currency = Some(currency.into());
         self
     }
 
     /// Sets `feature_key`.
+    #[must_use]
     pub fn feature_key(mut self, feature_key: impl Into<StringFieldFilter>) -> Self {
         self.feature_key = Some(feature_key.into());
         self
@@ -2641,6 +2772,7 @@ pub struct ListCustomerChargesParamsFilter {
 
 impl ListCustomerChargesParamsFilter {
     /// Creates a new `ListCustomerChargesParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             status: None,
@@ -2652,24 +2784,28 @@ impl ListCustomerChargesParamsFilter {
     }
 
     /// Sets `status`.
+    #[must_use]
     pub fn status(mut self, status: impl Into<StringFieldFilterExact>) -> Self {
         self.status = Some(status.into());
         self
     }
 
     /// Sets `feature_id`.
+    #[must_use]
     pub fn feature_id(mut self, feature_id: impl Into<ULIDFieldFilter>) -> Self {
         self.feature_id = Some(feature_id.into());
         self
     }
 
     /// Sets `feature_key`.
+    #[must_use]
     pub fn feature_key(mut self, feature_key: impl Into<StringFieldFilterExact>) -> Self {
         self.feature_key = Some(feature_key.into());
         self
     }
 
     /// Sets `service_period_from`.
+    #[must_use]
     pub fn service_period_from(
         mut self,
         service_period_from: impl Into<DateTimeFieldFilter>,
@@ -2679,6 +2815,7 @@ impl ListCustomerChargesParamsFilter {
     }
 
     /// Sets `service_period_to`.
+    #[must_use]
     pub fn service_period_to(mut self, service_period_to: impl Into<DateTimeFieldFilter>) -> Self {
         self.service_period_to = Some(service_period_to.into());
         self
@@ -2711,6 +2848,7 @@ pub struct ListCustomersParamsFilter {
 
 impl ListCustomersParamsFilter {
     /// Creates a new `ListCustomersParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             key: None,
@@ -2723,24 +2861,28 @@ impl ListCustomersParamsFilter {
     }
 
     /// Sets `key`.
+    #[must_use]
     pub fn key(mut self, key: impl Into<StringFieldFilter>) -> Self {
         self.key = Some(key.into());
         self
     }
 
     /// Sets `name`.
+    #[must_use]
     pub fn name(mut self, name: impl Into<StringFieldFilter>) -> Self {
         self.name = Some(name.into());
         self
     }
 
     /// Sets `primary_email`.
+    #[must_use]
     pub fn primary_email(mut self, primary_email: impl Into<StringFieldFilter>) -> Self {
         self.primary_email = Some(primary_email.into());
         self
     }
 
     /// Sets `usage_attribution_subject_key`.
+    #[must_use]
     pub fn usage_attribution_subject_key(
         mut self,
         usage_attribution_subject_key: impl Into<StringFieldFilter>,
@@ -2750,12 +2892,14 @@ impl ListCustomersParamsFilter {
     }
 
     /// Sets `plan_key`.
+    #[must_use]
     pub fn plan_key(mut self, plan_key: impl Into<StringFieldFilter>) -> Self {
         self.plan_key = Some(plan_key.into());
         self
     }
 
     /// Sets `billing_profile_id`.
+    #[must_use]
     pub fn billing_profile_id(mut self, billing_profile_id: impl Into<ULIDFieldFilter>) -> Self {
         self.billing_profile_id = Some(billing_profile_id.into());
         self
@@ -2773,6 +2917,7 @@ pub struct UpdateCreditGrantExternalSettlementRequest {
 
 impl UpdateCreditGrantExternalSettlementRequest {
     /// Creates a new `UpdateCreditGrantExternalSettlementRequest` from its required fields.
+    #[must_use]
     pub fn new(status: impl Into<CreditPurchasePaymentSettlementStatus>) -> Self {
         Self {
             status: status.into(),
@@ -2808,6 +2953,7 @@ pub struct UpsertAppCustomerDataRequest {
 
 impl UpsertAppCustomerDataRequest {
     /// Creates a new `UpsertAppCustomerDataRequest` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             stripe: None,
@@ -2816,12 +2962,14 @@ impl UpsertAppCustomerDataRequest {
     }
 
     /// Sets `stripe`. `None` sends `null`.
+    #[must_use]
     pub fn stripe(mut self, stripe: impl Into<Option<AppCustomerDataStripe>>) -> Self {
         self.stripe = Some(stripe.into());
         self
     }
 
     /// Sets `external_invoicing`. `None` sends `null`.
+    #[must_use]
     pub fn external_invoicing(
         mut self,
         external_invoicing: impl Into<Option<AppCustomerDataExternalInvoicing>>,
@@ -2852,6 +3000,7 @@ pub struct UpsertCustomerBillingDataRequest {
 
 impl UpsertCustomerBillingDataRequest {
     /// Creates a new `UpsertCustomerBillingDataRequest` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             billing_profile: None,
@@ -2860,12 +3009,14 @@ impl UpsertCustomerBillingDataRequest {
     }
 
     /// Sets `billing_profile`. `None` sends `null`.
+    #[must_use]
     pub fn billing_profile(mut self, billing_profile: impl Into<Option<ProfileReference>>) -> Self {
         self.billing_profile = Some(billing_profile.into());
         self
     }
 
     /// Sets `app_data`.
+    #[must_use]
     pub fn app_data(mut self, app_data: impl Into<AppCustomerData>) -> Self {
         self.app_data = Some(app_data.into());
         self
@@ -2890,6 +3041,7 @@ pub struct UpsertCustomerBillingProfileRequest {
 
 impl UpsertCustomerBillingProfileRequest {
     /// Creates a new `UpsertCustomerBillingProfileRequest` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             billing_profile: None,
@@ -2897,6 +3049,7 @@ impl UpsertCustomerBillingProfileRequest {
     }
 
     /// Sets `billing_profile`. `None` sends `null`.
+    #[must_use]
     pub fn billing_profile(mut self, billing_profile: impl Into<Option<ProfileReference>>) -> Self {
         self.billing_profile = Some(billing_profile.into());
         self
@@ -2937,6 +3090,7 @@ pub struct UpsertCustomerRequest {
 
 impl UpsertCustomerRequest {
     /// Creates a new `UpsertCustomerRequest` from its required fields.
+    #[must_use]
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -2950,18 +3104,21 @@ impl UpsertCustomerRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `usage_attribution`.
+    #[must_use]
     pub fn usage_attribution(
         mut self,
         usage_attribution: impl Into<CustomerUsageAttribution>,
@@ -2971,18 +3128,21 @@ impl UpsertCustomerRequest {
     }
 
     /// Sets `primary_email`.
+    #[must_use]
     pub fn primary_email(mut self, primary_email: impl Into<String>) -> Self {
         self.primary_email = Some(primary_email.into());
         self
     }
 
     /// Sets `currency`.
+    #[must_use]
     pub fn currency(mut self, currency: impl Into<String>) -> Self {
         self.currency = Some(currency.into());
         self
     }
 
     /// Sets `billing_address`.
+    #[must_use]
     pub fn billing_address(mut self, billing_address: impl Into<Address>) -> Self {
         self.billing_address = Some(billing_address.into());
         self
@@ -3022,6 +3182,7 @@ pub struct VoidCreditGrantRequest {
 
 impl VoidCreditGrantRequest {
     /// Creates a new `VoidCreditGrantRequest` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             payment_adjustment: None,
@@ -3029,6 +3190,7 @@ impl VoidCreditGrantRequest {
     }
 
     /// Sets `payment_adjustment`.
+    #[must_use]
     pub fn payment_adjustment(
         mut self,
         payment_adjustment: impl Into<CreditGrantVoidPaymentAdjustment>,
@@ -3064,6 +3226,7 @@ pub struct CustomerListParams {
 
 impl CustomerListParams {
     /// Creates a new `CustomerListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -3073,18 +3236,21 @@ impl CustomerListParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListCustomersParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
@@ -3141,6 +3307,7 @@ pub struct ListCustomerChargesParams {
 
 impl ListCustomerChargesParams {
     /// Creates a new `ListCustomerChargesParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -3151,24 +3318,28 @@ impl ListCustomerChargesParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListCustomerChargesParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
     }
 
     /// Sets `expand`.
+    #[must_use]
     pub fn expand(mut self, expand: impl Into<Vec<ChargesExpand>>) -> Self {
         self.expand = Some(expand.into());
         self
@@ -3194,6 +3365,7 @@ pub struct CreditGrantListParams {
 
 impl CreditGrantListParams {
     /// Creates a new `CreditGrantListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -3203,18 +3375,21 @@ impl CreditGrantListParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListCreditGrantsParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
@@ -3240,6 +3415,7 @@ pub struct GetCustomerCreditBalanceParams {
 
 impl GetCustomerCreditBalanceParams {
     /// Creates a new `GetCustomerCreditBalanceParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             timestamp: None,
@@ -3248,12 +3424,14 @@ impl GetCustomerCreditBalanceParams {
     }
 
     /// Sets `timestamp`.
+    #[must_use]
     pub fn timestamp(mut self, timestamp: impl Into<DateTime<Utc>>) -> Self {
         self.timestamp = Some(timestamp.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<GetCreditBalanceParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
@@ -3274,6 +3452,7 @@ pub struct CreditTransactionListParams {
 
 impl CreditTransactionListParams {
     /// Creates a new `CreditTransactionListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -3282,12 +3461,14 @@ impl CreditTransactionListParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<CursorPageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListCreditTransactionsParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
@@ -3305,11 +3486,13 @@ pub struct AppStripeCheckoutSessionCustomTextParamsAfterSubmit {
 
 impl AppStripeCheckoutSessionCustomTextParamsAfterSubmit {
     /// Creates a new `AppStripeCheckoutSessionCustomTextParamsAfterSubmit` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { message: None }
     }
 
     /// Sets `message`.
+    #[must_use]
     pub fn message(mut self, message: impl Into<String>) -> Self {
         self.message = Some(message.into());
         self
@@ -3327,11 +3510,13 @@ pub struct AppStripeCheckoutSessionCustomTextParamsShippingAddress {
 
 impl AppStripeCheckoutSessionCustomTextParamsShippingAddress {
     /// Creates a new `AppStripeCheckoutSessionCustomTextParamsShippingAddress` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { message: None }
     }
 
     /// Sets `message`.
+    #[must_use]
     pub fn message(mut self, message: impl Into<String>) -> Self {
         self.message = Some(message.into());
         self
@@ -3349,11 +3534,13 @@ pub struct AppStripeCheckoutSessionCustomTextParamsSubmit {
 
 impl AppStripeCheckoutSessionCustomTextParamsSubmit {
     /// Creates a new `AppStripeCheckoutSessionCustomTextParamsSubmit` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { message: None }
     }
 
     /// Sets `message`.
+    #[must_use]
     pub fn message(mut self, message: impl Into<String>) -> Self {
         self.message = Some(message.into());
         self
@@ -3371,11 +3558,13 @@ pub struct AppStripeCheckoutSessionCustomTextParamsTermsOfServiceAcceptance {
 
 impl AppStripeCheckoutSessionCustomTextParamsTermsOfServiceAcceptance {
     /// Creates a new `AppStripeCheckoutSessionCustomTextParamsTermsOfServiceAcceptance` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { message: None }
     }
 
     /// Sets `message`.
+    #[must_use]
     pub fn message(mut self, message: impl Into<String>) -> Self {
         self.message = Some(message.into());
         self

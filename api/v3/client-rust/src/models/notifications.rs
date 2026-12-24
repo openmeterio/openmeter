@@ -267,6 +267,7 @@ pub struct NotificationBalanceThreshold {
 
 impl NotificationBalanceThreshold {
     /// Creates a new `NotificationBalanceThreshold` from its required fields.
+    #[must_use]
     pub fn new(r#type: impl Into<NotificationBalanceThresholdType>, value: f64) -> Self {
         Self {
             r#type: r#type.into(),
@@ -2863,6 +2864,7 @@ pub struct NotificationRuleBalanceThresholdRequest {
 
 impl NotificationRuleBalanceThresholdRequest {
     /// Creates a new `NotificationRuleBalanceThresholdRequest` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         channels: impl Into<Vec<NotificationChannelReference>>,
@@ -2879,18 +2881,21 @@ impl NotificationRuleBalanceThresholdRequest {
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `disabled`.
+    #[must_use]
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
 
     /// Sets `features`.
+    #[must_use]
     pub fn features(mut self, features: impl Into<Vec<FeatureReference>>) -> Self {
         self.features = Some(features.into());
         self
@@ -2963,6 +2968,7 @@ pub struct NotificationRuleEntitlementResetRequest {
 
 impl NotificationRuleEntitlementResetRequest {
     /// Creates a new `NotificationRuleEntitlementResetRequest` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         channels: impl Into<Vec<NotificationChannelReference>>,
@@ -2977,18 +2983,21 @@ impl NotificationRuleEntitlementResetRequest {
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `disabled`.
+    #[must_use]
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
 
     /// Sets `features`.
+    #[must_use]
     pub fn features(mut self, features: impl Into<Vec<FeatureReference>>) -> Self {
         self.features = Some(features.into());
         self
@@ -3053,6 +3062,7 @@ pub struct NotificationRuleInvoiceCreatedRequest {
 
 impl NotificationRuleInvoiceCreatedRequest {
     /// Creates a new `NotificationRuleInvoiceCreatedRequest` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         channels: impl Into<Vec<NotificationChannelReference>>,
@@ -3066,12 +3076,14 @@ impl NotificationRuleInvoiceCreatedRequest {
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `disabled`.
+    #[must_use]
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
@@ -3136,6 +3148,7 @@ pub struct NotificationRuleInvoiceUpdatedRequest {
 
 impl NotificationRuleInvoiceUpdatedRequest {
     /// Creates a new `NotificationRuleInvoiceUpdatedRequest` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         channels: impl Into<Vec<NotificationChannelReference>>,
@@ -3149,12 +3162,14 @@ impl NotificationRuleInvoiceUpdatedRequest {
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `disabled`.
+    #[must_use]
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
@@ -3199,6 +3214,7 @@ pub struct BooleanFieldFilter {
 
 impl BooleanFieldFilter {
     /// Creates a new `BooleanFieldFilter` from its required fields.
+    #[must_use]
     pub fn new(eq: bool) -> Self {
         Self { eq }
     }
@@ -3254,6 +3270,7 @@ impl std::fmt::Debug for CreateNotificationChannelRequest {
 
 impl CreateNotificationChannelRequest {
     /// Creates a new `CreateNotificationChannelRequest` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         r#type: impl Into<NotificationChannelType>,
@@ -3271,24 +3288,28 @@ impl CreateNotificationChannelRequest {
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `disabled`.
+    #[must_use]
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
 
     /// Sets `custom_headers`.
+    #[must_use]
     pub fn custom_headers(mut self, custom_headers: impl Into<BTreeMap<String, String>>) -> Self {
         self.custom_headers = Some(custom_headers.into());
         self
     }
 
     /// Sets `signing_secret`.
+    #[must_use]
     pub fn signing_secret(mut self, signing_secret: impl Into<String>) -> Self {
         self.signing_secret = Some(signing_secret.into());
         self
@@ -3364,6 +3385,7 @@ pub struct ListNotificationChannelsParamsFilter {
 
 impl ListNotificationChannelsParamsFilter {
     /// Creates a new `ListNotificationChannelsParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             id: None,
@@ -3376,36 +3398,42 @@ impl ListNotificationChannelsParamsFilter {
     }
 
     /// Sets `id`.
+    #[must_use]
     pub fn id(mut self, id: impl Into<ULIDFieldFilter>) -> Self {
         self.id = Some(id.into());
         self
     }
 
     /// Sets `name`.
+    #[must_use]
     pub fn name(mut self, name: impl Into<StringFieldFilter>) -> Self {
         self.name = Some(name.into());
         self
     }
 
     /// Sets `type`.
+    #[must_use]
     pub fn r#type(mut self, r#type: impl Into<StringFieldFilterExact>) -> Self {
         self.r#type = Some(r#type.into());
         self
     }
 
     /// Sets `disabled`.
+    #[must_use]
     pub fn disabled(mut self, disabled: impl Into<BooleanFieldFilter>) -> Self {
         self.disabled = Some(disabled.into());
         self
     }
 
     /// Sets `created_at`.
+    #[must_use]
     pub fn created_at(mut self, created_at: impl Into<DateTimeFieldFilter>) -> Self {
         self.created_at = Some(created_at.into());
         self
     }
 
     /// Sets `updated_at`.
+    #[must_use]
     pub fn updated_at(mut self, updated_at: impl Into<DateTimeFieldFilter>) -> Self {
         self.updated_at = Some(updated_at.into());
         self
@@ -3423,11 +3451,13 @@ pub struct ListNotificationEventTypesParamsFilter {
 
 impl ListNotificationEventTypesParamsFilter {
     /// Creates a new `ListNotificationEventTypesParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { r#type: None }
     }
 
     /// Sets `type`.
+    #[must_use]
     pub fn r#type(mut self, r#type: impl Into<StringFieldFilter>) -> Self {
         self.r#type = Some(r#type.into());
         self
@@ -3478,6 +3508,7 @@ pub struct ListNotificationEventsParamsFilter {
 
 impl ListNotificationEventsParamsFilter {
     /// Creates a new `ListNotificationEventsParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             id: None,
@@ -3494,60 +3525,70 @@ impl ListNotificationEventsParamsFilter {
     }
 
     /// Sets `id`.
+    #[must_use]
     pub fn id(mut self, id: impl Into<ULIDFieldFilter>) -> Self {
         self.id = Some(id.into());
         self
     }
 
     /// Sets `type`.
+    #[must_use]
     pub fn r#type(mut self, r#type: impl Into<StringFieldFilterExact>) -> Self {
         self.r#type = Some(r#type.into());
         self
     }
 
     /// Sets `created_at`.
+    #[must_use]
     pub fn created_at(mut self, created_at: impl Into<DateTimeFieldFilter>) -> Self {
         self.created_at = Some(created_at.into());
         self
     }
 
     /// Sets `rule_id`.
+    #[must_use]
     pub fn rule_id(mut self, rule_id: impl Into<ULIDFieldFilter>) -> Self {
         self.rule_id = Some(rule_id.into());
         self
     }
 
     /// Sets `channel_id`.
+    #[must_use]
     pub fn channel_id(mut self, channel_id: impl Into<ULIDFieldFilter>) -> Self {
         self.channel_id = Some(channel_id.into());
         self
     }
 
     /// Sets `delivery_status`.
+    #[must_use]
     pub fn delivery_status(mut self, delivery_status: impl Into<StringFieldFilterExact>) -> Self {
         self.delivery_status = Some(delivery_status.into());
         self
     }
 
     /// Sets `subject_key`.
+    #[must_use]
     pub fn subject_key(mut self, subject_key: impl Into<StringFieldFilterExact>) -> Self {
         self.subject_key = Some(subject_key.into());
         self
     }
 
     /// Sets `subject_id`.
+    #[must_use]
     pub fn subject_id(mut self, subject_id: impl Into<ULIDFieldFilter>) -> Self {
         self.subject_id = Some(subject_id.into());
         self
     }
 
     /// Sets `feature_key`.
+    #[must_use]
     pub fn feature_key(mut self, feature_key: impl Into<StringFieldFilterExact>) -> Self {
         self.feature_key = Some(feature_key.into());
         self
     }
 
     /// Sets `feature_id`.
+    #[must_use]
     pub fn feature_id(mut self, feature_id: impl Into<ULIDFieldFilter>) -> Self {
         self.feature_id = Some(feature_id.into());
         self
@@ -3584,6 +3625,7 @@ pub struct ListNotificationRulesParamsFilter {
 
 impl ListNotificationRulesParamsFilter {
     /// Creates a new `ListNotificationRulesParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             id: None,
@@ -3597,42 +3639,49 @@ impl ListNotificationRulesParamsFilter {
     }
 
     /// Sets `id`.
+    #[must_use]
     pub fn id(mut self, id: impl Into<ULIDFieldFilter>) -> Self {
         self.id = Some(id.into());
         self
     }
 
     /// Sets `name`.
+    #[must_use]
     pub fn name(mut self, name: impl Into<StringFieldFilter>) -> Self {
         self.name = Some(name.into());
         self
     }
 
     /// Sets `type`.
+    #[must_use]
     pub fn r#type(mut self, r#type: impl Into<StringFieldFilterExact>) -> Self {
         self.r#type = Some(r#type.into());
         self
     }
 
     /// Sets `disabled`.
+    #[must_use]
     pub fn disabled(mut self, disabled: impl Into<BooleanFieldFilter>) -> Self {
         self.disabled = Some(disabled.into());
         self
     }
 
     /// Sets `created_at`.
+    #[must_use]
     pub fn created_at(mut self, created_at: impl Into<DateTimeFieldFilter>) -> Self {
         self.created_at = Some(created_at.into());
         self
     }
 
     /// Sets `updated_at`.
+    #[must_use]
     pub fn updated_at(mut self, updated_at: impl Into<DateTimeFieldFilter>) -> Self {
         self.updated_at = Some(updated_at.into());
         self
     }
 
     /// Sets `channel_id`.
+    #[must_use]
     pub fn channel_id(mut self, channel_id: impl Into<ULIDFieldFilter>) -> Self {
         self.channel_id = Some(channel_id.into());
         self
@@ -3660,6 +3709,7 @@ pub struct NotificationChannelReference {
 
 impl NotificationChannelReference {
     /// Creates a new `NotificationChannelReference` from its required fields.
+    #[must_use]
     pub fn new(id: impl Into<String>) -> Self {
         Self { id: id.into() }
     }
@@ -3711,11 +3761,13 @@ pub struct ResendBillingNotificationEventRequest {
 
 impl ResendBillingNotificationEventRequest {
     /// Creates a new `ResendBillingNotificationEventRequest` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { channels: None }
     }
 
     /// Sets `channels`.
+    #[must_use]
     pub fn channels(mut self, channels: impl Into<Vec<NotificationChannelReference>>) -> Self {
         self.channels = Some(channels.into());
         self
@@ -3777,6 +3829,7 @@ impl std::fmt::Debug for UpdateBillingNotificationChannelRequest {
 
 impl UpdateBillingNotificationChannelRequest {
     /// Creates a new `UpdateBillingNotificationChannelRequest` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         r#type: impl Into<NotificationChannelType>,
@@ -3794,24 +3847,28 @@ impl UpdateBillingNotificationChannelRequest {
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `disabled`.
+    #[must_use]
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = Some(disabled);
         self
     }
 
     /// Sets `custom_headers`.
+    #[must_use]
     pub fn custom_headers(mut self, custom_headers: impl Into<BTreeMap<String, String>>) -> Self {
         self.custom_headers = Some(custom_headers.into());
         self
     }
 
     /// Sets `signing_secret`.
+    #[must_use]
     pub fn signing_secret(mut self, signing_secret: impl Into<String>) -> Self {
         self.signing_secret = Some(signing_secret.into());
         self
@@ -3847,6 +3904,7 @@ pub struct NotificationChannelListParams {
 
 impl NotificationChannelListParams {
     /// Creates a new `NotificationChannelListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -3856,18 +3914,21 @@ impl NotificationChannelListParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListNotificationChannelsParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
@@ -3905,6 +3966,7 @@ pub struct NotificationRuleListParams {
 
 impl NotificationRuleListParams {
     /// Creates a new `NotificationRuleListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -3914,18 +3976,21 @@ impl NotificationRuleListParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListNotificationRulesParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
@@ -3964,6 +4029,7 @@ pub struct NotificationEventListParams {
 
 impl NotificationEventListParams {
     /// Creates a new `NotificationEventListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -3973,18 +4039,21 @@ impl NotificationEventListParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListNotificationEventsParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
@@ -4011,6 +4080,7 @@ pub struct NotificationEventTypeSummaryListParams {
 
 impl NotificationEventTypeSummaryListParams {
     /// Creates a new `NotificationEventTypeSummaryListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -4019,12 +4089,14 @@ impl NotificationEventTypeSummaryListParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<CursorPageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListNotificationEventTypesParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self

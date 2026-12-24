@@ -16,6 +16,10 @@ impl InvoicesService {
     /// Returns a page of invoices. Gathering invoices are never included. Use `filter`
     /// to narrow by status, customer, dates, or service period start. Use `sort` to
     /// control ordering.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
         params: &models::InvoiceListParams,
@@ -48,6 +52,10 @@ impl InvoicesService {
     ///
     /// Returns the full invoice resource including line items, status details, totals,
     /// and workflow configuration snapshot.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get(&self, invoice_id: &str) -> Result<models::Invoice, Error> {
         self.client
             .request(
@@ -66,6 +74,10 @@ impl InvoicesService {
     /// matched by `id`; lines without an `id` are created, and existing lines omitted
     /// from `lines` are deleted. Detailed (child) lines are always computed and cannot
     /// be edited directly. Only invoices in draft status can be updated.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn update(
         &self,
         invoice_id: &str,
@@ -86,6 +98,10 @@ impl InvoicesService {
     ///
     /// Only standard invoices in draft status can be deleted. Deleting an invoice will
     /// also delete all associated line items and workflow configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn delete(&self, invoice_id: &str) -> Result<(), Error> {
         self.client
             .request(
@@ -102,6 +118,10 @@ impl InvoicesService {
     /// Advances the invoice to the next workflow state. The next state is determined by
     /// the invoice's current status and workflow configuration. Only invoices in draft
     /// or issued status can be advanced.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn advance(&self, invoice_id: &str) -> Result<models::Invoice, Error> {
         self.client
             .request(
@@ -124,6 +144,10 @@ impl InvoicesService {
     ///   issued
     /// - manual_approval_needed: the invoice will be sent to the customer, the invoice
     ///   state becomes issued
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn approve(&self, invoice_id: &str) -> Result<models::Invoice, Error> {
         self.client
             .request(
@@ -141,6 +165,10 @@ impl InvoicesService {
     ///
     /// The action can be called when the invoice's statusDetails' actions field contain
     /// the "retry" action.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn retry(&self, invoice_id: &str) -> Result<models::Invoice, Error> {
         self.client
             .request(
@@ -159,6 +187,10 @@ impl InvoicesService {
     ///
     /// This call is only valid in draft.waiting_for_collection status, where the
     /// collection period can be skipped using this action.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn snapshot_quantities(&self, invoice_id: &str) -> Result<models::Invoice, Error> {
         self.client
             .request(

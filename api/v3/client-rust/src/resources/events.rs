@@ -12,6 +12,10 @@ pub struct EventsService {
 
 impl EventsService {
     /// List ingested events.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
         params: &models::IngestedEventListParams,
@@ -46,6 +50,10 @@ impl EventsService {
     /// Ingests an event or batch of events following the CloudEvents specification.
     ///
     /// Sends the body as `application/cloudevents+json`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn ingest_event(&self, request: &models::Event) -> Result<(), Error> {
         self.client
             .request(Method::POST, "/openmeter/events", &[])?
@@ -57,6 +65,10 @@ impl EventsService {
     /// Ingests an event or batch of events following the CloudEvents specification.
     ///
     /// Sends the body as `application/cloudevents-batch+json`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn ingest_events(&self, request: &[models::Event]) -> Result<(), Error> {
         self.client
             .request(Method::POST, "/openmeter/events", &[])?
@@ -68,6 +80,10 @@ impl EventsService {
     /// Ingests an event or batch of events following the CloudEvents specification.
     ///
     /// Sends the body as `application/json`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn ingest_events_json(
         &self,
         request: &OneOrMany<models::Event>,

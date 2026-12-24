@@ -215,6 +215,7 @@ pub struct AppReconcileWebhookEventsActionRequest {}
 
 impl AppReconcileWebhookEventsActionRequest {
     /// Creates a new `AppReconcileWebhookEventsActionRequest` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {}
     }
@@ -326,6 +327,7 @@ pub struct InstallAppExternalInvoicing {
 
 impl InstallAppExternalInvoicing {
     /// Creates a new `InstallAppExternalInvoicing` from its required fields.
+    #[must_use]
     pub fn new(name: impl Into<String>, create_billing_profile: bool) -> Self {
         Self {
             name: name.into(),
@@ -372,6 +374,7 @@ pub struct InstallAppSandbox {
 
 impl InstallAppSandbox {
     /// Creates a new `InstallAppSandbox` from its required fields.
+    #[must_use]
     pub fn new(name: impl Into<String>, create_billing_profile: bool) -> Self {
         Self {
             name: name.into(),
@@ -406,6 +409,7 @@ impl std::fmt::Debug for InstallAppStripeWithApiKey {
 
 impl InstallAppStripeWithApiKey {
     /// Creates a new `InstallAppStripeWithApiKey` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         create_billing_profile: bool,
@@ -600,6 +604,7 @@ pub struct ListAppsParamsFilter {
 
 impl ListAppsParamsFilter {
     /// Creates a new `ListAppsParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             id: None,
@@ -610,24 +615,28 @@ impl ListAppsParamsFilter {
     }
 
     /// Sets `id`.
+    #[must_use]
     pub fn id(mut self, id: impl Into<ULIDFieldFilter>) -> Self {
         self.id = Some(id.into());
         self
     }
 
     /// Sets `name`.
+    #[must_use]
     pub fn name(mut self, name: impl Into<StringFieldFilter>) -> Self {
         self.name = Some(name.into());
         self
     }
 
     /// Sets `type`.
+    #[must_use]
     pub fn r#type(mut self, r#type: impl Into<StringFieldFilterExact>) -> Self {
         self.r#type = Some(r#type.into());
         self
     }
 
     /// Sets `status`.
+    #[must_use]
     pub fn status(mut self, status: impl Into<StringFieldFilterExact>) -> Self {
         self.status = Some(status.into());
         self
@@ -677,6 +686,7 @@ pub struct UpdateAppExternalInvoicingRequest {
 
 impl UpdateAppExternalInvoicingRequest {
     /// Creates a new `UpdateAppExternalInvoicingRequest` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         enable_draft_sync_hook: bool,
@@ -692,12 +702,14 @@ impl UpdateAppExternalInvoicingRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
@@ -727,6 +739,7 @@ pub struct UpdateAppSandboxRequest {
 
 impl UpdateAppSandboxRequest {
     /// Creates a new `UpdateAppSandboxRequest` from its required fields.
+    #[must_use]
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -736,12 +749,14 @@ impl UpdateAppSandboxRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
@@ -785,6 +800,7 @@ impl std::fmt::Debug for UpdateAppStripeRequest {
 
 impl UpdateAppStripeRequest {
     /// Creates a new `UpdateAppStripeRequest` from its required fields.
+    #[must_use]
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -795,18 +811,21 @@ impl UpdateAppStripeRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `secret_api_key`.
+    #[must_use]
     pub fn secret_api_key(mut self, secret_api_key: impl Into<String>) -> Self {
         self.secret_api_key = Some(secret_api_key.into());
         self
@@ -838,6 +857,7 @@ pub struct AppListParams {
 
 impl AppListParams {
     /// Creates a new `AppListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -847,18 +867,21 @@ impl AppListParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListAppsParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
@@ -876,11 +899,13 @@ pub struct AppCatalogItemListParams {
 
 impl AppCatalogItemListParams {
     /// Creates a new `AppCatalogItemListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { page: None }
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self

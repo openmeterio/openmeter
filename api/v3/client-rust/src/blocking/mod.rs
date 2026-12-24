@@ -44,6 +44,10 @@ impl Client {
     ///
     /// Use [`Client::builder`](crate::Client::builder) and
     /// [`build_blocking`](ClientBuilder::build_blocking) to set a token or other options.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Config`] in the cases [`build_blocking`](ClientBuilder::build_blocking) does.
     pub fn new(base_url: impl Into<String>) -> Result<Self, Error> {
         crate::Client::builder(base_url).build_blocking()
     }
@@ -51,6 +55,11 @@ impl Client {
 
 impl ClientBuilder {
     /// Builds a [blocking client](Client) instead of an async one.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Config`] in the cases [`build`](ClientBuilder::build) does, or when
+    /// the background thread cannot be started.
     pub fn build_blocking(self) -> Result<Client, Error> {
         // One worker thread keeps pooled connections serviced between calls.
         let runtime = Builder::new_multi_thread()

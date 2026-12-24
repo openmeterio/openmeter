@@ -12,6 +12,10 @@ pub struct TaxService {
 
 impl TaxService {
     /// Create tax code
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create_code(
         &self,
         request: &models::CreateTaxCodeRequest,
@@ -24,6 +28,10 @@ impl TaxService {
     }
 
     /// Get tax code
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get_code(&self, tax_code_id: &str) -> Result<models::TaxCode, Error> {
         self.client
             .request(
@@ -36,6 +44,10 @@ impl TaxService {
     }
 
     /// List tax codes
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list_codes(
         &self,
         params: &models::TaxCodeListParams,
@@ -65,6 +77,10 @@ impl TaxService {
     }
 
     /// Upsert tax code
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn upsert_code(
         &self,
         tax_code_id: &str,
@@ -82,6 +98,10 @@ impl TaxService {
     }
 
     /// Delete tax code
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn delete_code(&self, tax_code_id: &str) -> Result<(), Error> {
         self.client
             .request(

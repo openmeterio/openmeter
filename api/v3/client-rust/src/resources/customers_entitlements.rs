@@ -12,6 +12,7 @@ pub struct CustomersEntitlementsService {
 
 impl CustomersEntitlementsService {
     /// Returns the [`CustomersEntitlementsGrantsService`](super::CustomersEntitlementsGrantsService).
+    #[must_use]
     pub fn grants(&self) -> super::CustomersEntitlementsGrantsService {
         super::CustomersEntitlementsGrantsService {
             client: self.client.clone(),
@@ -23,6 +24,10 @@ impl CustomersEntitlementsService {
     /// A customer can have only one active entitlement per feature. The feature must be
     /// compatible with the entitlement type. Entitlements cannot be modified after
     /// creation, only deleted.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create(
         &self,
         customer_id: &str,
@@ -47,6 +52,10 @@ impl CustomersEntitlementsService {
     ///
     /// Fails if the referenced entitlement does not exist, is deleted, or is no longer
     /// active.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn r#override(
         &self,
         customer_id: &str,
@@ -74,6 +83,10 @@ impl CustomersEntitlementsService {
     /// the balance at the start of each window. `burndown_history` lists the periods in
     /// which grants were consumed in a fixed order, together with the usage taken from
     /// each grant.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get_history(
         &self,
         customer_id: &str,
@@ -96,6 +109,10 @@ impl CustomersEntitlementsService {
 
     /// Get an entitlement of the customer by ID. For checking entitlement access, use
     /// the entitlement access endpoints instead.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get(
         &self,
         customer_id: &str,
@@ -117,6 +134,10 @@ impl CustomersEntitlementsService {
     /// List the entitlements of the customer that are active at the time of the
     /// request. For checking entitlement access, use the entitlement access endpoints
     /// instead.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
         customer_id: &str,
@@ -162,6 +183,10 @@ impl CustomersEntitlementsService {
     /// Usage is reset automatically at the end of each usage period. Use this operation
     /// to reset it earlier, for example to align the entitlement with the customer's
     /// billing period. The usage period anchor can be moved at the same time.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn reset_usage(
         &self,
         customer_id: &str,
@@ -189,6 +214,10 @@ impl CustomersEntitlementsService {
     /// Deletion sets the `deleted_at` timestamp instead of removing history. Access and
     /// status queries for earlier points in time still treat the entitlement as active,
     /// so access changes are never retroactive.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn delete(&self, customer_id: &str, entitlement_id: &str) -> Result<(), Error> {
         self.client
             .request(

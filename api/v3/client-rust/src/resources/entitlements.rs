@@ -12,6 +12,10 @@ pub struct EntitlementsService {
 
 impl EntitlementsService {
     /// List customer entitlement access
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list_customer_access(
         &self,
         customer_id: &str,
@@ -27,6 +31,10 @@ impl EntitlementsService {
     }
 
     /// Get the customer's access to a single feature.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get_customer_access(
         &self,
         customer_id: &str,
@@ -44,6 +52,10 @@ impl EntitlementsService {
 
     /// Get the customer's entitlement value for a feature at a point in time. Without
     /// an active entitlement, the result denies access and omits the type.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get_customer_value_by_feature_key(
         &self,
         customer_id: &str,
@@ -56,6 +68,10 @@ impl EntitlementsService {
     /// List the active entitlements of all customers. Intended for administrative use.
     /// To list the entitlements of a single customer, use the customer entitlements
     /// endpoints; to check entitlement access, use the entitlement access endpoints.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
         params: &models::ListEntitlementsParams,
@@ -86,6 +102,10 @@ impl EntitlementsService {
 
     /// Get an entitlement by ID. To check entitlement access, use the entitlement
     /// access endpoints instead.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get(&self, entitlement_id: &str) -> Result<models::Entitlement, Error> {
         self.client
             .request(
@@ -99,6 +119,10 @@ impl EntitlementsService {
 
     /// Get the customer's access through a single entitlement, optionally evaluated at
     /// a point in time.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get_customer_value(
         &self,
         customer_id: &str,

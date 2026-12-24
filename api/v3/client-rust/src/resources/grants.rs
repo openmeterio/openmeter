@@ -16,6 +16,10 @@ impl GrantsService {
     ///
     /// Deleted grants are excluded unless `include_deleted` is set. Voided and expired
     /// grants are always included, as they are part of the balance history.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
         params: &models::ListGrantsParams,
@@ -46,6 +50,10 @@ impl GrantsService {
 
     /// Void a grant so it no longer adds to the balance. Usage already deducted from
     /// the grant is kept.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn void(
         &self,
         grant_id: &str,

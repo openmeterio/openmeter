@@ -10,6 +10,7 @@ pub struct CustomersCreditsService {
 
 impl CustomersCreditsService {
     /// Returns the [`CustomersCreditsGrantsService`](super::CustomersCreditsGrantsService).
+    #[must_use]
     pub fn grants(&self) -> super::CustomersCreditsGrantsService {
         super::CustomersCreditsGrantsService {
             client: self.client.clone(),
@@ -17,6 +18,7 @@ impl CustomersCreditsService {
     }
 
     /// Returns the [`CustomersCreditsBalanceService`](super::CustomersCreditsBalanceService).
+    #[must_use]
     pub fn balance(&self) -> super::CustomersCreditsBalanceService {
         super::CustomersCreditsBalanceService {
             client: self.client.clone(),
@@ -24,6 +26,7 @@ impl CustomersCreditsService {
     }
 
     /// Returns the [`CustomersCreditsAdjustmentsService`](super::CustomersCreditsAdjustmentsService).
+    #[must_use]
     pub fn adjustments(&self) -> super::CustomersCreditsAdjustmentsService {
         super::CustomersCreditsAdjustmentsService {
             client: self.client.clone(),
@@ -31,6 +34,7 @@ impl CustomersCreditsService {
     }
 
     /// Returns the [`CustomersCreditsTransactionsService`](super::CustomersCreditsTransactionsService).
+    #[must_use]
     pub fn transactions(&self) -> super::CustomersCreditsTransactionsService {
         super::CustomersCreditsTransactionsService {
             client: self.client.clone(),

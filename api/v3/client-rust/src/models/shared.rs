@@ -17,6 +17,7 @@ pub struct AddonReference {
 
 impl AddonReference {
     /// Creates a new `AddonReference` from its required fields.
+    #[must_use]
     pub fn new(id: impl Into<String>) -> Self {
         Self { id: id.into() }
     }
@@ -52,6 +53,7 @@ pub struct Address {
 
 impl Address {
     /// Creates a new `Address` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             country: None,
@@ -65,42 +67,49 @@ impl Address {
     }
 
     /// Sets `country`.
+    #[must_use]
     pub fn country(mut self, country: impl Into<String>) -> Self {
         self.country = Some(country.into());
         self
     }
 
     /// Sets `postal_code`.
+    #[must_use]
     pub fn postal_code(mut self, postal_code: impl Into<String>) -> Self {
         self.postal_code = Some(postal_code.into());
         self
     }
 
     /// Sets `state`.
+    #[must_use]
     pub fn state(mut self, state: impl Into<String>) -> Self {
         self.state = Some(state.into());
         self
     }
 
     /// Sets `city`.
+    #[must_use]
     pub fn city(mut self, city: impl Into<String>) -> Self {
         self.city = Some(city.into());
         self
     }
 
     /// Sets `line1`.
+    #[must_use]
     pub fn line1(mut self, line1: impl Into<String>) -> Self {
         self.line1 = Some(line1.into());
         self
     }
 
     /// Sets `line2`.
+    #[must_use]
     pub fn line2(mut self, line2: impl Into<String>) -> Self {
         self.line2 = Some(line2.into());
         self
     }
 
     /// Sets `phone_number`.
+    #[must_use]
     pub fn phone_number(mut self, phone_number: impl Into<String>) -> Self {
         self.phone_number = Some(phone_number.into());
         self
@@ -117,6 +126,7 @@ pub struct AppReference {
 
 impl AppReference {
     /// Creates a new `AppReference` from its required fields.
+    #[must_use]
     pub fn new(id: impl Into<String>) -> Self {
         Self { id: id.into() }
     }
@@ -263,11 +273,13 @@ pub struct ChargeFlatFeeDiscounts {
 
 impl ChargeFlatFeeDiscounts {
     /// Creates a new `ChargeFlatFeeDiscounts` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { percentage: None }
     }
 
     /// Sets `percentage`.
+    #[must_use]
     pub fn percentage(mut self, percentage: f64) -> Self {
         self.percentage = Some(percentage);
         self
@@ -922,6 +934,7 @@ pub struct CurrencyAmount {
 
 impl CurrencyAmount {
     /// Creates a new `CurrencyAmount` from its required fields.
+    #[must_use]
     pub fn new(amount: impl Into<String>, currency: impl Into<String>) -> Self {
         Self {
             amount: amount.into(),
@@ -988,6 +1001,7 @@ pub struct CustomerUsageAttribution {
 
 impl CustomerUsageAttribution {
     /// Creates a new `CustomerUsageAttribution` from its required fields.
+    #[must_use]
     pub fn new(subject_keys: impl Into<Vec<String>>) -> Self {
         Self {
             subject_keys: subject_keys.into(),
@@ -1056,6 +1070,7 @@ pub struct FeatureLLMUnitCost {
 
 impl FeatureLLMUnitCost {
     /// Creates a new `FeatureLLMUnitCost` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             provider_property: None,
@@ -1069,36 +1084,42 @@ impl FeatureLLMUnitCost {
     }
 
     /// Sets `provider_property`.
+    #[must_use]
     pub fn provider_property(mut self, provider_property: impl Into<String>) -> Self {
         self.provider_property = Some(provider_property.into());
         self
     }
 
     /// Sets `provider`.
+    #[must_use]
     pub fn provider(mut self, provider: impl Into<String>) -> Self {
         self.provider = Some(provider.into());
         self
     }
 
     /// Sets `model_property`.
+    #[must_use]
     pub fn model_property(mut self, model_property: impl Into<String>) -> Self {
         self.model_property = Some(model_property.into());
         self
     }
 
     /// Sets `model`.
+    #[must_use]
     pub fn model(mut self, model: impl Into<String>) -> Self {
         self.model = Some(model.into());
         self
     }
 
     /// Sets `token_type_property`.
+    #[must_use]
     pub fn token_type_property(mut self, token_type_property: impl Into<String>) -> Self {
         self.token_type_property = Some(token_type_property.into());
         self
     }
 
     /// Sets `token_type`.
+    #[must_use]
     pub fn token_type(mut self, token_type: impl Into<FeatureLLMTokenType>) -> Self {
         self.token_type = Some(token_type.into());
         self
@@ -1126,6 +1147,7 @@ pub struct FeatureLLMUnitCostPricing {
 
 impl FeatureLLMUnitCostPricing {
     /// Creates a new `FeatureLLMUnitCostPricing` from its required fields.
+    #[must_use]
     pub fn new(input_per_token: impl Into<String>, output_per_token: impl Into<String>) -> Self {
         Self {
             input_per_token: input_per_token.into(),
@@ -1137,18 +1159,21 @@ impl FeatureLLMUnitCostPricing {
     }
 
     /// Sets `cache_read_per_token`.
+    #[must_use]
     pub fn cache_read_per_token(mut self, cache_read_per_token: impl Into<String>) -> Self {
         self.cache_read_per_token = Some(cache_read_per_token.into());
         self
     }
 
     /// Sets `reasoning_per_token`.
+    #[must_use]
     pub fn reasoning_per_token(mut self, reasoning_per_token: impl Into<String>) -> Self {
         self.reasoning_per_token = Some(reasoning_per_token.into());
         self
     }
 
     /// Sets `cache_write_per_token`.
+    #[must_use]
     pub fn cache_write_per_token(mut self, cache_write_per_token: impl Into<String>) -> Self {
         self.cache_write_per_token = Some(cache_write_per_token.into());
         self
@@ -1166,6 +1191,7 @@ pub struct FeatureManualUnitCost {
 
 impl FeatureManualUnitCost {
     /// Creates a new `FeatureManualUnitCost` from its required fields.
+    #[must_use]
     pub fn new(amount: impl Into<String>) -> Self {
         Self {
             amount: amount.into(),
@@ -1748,6 +1774,7 @@ pub struct PartyAddresses {
 
 impl PartyAddresses {
     /// Creates a new `PartyAddresses` from its required fields.
+    #[must_use]
     pub fn new(billing_address: impl Into<Address>) -> Self {
         Self {
             billing_address: billing_address.into(),
@@ -1767,11 +1794,13 @@ pub struct PartyTaxIdentity {
 
 impl PartyTaxIdentity {
     /// Creates a new `PartyTaxIdentity` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { code: None }
     }
 
     /// Sets `code`.
+    #[must_use]
     pub fn code(mut self, code: impl Into<String>) -> Self {
         self.code = Some(code.into());
         self
@@ -1810,6 +1839,7 @@ pub struct PlanPhase {
 
 impl PlanPhase {
     /// Creates a new `PlanPhase` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         key: impl Into<String>,
@@ -1826,18 +1856,21 @@ impl PlanPhase {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `duration`.
+    #[must_use]
     pub fn duration(mut self, duration: impl Into<String>) -> Self {
         self.duration = Some(duration.into());
         self
@@ -1871,6 +1904,7 @@ pub struct PriceFlat {
 
 impl PriceFlat {
     /// Creates a new `PriceFlat` from its required fields.
+    #[must_use]
     pub fn new(amount: impl Into<String>) -> Self {
         Self {
             amount: amount.into(),
@@ -1886,6 +1920,7 @@ pub struct PriceFree {}
 
 impl PriceFree {
     /// Creates a new `PriceFree` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {}
     }
@@ -1909,6 +1944,7 @@ pub struct PriceGraduated {
 
 impl PriceGraduated {
     /// Creates a new `PriceGraduated` from its required fields.
+    #[must_use]
     pub fn new(tiers: impl Into<Vec<PriceTier>>) -> Self {
         Self {
             tiers: tiers.into(),
@@ -1948,6 +1984,7 @@ pub struct PriceTier {
 
 impl PriceTier {
     /// Creates a new `PriceTier` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             up_to_amount: None,
@@ -1957,18 +1994,21 @@ impl PriceTier {
     }
 
     /// Sets `up_to_amount`.
+    #[must_use]
     pub fn up_to_amount(mut self, up_to_amount: impl Into<String>) -> Self {
         self.up_to_amount = Some(up_to_amount.into());
         self
     }
 
     /// Sets `flat_price`.
+    #[must_use]
     pub fn flat_price(mut self, flat_price: impl Into<PriceFlat>) -> Self {
         self.flat_price = Some(flat_price.into());
         self
     }
 
     /// Sets `unit_price`.
+    #[must_use]
     pub fn unit_price(mut self, unit_price: impl Into<PriceUnit>) -> Self {
         self.unit_price = Some(unit_price.into());
         self
@@ -1989,6 +2029,7 @@ pub struct PriceUnit {
 
 impl PriceUnit {
     /// Creates a new `PriceUnit` from its required fields.
+    #[must_use]
     pub fn new(amount: impl Into<String>) -> Self {
         Self {
             amount: amount.into(),
@@ -2029,6 +2070,7 @@ pub struct PriceVolume {
 
 impl PriceVolume {
     /// Creates a new `PriceVolume` from its required fields.
+    #[must_use]
     pub fn new(tiers: impl Into<Vec<PriceTier>>) -> Self {
         Self {
             tiers: tiers.into(),
@@ -2046,6 +2088,7 @@ pub struct ProfileReference {
 
 impl ProfileReference {
     /// Creates a new `ProfileReference` from its required fields.
+    #[must_use]
     pub fn new(id: impl Into<String>) -> Self {
         Self { id: id.into() }
     }
@@ -2116,6 +2159,7 @@ pub struct RateCard {
 
 impl RateCard {
     /// Creates a new `RateCard` from its required fields.
+    #[must_use]
     pub fn new(name: impl Into<String>, key: impl Into<String>, price: impl Into<Price>) -> Self {
         Self {
             name: name.into(),
@@ -2136,66 +2180,77 @@ impl RateCard {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `feature`.
+    #[must_use]
     pub fn feature(mut self, feature: impl Into<FeatureReference>) -> Self {
         self.feature = Some(feature.into());
         self
     }
 
     /// Sets `currency`.
+    #[must_use]
     pub fn currency(mut self, currency: impl Into<String>) -> Self {
         self.currency = Some(currency.into());
         self
     }
 
     /// Sets `billing_cadence`.
+    #[must_use]
     pub fn billing_cadence(mut self, billing_cadence: impl Into<String>) -> Self {
         self.billing_cadence = Some(billing_cadence.into());
         self
     }
 
     /// Sets `unit_config`.
+    #[must_use]
     pub fn unit_config(mut self, unit_config: impl Into<UnitConfig>) -> Self {
         self.unit_config = Some(unit_config.into());
         self
     }
 
     /// Sets `payment_term`.
+    #[must_use]
     pub fn payment_term(mut self, payment_term: impl Into<PricePaymentTerm>) -> Self {
         self.payment_term = Some(payment_term.into());
         self
     }
 
     /// Sets `commitments`.
+    #[must_use]
     pub fn commitments(mut self, commitments: impl Into<SpendCommitments>) -> Self {
         self.commitments = Some(commitments.into());
         self
     }
 
     /// Sets `discounts`.
+    #[must_use]
     pub fn discounts(mut self, discounts: impl Into<RateCardDiscounts>) -> Self {
         self.discounts = Some(discounts.into());
         self
     }
 
     /// Sets `tax_config`.
+    #[must_use]
     pub fn tax_config(mut self, tax_config: impl Into<TaxCodeConfig>) -> Self {
         self.tax_config = Some(tax_config.into());
         self
     }
 
     /// Sets `entitlement`.
+    #[must_use]
     pub fn entitlement(mut self, entitlement: impl Into<RateCardEntitlement>) -> Self {
         self.entitlement = Some(entitlement.into());
         self
@@ -2210,6 +2265,7 @@ pub struct RateCardBooleanEntitlement {}
 
 impl RateCardBooleanEntitlement {
     /// Creates a new `RateCardBooleanEntitlement` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {}
     }
@@ -2234,6 +2290,7 @@ pub struct RateCardDiscounts {
 
 impl RateCardDiscounts {
     /// Creates a new `RateCardDiscounts` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             percentage: None,
@@ -2242,12 +2299,14 @@ impl RateCardDiscounts {
     }
 
     /// Sets `percentage`.
+    #[must_use]
     pub fn percentage(mut self, percentage: f64) -> Self {
         self.percentage = Some(percentage);
         self
     }
 
     /// Sets `usage`.
+    #[must_use]
     pub fn usage(mut self, usage: impl Into<String>) -> Self {
         self.usage = Some(usage.into());
         self
@@ -2293,6 +2352,7 @@ pub struct RateCardMeteredEntitlement {
 
 impl RateCardMeteredEntitlement {
     /// Creates a new `RateCardMeteredEntitlement` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             is_soft_limit: None,
@@ -2302,18 +2362,21 @@ impl RateCardMeteredEntitlement {
     }
 
     /// Sets `is_soft_limit`.
+    #[must_use]
     pub fn is_soft_limit(mut self, is_soft_limit: bool) -> Self {
         self.is_soft_limit = Some(is_soft_limit);
         self
     }
 
     /// Sets `limit`.
+    #[must_use]
     pub fn limit(mut self, limit: f64) -> Self {
         self.limit = Some(limit);
         self
     }
 
     /// Sets `usage_period`.
+    #[must_use]
     pub fn usage_period(mut self, usage_period: impl Into<String>) -> Self {
         self.usage_period = Some(usage_period.into());
         self
@@ -2330,6 +2393,7 @@ pub struct RateCardProrationConfiguration {
 
 impl RateCardProrationConfiguration {
     /// Creates a new `RateCardProrationConfiguration` from its required fields.
+    #[must_use]
     pub fn new(mode: impl Into<RateCardProrationMode>) -> Self {
         Self { mode: mode.into() }
     }
@@ -2364,6 +2428,7 @@ pub struct RateCardStaticEntitlement {
 
 impl RateCardStaticEntitlement {
     /// Creates a new `RateCardStaticEntitlement` from its required fields.
+    #[must_use]
     pub fn new(config: Value) -> Self {
         Self { config }
     }
@@ -2400,6 +2465,7 @@ pub struct SpendCommitments {
 
 impl SpendCommitments {
     /// Creates a new `SpendCommitments` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             minimum_amount: None,
@@ -2408,12 +2474,14 @@ impl SpendCommitments {
     }
 
     /// Sets `minimum_amount`.
+    #[must_use]
     pub fn minimum_amount(mut self, minimum_amount: impl Into<String>) -> Self {
         self.minimum_amount = Some(minimum_amount.into());
         self
     }
 
     /// Sets `maximum_amount`.
+    #[must_use]
     pub fn maximum_amount(mut self, maximum_amount: impl Into<String>) -> Self {
         self.maximum_amount = Some(maximum_amount.into());
         self
@@ -2727,6 +2795,7 @@ pub struct TaxConfig {
 
 impl TaxConfig {
     /// Creates a new `TaxConfig` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             behavior: None,
@@ -2738,18 +2807,21 @@ impl TaxConfig {
     }
 
     /// Sets `behavior`.
+    #[must_use]
     pub fn behavior(mut self, behavior: impl Into<TaxBehavior>) -> Self {
         self.behavior = Some(behavior.into());
         self
     }
 
     /// Sets `stripe`.
+    #[must_use]
     pub fn stripe(mut self, stripe: impl Into<TaxConfigStripe>) -> Self {
         self.stripe = Some(stripe.into());
         self
     }
 
     /// Sets `external_invoicing`.
+    #[must_use]
     pub fn external_invoicing(
         mut self,
         external_invoicing: impl Into<TaxConfigExternalInvoicing>,
@@ -2759,12 +2831,14 @@ impl TaxConfig {
     }
 
     /// Sets `tax_code_id`.
+    #[must_use]
     pub fn tax_code_id(mut self, tax_code_id: impl Into<String>) -> Self {
         self.tax_code_id = Some(tax_code_id.into());
         self
     }
 
     /// Sets `tax_code`.
+    #[must_use]
     pub fn tax_code(mut self, tax_code: impl Into<TaxCodeReference>) -> Self {
         self.tax_code = Some(tax_code.into());
         self
@@ -2781,6 +2855,7 @@ pub struct TaxConfigExternalInvoicing {
 
 impl TaxConfigExternalInvoicing {
     /// Creates a new `TaxConfigExternalInvoicing` from its required fields.
+    #[must_use]
     pub fn new(code: impl Into<String>) -> Self {
         Self { code: code.into() }
     }
@@ -2796,6 +2871,7 @@ pub struct TaxConfigStripe {
 
 impl TaxConfigStripe {
     /// Creates a new `TaxConfigStripe` from its required fields.
+    #[must_use]
     pub fn new(code: impl Into<String>) -> Self {
         Self { code: code.into() }
     }
@@ -2879,6 +2955,7 @@ pub struct UnitConfig {
 
 impl UnitConfig {
     /// Creates a new `UnitConfig` from its required fields.
+    #[must_use]
     pub fn new(
         operation: impl Into<UnitConfigOperation>,
         conversion_factor: impl Into<String>,
@@ -2893,18 +2970,21 @@ impl UnitConfig {
     }
 
     /// Sets `rounding`.
+    #[must_use]
     pub fn rounding(mut self, rounding: impl Into<UnitConfigRoundingMode>) -> Self {
         self.rounding = Some(rounding.into());
         self
     }
 
     /// Sets `precision`.
+    #[must_use]
     pub fn precision(mut self, precision: i64) -> Self {
         self.precision = Some(precision);
         self
     }
 
     /// Sets `display_unit`.
+    #[must_use]
     pub fn display_unit(mut self, display_unit: impl Into<String>) -> Self {
         self.display_unit = Some(display_unit.into());
         self
@@ -2988,6 +3068,7 @@ pub struct WorkflowPaymentChargeAutomaticallySettings {}
 
 impl WorkflowPaymentChargeAutomaticallySettings {
     /// Creates a new `WorkflowPaymentChargeAutomaticallySettings` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {}
     }
@@ -3007,11 +3088,13 @@ pub struct WorkflowPaymentSendInvoiceSettings {
 
 impl WorkflowPaymentSendInvoiceSettings {
     /// Creates a new `WorkflowPaymentSendInvoiceSettings` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { due_after: None }
     }
 
     /// Sets `due_after`.
+    #[must_use]
     pub fn due_after(mut self, due_after: impl Into<String>) -> Self {
         self.due_after = Some(due_after.into());
         self
@@ -3043,12 +3126,11 @@ pub struct ChargePagePaginatedResponse {
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(untagged)]
 #[non_exhaustive]
-#[allow(clippy::large_enum_variant)]
 pub enum ChargeRealizationInvoiceOrReference {
     /// A [`ChargeRealizationInvoice`].
-    ChargeRealizationInvoice(ChargeRealizationInvoice),
+    ChargeRealizationInvoice(Box<ChargeRealizationInvoice>),
     /// A [`ChargeRealizationInvoiceReference`].
-    ChargeRealizationInvoiceReference(ChargeRealizationInvoiceReference),
+    ChargeRealizationInvoiceReference(Box<ChargeRealizationInvoiceReference>),
     /// A value this version of the SDK does not know.
     Unrecognized(UnrecognizedVariant),
 }
@@ -3090,13 +3172,13 @@ impl<'de> serde::Deserialize<'de> for ChargeRealizationInvoiceOrReference {
 
 impl From<ChargeRealizationInvoice> for ChargeRealizationInvoiceOrReference {
     fn from(value: ChargeRealizationInvoice) -> Self {
-        Self::ChargeRealizationInvoice(value)
+        Self::ChargeRealizationInvoice(Box::new(value))
     }
 }
 
 impl From<ChargeRealizationInvoiceReference> for ChargeRealizationInvoiceOrReference {
     fn from(value: ChargeRealizationInvoiceReference) -> Self {
-        Self::ChargeRealizationInvoiceReference(value)
+        Self::ChargeRealizationInvoiceReference(Box::new(value))
     }
 }
 
@@ -3126,6 +3208,7 @@ pub struct ClosedPeriod {
 
 impl ClosedPeriod {
     /// Creates a new `ClosedPeriod` from its required fields.
+    #[must_use]
     pub fn new(from: impl Into<DateTime<Utc>>, to: impl Into<DateTime<Utc>>) -> Self {
         Self {
             from: from.into(),
@@ -3138,12 +3221,11 @@ impl ClosedPeriod {
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(untagged)]
 #[non_exhaustive]
-#[allow(clippy::large_enum_variant)]
 pub enum CustomerOrReference {
     /// A [`Customer`].
-    Customer(Customer),
+    Customer(Box<Customer>),
     /// A [`CustomerReference`].
-    CustomerReference(CustomerReference),
+    CustomerReference(Box<CustomerReference>),
     /// A value this version of the SDK does not know.
     Unrecognized(UnrecognizedVariant),
 }
@@ -3173,13 +3255,13 @@ impl<'de> serde::Deserialize<'de> for CustomerOrReference {
 
 impl From<Customer> for CustomerOrReference {
     fn from(value: Customer) -> Self {
-        Self::Customer(value)
+        Self::Customer(Box::new(value))
     }
 }
 
 impl From<CustomerReference> for CustomerOrReference {
     fn from(value: CustomerReference) -> Self {
-        Self::CustomerReference(value)
+        Self::CustomerReference(Box::new(value))
     }
 }
 
@@ -3215,6 +3297,7 @@ pub struct DateTimeFieldFilter {
 
 impl DateTimeFieldFilter {
     /// Creates a new `DateTimeFieldFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             eq: None,
@@ -3226,30 +3309,35 @@ impl DateTimeFieldFilter {
     }
 
     /// Sets `eq`.
+    #[must_use]
     pub fn eq(mut self, eq: impl Into<DateTime<Utc>>) -> Self {
         self.eq = Some(eq.into());
         self
     }
 
     /// Sets `lt`.
+    #[must_use]
     pub fn lt(mut self, lt: impl Into<DateTime<Utc>>) -> Self {
         self.lt = Some(lt.into());
         self
     }
 
     /// Sets `lte`.
+    #[must_use]
     pub fn lte(mut self, lte: impl Into<DateTime<Utc>>) -> Self {
         self.lte = Some(lte.into());
         self
     }
 
     /// Sets `gt`.
+    #[must_use]
     pub fn gt(mut self, gt: impl Into<DateTime<Utc>>) -> Self {
         self.gt = Some(gt.into());
         self
     }
 
     /// Sets `gte`.
+    #[must_use]
     pub fn gte(mut self, gte: impl Into<DateTime<Utc>>) -> Self {
         self.gte = Some(gte.into());
         self
@@ -3309,6 +3397,7 @@ pub struct FeatureMeterReference {
 
 impl FeatureMeterReference {
     /// Creates a new `FeatureMeterReference` from its required fields.
+    #[must_use]
     pub fn new(id: impl Into<String>) -> Self {
         Self {
             id: id.into(),
@@ -3317,6 +3406,7 @@ impl FeatureMeterReference {
     }
 
     /// Sets `filters`.
+    #[must_use]
     pub fn filters(
         mut self,
         filters: impl Into<BTreeMap<String, QueryFilterStringMapItem>>,
@@ -3330,12 +3420,11 @@ impl FeatureMeterReference {
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(untagged)]
 #[non_exhaustive]
-#[allow(clippy::large_enum_variant)]
 pub enum FeatureOrReference {
     /// A [`Feature`].
-    Feature(Feature),
+    Feature(Box<Feature>),
     /// A [`FeatureReference`].
-    FeatureReference(FeatureReference),
+    FeatureReference(Box<FeatureReference>),
     /// A value this version of the SDK does not know.
     Unrecognized(UnrecognizedVariant),
 }
@@ -3365,13 +3454,13 @@ impl<'de> serde::Deserialize<'de> for FeatureOrReference {
 
 impl From<Feature> for FeatureOrReference {
     fn from(value: Feature) -> Self {
-        Self::Feature(value)
+        Self::Feature(Box::new(value))
     }
 }
 
 impl From<FeatureReference> for FeatureOrReference {
     fn from(value: FeatureReference) -> Self {
-        Self::FeatureReference(value)
+        Self::FeatureReference(Box::new(value))
     }
 }
 
@@ -3385,6 +3474,7 @@ pub struct FeatureReference {
 
 impl FeatureReference {
     /// Creates a new `FeatureReference` from its required fields.
+    #[must_use]
     pub fn new(id: impl Into<String>) -> Self {
         Self { id: id.into() }
     }
@@ -3402,11 +3492,13 @@ pub struct MeterQueryFilters {
 
 impl MeterQueryFilters {
     /// Creates a new `MeterQueryFilters` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { dimensions: None }
     }
 
     /// Sets `dimensions`.
+    #[must_use]
     pub fn dimensions(
         mut self,
         dimensions: impl Into<BTreeMap<String, QueryFilterStringMapItem>>,
@@ -3460,6 +3552,7 @@ pub struct MeterQueryRequest {
 
 impl MeterQueryRequest {
     /// Creates a new `MeterQueryRequest` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             from: None,
@@ -3472,36 +3565,42 @@ impl MeterQueryRequest {
     }
 
     /// Sets `from`.
+    #[must_use]
     pub fn from(mut self, from: impl Into<DateTime<Utc>>) -> Self {
         self.from = Some(from.into());
         self
     }
 
     /// Sets `to`.
+    #[must_use]
     pub fn to(mut self, to: impl Into<DateTime<Utc>>) -> Self {
         self.to = Some(to.into());
         self
     }
 
     /// Sets `granularity`.
+    #[must_use]
     pub fn granularity(mut self, granularity: impl Into<MeterQueryGranularity>) -> Self {
         self.granularity = Some(granularity.into());
         self
     }
 
     /// Sets `time_zone`.
+    #[must_use]
     pub fn time_zone(mut self, time_zone: impl Into<String>) -> Self {
         self.time_zone = Some(time_zone.into());
         self
     }
 
     /// Sets `group_by_dimensions`.
+    #[must_use]
     pub fn group_by_dimensions(mut self, group_by_dimensions: impl Into<Vec<String>>) -> Self {
         self.group_by_dimensions = Some(group_by_dimensions.into());
         self
     }
 
     /// Sets `filters`.
+    #[must_use]
     pub fn filters(mut self, filters: impl Into<MeterQueryFilters>) -> Self {
         self.filters = Some(filters.into());
         self
@@ -3541,6 +3640,7 @@ pub struct QueryFilterString {
 
 impl QueryFilterString {
     /// Creates a new `QueryFilterString` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             eq: None,
@@ -3555,48 +3655,56 @@ impl QueryFilterString {
     }
 
     /// Sets `eq`.
+    #[must_use]
     pub fn eq(mut self, eq: impl Into<String>) -> Self {
         self.eq = Some(eq.into());
         self
     }
 
     /// Sets `neq`.
+    #[must_use]
     pub fn neq(mut self, neq: impl Into<String>) -> Self {
         self.neq = Some(neq.into());
         self
     }
 
     /// Sets `in`.
+    #[must_use]
     pub fn r#in(mut self, r#in: impl Into<Vec<String>>) -> Self {
         self.r#in = Some(r#in.into());
         self
     }
 
     /// Sets `nin`.
+    #[must_use]
     pub fn nin(mut self, nin: impl Into<Vec<String>>) -> Self {
         self.nin = Some(nin.into());
         self
     }
 
     /// Sets `contains`.
+    #[must_use]
     pub fn contains(mut self, contains: impl Into<String>) -> Self {
         self.contains = Some(contains.into());
         self
     }
 
     /// Sets `ncontains`.
+    #[must_use]
     pub fn ncontains(mut self, ncontains: impl Into<String>) -> Self {
         self.ncontains = Some(ncontains.into());
         self
     }
 
     /// Sets `and`.
+    #[must_use]
     pub fn and(mut self, and: impl Into<Vec<QueryFilterString>>) -> Self {
         self.and = Some(and.into());
         self
     }
 
     /// Sets `or`.
+    #[must_use]
     pub fn or(mut self, or: impl Into<Vec<QueryFilterString>>) -> Self {
         self.or = Some(or.into());
         self
@@ -3639,6 +3747,7 @@ pub struct QueryFilterStringMapItem {
 
 impl QueryFilterStringMapItem {
     /// Creates a new `QueryFilterStringMapItem` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             exists: None,
@@ -3654,54 +3763,63 @@ impl QueryFilterStringMapItem {
     }
 
     /// Sets `exists`.
+    #[must_use]
     pub fn exists(mut self, exists: bool) -> Self {
         self.exists = Some(exists);
         self
     }
 
     /// Sets `eq`.
+    #[must_use]
     pub fn eq(mut self, eq: impl Into<String>) -> Self {
         self.eq = Some(eq.into());
         self
     }
 
     /// Sets `neq`.
+    #[must_use]
     pub fn neq(mut self, neq: impl Into<String>) -> Self {
         self.neq = Some(neq.into());
         self
     }
 
     /// Sets `in`.
+    #[must_use]
     pub fn r#in(mut self, r#in: impl Into<Vec<String>>) -> Self {
         self.r#in = Some(r#in.into());
         self
     }
 
     /// Sets `nin`.
+    #[must_use]
     pub fn nin(mut self, nin: impl Into<Vec<String>>) -> Self {
         self.nin = Some(nin.into());
         self
     }
 
     /// Sets `contains`.
+    #[must_use]
     pub fn contains(mut self, contains: impl Into<String>) -> Self {
         self.contains = Some(contains.into());
         self
     }
 
     /// Sets `ncontains`.
+    #[must_use]
     pub fn ncontains(mut self, ncontains: impl Into<String>) -> Self {
         self.ncontains = Some(ncontains.into());
         self
     }
 
     /// Sets `and`.
+    #[must_use]
     pub fn and(mut self, and: impl Into<Vec<QueryFilterString>>) -> Self {
         self.and = Some(and.into());
         self
     }
 
     /// Sets `or`.
+    #[must_use]
     pub fn or(mut self, or: impl Into<Vec<QueryFilterString>>) -> Self {
         self.or = Some(or.into());
         self
@@ -3720,6 +3838,7 @@ pub struct RecurringPeriod {
 
 impl RecurringPeriod {
     /// Creates a new `RecurringPeriod` from its required fields.
+    #[must_use]
     pub fn new(anchor: impl Into<DateTime<Utc>>, interval: impl Into<String>) -> Self {
         Self {
             anchor: anchor.into(),
@@ -3771,6 +3890,7 @@ pub struct StringFieldFilter {
 
 impl StringFieldFilter {
     /// Creates a new `StringFieldFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             eq: None,
@@ -3787,60 +3907,70 @@ impl StringFieldFilter {
     }
 
     /// Sets `eq`.
+    #[must_use]
     pub fn eq(mut self, eq: impl Into<String>) -> Self {
         self.eq = Some(eq.into());
         self
     }
 
     /// Sets `neq`.
+    #[must_use]
     pub fn neq(mut self, neq: impl Into<String>) -> Self {
         self.neq = Some(neq.into());
         self
     }
 
     /// Sets `contains`.
+    #[must_use]
     pub fn contains(mut self, contains: impl Into<String>) -> Self {
         self.contains = Some(contains.into());
         self
     }
 
     /// Sets `ocontains`.
+    #[must_use]
     pub fn ocontains(mut self, ocontains: impl Into<String>) -> Self {
         self.ocontains = Some(ocontains.into());
         self
     }
 
     /// Sets `oeq`.
+    #[must_use]
     pub fn oeq(mut self, oeq: impl Into<String>) -> Self {
         self.oeq = Some(oeq.into());
         self
     }
 
     /// Sets `gt`.
+    #[must_use]
     pub fn gt(mut self, gt: impl Into<String>) -> Self {
         self.gt = Some(gt.into());
         self
     }
 
     /// Sets `gte`.
+    #[must_use]
     pub fn gte(mut self, gte: impl Into<String>) -> Self {
         self.gte = Some(gte.into());
         self
     }
 
     /// Sets `lt`.
+    #[must_use]
     pub fn lt(mut self, lt: impl Into<String>) -> Self {
         self.lt = Some(lt.into());
         self
     }
 
     /// Sets `lte`.
+    #[must_use]
     pub fn lte(mut self, lte: impl Into<String>) -> Self {
         self.lte = Some(lte.into());
         self
     }
 
     /// Sets `exists`.
+    #[must_use]
     pub fn exists(mut self, exists: bool) -> Self {
         self.exists = Some(exists);
         self
@@ -3866,6 +3996,7 @@ pub struct StringFieldFilterExact {
 
 impl StringFieldFilterExact {
     /// Creates a new `StringFieldFilterExact` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             eq: None,
@@ -3875,18 +4006,21 @@ impl StringFieldFilterExact {
     }
 
     /// Sets `eq`.
+    #[must_use]
     pub fn eq(mut self, eq: impl Into<String>) -> Self {
         self.eq = Some(eq.into());
         self
     }
 
     /// Sets `oeq`.
+    #[must_use]
     pub fn oeq(mut self, oeq: impl Into<String>) -> Self {
         self.oeq = Some(oeq.into());
         self
     }
 
     /// Sets `neq`.
+    #[must_use]
     pub fn neq(mut self, neq: impl Into<String>) -> Self {
         self.neq = Some(neq.into());
         self
@@ -3897,12 +4031,11 @@ impl StringFieldFilterExact {
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(untagged)]
 #[non_exhaustive]
-#[allow(clippy::large_enum_variant)]
 pub enum SubscriptionOrReference {
     /// A [`Subscription`].
-    Subscription(Subscription),
+    Subscription(Box<Subscription>),
     /// A [`SubscriptionReference`].
-    SubscriptionReference(SubscriptionReference),
+    SubscriptionReference(Box<SubscriptionReference>),
     /// A value this version of the SDK does not know.
     Unrecognized(UnrecognizedVariant),
 }
@@ -3944,13 +4077,13 @@ impl<'de> serde::Deserialize<'de> for SubscriptionOrReference {
 
 impl From<Subscription> for SubscriptionOrReference {
     fn from(value: Subscription) -> Self {
-        Self::Subscription(value)
+        Self::Subscription(Box::new(value))
     }
 }
 
 impl From<SubscriptionReference> for SubscriptionOrReference {
     fn from(value: SubscriptionReference) -> Self {
-        Self::SubscriptionReference(value)
+        Self::SubscriptionReference(Box::new(value))
     }
 }
 
@@ -3977,6 +4110,7 @@ pub struct TaxCodeConfig {
 
 impl TaxCodeConfig {
     /// Creates a new `TaxCodeConfig` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             behavior: None,
@@ -3985,12 +4119,14 @@ impl TaxCodeConfig {
     }
 
     /// Sets `behavior`.
+    #[must_use]
     pub fn behavior(mut self, behavior: impl Into<TaxBehavior>) -> Self {
         self.behavior = Some(behavior.into());
         self
     }
 
     /// Sets `code`.
+    #[must_use]
     pub fn code(mut self, code: impl Into<TaxCodeReference>) -> Self {
         self.code = Some(code.into());
         self
@@ -4007,6 +4143,7 @@ pub struct TaxCodeReference {
 
 impl TaxCodeReference {
     /// Creates a new `TaxCodeReference` from its required fields.
+    #[must_use]
     pub fn new(id: impl Into<String>) -> Self {
         Self { id: id.into() }
     }
@@ -4031,6 +4168,7 @@ pub struct ULIDFieldFilter {
 
 impl ULIDFieldFilter {
     /// Creates a new `ULIDFieldFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             eq: None,
@@ -4040,18 +4178,21 @@ impl ULIDFieldFilter {
     }
 
     /// Sets `eq`.
+    #[must_use]
     pub fn eq(mut self, eq: impl Into<String>) -> Self {
         self.eq = Some(eq.into());
         self
     }
 
     /// Sets `oeq`.
+    #[must_use]
     pub fn oeq(mut self, oeq: impl Into<String>) -> Self {
         self.oeq = Some(oeq.into());
         self
     }
 
     /// Sets `neq`.
+    #[must_use]
     pub fn neq(mut self, neq: impl Into<String>) -> Self {
         self.neq = Some(neq.into());
         self

@@ -12,6 +12,10 @@ pub struct DefaultsService {
 
 impl DefaultsService {
     /// Get organization default tax codes
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get_organization_tax_codes(
         &self,
     ) -> Result<models::OrganizationDefaultTaxCodes, Error> {
@@ -22,6 +26,10 @@ impl DefaultsService {
     }
 
     /// Update organization default tax codes
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn update_organization_tax_codes(
         &self,
         request: &models::UpdateOrganizationDefaultTaxCodesRequest,

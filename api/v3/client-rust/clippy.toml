@@ -1,0 +1,2 @@
+# A request model takes its required fields in `new`, and one model has eight.
+too-many-arguments-threshold = 8

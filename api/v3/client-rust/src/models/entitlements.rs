@@ -289,6 +289,7 @@ pub struct EntitlementGrantCreateRequest {
 
 impl EntitlementGrantCreateRequest {
     /// Creates a new `EntitlementGrantCreateRequest` from its required fields.
+    #[must_use]
     pub fn new(amount: impl Into<String>, effective_at: impl Into<DateTime<Utc>>) -> Self {
         Self {
             amount: amount.into(),
@@ -303,36 +304,42 @@ impl EntitlementGrantCreateRequest {
     }
 
     /// Sets `priority`.
+    #[must_use]
     pub fn priority(mut self, priority: u8) -> Self {
         self.priority = Some(priority);
         self
     }
 
     /// Sets `expires_after`.
+    #[must_use]
     pub fn expires_after(mut self, expires_after: impl Into<String>) -> Self {
         self.expires_after = Some(expires_after.into());
         self
     }
 
     /// Sets `max_rollover_amount`.
+    #[must_use]
     pub fn max_rollover_amount(mut self, max_rollover_amount: impl Into<String>) -> Self {
         self.max_rollover_amount = Some(max_rollover_amount.into());
         self
     }
 
     /// Sets `min_rollover_amount`.
+    #[must_use]
     pub fn min_rollover_amount(mut self, min_rollover_amount: impl Into<String>) -> Self {
         self.min_rollover_amount = Some(min_rollover_amount.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `recurrence`.
+    #[must_use]
     pub fn recurrence(mut self, recurrence: impl Into<RecurringPeriodInput>) -> Self {
         self.recurrence = Some(recurrence.into());
         self
@@ -402,6 +409,7 @@ pub struct EntitlementIssueAfterReset {
 
 impl EntitlementIssueAfterReset {
     /// Creates a new `EntitlementIssueAfterReset` from its required fields.
+    #[must_use]
     pub fn new(amount: impl Into<String>) -> Self {
         Self {
             amount: amount.into(),
@@ -410,6 +418,7 @@ impl EntitlementIssueAfterReset {
     }
 
     /// Sets `priority`.
+    #[must_use]
     pub fn priority(mut self, priority: u8) -> Self {
         self.priority = Some(priority);
         self
@@ -609,6 +618,7 @@ pub struct CreateEntitlementBooleanRequest {
 
 impl CreateEntitlementBooleanRequest {
     /// Creates a new `CreateEntitlementBooleanRequest` from its required fields.
+    #[must_use]
     pub fn new(feature: impl Into<FeatureReference>) -> Self {
         Self {
             feature: feature.into(),
@@ -618,12 +628,14 @@ impl CreateEntitlementBooleanRequest {
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `usage_period`.
+    #[must_use]
     pub fn usage_period(mut self, usage_period: impl Into<RecurringPeriodInput>) -> Self {
         self.usage_period = Some(usage_period.into());
         self
@@ -676,6 +688,7 @@ pub struct CreateEntitlementMeteredRequest {
 
 impl CreateEntitlementMeteredRequest {
     /// Creates a new `CreateEntitlementMeteredRequest` from its required fields.
+    #[must_use]
     pub fn new(
         feature: impl Into<FeatureReference>,
         usage_period: impl Into<RecurringPeriodInput>,
@@ -695,42 +708,49 @@ impl CreateEntitlementMeteredRequest {
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `is_soft_limit`.
+    #[must_use]
     pub fn is_soft_limit(mut self, is_soft_limit: bool) -> Self {
         self.is_soft_limit = Some(is_soft_limit);
         self
     }
 
     /// Sets `issue`.
+    #[must_use]
     pub fn issue(mut self, issue: impl Into<EntitlementIssueAfterReset>) -> Self {
         self.issue = Some(issue.into());
         self
     }
 
     /// Sets `issue_after_reset`.
+    #[must_use]
     pub fn issue_after_reset(mut self, issue_after_reset: impl Into<String>) -> Self {
         self.issue_after_reset = Some(issue_after_reset.into());
         self
     }
 
     /// Sets `issue_after_reset_priority`.
+    #[must_use]
     pub fn issue_after_reset_priority(mut self, issue_after_reset_priority: u8) -> Self {
         self.issue_after_reset_priority = Some(issue_after_reset_priority);
         self
     }
 
     /// Sets `preserve_overage_at_reset`.
+    #[must_use]
     pub fn preserve_overage_at_reset(mut self, preserve_overage_at_reset: bool) -> Self {
         self.preserve_overage_at_reset = Some(preserve_overage_at_reset);
         self
     }
 
     /// Sets `measure_usage_from`.
+    #[must_use]
     pub fn measure_usage_from(
         mut self,
         measure_usage_from: impl Into<EntitlementMeasureUsageFrom>,
@@ -740,6 +760,7 @@ impl CreateEntitlementMeteredRequest {
     }
 
     /// Sets `grants`.
+    #[must_use]
     pub fn grants(mut self, grants: impl Into<Vec<EntitlementGrantCreateRequest>>) -> Self {
         self.grants = Some(grants.into());
         self
@@ -781,6 +802,7 @@ pub struct CreateEntitlementStaticRequest {
 
 impl CreateEntitlementStaticRequest {
     /// Creates a new `CreateEntitlementStaticRequest` from its required fields.
+    #[must_use]
     pub fn new(feature: impl Into<FeatureReference>, config: Value) -> Self {
         Self {
             feature: feature.into(),
@@ -791,12 +813,14 @@ impl CreateEntitlementStaticRequest {
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `usage_period`.
+    #[must_use]
     pub fn usage_period(mut self, usage_period: impl Into<RecurringPeriodInput>) -> Self {
         self.usage_period = Some(usage_period.into());
         self
@@ -848,6 +872,7 @@ pub struct EntitlementAccessQueryRequest {
 
 impl EntitlementAccessQueryRequest {
     /// Creates a new `EntitlementAccessQueryRequest` from its required fields.
+    #[must_use]
     pub fn new(customer: impl Into<EntitlementAccessQueryRequestCustomers>) -> Self {
         Self {
             include_credits: None,
@@ -857,12 +882,14 @@ impl EntitlementAccessQueryRequest {
     }
 
     /// Sets `include_credits`.
+    #[must_use]
     pub fn include_credits(mut self, include_credits: bool) -> Self {
         self.include_credits = Some(include_credits);
         self
     }
 
     /// Sets `feature`.
+    #[must_use]
     pub fn feature(mut self, feature: impl Into<EntitlementAccessQueryRequestFeatures>) -> Self {
         self.feature = Some(feature.into());
         self
@@ -881,6 +908,7 @@ pub struct EntitlementAccessQueryRequestCustomers {
 
 impl EntitlementAccessQueryRequestCustomers {
     /// Creates a new `EntitlementAccessQueryRequestCustomers` from its required fields.
+    #[must_use]
     pub fn new(keys: impl Into<Vec<String>>) -> Self {
         Self { keys: keys.into() }
     }
@@ -898,6 +926,7 @@ pub struct EntitlementAccessQueryRequestFeatures {
 
 impl EntitlementAccessQueryRequestFeatures {
     /// Creates a new `EntitlementAccessQueryRequestFeatures` from its required fields.
+    #[must_use]
     pub fn new(keys: impl Into<Vec<String>>) -> Self {
         Self { keys: keys.into() }
     }
@@ -1037,6 +1066,7 @@ pub struct ListCustomerEntitlementsParamsFilter {
 
 impl ListCustomerEntitlementsParamsFilter {
     /// Creates a new `ListCustomerEntitlementsParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             feature_id: None,
@@ -1046,18 +1076,21 @@ impl ListCustomerEntitlementsParamsFilter {
     }
 
     /// Sets `feature_id`.
+    #[must_use]
     pub fn feature_id(mut self, feature_id: impl Into<ULIDFieldFilter>) -> Self {
         self.feature_id = Some(feature_id.into());
         self
     }
 
     /// Sets `feature_key`.
+    #[must_use]
     pub fn feature_key(mut self, feature_key: impl Into<StringFieldFilterExact>) -> Self {
         self.feature_key = Some(feature_key.into());
         self
     }
 
     /// Sets `type`.
+    #[must_use]
     pub fn r#type(mut self, r#type: impl Into<StringFieldFilterExact>) -> Self {
         self.r#type = Some(r#type.into());
         self
@@ -1084,6 +1117,7 @@ pub struct ListEntitlementsParamsFilter {
 
 impl ListEntitlementsParamsFilter {
     /// Creates a new `ListEntitlementsParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             feature_id: None,
@@ -1094,24 +1128,28 @@ impl ListEntitlementsParamsFilter {
     }
 
     /// Sets `feature_id`.
+    #[must_use]
     pub fn feature_id(mut self, feature_id: impl Into<ULIDFieldFilter>) -> Self {
         self.feature_id = Some(feature_id.into());
         self
     }
 
     /// Sets `feature_key`.
+    #[must_use]
     pub fn feature_key(mut self, feature_key: impl Into<StringFieldFilterExact>) -> Self {
         self.feature_key = Some(feature_key.into());
         self
     }
 
     /// Sets `type`.
+    #[must_use]
     pub fn r#type(mut self, r#type: impl Into<StringFieldFilterExact>) -> Self {
         self.r#type = Some(r#type.into());
         self
     }
 
     /// Sets `customer_id`.
+    #[must_use]
     pub fn customer_id(mut self, customer_id: impl Into<ULIDFieldFilter>) -> Self {
         self.customer_id = Some(customer_id.into());
         self
@@ -1132,6 +1170,7 @@ pub struct ListGrantsParamsFilter {
 
 impl ListGrantsParamsFilter {
     /// Creates a new `ListGrantsParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             customer_id: None,
@@ -1140,12 +1179,14 @@ impl ListGrantsParamsFilter {
     }
 
     /// Sets `customer_id`.
+    #[must_use]
     pub fn customer_id(mut self, customer_id: impl Into<ULIDFieldFilter>) -> Self {
         self.customer_id = Some(customer_id.into());
         self
     }
 
     /// Sets `feature_id`.
+    #[must_use]
     pub fn feature_id(mut self, feature_id: impl Into<ULIDFieldFilter>) -> Self {
         self.feature_id = Some(feature_id.into());
         self
@@ -1166,6 +1207,7 @@ pub struct RecurringPeriodInput {
 
 impl RecurringPeriodInput {
     /// Creates a new `RecurringPeriodInput` from its required fields.
+    #[must_use]
     pub fn new(interval: impl Into<String>) -> Self {
         Self {
             interval: interval.into(),
@@ -1174,6 +1216,7 @@ impl RecurringPeriodInput {
     }
 
     /// Sets `anchor`.
+    #[must_use]
     pub fn anchor(mut self, anchor: impl Into<DateTime<Utc>>) -> Self {
         self.anchor = Some(anchor.into());
         self
@@ -1200,6 +1243,7 @@ pub struct ResetCustomerEntitlementUsageRequest {
 
 impl ResetCustomerEntitlementUsageRequest {
     /// Creates a new `ResetCustomerEntitlementUsageRequest` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             effective_at: None,
@@ -1209,18 +1253,21 @@ impl ResetCustomerEntitlementUsageRequest {
     }
 
     /// Sets `effective_at`.
+    #[must_use]
     pub fn effective_at(mut self, effective_at: impl Into<DateTime<Utc>>) -> Self {
         self.effective_at = Some(effective_at.into());
         self
     }
 
     /// Sets `retain_anchor`.
+    #[must_use]
     pub fn retain_anchor(mut self, retain_anchor: bool) -> Self {
         self.retain_anchor = Some(retain_anchor);
         self
     }
 
     /// Sets `preserve_overage`.
+    #[must_use]
     pub fn preserve_overage(mut self, preserve_overage: bool) -> Self {
         self.preserve_overage = Some(preserve_overage);
         self
@@ -1246,6 +1293,7 @@ pub struct GetCustomerEntitlementValueByFeatureKeyParams {
 
 impl GetCustomerEntitlementValueByFeatureKeyParams {
     /// Creates a new `GetCustomerEntitlementValueByFeatureKeyParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             expand: None,
@@ -1254,12 +1302,14 @@ impl GetCustomerEntitlementValueByFeatureKeyParams {
     }
 
     /// Sets `expand`.
+    #[must_use]
     pub fn expand(mut self, expand: impl Into<Vec<EntitlementAccessExpand>>) -> Self {
         self.expand = Some(expand.into());
         self
     }
 
     /// Sets `at`.
+    #[must_use]
     pub fn at(mut self, at: impl Into<DateTime<Utc>>) -> Self {
         self.at = Some(at.into());
         self
@@ -1292,6 +1342,7 @@ pub struct ListEntitlementsParams {
 
 impl ListEntitlementsParams {
     /// Creates a new `ListEntitlementsParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -1301,18 +1352,21 @@ impl ListEntitlementsParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListEntitlementsParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
@@ -1338,6 +1392,7 @@ pub struct GetCustomerEntitlementValueParams {
 
 impl GetCustomerEntitlementValueParams {
     /// Creates a new `GetCustomerEntitlementValueParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             expand: None,
@@ -1346,12 +1401,14 @@ impl GetCustomerEntitlementValueParams {
     }
 
     /// Sets `expand`.
+    #[must_use]
     pub fn expand(mut self, expand: impl Into<Vec<EntitlementAccessExpand>>) -> Self {
         self.expand = Some(expand.into());
         self
     }
 
     /// Sets `at`.
+    #[must_use]
     pub fn at(mut self, at: impl Into<DateTime<Utc>>) -> Self {
         self.at = Some(at.into());
         self
@@ -1389,6 +1446,7 @@ pub struct ListGrantsParams {
 
 impl ListGrantsParams {
     /// Creates a new `ListGrantsParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -1399,24 +1457,28 @@ impl ListGrantsParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListGrantsParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
     }
 
     /// Sets `include_deleted`.
+    #[must_use]
     pub fn include_deleted(mut self, include_deleted: bool) -> Self {
         self.include_deleted = Some(include_deleted);
         self
@@ -1435,11 +1497,13 @@ pub struct VoidGrantParams {
 
 impl VoidGrantParams {
     /// Creates a new `VoidGrantParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { voided_at: None }
     }
 
     /// Sets `voided_at`.
+    #[must_use]
     pub fn voided_at(mut self, voided_at: impl Into<DateTime<Utc>>) -> Self {
         self.voided_at = Some(voided_at.into());
         self
@@ -1457,11 +1521,13 @@ pub struct EntitlementAccessQueryResultListParams {
 
 impl EntitlementAccessQueryResultListParams {
     /// Creates a new `EntitlementAccessQueryResultListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { page: None }
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<CursorPageParams>) -> Self {
         self.page = Some(page.into());
         self
@@ -1489,6 +1555,7 @@ pub struct GetCustomerEntitlementHistoryParams {
 
 impl GetCustomerEntitlementHistoryParams {
     /// Creates a new `GetCustomerEntitlementHistoryParams` from its required fields.
+    #[must_use]
     pub fn new(window_size: impl Into<EntitlementHistoryWindowSize>) -> Self {
         Self {
             from: None,
@@ -1499,18 +1566,21 @@ impl GetCustomerEntitlementHistoryParams {
     }
 
     /// Sets `from`.
+    #[must_use]
     pub fn from(mut self, from: impl Into<DateTime<Utc>>) -> Self {
         self.from = Some(from.into());
         self
     }
 
     /// Sets `to`.
+    #[must_use]
     pub fn to(mut self, to: impl Into<DateTime<Utc>>) -> Self {
         self.to = Some(to.into());
         self
     }
 
     /// Sets `time_zone`.
+    #[must_use]
     pub fn time_zone(mut self, time_zone: impl Into<String>) -> Self {
         self.time_zone = Some(time_zone.into());
         self
@@ -1543,6 +1613,7 @@ pub struct ListCustomerEntitlementsParams {
 
 impl ListCustomerEntitlementsParams {
     /// Creates a new `ListCustomerEntitlementsParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -1552,18 +1623,21 @@ impl ListCustomerEntitlementsParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListCustomerEntitlementsParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
@@ -1595,6 +1669,7 @@ pub struct ListCustomerEntitlementGrantsParams {
 
 impl ListCustomerEntitlementGrantsParams {
     /// Creates a new `ListCustomerEntitlementGrantsParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -1604,18 +1679,21 @@ impl ListCustomerEntitlementGrantsParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `include_deleted`.
+    #[must_use]
     pub fn include_deleted(mut self, include_deleted: bool) -> Self {
         self.include_deleted = Some(include_deleted);
         self

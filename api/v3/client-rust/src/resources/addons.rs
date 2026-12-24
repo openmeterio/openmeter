@@ -12,6 +12,10 @@ pub struct AddonsService {
 
 impl AddonsService {
     /// List all add-ons.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
         params: &models::AddonListParams,
@@ -41,6 +45,10 @@ impl AddonsService {
     }
 
     /// Create a new add-on.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create(
         &self,
         request: &models::CreateAddonRequest,
@@ -53,6 +61,10 @@ impl AddonsService {
     }
 
     /// Update an add-on by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn update(
         &self,
         addon_id: &str,
@@ -70,6 +82,10 @@ impl AddonsService {
     }
 
     /// Get add-on by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get(&self, addon_id: &str) -> Result<models::Addon, Error> {
         self.client
             .request(
@@ -82,6 +98,10 @@ impl AddonsService {
     }
 
     /// Soft delete add-on by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn delete(&self, addon_id: &str) -> Result<(), Error> {
         self.client
             .request(
@@ -94,6 +114,10 @@ impl AddonsService {
     }
 
     /// Archive an add-on version.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn archive(&self, addon_id: &str) -> Result<models::Addon, Error> {
         self.client
             .request(
@@ -106,6 +130,10 @@ impl AddonsService {
     }
 
     /// Publish an add-on version.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn publish(&self, addon_id: &str) -> Result<models::Addon, Error> {
         self.client
             .request(

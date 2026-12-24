@@ -12,6 +12,10 @@ pub struct CurrenciesService {
 
 impl CurrenciesService {
     /// List currencies supported by the billing system.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
         params: &models::CurrencyListParams,
@@ -42,6 +46,10 @@ impl CurrenciesService {
 
     /// Create a custom currency. This operation allows defining your own custom
     /// currency for billing purposes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create_custom_currency(
         &self,
         request: &models::CreateCurrencyCustomRequest,
@@ -54,6 +62,10 @@ impl CurrenciesService {
     }
 
     /// Get a custom currency.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get_custom_currency(
         &self,
         currency_id: &str,
@@ -70,6 +82,10 @@ impl CurrenciesService {
 
     /// List cost bases for a currency. For custom currencies, there can be multiple
     /// cost bases with different `effective_from` dates.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list_cost_bases(
         &self,
         currency_id: &str,
@@ -110,6 +126,10 @@ impl CurrenciesService {
     }
 
     /// Create a cost basis for a currency.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create_cost_basis(
         &self,
         currency_id: &str,

@@ -35,6 +35,7 @@ pub struct Party {
 
 impl Party {
     /// Creates a new `Party` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             id: None,
@@ -46,24 +47,28 @@ impl Party {
     }
 
     /// Sets `key`.
+    #[must_use]
     pub fn key(mut self, key: impl Into<String>) -> Self {
         self.key = Some(key.into());
         self
     }
 
     /// Sets `name`.
+    #[must_use]
     pub fn name(mut self, name: impl Into<String>) -> Self {
         self.name = Some(name.into());
         self
     }
 
     /// Sets `tax_id`.
+    #[must_use]
     pub fn tax_id(mut self, tax_id: impl Into<PartyTaxIdentity>) -> Self {
         self.tax_id = Some(tax_id.into());
         self
     }
 
     /// Sets `addresses`.
+    #[must_use]
     pub fn addresses(mut self, addresses: impl Into<PartyAddresses>) -> Self {
         self.addresses = Some(addresses.into());
         self
@@ -123,6 +128,7 @@ pub struct ProfileAppReferences {
 
 impl ProfileAppReferences {
     /// Creates a new `ProfileAppReferences` from its required fields.
+    #[must_use]
     pub fn new(
         tax: impl Into<AppReference>,
         invoicing: impl Into<AppReference>,
@@ -167,6 +173,7 @@ pub struct Workflow {
 
 impl Workflow {
     /// Creates a new `Workflow` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             collection: None,
@@ -177,24 +184,28 @@ impl Workflow {
     }
 
     /// Sets `collection`.
+    #[must_use]
     pub fn collection(mut self, collection: impl Into<WorkflowCollectionSettings>) -> Self {
         self.collection = Some(collection.into());
         self
     }
 
     /// Sets `invoicing`.
+    #[must_use]
     pub fn invoicing(mut self, invoicing: impl Into<WorkflowInvoicingSettings>) -> Self {
         self.invoicing = Some(invoicing.into());
         self
     }
 
     /// Sets `payment`.
+    #[must_use]
     pub fn payment(mut self, payment: impl Into<WorkflowPaymentSettings>) -> Self {
         self.payment = Some(payment.into());
         self
     }
 
     /// Sets `tax`.
+    #[must_use]
     pub fn tax(mut self, tax: impl Into<WorkflowTaxSettings>) -> Self {
         self.tax = Some(tax.into());
         self
@@ -227,6 +238,7 @@ pub struct WorkflowCollectionAlignmentAnchored {
 
 impl WorkflowCollectionAlignmentAnchored {
     /// Creates a new `WorkflowCollectionAlignmentAnchored` from its required fields.
+    #[must_use]
     pub fn new(recurring_period: impl Into<RecurringPeriod>) -> Self {
         Self {
             recurring_period: recurring_period.into(),
@@ -243,6 +255,7 @@ pub struct WorkflowCollectionAlignmentSubscription {}
 
 impl WorkflowCollectionAlignmentSubscription {
     /// Creates a new `WorkflowCollectionAlignmentSubscription` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {}
     }
@@ -267,6 +280,7 @@ pub struct WorkflowCollectionSettings {
 
 impl WorkflowCollectionSettings {
     /// Creates a new `WorkflowCollectionSettings` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             alignment: None,
@@ -275,12 +289,14 @@ impl WorkflowCollectionSettings {
     }
 
     /// Sets `alignment`.
+    #[must_use]
     pub fn alignment(mut self, alignment: impl Into<WorkflowCollectionAlignment>) -> Self {
         self.alignment = Some(alignment.into());
         self
     }
 
     /// Sets `interval`.
+    #[must_use]
     pub fn interval(mut self, interval: impl Into<String>) -> Self {
         self.interval = Some(interval.into());
         self
@@ -321,6 +337,7 @@ pub struct WorkflowInvoicingSettings {
 
 impl WorkflowInvoicingSettings {
     /// Creates a new `WorkflowInvoicingSettings` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             auto_advance: None,
@@ -332,24 +349,28 @@ impl WorkflowInvoicingSettings {
     }
 
     /// Sets `auto_advance`.
+    #[must_use]
     pub fn auto_advance(mut self, auto_advance: bool) -> Self {
         self.auto_advance = Some(auto_advance);
         self
     }
 
     /// Sets `draft_period`.
+    #[must_use]
     pub fn draft_period(mut self, draft_period: impl Into<String>) -> Self {
         self.draft_period = Some(draft_period.into());
         self
     }
 
     /// Sets `progressive_billing`.
+    #[must_use]
     pub fn progressive_billing(mut self, progressive_billing: bool) -> Self {
         self.progressive_billing = Some(progressive_billing);
         self
     }
 
     /// Sets `subscription_end_proration_mode`.
+    #[must_use]
     pub fn subscription_end_proration_mode(
         mut self,
         subscription_end_proration_mode: impl Into<WorkflowInvoicingSubscriptionEndProrationMode>,
@@ -359,6 +380,7 @@ impl WorkflowInvoicingSettings {
     }
 
     /// Sets `empty_invoice_mode`.
+    #[must_use]
     pub fn empty_invoice_mode(
         mut self,
         empty_invoice_mode: impl Into<WorkflowInvoicingEmptyInvoiceMode>,
@@ -404,6 +426,7 @@ pub struct WorkflowTaxSettings {
 
 impl WorkflowTaxSettings {
     /// Creates a new `WorkflowTaxSettings` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             enabled: None,
@@ -413,18 +436,21 @@ impl WorkflowTaxSettings {
     }
 
     /// Sets `enabled`.
+    #[must_use]
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = Some(enabled);
         self
     }
 
     /// Sets `enforced`.
+    #[must_use]
     pub fn enforced(mut self, enforced: bool) -> Self {
         self.enforced = Some(enforced);
         self
     }
 
     /// Sets `default_tax_config`.
+    #[must_use]
     pub fn default_tax_config(mut self, default_tax_config: impl Into<TaxConfig>) -> Self {
         self.default_tax_config = Some(default_tax_config.into());
         self
@@ -462,6 +488,7 @@ pub struct CreateBillingProfileRequest {
 
 impl CreateBillingProfileRequest {
     /// Creates a new `CreateBillingProfileRequest` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         supplier: impl Into<Party>,
@@ -481,12 +508,14 @@ impl CreateBillingProfileRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
@@ -518,6 +547,7 @@ pub struct ListBillingProfilesParamsFilter {
 
 impl ListBillingProfilesParamsFilter {
     /// Creates a new `ListBillingProfilesParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             id: None,
@@ -526,12 +556,14 @@ impl ListBillingProfilesParamsFilter {
     }
 
     /// Sets `id`.
+    #[must_use]
     pub fn id(mut self, id: impl Into<ULIDFieldFilter>) -> Self {
         self.id = Some(id.into());
         self
     }
 
     /// Sets `name`.
+    #[must_use]
     pub fn name(mut self, name: impl Into<StringFieldFilter>) -> Self {
         self.name = Some(name.into());
         self
@@ -577,6 +609,7 @@ pub struct ListChargesParamsFilter {
 
 impl ListChargesParamsFilter {
     /// Creates a new `ListChargesParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             status: None,
@@ -590,24 +623,28 @@ impl ListChargesParamsFilter {
     }
 
     /// Sets `status`.
+    #[must_use]
     pub fn status(mut self, status: impl Into<StringFieldFilterExact>) -> Self {
         self.status = Some(status.into());
         self
     }
 
     /// Sets `feature_id`.
+    #[must_use]
     pub fn feature_id(mut self, feature_id: impl Into<ULIDFieldFilter>) -> Self {
         self.feature_id = Some(feature_id.into());
         self
     }
 
     /// Sets `feature_key`.
+    #[must_use]
     pub fn feature_key(mut self, feature_key: impl Into<StringFieldFilterExact>) -> Self {
         self.feature_key = Some(feature_key.into());
         self
     }
 
     /// Sets `service_period_from`.
+    #[must_use]
     pub fn service_period_from(
         mut self,
         service_period_from: impl Into<DateTimeFieldFilter>,
@@ -617,18 +654,21 @@ impl ListChargesParamsFilter {
     }
 
     /// Sets `service_period_to`.
+    #[must_use]
     pub fn service_period_to(mut self, service_period_to: impl Into<DateTimeFieldFilter>) -> Self {
         self.service_period_to = Some(service_period_to.into());
         self
     }
 
     /// Sets `customer_id`.
+    #[must_use]
     pub fn customer_id(mut self, customer_id: impl Into<ULIDFieldFilter>) -> Self {
         self.customer_id = Some(customer_id.into());
         self
     }
 
     /// Sets `subscription_id`.
+    #[must_use]
     pub fn subscription_id(mut self, subscription_id: impl Into<ULIDFieldFilter>) -> Self {
         self.subscription_id = Some(subscription_id.into());
         self
@@ -658,6 +698,7 @@ pub struct ListInvoicesParamsFilter {
 
 impl ListInvoicesParamsFilter {
     /// Creates a new `ListInvoicesParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             status: None,
@@ -669,24 +710,28 @@ impl ListInvoicesParamsFilter {
     }
 
     /// Sets `status`.
+    #[must_use]
     pub fn status(mut self, status: impl Into<StringFieldFilterExact>) -> Self {
         self.status = Some(status.into());
         self
     }
 
     /// Sets `customer_id`.
+    #[must_use]
     pub fn customer_id(mut self, customer_id: impl Into<ULIDFieldFilter>) -> Self {
         self.customer_id = Some(customer_id.into());
         self
     }
 
     /// Sets `issued_at`.
+    #[must_use]
     pub fn issued_at(mut self, issued_at: impl Into<DateTimeFieldFilter>) -> Self {
         self.issued_at = Some(issued_at.into());
         self
     }
 
     /// Sets `service_period_start`.
+    #[must_use]
     pub fn service_period_start(
         mut self,
         service_period_start: impl Into<DateTimeFieldFilter>,
@@ -696,6 +741,7 @@ impl ListInvoicesParamsFilter {
     }
 
     /// Sets `created_at`.
+    #[must_use]
     pub fn created_at(mut self, created_at: impl Into<DateTimeFieldFilter>) -> Self {
         self.created_at = Some(created_at.into());
         self
@@ -732,6 +778,7 @@ pub struct UpdateAddress {
 
 impl UpdateAddress {
     /// Creates a new `UpdateAddress` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             country: None,
@@ -745,42 +792,49 @@ impl UpdateAddress {
     }
 
     /// Sets `country`.
+    #[must_use]
     pub fn country(mut self, country: impl Into<String>) -> Self {
         self.country = Some(country.into());
         self
     }
 
     /// Sets `postal_code`.
+    #[must_use]
     pub fn postal_code(mut self, postal_code: impl Into<String>) -> Self {
         self.postal_code = Some(postal_code.into());
         self
     }
 
     /// Sets `state`.
+    #[must_use]
     pub fn state(mut self, state: impl Into<String>) -> Self {
         self.state = Some(state.into());
         self
     }
 
     /// Sets `city`.
+    #[must_use]
     pub fn city(mut self, city: impl Into<String>) -> Self {
         self.city = Some(city.into());
         self
     }
 
     /// Sets `line1`.
+    #[must_use]
     pub fn line1(mut self, line1: impl Into<String>) -> Self {
         self.line1 = Some(line1.into());
         self
     }
 
     /// Sets `line2`.
+    #[must_use]
     pub fn line2(mut self, line2: impl Into<String>) -> Self {
         self.line2 = Some(line2.into());
         self
     }
 
     /// Sets `phone_number`.
+    #[must_use]
     pub fn phone_number(mut self, phone_number: impl Into<String>) -> Self {
         self.phone_number = Some(phone_number.into());
         self
@@ -805,6 +859,7 @@ pub struct UpdateBillingInvoiceWorkflow {
 
 impl UpdateBillingInvoiceWorkflow {
     /// Creates a new `UpdateBillingInvoiceWorkflow` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             invoicing: None,
@@ -813,6 +868,7 @@ impl UpdateBillingInvoiceWorkflow {
     }
 
     /// Sets `invoicing`.
+    #[must_use]
     pub fn invoicing(
         mut self,
         invoicing: impl Into<UpdateBillingInvoiceWorkflowInvoicingSettings>,
@@ -822,6 +878,7 @@ impl UpdateBillingInvoiceWorkflow {
     }
 
     /// Sets `payment`.
+    #[must_use]
     pub fn payment(mut self, payment: impl Into<UpdateBillingWorkflowPaymentSettings>) -> Self {
         self.payment = Some(payment.into());
         self
@@ -846,6 +903,7 @@ pub struct UpdateBillingInvoiceWorkflowInvoicingSettings {
 
 impl UpdateBillingInvoiceWorkflowInvoicingSettings {
     /// Creates a new `UpdateBillingInvoiceWorkflowInvoicingSettings` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             auto_advance: None,
@@ -854,12 +912,14 @@ impl UpdateBillingInvoiceWorkflowInvoicingSettings {
     }
 
     /// Sets `auto_advance`.
+    #[must_use]
     pub fn auto_advance(mut self, auto_advance: bool) -> Self {
         self.auto_advance = Some(auto_advance);
         self
     }
 
     /// Sets `draft_period`.
+    #[must_use]
     pub fn draft_period(mut self, draft_period: impl Into<String>) -> Self {
         self.draft_period = Some(draft_period.into());
         self
@@ -876,6 +936,7 @@ pub struct UpdateBillingPartyAddresses {
 
 impl UpdateBillingPartyAddresses {
     /// Creates a new `UpdateBillingPartyAddresses` from its required fields.
+    #[must_use]
     pub fn new(billing_address: impl Into<UpdateAddress>) -> Self {
         Self {
             billing_address: billing_address.into(),
@@ -895,11 +956,13 @@ pub struct UpdateBillingPartyTaxIdentity {
 
 impl UpdateBillingPartyTaxIdentity {
     /// Creates a new `UpdateBillingPartyTaxIdentity` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { code: None }
     }
 
     /// Sets `code`.
+    #[must_use]
     pub fn code(mut self, code: impl Into<String>) -> Self {
         self.code = Some(code.into());
         self
@@ -915,6 +978,7 @@ pub struct UpdateBillingWorkflowPaymentChargeAutomaticallySettings {}
 
 impl UpdateBillingWorkflowPaymentChargeAutomaticallySettings {
     /// Creates a new `UpdateBillingWorkflowPaymentChargeAutomaticallySettings` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {}
     }
@@ -934,11 +998,13 @@ pub struct UpdateBillingWorkflowPaymentSendInvoiceSettings {
 
 impl UpdateBillingWorkflowPaymentSendInvoiceSettings {
     /// Creates a new `UpdateBillingWorkflowPaymentSendInvoiceSettings` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { due_after: None }
     }
 
     /// Sets `due_after`.
+    #[must_use]
     pub fn due_after(mut self, due_after: impl Into<String>) -> Self {
         self.due_after = Some(due_after.into());
         self
@@ -973,6 +1039,7 @@ pub struct UpdateClosedPeriod {
 
 impl UpdateClosedPeriod {
     /// Creates a new `UpdateClosedPeriod` from its required fields.
+    #[must_use]
     pub fn new(from: impl Into<DateTime<Utc>>, to: impl Into<DateTime<Utc>>) -> Self {
         Self {
             from: from.into(),
@@ -993,6 +1060,7 @@ pub struct UpdateCustomerUsageAttribution {
 
 impl UpdateCustomerUsageAttribution {
     /// Creates a new `UpdateCustomerUsageAttribution` from its required fields.
+    #[must_use]
     pub fn new(subject_keys: impl Into<Vec<String>>) -> Self {
         Self {
             subject_keys: subject_keys.into(),
@@ -1019,6 +1087,7 @@ pub struct UpdateDiscounts {
 
 impl UpdateDiscounts {
     /// Creates a new `UpdateDiscounts` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             percentage: None,
@@ -1027,12 +1096,14 @@ impl UpdateDiscounts {
     }
 
     /// Sets `percentage`.
+    #[must_use]
     pub fn percentage(mut self, percentage: f64) -> Self {
         self.percentage = Some(percentage);
         self
     }
 
     /// Sets `usage`.
+    #[must_use]
     pub fn usage(mut self, usage: impl Into<String>) -> Self {
         self.usage = Some(usage.into());
         self
@@ -1066,6 +1137,7 @@ pub struct UpdateInvoiceCustomer {
 
 impl UpdateInvoiceCustomer {
     /// Creates a new `UpdateInvoiceCustomer` from its required fields.
+    #[must_use]
     pub fn new(name: impl Into<String>, id: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -1077,6 +1149,7 @@ impl UpdateInvoiceCustomer {
     }
 
     /// Sets `usage_attribution`.
+    #[must_use]
     pub fn usage_attribution(
         mut self,
         usage_attribution: impl Into<UpdateCustomerUsageAttribution>,
@@ -1086,12 +1159,14 @@ impl UpdateInvoiceCustomer {
     }
 
     /// Sets `billing_address`.
+    #[must_use]
     pub fn billing_address(mut self, billing_address: impl Into<UpdateAddress>) -> Self {
         self.billing_address = Some(billing_address.into());
         self
     }
 
     /// Sets `key`.
+    #[must_use]
     pub fn key(mut self, key: impl Into<String>) -> Self {
         self.key = Some(key.into());
         self
@@ -1129,6 +1204,7 @@ pub struct UpdateInvoiceLineRateCard {
 
 impl UpdateInvoiceLineRateCard {
     /// Creates a new `UpdateInvoiceLineRateCard` from its required fields.
+    #[must_use]
     pub fn new(price: impl Into<UpdatePrice>) -> Self {
         Self {
             price: price.into(),
@@ -1139,18 +1215,21 @@ impl UpdateInvoiceLineRateCard {
     }
 
     /// Sets `tax_config`.
+    #[must_use]
     pub fn tax_config(mut self, tax_config: impl Into<UpdateTaxCodeConfig>) -> Self {
         self.tax_config = Some(tax_config.into());
         self
     }
 
     /// Sets `feature_key`.
+    #[must_use]
     pub fn feature_key(mut self, feature_key: impl Into<String>) -> Self {
         self.feature_key = Some(feature_key.into());
         self
     }
 
     /// Sets `discounts`.
+    #[must_use]
     pub fn discounts(mut self, discounts: impl Into<UpdateDiscounts>) -> Self {
         self.discounts = Some(discounts.into());
         self
@@ -1207,6 +1286,7 @@ pub struct UpdateInvoiceStandardLine {
 
 impl UpdateInvoiceStandardLine {
     /// Creates a new `UpdateInvoiceStandardLine` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         service_period: impl Into<UpdateClosedPeriod>,
@@ -1223,18 +1303,21 @@ impl UpdateInvoiceStandardLine {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `id`.
+    #[must_use]
     pub fn id(mut self, id: impl Into<String>) -> Self {
         self.id = Some(id.into());
         self
@@ -1276,6 +1359,7 @@ pub struct UpdateInvoiceStandardRequest {
 
 impl UpdateInvoiceStandardRequest {
     /// Creates a new `UpdateInvoiceStandardRequest` from its required fields.
+    #[must_use]
     pub fn new(
         supplier: impl Into<UpdateSupplier>,
         customer: impl Into<UpdateInvoiceCustomer>,
@@ -1292,18 +1376,21 @@ impl UpdateInvoiceStandardRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `lines`.
+    #[must_use]
     pub fn lines(mut self, lines: impl Into<Vec<UpdateInvoiceLine>>) -> Self {
         self.lines = Some(lines.into());
         self
@@ -1325,6 +1412,7 @@ pub struct UpdateInvoiceWorkflowSettings {
 
 impl UpdateInvoiceWorkflowSettings {
     /// Creates a new `UpdateInvoiceWorkflowSettings` from its required fields.
+    #[must_use]
     pub fn new(workflow: impl Into<UpdateBillingInvoiceWorkflow>) -> Self {
         Self {
             workflow: workflow.into(),
@@ -1359,6 +1447,7 @@ pub struct UpdatePriceFlat {
 
 impl UpdatePriceFlat {
     /// Creates a new `UpdatePriceFlat` from its required fields.
+    #[must_use]
     pub fn new(amount: impl Into<String>) -> Self {
         Self {
             amount: amount.into(),
@@ -1374,6 +1463,7 @@ pub struct UpdatePriceFree {}
 
 impl UpdatePriceFree {
     /// Creates a new `UpdatePriceFree` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {}
     }
@@ -1396,6 +1486,7 @@ pub struct UpdatePriceGraduated {
 
 impl UpdatePriceGraduated {
     /// Creates a new `UpdatePriceGraduated` from its required fields.
+    #[must_use]
     pub fn new(tiers: impl Into<Vec<UpdatePriceTier>>) -> Self {
         Self {
             tiers: tiers.into(),
@@ -1425,6 +1516,7 @@ pub struct UpdatePriceTier {
 
 impl UpdatePriceTier {
     /// Creates a new `UpdatePriceTier` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             up_to_amount: None,
@@ -1434,18 +1526,21 @@ impl UpdatePriceTier {
     }
 
     /// Sets `up_to_amount`.
+    #[must_use]
     pub fn up_to_amount(mut self, up_to_amount: impl Into<String>) -> Self {
         self.up_to_amount = Some(up_to_amount.into());
         self
     }
 
     /// Sets `flat_price`.
+    #[must_use]
     pub fn flat_price(mut self, flat_price: impl Into<UpdatePriceFlat>) -> Self {
         self.flat_price = Some(flat_price.into());
         self
     }
 
     /// Sets `unit_price`.
+    #[must_use]
     pub fn unit_price(mut self, unit_price: impl Into<UpdatePriceUnit>) -> Self {
         self.unit_price = Some(unit_price.into());
         self
@@ -1466,6 +1561,7 @@ pub struct UpdatePriceUnit {
 
 impl UpdatePriceUnit {
     /// Creates a new `UpdatePriceUnit` from its required fields.
+    #[must_use]
     pub fn new(amount: impl Into<String>) -> Self {
         Self {
             amount: amount.into(),
@@ -1490,6 +1586,7 @@ pub struct UpdatePriceVolume {
 
 impl UpdatePriceVolume {
     /// Creates a new `UpdatePriceVolume` from its required fields.
+    #[must_use]
     pub fn new(tiers: impl Into<Vec<UpdatePriceTier>>) -> Self {
         Self {
             tiers: tiers.into(),
@@ -1507,6 +1604,7 @@ pub struct UpdateResourceReference {
 
 impl UpdateResourceReference {
     /// Creates a new `UpdateResourceReference` from its required fields.
+    #[must_use]
     pub fn new(id: impl Into<String>) -> Self {
         Self { id: id.into() }
     }
@@ -1537,6 +1635,7 @@ pub struct UpdateSupplier {
 
 impl UpdateSupplier {
     /// Creates a new `UpdateSupplier` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             name: None,
@@ -1547,24 +1646,28 @@ impl UpdateSupplier {
     }
 
     /// Sets `name`.
+    #[must_use]
     pub fn name(mut self, name: impl Into<String>) -> Self {
         self.name = Some(name.into());
         self
     }
 
     /// Sets `tax_id`.
+    #[must_use]
     pub fn tax_id(mut self, tax_id: impl Into<UpdateBillingPartyTaxIdentity>) -> Self {
         self.tax_id = Some(tax_id.into());
         self
     }
 
     /// Sets `addresses`.
+    #[must_use]
     pub fn addresses(mut self, addresses: impl Into<UpdateBillingPartyAddresses>) -> Self {
         self.addresses = Some(addresses.into());
         self
     }
 
     /// Sets `id`.
+    #[must_use]
     pub fn id(mut self, id: impl Into<String>) -> Self {
         self.id = Some(id.into());
         self
@@ -1594,6 +1697,7 @@ pub struct UpdateTaxCodeConfig {
 
 impl UpdateTaxCodeConfig {
     /// Creates a new `UpdateTaxCodeConfig` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             behavior: None,
@@ -1602,12 +1706,14 @@ impl UpdateTaxCodeConfig {
     }
 
     /// Sets `behavior`.
+    #[must_use]
     pub fn behavior(mut self, behavior: impl Into<TaxBehavior>) -> Self {
         self.behavior = Some(behavior.into());
         self
     }
 
     /// Sets `code`.
+    #[must_use]
     pub fn code(mut self, code: impl Into<UpdateResourceReference>) -> Self {
         self.code = Some(code.into());
         self
@@ -1643,6 +1749,7 @@ pub struct UpsertBillingProfileRequest {
 
 impl UpsertBillingProfileRequest {
     /// Creates a new `UpsertBillingProfileRequest` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         supplier: impl Into<Party>,
@@ -1660,12 +1767,14 @@ impl UpsertBillingProfileRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
@@ -1699,6 +1808,7 @@ pub struct ProfileListParams {
 
 impl ProfileListParams {
     /// Creates a new `ProfileListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -1708,18 +1818,21 @@ impl ProfileListParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListBillingProfilesParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
@@ -1756,6 +1869,7 @@ pub struct InvoiceListParams {
 
 impl InvoiceListParams {
     /// Creates a new `InvoiceListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -1765,18 +1879,21 @@ impl InvoiceListParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListInvoicesParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
@@ -1794,11 +1911,13 @@ pub struct GetChargeParams {
 
 impl GetChargeParams {
     /// Creates a new `GetChargeParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { expand: None }
     }
 
     /// Sets `expand`.
+    #[must_use]
     pub fn expand(mut self, expand: impl Into<Vec<ChargesExpand>>) -> Self {
         self.expand = Some(expand.into());
         self
@@ -1861,6 +1980,7 @@ pub struct ListChargesParams {
 
 impl ListChargesParams {
     /// Creates a new `ListChargesParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -1871,24 +1991,28 @@ impl ListChargesParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListChargesParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
     }
 
     /// Sets `expand`.
+    #[must_use]
     pub fn expand(mut self, expand: impl Into<Vec<ChargesExpand>>) -> Self {
         self.expand = Some(expand.into());
         self

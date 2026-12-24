@@ -16,6 +16,10 @@ impl CustomersEntitlementsGrantsService {
     ///
     /// Grants are immutable. The amount is added to the balance from `effective_at`,
     /// which cannot be earlier than the start of the current usage period.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create(
         &self,
         customer_id: &str,
@@ -41,6 +45,10 @@ impl CustomersEntitlementsGrantsService {
     ///
     /// Deleted grants are excluded unless `include_deleted` is set. Voided and expired
     /// grants are always included, as they are part of the balance history.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
         customer_id: &str,

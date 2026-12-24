@@ -19,6 +19,10 @@ impl EntitlementAccessService {
     ///
     /// _Designed to be called on a fixed refresh interval and the query response is
     /// intended to be cached._
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn query(
         &self,
         request: &models::EntitlementAccessQueryRequest,

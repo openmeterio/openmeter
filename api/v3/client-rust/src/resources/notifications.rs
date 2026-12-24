@@ -12,6 +12,10 @@ pub struct NotificationsService {
 
 impl NotificationsService {
     /// List all notification channels.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list_billing_channels(
         &self,
         params: &models::NotificationChannelListParams,
@@ -44,6 +48,10 @@ impl NotificationsService {
     }
 
     /// Create a notification channel.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create_billing_channel(
         &self,
         request: &models::CreateNotificationChannelRequest,
@@ -56,6 +64,10 @@ impl NotificationsService {
     }
 
     /// Get a notification channel by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get_billing_channel(
         &self,
         notification_channel_id: &str,
@@ -71,6 +83,10 @@ impl NotificationsService {
     }
 
     /// Update a notification channel by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn update_billing_channel(
         &self,
         notification_channel_id: &str,
@@ -88,6 +104,10 @@ impl NotificationsService {
     }
 
     /// Delete a notification channel by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn delete_billing_channel(&self, notification_channel_id: &str) -> Result<(), Error> {
         self.client
             .request(
@@ -102,6 +122,10 @@ impl NotificationsService {
     /// List all notification rules.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list_billing_rules(
         &self,
         params: &models::NotificationRuleListParams,
@@ -138,6 +162,10 @@ impl NotificationsService {
     /// Create a notification rule.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create_billing_rule(
         &self,
         request: &models::NotificationRuleRequest,
@@ -152,6 +180,10 @@ impl NotificationsService {
     /// Get a notification rule by id.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get_billing_rule(
         &self,
         notification_rule_id: &str,
@@ -169,6 +201,10 @@ impl NotificationsService {
     /// Update a notification rule by id.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn update_billing_rule(
         &self,
         notification_rule_id: &str,
@@ -188,6 +224,10 @@ impl NotificationsService {
     /// Delete a notification rule by id.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn delete_billing_rule(&self, notification_rule_id: &str) -> Result<(), Error> {
         self.client
             .request(
@@ -204,6 +244,10 @@ impl NotificationsService {
     /// event.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn test_billing_rule(
         &self,
         notification_rule_id: &str,
@@ -221,6 +265,10 @@ impl NotificationsService {
     /// List all notification events.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list_billing_events(
         &self,
         params: &models::NotificationEventListParams,
@@ -257,6 +305,10 @@ impl NotificationsService {
     /// Get a notification event by id.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get_billing_event(
         &self,
         notification_event_id: &str,
@@ -278,6 +330,10 @@ impl NotificationsService {
     /// being resent are left untouched.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn resend_billing_event(
         &self,
         notification_event_id: &str,
@@ -298,6 +354,10 @@ impl NotificationsService {
     /// types are the same in every namespace. Deprecated event types stay listed.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list_billing_event_types(
         &self,
         params: &models::NotificationEventTypeSummaryListParams,
@@ -334,6 +394,10 @@ impl NotificationsService {
     /// Get a notification event type with the JSON Schema of its payload.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get_billing_event_type(
         &self,
         notification_event_type: &str,

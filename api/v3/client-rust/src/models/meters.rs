@@ -54,6 +54,7 @@ pub struct CreateMeterRequest {
 
 impl CreateMeterRequest {
     /// Creates a new `CreateMeterRequest` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         key: impl Into<String>,
@@ -74,30 +75,35 @@ impl CreateMeterRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `events_from`.
+    #[must_use]
     pub fn events_from(mut self, events_from: impl Into<DateTime<Utc>>) -> Self {
         self.events_from = Some(events_from.into());
         self
     }
 
     /// Sets `value_property`.
+    #[must_use]
     pub fn value_property(mut self, value_property: impl Into<String>) -> Self {
         self.value_property = Some(value_property.into());
         self
     }
 
     /// Sets `dimensions`.
+    #[must_use]
     pub fn dimensions(mut self, dimensions: impl Into<BTreeMap<String, String>>) -> Self {
         self.dimensions = Some(dimensions.into());
         self
@@ -118,6 +124,7 @@ pub struct ListMetersParamsFilter {
 
 impl ListMetersParamsFilter {
     /// Creates a new `ListMetersParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             key: None,
@@ -126,12 +133,14 @@ impl ListMetersParamsFilter {
     }
 
     /// Sets `key`.
+    #[must_use]
     pub fn key(mut self, key: impl Into<StringFieldFilter>) -> Self {
         self.key = Some(key.into());
         self
     }
 
     /// Sets `name`.
+    #[must_use]
     pub fn name(mut self, name: impl Into<StringFieldFilter>) -> Self {
         self.name = Some(name.into());
         self
@@ -282,6 +291,7 @@ pub struct UpdateMeterRequest {
 
 impl UpdateMeterRequest {
     /// Creates a new `UpdateMeterRequest` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             name: None,
@@ -292,24 +302,28 @@ impl UpdateMeterRequest {
     }
 
     /// Sets `name`.
+    #[must_use]
     pub fn name(mut self, name: impl Into<String>) -> Self {
         self.name = Some(name.into());
         self
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `dimensions`.
+    #[must_use]
     pub fn dimensions(mut self, dimensions: impl Into<BTreeMap<String, String>>) -> Self {
         self.dimensions = Some(dimensions.into());
         self
@@ -344,6 +358,7 @@ pub struct MeterListParams {
 
 impl MeterListParams {
     /// Creates a new `MeterListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -353,18 +368,21 @@ impl MeterListParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListMetersParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self

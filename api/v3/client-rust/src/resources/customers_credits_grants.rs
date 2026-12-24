@@ -13,6 +13,10 @@ pub struct CustomersCreditsGrantsService {
 impl CustomersCreditsGrantsService {
     /// Create a new credit grant. A credit grant represents an allocation of prepaid
     /// credits to a customer.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create(
         &self,
         customer_id: &str,
@@ -30,6 +34,10 @@ impl CustomersCreditsGrantsService {
     }
 
     /// Get a credit grant.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get(
         &self,
         customer_id: &str,
@@ -49,6 +57,10 @@ impl CustomersCreditsGrantsService {
     }
 
     /// List credit grants.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
         customer_id: &str,
@@ -97,6 +109,10 @@ impl CustomersCreditsGrantsService {
     /// payments may still collect the original amount. Only `active` grants can be
     /// voided; voiding a pending, expired, or fully consumed grant returns a conflict.
     /// Retrying a successful void is an idempotent success.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn void(
         &self,
         customer_id: &str,
@@ -121,6 +137,10 @@ impl CustomersCreditsGrantsService {
     ///
     /// Use this endpoint to synchronize the payment state of an external payment with
     /// the system so that revenue recognition and credit availability work as expected.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn update_external_settlement(
         &self,
         customer_id: &str,

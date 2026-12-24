@@ -12,6 +12,10 @@ pub struct BillingService {
 
 impl BillingService {
     /// List billing profiles.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list_profiles(
         &self,
         params: &models::ProfileListParams,
@@ -46,6 +50,10 @@ impl BillingService {
     /// generation. An organization can have multiple billing profiles defined. A
     /// billing profile is linked to a specific app. This association is established
     /// during the billing profile's creation and remains immutable.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create_profile(
         &self,
         request: &models::CreateBillingProfileRequest,
@@ -58,6 +66,10 @@ impl BillingService {
     }
 
     /// Get a billing profile.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get_profile(&self, id: &str) -> Result<models::Profile, Error> {
         self.client
             .request(Method::GET, "/openmeter/profiles/{id}", &[("id", id)])?
@@ -66,6 +78,10 @@ impl BillingService {
     }
 
     /// Update a billing profile.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn update_profile(
         &self,
         id: &str,
@@ -85,6 +101,10 @@ impl BillingService {
     /// - not the default profile
     /// - not pinned to any customer using customer overrides
     /// - only have finalized invoices
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn delete_profile(&self, id: &str) -> Result<(), Error> {
         self.client
             .request(Method::DELETE, "/openmeter/profiles/{id}", &[("id", id)])?

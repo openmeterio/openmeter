@@ -35,6 +35,7 @@ pub struct UpdateOrganizationDefaultTaxCodesRequest {
 
 impl UpdateOrganizationDefaultTaxCodesRequest {
     /// Creates a new `UpdateOrganizationDefaultTaxCodesRequest` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             invoicing_tax_code: None,
@@ -43,12 +44,14 @@ impl UpdateOrganizationDefaultTaxCodesRequest {
     }
 
     /// Sets `invoicing_tax_code`.
+    #[must_use]
     pub fn invoicing_tax_code(mut self, invoicing_tax_code: impl Into<TaxCodeReference>) -> Self {
         self.invoicing_tax_code = Some(invoicing_tax_code.into());
         self
     }
 
     /// Sets `credit_grant_tax_code`.
+    #[must_use]
     pub fn credit_grant_tax_code(
         mut self,
         credit_grant_tax_code: impl Into<TaxCodeReference>,

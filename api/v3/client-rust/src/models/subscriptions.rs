@@ -26,6 +26,7 @@ pub struct SubscriptionAddonUpdate {
 
 impl SubscriptionAddonUpdate {
     /// Creates a new `SubscriptionAddonUpdate` from its required fields.
+    #[must_use]
     pub fn new(quantity: i64, timing: impl Into<SubscriptionEditTiming>) -> Self {
         Self {
             quantity,
@@ -137,11 +138,13 @@ pub struct SubscriptionCancel {
 
 impl SubscriptionCancel {
     /// Creates a new `SubscriptionCancel` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { timing: None }
     }
 
     /// Sets `timing`.
+    #[must_use]
     pub fn timing(mut self, timing: impl Into<SubscriptionEditTiming>) -> Self {
         self.timing = Some(timing.into());
         self
@@ -212,6 +215,7 @@ pub struct SubscriptionChange {
 
 impl SubscriptionChange {
     /// Creates a new `SubscriptionChange` from its required fields.
+    #[must_use]
     pub fn new(
         customer: impl Into<SubscriptionChangeCustomer>,
         timing: impl Into<SubscriptionEditTiming>,
@@ -230,42 +234,49 @@ impl SubscriptionChange {
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `settlement_mode`.
+    #[must_use]
     pub fn settlement_mode(mut self, settlement_mode: impl Into<SettlementMode>) -> Self {
         self.settlement_mode = Some(settlement_mode.into());
         self
     }
 
     /// Sets `plan`.
+    #[must_use]
     pub fn plan(mut self, plan: impl Into<SubscriptionChangePlan>) -> Self {
         self.plan = Some(plan.into());
         self
     }
 
     /// Sets `custom_plan`.
+    #[must_use]
     pub fn custom_plan(mut self, custom_plan: impl Into<SubscriptionCustomPlan>) -> Self {
         self.custom_plan = Some(custom_plan.into());
         self
     }
 
     /// Sets `starting_phase`.
+    #[must_use]
     pub fn starting_phase(mut self, starting_phase: impl Into<String>) -> Self {
         self.starting_phase = Some(starting_phase.into());
         self
     }
 
     /// Sets `billing_anchor`.
+    #[must_use]
     pub fn billing_anchor(mut self, billing_anchor: impl Into<DateTime<Utc>>) -> Self {
         self.billing_anchor = Some(billing_anchor.into());
         self
     }
 
     /// Sets `cost_basis_mode`.
+    #[must_use]
     pub fn cost_basis_mode(
         mut self,
         cost_basis_mode: impl Into<SubscriptionCostBasisMode>,
@@ -365,6 +376,7 @@ pub struct SubscriptionCreate {
 
 impl SubscriptionCreate {
     /// Creates a new `SubscriptionCreate` from its required fields.
+    #[must_use]
     pub fn new(customer: impl Into<SubscriptionCreateCustomer>) -> Self {
         Self {
             labels: None,
@@ -381,54 +393,63 @@ impl SubscriptionCreate {
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `billing_starts_at`.
+    #[must_use]
     pub fn billing_starts_at(mut self, billing_starts_at: impl Into<DateTime<Utc>>) -> Self {
         self.billing_starts_at = Some(billing_starts_at.into());
         self
     }
 
     /// Sets `settlement_mode`.
+    #[must_use]
     pub fn settlement_mode(mut self, settlement_mode: impl Into<SettlementMode>) -> Self {
         self.settlement_mode = Some(settlement_mode.into());
         self
     }
 
     /// Sets `plan`.
+    #[must_use]
     pub fn plan(mut self, plan: impl Into<SubscriptionCreatePlan>) -> Self {
         self.plan = Some(plan.into());
         self
     }
 
     /// Sets `custom_plan`.
+    #[must_use]
     pub fn custom_plan(mut self, custom_plan: impl Into<SubscriptionCustomPlan>) -> Self {
         self.custom_plan = Some(custom_plan.into());
         self
     }
 
     /// Sets `starting_phase`.
+    #[must_use]
     pub fn starting_phase(mut self, starting_phase: impl Into<String>) -> Self {
         self.starting_phase = Some(starting_phase.into());
         self
     }
 
     /// Sets `timing`.
+    #[must_use]
     pub fn timing(mut self, timing: impl Into<SubscriptionCreateTiming>) -> Self {
         self.timing = Some(timing.into());
         self
     }
 
     /// Sets `billing_anchor`.
+    #[must_use]
     pub fn billing_anchor(mut self, billing_anchor: impl Into<DateTime<Utc>>) -> Self {
         self.billing_anchor = Some(billing_anchor.into());
         self
     }
 
     /// Sets `cost_basis_mode`.
+    #[must_use]
     pub fn cost_basis_mode(
         mut self,
         cost_basis_mode: impl Into<SubscriptionCostBasisMode>,
@@ -512,6 +533,7 @@ pub struct SubscriptionCustomPlan {
 
 impl SubscriptionCustomPlan {
     /// Creates a new `SubscriptionCustomPlan` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         currency: impl Into<String>,
@@ -530,18 +552,21 @@ impl SubscriptionCustomPlan {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `pro_rating_enabled`.
+    #[must_use]
     pub fn pro_rating_enabled(mut self, pro_rating_enabled: bool) -> Self {
         self.pro_rating_enabled = Some(pro_rating_enabled);
         self
@@ -563,6 +588,7 @@ pub struct SubscriptionEdit {
 
 impl SubscriptionEdit {
     /// Creates a new `SubscriptionEdit` from its required fields.
+    #[must_use]
     pub fn new(customizations: impl Into<Vec<SubscriptionEditOperation>>) -> Self {
         Self {
             customizations: customizations.into(),
@@ -571,6 +597,7 @@ impl SubscriptionEdit {
     }
 
     /// Sets `timing`.
+    #[must_use]
     pub fn timing(mut self, timing: impl Into<SubscriptionEditTiming>) -> Self {
         self.timing = Some(timing.into());
         self
@@ -591,6 +618,7 @@ pub struct SubscriptionEditAddItem {
 
 impl SubscriptionEditAddItem {
     /// Creates a new `SubscriptionEditAddItem` from its required fields.
+    #[must_use]
     pub fn new(phase_key: impl Into<String>, rate_card: impl Into<RateCard>) -> Self {
         Self {
             phase_key: phase_key.into(),
@@ -611,6 +639,7 @@ pub struct SubscriptionEditAddPhase {
 
 impl SubscriptionEditAddPhase {
     /// Creates a new `SubscriptionEditAddPhase` from its required fields.
+    #[must_use]
     pub fn new(phase: impl Into<SubscriptionPhaseCreate>) -> Self {
         Self {
             phase: phase.into(),
@@ -650,6 +679,7 @@ pub struct SubscriptionEditRemoveItem {
 
 impl SubscriptionEditRemoveItem {
     /// Creates a new `SubscriptionEditRemoveItem` from its required fields.
+    #[must_use]
     pub fn new(phase_key: impl Into<String>, item_key: impl Into<String>) -> Self {
         Self {
             phase_key: phase_key.into(),
@@ -671,6 +701,7 @@ pub struct SubscriptionEditRemovePhase {
 
 impl SubscriptionEditRemovePhase {
     /// Creates a new `SubscriptionEditRemovePhase` from its required fields.
+    #[must_use]
     pub fn new(
         phase_key: impl Into<String>,
         shift: impl Into<SubscriptionRemovePhaseShifting>,
@@ -695,6 +726,7 @@ pub struct SubscriptionEditStretchPhase {
 
 impl SubscriptionEditStretchPhase {
     /// Creates a new `SubscriptionEditStretchPhase` from its required fields.
+    #[must_use]
     pub fn new(phase_key: impl Into<String>, extend_by: impl Into<String>) -> Self {
         Self {
             phase_key: phase_key.into(),
@@ -751,6 +783,7 @@ pub struct SubscriptionEditUnscheduleEdit {}
 
 impl SubscriptionEditUnscheduleEdit {
     /// Creates a new `SubscriptionEditUnscheduleEdit` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {}
     }
@@ -783,6 +816,7 @@ pub struct SubscriptionMigrate {
 
 impl SubscriptionMigrate {
     /// Creates a new `SubscriptionMigrate` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             timing: None,
@@ -793,24 +827,28 @@ impl SubscriptionMigrate {
     }
 
     /// Sets `timing`.
+    #[must_use]
     pub fn timing(mut self, timing: impl Into<SubscriptionEditTiming>) -> Self {
         self.timing = Some(timing.into());
         self
     }
 
     /// Sets `target_version`.
+    #[must_use]
     pub fn target_version(mut self, target_version: i64) -> Self {
         self.target_version = Some(target_version);
         self
     }
 
     /// Sets `starting_phase`.
+    #[must_use]
     pub fn starting_phase(mut self, starting_phase: impl Into<String>) -> Self {
         self.starting_phase = Some(starting_phase.into());
         self
     }
 
     /// Sets `billing_anchor`.
+    #[must_use]
     pub fn billing_anchor(mut self, billing_anchor: impl Into<DateTime<Utc>>) -> Self {
         self.billing_anchor = Some(billing_anchor.into());
         self
@@ -851,6 +889,7 @@ pub struct SubscriptionPhaseCreate {
 
 impl SubscriptionPhaseCreate {
     /// Creates a new `SubscriptionPhaseCreate` from its required fields.
+    #[must_use]
     pub fn new(
         key: impl Into<String>,
         name: impl Into<String>,
@@ -866,12 +905,14 @@ impl SubscriptionPhaseCreate {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `duration`.
+    #[must_use]
     pub fn duration(mut self, duration: impl Into<String>) -> Self {
         self.duration = Some(duration.into());
         self
@@ -912,6 +953,7 @@ pub struct CreateSubscriptionAddonRequest {
 
 impl CreateSubscriptionAddonRequest {
     /// Creates a new `CreateSubscriptionAddonRequest` from its required fields.
+    #[must_use]
     pub fn new(
         addon: impl Into<AddonReference>,
         quantity: i64,
@@ -926,6 +968,7 @@ impl CreateSubscriptionAddonRequest {
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
@@ -955,6 +998,7 @@ pub struct ListSubscriptionsParamsFilter {
 
 impl ListSubscriptionsParamsFilter {
     /// Creates a new `ListSubscriptionsParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             id: None,
@@ -966,30 +1010,35 @@ impl ListSubscriptionsParamsFilter {
     }
 
     /// Sets `id`.
+    #[must_use]
     pub fn id(mut self, id: impl Into<ULIDFieldFilter>) -> Self {
         self.id = Some(id.into());
         self
     }
 
     /// Sets `customer_id`.
+    #[must_use]
     pub fn customer_id(mut self, customer_id: impl Into<ULIDFieldFilter>) -> Self {
         self.customer_id = Some(customer_id.into());
         self
     }
 
     /// Sets `status`.
+    #[must_use]
     pub fn status(mut self, status: impl Into<StringFieldFilterExact>) -> Self {
         self.status = Some(status.into());
         self
     }
 
     /// Sets `plan_id`.
+    #[must_use]
     pub fn plan_id(mut self, plan_id: impl Into<ULIDFieldFilter>) -> Self {
         self.plan_id = Some(plan_id.into());
         self
     }
 
     /// Sets `plan_key`.
+    #[must_use]
     pub fn plan_key(mut self, plan_key: impl Into<StringFieldFilterExact>) -> Self {
         self.plan_key = Some(plan_key.into());
         self
@@ -1113,6 +1162,7 @@ pub struct BillingSubscriptionListParams {
 
 impl BillingSubscriptionListParams {
     /// Creates a new `BillingSubscriptionListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -1122,18 +1172,21 @@ impl BillingSubscriptionListParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListSubscriptionsParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
@@ -1162,6 +1215,7 @@ pub struct SubscriptionAddonListParams {
 
 impl SubscriptionAddonListParams {
     /// Creates a new `SubscriptionAddonListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -1170,12 +1224,14 @@ impl SubscriptionAddonListParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
@@ -1202,6 +1258,7 @@ pub struct SubscriptionChangeCustomer {
 
 impl SubscriptionChangeCustomer {
     /// Creates a new `SubscriptionChangeCustomer` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             id: None,
@@ -1210,12 +1267,14 @@ impl SubscriptionChangeCustomer {
     }
 
     /// Sets `id`.
+    #[must_use]
     pub fn id(mut self, id: impl Into<String>) -> Self {
         self.id = Some(id.into());
         self
     }
 
     /// Sets `key`.
+    #[must_use]
     pub fn key(mut self, key: impl Into<String>) -> Self {
         self.key = Some(key.into());
         self
@@ -1251,6 +1310,7 @@ pub struct SubscriptionChangePlan {
 
 impl SubscriptionChangePlan {
     /// Creates a new `SubscriptionChangePlan` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             id: None,
@@ -1260,18 +1320,21 @@ impl SubscriptionChangePlan {
     }
 
     /// Sets `id`.
+    #[must_use]
     pub fn id(mut self, id: impl Into<String>) -> Self {
         self.id = Some(id.into());
         self
     }
 
     /// Sets `key`.
+    #[must_use]
     pub fn key(mut self, key: impl Into<String>) -> Self {
         self.key = Some(key.into());
         self
     }
 
     /// Sets `version`.
+    #[must_use]
     pub fn version(mut self, version: i64) -> Self {
         self.version = Some(version);
         self
@@ -1298,6 +1361,7 @@ pub struct SubscriptionCreateCustomer {
 
 impl SubscriptionCreateCustomer {
     /// Creates a new `SubscriptionCreateCustomer` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             id: None,
@@ -1306,12 +1370,14 @@ impl SubscriptionCreateCustomer {
     }
 
     /// Sets `id`.
+    #[must_use]
     pub fn id(mut self, id: impl Into<String>) -> Self {
         self.id = Some(id.into());
         self
     }
 
     /// Sets `key`.
+    #[must_use]
     pub fn key(mut self, key: impl Into<String>) -> Self {
         self.key = Some(key.into());
         self
@@ -1347,6 +1413,7 @@ pub struct SubscriptionCreatePlan {
 
 impl SubscriptionCreatePlan {
     /// Creates a new `SubscriptionCreatePlan` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             id: None,
@@ -1356,18 +1423,21 @@ impl SubscriptionCreatePlan {
     }
 
     /// Sets `id`.
+    #[must_use]
     pub fn id(mut self, id: impl Into<String>) -> Self {
         self.id = Some(id.into());
         self
     }
 
     /// Sets `key`.
+    #[must_use]
     pub fn key(mut self, key: impl Into<String>) -> Self {
         self.key = Some(key.into());
         self
     }
 
     /// Sets `version`.
+    #[must_use]
     pub fn version(mut self, version: i64) -> Self {
         self.version = Some(version);
         self

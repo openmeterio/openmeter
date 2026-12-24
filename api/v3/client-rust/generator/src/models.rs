@@ -348,28 +348,23 @@ impl File<'_> {
             };
             setters.push_str(&format!(
                 "/// {docs}
+                #[must_use]
                 pub fn {name}(mut self, {name}: {arg}) -> Self {{
                     self.{name} = {value};
                     self
                 }}\n\n"
             ));
         }
-        let (summary, lint) = match args.len() {
-            0 => (format!("Creates a new `{rust}` with no field set."), ""),
-            // Clippy counts a constructor with eight required fields as too many arguments.
-            count if count > 7 => (
-                format!("Creates a new `{rust}` from its required fields."),
-                "#[allow(clippy::too_many_arguments)]\n",
-            ),
-            _ => (
-                format!("Creates a new `{rust}` from its required fields."),
-                "",
-            ),
+        let summary = if args.is_empty() {
+            format!("Creates a new `{rust}` with no field set.")
+        } else {
+            format!("Creates a new `{rust}` from its required fields.")
         };
         self.out.push_str(&format!(
             "impl {rust} {{
                 /// {summary}
-                {lint}pub fn new({}) -> Self {{
+                #[must_use]
+                pub fn new({}) -> Self {{
                     Self {{ {inits} }}
                 }}
 
@@ -590,23 +585,26 @@ impl File<'_> {
         let schema = spec.schema(name);
         let rust = spec.rust_name(name);
         let references = union_members(schema).expect("a union has members");
-        let mut members: Vec<Ty> = references
+        let mut members: Vec<(Ty, bool)> = references
             .iter()
             .map(|member| {
                 assert!(
                     member.get("$ref").is_some(),
                     "{name} has a member without a name: {member}"
                 );
-                spec.resolve(member)
+                let object = spec
+                    .reference(member)
+                    .is_some_and(|member| spec.kind(member) == Kind::Struct);
+                (spec.resolve(member), object)
             })
             .collect();
         // serde takes the first member that fits, and an enum of strings fits every string.
-        members.sort_by_key(|member| !member.rust.starts_with("DateTime<"));
+        members.sort_by_key(|(member, _)| !member.rust.starts_with("DateTime<"));
 
         let mut variants = String::new();
         let mut conversions = String::new();
         let mut taken = BTreeSet::from([FALLBACK.to_owned()]);
-        for member in &members {
+        for (member, object) in &members {
             let ty = &member.rust;
             let variant = ty.split('<').next().expect("a type has a name");
             assert!(
@@ -619,11 +617,17 @@ impl File<'_> {
             } else {
                 format!("A [`{ty}`].")
             };
-            variants.push_str(&format!("/// {docs}\n{variant}({ty}),\n"));
+            // An object sits behind a `Box`, so the union stays small whatever its members hold.
+            let (held, value) = if *object {
+                (format!("Box<{ty}>"), "Box::new(value)")
+            } else {
+                (ty.clone(), "value")
+            };
+            variants.push_str(&format!("/// {docs}\n{variant}({held}),\n"));
             conversions.push_str(&format!(
                 "impl From<{ty}> for {rust} {{
                     fn from(value: {ty}) -> Self {{
-                        Self::{variant}(value)
+                        Self::{variant}({value})
                     }}
                 }}\n\n"
             ));
@@ -633,11 +637,10 @@ impl File<'_> {
             .filter_map(|member| spec.reference(member))
             .filter(|member| spec.kind(member) == Kind::Struct)
             .collect();
-        let (derive, lint, decode) = match objects.as_slice() {
-            [] => ("Serialize, Deserialize", "", String::new()),
+        let (derive, decode) = match objects.as_slice() {
+            [] => ("Serialize, Deserialize", String::new()),
             [first, second] if references.len() == 2 => (
                 "serde::Serialize",
-                "#[allow(clippy::large_enum_variant)]\n",
                 self.decode_whole_or_reference(name, first, second),
             ),
             _ => panic!("{name}: no rule tells its {} objects apart", objects.len()),
@@ -647,7 +650,7 @@ impl File<'_> {
             "{}#[derive(Debug, Clone, PartialEq, {derive})]
             #[serde(untagged)]
             #[non_exhaustive]
-            {lint}pub enum {rust} {{
+            pub enum {rust} {{
                 {variants}/// A value this version of the SDK does not know.
                 {FALLBACK}(UnrecognizedVariant),
             }}
@@ -1042,10 +1045,12 @@ mod tests {
     }
 
     #[test]
-    fn only_a_union_of_an_object_and_its_reference_allows_a_large_variant() {
-        const ALLOWANCE: &str = "#[allow(clippy::large_enum_variant)]";
+    fn a_union_holds_an_object_behind_a_box_and_other_members_as_they_are() {
         let customer = whole_or_reference(json!(["id", "name"]));
-        assert_contains(&emitted(&customer, &[], "CustomerOrReference"), ALLOWANCE);
+        let out = emitted(&customer, &[], "CustomerOrReference");
+        assert_contains(&out, "Customer(Box<Customer>),");
+        assert_contains(&out, "CustomerReference(Box<CustomerReference>),");
+        assert_contains(&out, "Self::Customer(Box::new(value))");
 
         let timing = json!({
             "Timing": {"oneOf": [
@@ -1057,7 +1062,7 @@ mod tests {
         });
         let out = emitted(&timing, &[], "Timing");
         assert_contains(&out, "pub enum Timing {");
-        assert!(!out.contains(ALLOWANCE), "{out}");
+        assert!(!out.contains("Box"), "{out}");
     }
 
     #[test]

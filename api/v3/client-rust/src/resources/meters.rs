@@ -12,6 +12,10 @@ pub struct MetersService {
 
 impl MetersService {
     /// Create a meter.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create(
         &self,
         request: &models::CreateMeterRequest,
@@ -24,6 +28,10 @@ impl MetersService {
     }
 
     /// Get a meter by ID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get(&self, meter_id: &str) -> Result<models::Meter, Error> {
         self.client
             .request(
@@ -36,6 +44,10 @@ impl MetersService {
     }
 
     /// List meters.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
         params: &models::MeterListParams,
@@ -65,6 +77,10 @@ impl MetersService {
     }
 
     /// Update a meter.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn update(
         &self,
         meter_id: &str,
@@ -82,6 +98,10 @@ impl MetersService {
     }
 
     /// Delete a meter.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn delete(&self, meter_id: &str) -> Result<(), Error> {
         self.client
             .request(
@@ -104,6 +124,10 @@ impl MetersService {
     /// The `subject` column is emitted only when `subject` is in the query's
     /// `group_by_dimensions`. The three `customer_*` columns are emitted together only
     /// when `customer_id` is in the query's `group_by_dimensions`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn query(
         &self,
         meter_id: &str,
@@ -133,6 +157,10 @@ impl MetersService {
     /// when `customer_id` is in the query's `group_by_dimensions`.
     ///
     /// Returns the `text/csv` response as text.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn query_csv(
         &self,
         meter_id: &str,
@@ -163,6 +191,10 @@ impl MetersService {
     /// when `customer_id` is in the query's `group_by_dimensions`.
     ///
     /// Returns the `text/csv` response as a stream, without reading it into memory.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn query_csv_stream(
         &self,
         meter_id: &str,

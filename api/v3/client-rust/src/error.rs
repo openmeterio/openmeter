@@ -30,6 +30,7 @@ pub enum Error {
 
 impl Error {
     /// The API error, when the server answered with a status outside 2xx.
+    #[must_use]
     pub fn as_api(&self) -> Option<&ApiError> {
         match self {
             Self::Api(error) => Some(error),
@@ -259,11 +260,13 @@ impl TransportError {
     }
 
     /// Whether the request ran out of time.
+    #[must_use]
     pub fn is_timeout(&self) -> bool {
         self.timeout
     }
 
     /// Whether the connection could not be opened. The request never left.
+    #[must_use]
     pub fn is_connect(&self) -> bool {
         self.connect
     }

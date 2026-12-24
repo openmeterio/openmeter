@@ -12,6 +12,10 @@ pub struct SubscriptionsService {
 
 impl SubscriptionsService {
     /// Create subscription
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create(
         &self,
         request: &models::SubscriptionCreate,
@@ -24,6 +28,10 @@ impl SubscriptionsService {
     }
 
     /// List subscriptions
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
         params: &models::BillingSubscriptionListParams,
@@ -56,6 +64,10 @@ impl SubscriptionsService {
     }
 
     /// Get subscription
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get(&self, subscription_id: &str) -> Result<models::Subscription, Error> {
         self.client
             .request(
@@ -69,6 +81,10 @@ impl SubscriptionsService {
 
     /// Cancels the subscription. Will result in a scheduling conflict if there are
     /// other subscriptions scheduled to start after the cancelation time.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn cancel(
         &self,
         subscription_id: &str,
@@ -86,6 +102,10 @@ impl SubscriptionsService {
     }
 
     /// Unschedules the subscription cancelation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn unschedule_cancelation(
         &self,
         subscription_id: &str,
@@ -105,6 +125,10 @@ impl SubscriptionsService {
     /// canceling: cancel ends a running subscription, whereas unscheduling removes a
     /// not-yet-active one. Only scheduled subscriptions can be unscheduled;
     /// unscheduling an active or already-started subscription is rejected.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn unschedule(&self, subscription_id: &str) -> Result<(), Error> {
         self.client
             .request(
@@ -120,6 +144,10 @@ impl SubscriptionsService {
     /// subscriptions and continuing this one indefinitely. This is the inverse of a
     /// future-dated change, which schedules a successor. Restore is not available when
     /// multi-subscription is enabled.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn restore(&self, subscription_id: &str) -> Result<models::Subscription, Error> {
         self.client
             .request(
@@ -133,6 +161,10 @@ impl SubscriptionsService {
 
     /// Closes a running subscription and starts a new one according to the
     /// specification. Can be used for upgrades, downgrades, and plan changes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn change(
         &self,
         subscription_id: &str,
@@ -157,6 +189,10 @@ impl SubscriptionsService {
     /// starting_phase or a different billing_anchor explicitly requests replacement,
     /// which resets the phase timeline, may produce billing adjustments, and does not
     /// transfer addons. Custom subscriptions cannot be migrated.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn migrate(
         &self,
         subscription_id: &str,
@@ -177,6 +213,10 @@ impl SubscriptionsService {
     /// (adding or removing items, adding, removing, or stretching phases, or
     /// unscheduling a pending edit). The changes may take effect immediately or at the
     /// next billing cycle. Subscriptions that have add-ons cannot be edited.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn edit(
         &self,
         subscription_id: &str,
@@ -196,6 +236,10 @@ impl SubscriptionsService {
     /// Add add-on to a subscription.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create_addon(
         &self,
         subscription_id: &str,
@@ -213,6 +257,10 @@ impl SubscriptionsService {
     }
 
     /// List the add-ons of a subscription.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list_addons(
         &self,
         subscription_id: &str,
@@ -253,6 +301,10 @@ impl SubscriptionsService {
     }
 
     /// Get an add-on association for a subscription.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get_addon(
         &self,
         subscription_id: &str,
@@ -276,6 +328,10 @@ impl SubscriptionsService {
     /// timeline.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn update_addon(
         &self,
         subscription_id: &str,

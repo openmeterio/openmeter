@@ -121,6 +121,8 @@ Request models have a `new` function that takes the required fields, and a sette
 
 Models that only come back from the API have no `new`. A test that needs one can read it from JSON with `serde_json::from_value`.
 
+A union such as `Price` holds each object in a `Box`. Build one with `From`, as in `Price::from(PriceFlat::new("10"))`.
+
 Responses can carry more than this version of the SDK knows. Unknown fields are ignored. A required list or map that the server writes as `null` is read as empty. An enum value the SDK does not list becomes `Unrecognized(String)`. A union member the SDK does not know becomes `Unrecognized(UnrecognizedVariant)`, which keeps the whole object, so it can still be inspected and sent back.
 
 ```rust,no_run

@@ -17,6 +17,10 @@ impl CustomersCreditsAdjustmentsService {
     /// Supported use-cases:
     ///
     /// - Usage correction
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create(
         &self,
         customer_id: &str,

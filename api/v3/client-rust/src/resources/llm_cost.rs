@@ -14,6 +14,10 @@ impl LLMCostService {
     /// List global LLM cost prices. Returns prices with overrides applied if any.
     ///
     /// Deprecated in the API.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list_prices(
         &self,
         params: &models::ListLLMCostPricesParams,
@@ -49,6 +53,10 @@ impl LLMCostService {
     /// any.
     ///
     /// Deprecated in the API.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get_price(&self, price_id: &str) -> Result<models::LLMCostPrice, Error> {
         self.client
             .request(
@@ -63,6 +71,10 @@ impl LLMCostService {
     /// List per-namespace price overrides.
     ///
     /// Deprecated in the API.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list_overrides(
         &self,
         params: &models::ListLLMCostOverridesParams,
@@ -97,6 +109,10 @@ impl LLMCostService {
     /// Create a per-namespace price override.
     ///
     /// Deprecated in the API.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create_override(
         &self,
         request: &models::LLMCostOverrideCreate,
@@ -111,6 +127,10 @@ impl LLMCostService {
     /// Delete a per-namespace price override.
     ///
     /// Deprecated in the API.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn delete_override(&self, price_id: &str) -> Result<(), Error> {
         self.client
             .request(

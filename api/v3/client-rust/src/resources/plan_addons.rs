@@ -12,6 +12,10 @@ pub struct PlanAddonsService {
 
 impl PlanAddonsService {
     /// List add-ons associated with a plan.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
         plan_id: &str,
@@ -52,6 +56,10 @@ impl PlanAddonsService {
     }
 
     /// Add an add-on to a plan.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create(
         &self,
         plan_id: &str,
@@ -69,6 +77,10 @@ impl PlanAddonsService {
     }
 
     /// Get an add-on association for a plan.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get(
         &self,
         plan_id: &str,
@@ -85,6 +97,10 @@ impl PlanAddonsService {
     }
 
     /// Update an add-on association for a plan.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn update(
         &self,
         plan_id: &str,
@@ -103,6 +119,10 @@ impl PlanAddonsService {
     }
 
     /// Remove an add-on from a plan.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn delete(&self, plan_id: &str, plan_addon_id: &str) -> Result<(), Error> {
         self.client
             .request(

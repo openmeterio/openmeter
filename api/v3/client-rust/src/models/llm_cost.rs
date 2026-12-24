@@ -37,6 +37,7 @@ pub struct LLMCostModelPricing {
 
 impl LLMCostModelPricing {
     /// Creates a new `LLMCostModelPricing` from its required fields.
+    #[must_use]
     pub fn new(input_per_token: impl Into<String>, output_per_token: impl Into<String>) -> Self {
         Self {
             input_per_token: input_per_token.into(),
@@ -48,18 +49,21 @@ impl LLMCostModelPricing {
     }
 
     /// Sets `cache_read_per_token`.
+    #[must_use]
     pub fn cache_read_per_token(mut self, cache_read_per_token: impl Into<String>) -> Self {
         self.cache_read_per_token = Some(cache_read_per_token.into());
         self
     }
 
     /// Sets `cache_write_per_token`.
+    #[must_use]
     pub fn cache_write_per_token(mut self, cache_write_per_token: impl Into<String>) -> Self {
         self.cache_write_per_token = Some(cache_write_per_token.into());
         self
     }
 
     /// Sets `reasoning_per_token`.
+    #[must_use]
     pub fn reasoning_per_token(mut self, reasoning_per_token: impl Into<String>) -> Self {
         self.reasoning_per_token = Some(reasoning_per_token.into());
         self
@@ -92,6 +96,7 @@ pub struct LLMCostOverrideCreate {
 
 impl LLMCostOverrideCreate {
     /// Creates a new `LLMCostOverrideCreate` from its required fields.
+    #[must_use]
     pub fn new(
         provider: impl Into<String>,
         model_id: impl Into<String>,
@@ -111,12 +116,14 @@ impl LLMCostOverrideCreate {
     }
 
     /// Sets `model_name`.
+    #[must_use]
     pub fn model_name(mut self, model_name: impl Into<String>) -> Self {
         self.model_name = Some(model_name.into());
         self
     }
 
     /// Sets `effective_to`.
+    #[must_use]
     pub fn effective_to(mut self, effective_to: impl Into<DateTime<Utc>>) -> Self {
         self.effective_to = Some(effective_to.into());
         self
@@ -194,6 +201,7 @@ pub struct ListLLMCostPricesParamsFilter {
 
 impl ListLLMCostPricesParamsFilter {
     /// Creates a new `ListLLMCostPricesParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             provider: None,
@@ -205,30 +213,35 @@ impl ListLLMCostPricesParamsFilter {
     }
 
     /// Sets `provider`.
+    #[must_use]
     pub fn provider(mut self, provider: impl Into<StringFieldFilter>) -> Self {
         self.provider = Some(provider.into());
         self
     }
 
     /// Sets `model_id`.
+    #[must_use]
     pub fn model_id(mut self, model_id: impl Into<StringFieldFilter>) -> Self {
         self.model_id = Some(model_id.into());
         self
     }
 
     /// Sets `model_name`.
+    #[must_use]
     pub fn model_name(mut self, model_name: impl Into<StringFieldFilter>) -> Self {
         self.model_name = Some(model_name.into());
         self
     }
 
     /// Sets `currency`.
+    #[must_use]
     pub fn currency(mut self, currency: impl Into<StringFieldFilter>) -> Self {
         self.currency = Some(currency.into());
         self
     }
 
     /// Sets `source`.
+    #[must_use]
     pub fn source(mut self, source: impl Into<StringFieldFilter>) -> Self {
         self.source = Some(source.into());
         self
@@ -272,6 +285,7 @@ pub struct ListLLMCostPricesParams {
 
 impl ListLLMCostPricesParams {
     /// Creates a new `ListLLMCostPricesParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             filter: None,
@@ -281,18 +295,21 @@ impl ListLLMCostPricesParams {
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListLLMCostPricesParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
@@ -313,6 +330,7 @@ pub struct ListLLMCostOverridesParams {
 
 impl ListLLMCostOverridesParams {
     /// Creates a new `ListLLMCostOverridesParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             filter: None,
@@ -321,12 +339,14 @@ impl ListLLMCostOverridesParams {
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListLLMCostPricesParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self

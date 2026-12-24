@@ -66,7 +66,8 @@ macro_rules! string_enum {
 /// Declares a union whose variants are told apart by the string field `$tag`.
 ///
 /// A tag the SDK does not know becomes the `Unrecognized` variant instead of an
-/// error, because the API can add variants at any time.
+/// error, because the API can add variants at any time. Each variant sits behind a
+/// `Box`, so the union stays small whatever its variants hold.
 macro_rules! tagged_union {
     (
         $(#[$meta:meta])*
@@ -77,9 +78,8 @@ macro_rules! tagged_union {
         $(#[$meta])*
         #[derive(Debug, Clone, PartialEq)]
         #[non_exhaustive]
-        #[allow(clippy::large_enum_variant)]
         pub enum $name {
-            $($(#[$variant_meta])* $variant($type),)+
+            $($(#[$variant_meta])* $variant(Box<$type>),)+
             /// A variant this version of the SDK does not know, kept with every field it came with.
             Unrecognized($crate::UnrecognizedVariant),
         }
@@ -87,7 +87,7 @@ macro_rules! tagged_union {
         $(
             impl From<$type> for $name {
                 fn from(value: $type) -> Self {
-                    Self::$variant(value)
+                    Self::$variant(Box::new(value))
                 }
             }
         )+
@@ -136,11 +136,13 @@ impl UnrecognizedVariant {
     }
 
     /// The object as the API sent it.
+    #[must_use]
     pub fn as_value(&self) -> &Value {
         &self.0
     }
 
     /// Takes the object as the API sent it.
+    #[must_use]
     pub fn into_value(self) -> Value {
         self.0
     }

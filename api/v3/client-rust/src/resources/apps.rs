@@ -12,6 +12,10 @@ pub struct AppsService {
 
 impl AppsService {
     /// List installed apps.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
         params: &models::AppListParams,
@@ -41,6 +45,10 @@ impl AppsService {
     }
 
     /// Get an installed app.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get(&self, app_id: &str) -> Result<models::App, Error> {
         self.client
             .request(
@@ -53,6 +61,10 @@ impl AppsService {
     }
 
     /// Uninstall an app by ID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn uninstall(&self, app_id: &str) -> Result<(), Error> {
         self.client
             .request(
@@ -65,6 +77,10 @@ impl AppsService {
     }
 
     /// Update an installed app.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn update(
         &self,
         app_id: &str,
@@ -85,6 +101,10 @@ impl AppsService {
     /// app's `actions`; otherwise the request is rejected.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn execute_action(
         &self,
         app_id: &str,
@@ -102,6 +122,10 @@ impl AppsService {
     }
 
     /// List available apps.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list_catalog(
         &self,
         params: &models::AppCatalogItemListParams,
@@ -134,6 +158,10 @@ impl AppsService {
     }
 
     /// Get an app catalog item by type.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get_catalog_item(&self, app_type: &str) -> Result<models::AppCatalogItem, Error> {
         self.client
             .request(
@@ -146,6 +174,10 @@ impl AppsService {
     }
 
     /// Install an app from the catalog.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn install(
         &self,
         request: &models::InstallAppRequest,

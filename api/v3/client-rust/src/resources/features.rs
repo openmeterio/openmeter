@@ -12,6 +12,10 @@ pub struct FeaturesService {
 
 impl FeaturesService {
     /// List all features.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
         params: &models::FeatureListParams,
@@ -41,6 +45,10 @@ impl FeaturesService {
     }
 
     /// Create a feature.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create(
         &self,
         request: &models::CreateFeatureRequest,
@@ -53,6 +61,10 @@ impl FeaturesService {
     }
 
     /// Get a feature by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get(&self, feature_id: &str) -> Result<models::Feature, Error> {
         self.client
             .request(
@@ -65,6 +77,10 @@ impl FeaturesService {
     }
 
     /// Update a feature by id. Currently only the unit_cost field can be updated.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn update(
         &self,
         feature_id: &str,
@@ -82,6 +98,10 @@ impl FeaturesService {
     }
 
     /// Delete a feature by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn delete(&self, feature_id: &str) -> Result<(), Error> {
         self.client
             .request(
@@ -94,6 +114,10 @@ impl FeaturesService {
     }
 
     /// Query the cost of a feature.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn query_cost(
         &self,
         feature_id: &str,

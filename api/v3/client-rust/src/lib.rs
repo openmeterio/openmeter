@@ -1,5 +1,11 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
-#![warn(missing_docs)]
+#![forbid(unsafe_code)]
+#![warn(
+    missing_docs,
+    clippy::missing_errors_doc,
+    clippy::must_use_candidate,
+    clippy::return_self_not_must_use
+)]
 
 //! Rust client for the [OpenMeter API v3](https://openmeter.io/docs/api/v3), the API for
 //! usage metering and billing.

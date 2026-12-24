@@ -15,6 +15,10 @@ impl CustomersChargesService {
     ///
     /// Returns the customer's charges that are represented as either flat fee or
     /// usage-based charges.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
         customer_id: &str,
@@ -55,6 +59,10 @@ impl CustomersChargesService {
     }
 
     /// Create customer charge.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create(
         &self,
         customer_id: &str,
@@ -80,6 +88,10 @@ impl CustomersChargesService {
     /// lines are eligible, returns a validation error.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn invoice(
         &self,
         customer_id: &str,

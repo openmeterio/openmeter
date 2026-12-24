@@ -27,17 +27,20 @@ pub struct PageParams {
 impl PageParams {
     /// Selects the first page. With no size set, a `list` call gets the server's
     /// default size and a pager asks for 100 items a page.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Sets the number of items per page.
+    #[must_use]
     pub fn size(mut self, size: u32) -> Self {
         self.size = Some(size);
         self
     }
 
     /// Sets the page number, starting at 1.
+    #[must_use]
     pub fn number(mut self, number: u32) -> Self {
         self.number = Some(number);
         self
@@ -64,23 +67,27 @@ pub struct CursorPageParams {
 impl CursorPageParams {
     /// Selects the first page. With no size set, a `list` call gets the server's
     /// default size and a pager asks for 100 items a page.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Sets the number of items per page.
+    #[must_use]
     pub fn size(mut self, size: u32) -> Self {
         self.size = Some(size);
         self
     }
 
     /// Requests the page that follows `cursor`.
+    #[must_use]
     pub fn after(mut self, cursor: impl Into<String>) -> Self {
         self.after = Some(cursor.into());
         self
     }
 
     /// Requests the page that precedes `cursor`.
+    #[must_use]
     pub fn before(mut self, cursor: impl Into<String>) -> Self {
         self.before = Some(cursor.into());
         self
@@ -229,7 +236,12 @@ impl<T> Pager<T> {
         poll_fn(|cx| Pin::new(&mut *self).poll_next(cx)).await
     }
 
-    /// Fetches every remaining page and returns the items, or the first error.
+    /// Fetches every remaining page and returns the items.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first [`Error`] a page fails with, or [`Error::Pagination`] when the
+    /// list does not end or does not advance.
     pub async fn into_vec(mut self) -> Result<Vec<T>, Error> {
         let mut items = Vec::new();
         while let Some(item) = self.next().await {

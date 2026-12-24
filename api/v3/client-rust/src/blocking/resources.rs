@@ -16,6 +16,10 @@ pub struct EventsService {
 
 impl EventsService {
     /// List ingested events.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
         params: &models::IngestedEventListParams,
@@ -36,6 +40,10 @@ impl EventsService {
     /// Ingests an event or batch of events following the CloudEvents specification.
     ///
     /// Sends the body as `application/cloudevents+json`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn ingest_event(&self, request: &models::Event) -> Result<(), Error> {
         self.runtime.block_on(self.inner.ingest_event(request))
     }
@@ -43,6 +51,10 @@ impl EventsService {
     /// Ingests an event or batch of events following the CloudEvents specification.
     ///
     /// Sends the body as `application/cloudevents-batch+json`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn ingest_events(&self, request: &[models::Event]) -> Result<(), Error> {
         self.runtime.block_on(self.inner.ingest_events(request))
     }
@@ -50,6 +62,10 @@ impl EventsService {
     /// Ingests an event or batch of events following the CloudEvents specification.
     ///
     /// Sends the body as `application/json`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn ingest_events_json(&self, request: &OneOrMany<models::Event>) -> Result<(), Error> {
         self.runtime
             .block_on(self.inner.ingest_events_json(request))
@@ -65,16 +81,28 @@ pub struct MetersService {
 
 impl MetersService {
     /// Create a meter.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create(&self, request: &models::CreateMeterRequest) -> Result<models::Meter, Error> {
         self.runtime.block_on(self.inner.create(request))
     }
 
     /// Get a meter by ID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get(&self, meter_id: &str) -> Result<models::Meter, Error> {
         self.runtime.block_on(self.inner.get(meter_id))
     }
 
     /// List meters.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
         params: &models::MeterListParams,
@@ -90,6 +118,10 @@ impl MetersService {
     }
 
     /// Update a meter.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn update(
         &self,
         meter_id: &str,
@@ -99,6 +131,10 @@ impl MetersService {
     }
 
     /// Delete a meter.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn delete(&self, meter_id: &str) -> Result<(), Error> {
         self.runtime.block_on(self.inner.delete(meter_id))
     }
@@ -114,6 +150,10 @@ impl MetersService {
     /// The `subject` column is emitted only when `subject` is in the query's
     /// `group_by_dimensions`. The three `customer_*` columns are emitted together only
     /// when `customer_id` is in the query's `group_by_dimensions`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn query(
         &self,
         meter_id: &str,
@@ -135,6 +175,10 @@ impl MetersService {
     /// when `customer_id` is in the query's `group_by_dimensions`.
     ///
     /// Returns the `text/csv` response as text.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn query_csv(
         &self,
         meter_id: &str,
@@ -157,6 +201,10 @@ impl MetersService {
     /// when `customer_id` is in the query's `group_by_dimensions`.
     ///
     /// Returns the `text/csv` response as a stream, without reading it into memory.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn query_csv_stream(
         &self,
         meter_id: &str,
@@ -177,6 +225,7 @@ pub struct CustomersService {
 
 impl CustomersService {
     /// Returns the [`CustomersBillingService`].
+    #[must_use]
     pub fn billing(&self) -> CustomersBillingService {
         CustomersBillingService {
             inner: self.inner.billing(),
@@ -185,6 +234,7 @@ impl CustomersService {
     }
 
     /// Returns the [`CustomersEntitlementsService`].
+    #[must_use]
     pub fn entitlements(&self) -> CustomersEntitlementsService {
         CustomersEntitlementsService {
             inner: self.inner.entitlements(),
@@ -193,6 +243,7 @@ impl CustomersService {
     }
 
     /// Returns the [`CustomersCreditsService`].
+    #[must_use]
     pub fn credits(&self) -> CustomersCreditsService {
         CustomersCreditsService {
             inner: self.inner.credits(),
@@ -201,6 +252,7 @@ impl CustomersService {
     }
 
     /// Returns the [`CustomersChargesService`].
+    #[must_use]
     pub fn charges(&self) -> CustomersChargesService {
         CustomersChargesService {
             inner: self.inner.charges(),
@@ -209,6 +261,10 @@ impl CustomersService {
     }
 
     /// Create customer
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create(
         &self,
         request: &models::CreateCustomerRequest,
@@ -217,11 +273,19 @@ impl CustomersService {
     }
 
     /// Get customer
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get(&self, customer_id: &str) -> Result<models::Customer, Error> {
         self.runtime.block_on(self.inner.get(customer_id))
     }
 
     /// List customers
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
         params: &models::CustomerListParams,
@@ -237,6 +301,10 @@ impl CustomersService {
     }
 
     /// Upsert customer
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn upsert(
         &self,
         customer_id: &str,
@@ -247,6 +315,10 @@ impl CustomersService {
     }
 
     /// Delete customer
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn delete(&self, customer_id: &str) -> Result<(), Error> {
         self.runtime.block_on(self.inner.delete(customer_id))
     }
@@ -261,6 +333,10 @@ pub struct EntitlementsService {
 
 impl EntitlementsService {
     /// List customer entitlement access
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list_customer_access(
         &self,
         customer_id: &str,
@@ -270,6 +346,10 @@ impl EntitlementsService {
     }
 
     /// Get the customer's access to a single feature.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get_customer_access(
         &self,
         customer_id: &str,
@@ -281,6 +361,10 @@ impl EntitlementsService {
 
     /// Get the customer's entitlement value for a feature at a point in time. Without
     /// an active entitlement, the result denies access and omits the type.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get_customer_value_by_feature_key(
         &self,
         customer_id: &str,
@@ -298,6 +382,10 @@ impl EntitlementsService {
     /// List the active entitlements of all customers. Intended for administrative use.
     /// To list the entitlements of a single customer, use the customer entitlements
     /// endpoints; to check entitlement access, use the entitlement access endpoints.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
         params: &models::ListEntitlementsParams,
@@ -314,12 +402,20 @@ impl EntitlementsService {
 
     /// Get an entitlement by ID. To check entitlement access, use the entitlement
     /// access endpoints instead.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get(&self, entitlement_id: &str) -> Result<models::Entitlement, Error> {
         self.runtime.block_on(self.inner.get(entitlement_id))
     }
 
     /// Get the customer's access through a single entitlement, optionally evaluated at
     /// a point in time.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get_customer_value(
         &self,
         customer_id: &str,
@@ -346,6 +442,10 @@ impl GrantsService {
     ///
     /// Deleted grants are excluded unless `include_deleted` is set. Voided and expired
     /// grants are always included, as they are part of the balance history.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
         params: &models::ListGrantsParams,
@@ -362,6 +462,10 @@ impl GrantsService {
 
     /// Void a grant so it no longer adds to the balance. Usage already deducted from
     /// the grant is kept.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn void(&self, grant_id: &str, params: &models::VoidGrantParams) -> Result<(), Error> {
         self.runtime.block_on(self.inner.void(grant_id, params))
     }
@@ -376,6 +480,10 @@ pub struct SubscriptionsService {
 
 impl SubscriptionsService {
     /// Create subscription
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create(
         &self,
         request: &models::SubscriptionCreate,
@@ -384,6 +492,10 @@ impl SubscriptionsService {
     }
 
     /// List subscriptions
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
         params: &models::BillingSubscriptionListParams,
@@ -402,12 +514,20 @@ impl SubscriptionsService {
     }
 
     /// Get subscription
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get(&self, subscription_id: &str) -> Result<models::Subscription, Error> {
         self.runtime.block_on(self.inner.get(subscription_id))
     }
 
     /// Cancels the subscription. Will result in a scheduling conflict if there are
     /// other subscriptions scheduled to start after the cancelation time.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn cancel(
         &self,
         subscription_id: &str,
@@ -418,6 +538,10 @@ impl SubscriptionsService {
     }
 
     /// Unschedules the subscription cancelation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn unschedule_cancelation(
         &self,
         subscription_id: &str,
@@ -431,6 +555,10 @@ impl SubscriptionsService {
     /// canceling: cancel ends a running subscription, whereas unscheduling removes a
     /// not-yet-active one. Only scheduled subscriptions can be unscheduled;
     /// unscheduling an active or already-started subscription is rejected.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn unschedule(&self, subscription_id: &str) -> Result<(), Error> {
         self.runtime
             .block_on(self.inner.unschedule(subscription_id))
@@ -440,12 +568,20 @@ impl SubscriptionsService {
     /// subscriptions and continuing this one indefinitely. This is the inverse of a
     /// future-dated change, which schedules a successor. Restore is not available when
     /// multi-subscription is enabled.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn restore(&self, subscription_id: &str) -> Result<models::Subscription, Error> {
         self.runtime.block_on(self.inner.restore(subscription_id))
     }
 
     /// Closes a running subscription and starts a new one according to the
     /// specification. Can be used for upgrades, downgrades, and plan changes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn change(
         &self,
         subscription_id: &str,
@@ -463,6 +599,10 @@ impl SubscriptionsService {
     /// starting_phase or a different billing_anchor explicitly requests replacement,
     /// which resets the phase timeline, may produce billing adjustments, and does not
     /// transfer addons. Custom subscriptions cannot be migrated.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn migrate(
         &self,
         subscription_id: &str,
@@ -476,6 +616,10 @@ impl SubscriptionsService {
     /// (adding or removing items, adding, removing, or stretching phases, or
     /// unscheduling a pending edit). The changes may take effect immediately or at the
     /// next billing cycle. Subscriptions that have add-ons cannot be edited.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn edit(
         &self,
         subscription_id: &str,
@@ -488,6 +632,10 @@ impl SubscriptionsService {
     /// Add add-on to a subscription.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create_addon(
         &self,
         subscription_id: &str,
@@ -498,6 +646,10 @@ impl SubscriptionsService {
     }
 
     /// List the add-ons of a subscription.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list_addons(
         &self,
         subscription_id: &str,
@@ -522,6 +674,10 @@ impl SubscriptionsService {
     }
 
     /// Get an add-on association for a subscription.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get_addon(
         &self,
         subscription_id: &str,
@@ -536,6 +692,10 @@ impl SubscriptionsService {
     /// timeline.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn update_addon(
         &self,
         subscription_id: &str,
@@ -559,6 +719,10 @@ pub struct AppsService {
 
 impl AppsService {
     /// List installed apps.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
         params: &models::AppListParams,
@@ -574,16 +738,28 @@ impl AppsService {
     }
 
     /// Get an installed app.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get(&self, app_id: &str) -> Result<models::App, Error> {
         self.runtime.block_on(self.inner.get(app_id))
     }
 
     /// Uninstall an app by ID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn uninstall(&self, app_id: &str) -> Result<(), Error> {
         self.runtime.block_on(self.inner.uninstall(app_id))
     }
 
     /// Update an installed app.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn update(
         &self,
         app_id: &str,
@@ -596,6 +772,10 @@ impl AppsService {
     /// app's `actions`; otherwise the request is rejected.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn execute_action(
         &self,
         app_id: &str,
@@ -606,6 +786,10 @@ impl AppsService {
     }
 
     /// List available apps.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list_catalog(
         &self,
         params: &models::AppCatalogItemListParams,
@@ -624,11 +808,19 @@ impl AppsService {
     }
 
     /// Get an app catalog item by type.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get_catalog_item(&self, app_type: &str) -> Result<models::AppCatalogItem, Error> {
         self.runtime.block_on(self.inner.get_catalog_item(app_type))
     }
 
     /// Install an app from the catalog.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn install(
         &self,
         request: &models::InstallAppRequest,
@@ -646,6 +838,10 @@ pub struct BillingService {
 
 impl BillingService {
     /// List billing profiles.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list_profiles(
         &self,
         params: &models::ProfileListParams,
@@ -666,6 +862,10 @@ impl BillingService {
     /// generation. An organization can have multiple billing profiles defined. A
     /// billing profile is linked to a specific app. This association is established
     /// during the billing profile's creation and remains immutable.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create_profile(
         &self,
         request: &models::CreateBillingProfileRequest,
@@ -674,11 +874,19 @@ impl BillingService {
     }
 
     /// Get a billing profile.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get_profile(&self, id: &str) -> Result<models::Profile, Error> {
         self.runtime.block_on(self.inner.get_profile(id))
     }
 
     /// Update a billing profile.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn update_profile(
         &self,
         id: &str,
@@ -695,6 +903,10 @@ impl BillingService {
     /// - not the default profile
     /// - not pinned to any customer using customer overrides
     /// - only have finalized invoices
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn delete_profile(&self, id: &str) -> Result<(), Error> {
         self.runtime.block_on(self.inner.delete_profile(id))
     }
@@ -713,6 +925,10 @@ impl InvoicesService {
     /// Returns a page of invoices. Gathering invoices are never included. Use `filter`
     /// to narrow by status, customer, dates, or service period start. Use `sort` to
     /// control ordering.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
         params: &models::InvoiceListParams,
@@ -731,6 +947,10 @@ impl InvoicesService {
     ///
     /// Returns the full invoice resource including line items, status details, totals,
     /// and workflow configuration snapshot.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get(&self, invoice_id: &str) -> Result<models::Invoice, Error> {
         self.runtime.block_on(self.inner.get(invoice_id))
     }
@@ -742,6 +962,10 @@ impl InvoicesService {
     /// matched by `id`; lines without an `id` are created, and existing lines omitted
     /// from `lines` are deleted. Detailed (child) lines are always computed and cannot
     /// be edited directly. Only invoices in draft status can be updated.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn update(
         &self,
         invoice_id: &str,
@@ -755,6 +979,10 @@ impl InvoicesService {
     ///
     /// Only standard invoices in draft status can be deleted. Deleting an invoice will
     /// also delete all associated line items and workflow configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn delete(&self, invoice_id: &str) -> Result<(), Error> {
         self.runtime.block_on(self.inner.delete(invoice_id))
     }
@@ -764,6 +992,10 @@ impl InvoicesService {
     /// Advances the invoice to the next workflow state. The next state is determined by
     /// the invoice's current status and workflow configuration. Only invoices in draft
     /// or issued status can be advanced.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn advance(&self, invoice_id: &str) -> Result<models::Invoice, Error> {
         self.runtime.block_on(self.inner.advance(invoice_id))
     }
@@ -779,6 +1011,10 @@ impl InvoicesService {
     ///   issued
     /// - manual_approval_needed: the invoice will be sent to the customer, the invoice
     ///   state becomes issued
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn approve(&self, invoice_id: &str) -> Result<models::Invoice, Error> {
         self.runtime.block_on(self.inner.approve(invoice_id))
     }
@@ -789,6 +1025,10 @@ impl InvoicesService {
     ///
     /// The action can be called when the invoice's statusDetails' actions field contain
     /// the "retry" action.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn retry(&self, invoice_id: &str) -> Result<models::Invoice, Error> {
         self.runtime.block_on(self.inner.retry(invoice_id))
     }
@@ -800,6 +1040,10 @@ impl InvoicesService {
     ///
     /// This call is only valid in draft.waiting_for_collection status, where the
     /// collection period can be skipped using this action.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn snapshot_quantities(&self, invoice_id: &str) -> Result<models::Invoice, Error> {
         self.runtime
             .block_on(self.inner.snapshot_quantities(invoice_id))
@@ -817,6 +1061,10 @@ impl ChargesService {
     /// Get a flat fee or usage-based charge by ID.
     ///
     /// Deleted charges are returned with their status and realization history.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get(
         &self,
         charge_id: &str,
@@ -829,6 +1077,10 @@ impl ChargesService {
     ///
     /// Returns the charges of every customer that are represented as either flat fee or
     /// usage-based charges.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
         params: &models::ListChargesParams,
@@ -853,6 +1105,10 @@ pub struct TaxService {
 
 impl TaxService {
     /// Create tax code
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create_code(
         &self,
         request: &models::CreateTaxCodeRequest,
@@ -861,11 +1117,19 @@ impl TaxService {
     }
 
     /// Get tax code
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get_code(&self, tax_code_id: &str) -> Result<models::TaxCode, Error> {
         self.runtime.block_on(self.inner.get_code(tax_code_id))
     }
 
     /// List tax codes
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list_codes(
         &self,
         params: &models::TaxCodeListParams,
@@ -881,6 +1145,10 @@ impl TaxService {
     }
 
     /// Upsert tax code
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn upsert_code(
         &self,
         tax_code_id: &str,
@@ -891,6 +1159,10 @@ impl TaxService {
     }
 
     /// Delete tax code
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn delete_code(&self, tax_code_id: &str) -> Result<(), Error> {
         self.runtime.block_on(self.inner.delete_code(tax_code_id))
     }
@@ -905,6 +1177,10 @@ pub struct CurrenciesService {
 
 impl CurrenciesService {
     /// List currencies supported by the billing system.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
         params: &models::CurrencyListParams,
@@ -921,6 +1197,10 @@ impl CurrenciesService {
 
     /// Create a custom currency. This operation allows defining your own custom
     /// currency for billing purposes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create_custom_currency(
         &self,
         request: &models::CreateCurrencyCustomRequest,
@@ -930,6 +1210,10 @@ impl CurrenciesService {
     }
 
     /// Get a custom currency.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get_custom_currency(&self, currency_id: &str) -> Result<models::CurrencyCustom, Error> {
         self.runtime
             .block_on(self.inner.get_custom_currency(currency_id))
@@ -937,6 +1221,10 @@ impl CurrenciesService {
 
     /// List cost bases for a currency. For custom currencies, there can be multiple
     /// cost bases with different `effective_from` dates.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list_cost_bases(
         &self,
         currency_id: &str,
@@ -961,6 +1249,10 @@ impl CurrenciesService {
     }
 
     /// Create a cost basis for a currency.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create_cost_basis(
         &self,
         currency_id: &str,
@@ -980,6 +1272,10 @@ pub struct FeaturesService {
 
 impl FeaturesService {
     /// List all features.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
         params: &models::FeatureListParams,
@@ -995,16 +1291,28 @@ impl FeaturesService {
     }
 
     /// Create a feature.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create(&self, request: &models::CreateFeatureRequest) -> Result<models::Feature, Error> {
         self.runtime.block_on(self.inner.create(request))
     }
 
     /// Get a feature by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get(&self, feature_id: &str) -> Result<models::Feature, Error> {
         self.runtime.block_on(self.inner.get(feature_id))
     }
 
     /// Update a feature by id. Currently only the unit_cost field can be updated.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn update(
         &self,
         feature_id: &str,
@@ -1015,11 +1323,19 @@ impl FeaturesService {
     }
 
     /// Delete a feature by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn delete(&self, feature_id: &str) -> Result<(), Error> {
         self.runtime.block_on(self.inner.delete(feature_id))
     }
 
     /// Query the cost of a feature.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn query_cost(
         &self,
         feature_id: &str,
@@ -1041,6 +1357,10 @@ impl LLMCostService {
     /// List global LLM cost prices. Returns prices with overrides applied if any.
     ///
     /// Deprecated in the API.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list_prices(
         &self,
         params: &models::ListLLMCostPricesParams,
@@ -1062,6 +1382,10 @@ impl LLMCostService {
     /// any.
     ///
     /// Deprecated in the API.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get_price(&self, price_id: &str) -> Result<models::LLMCostPrice, Error> {
         self.runtime.block_on(self.inner.get_price(price_id))
     }
@@ -1069,6 +1393,10 @@ impl LLMCostService {
     /// List per-namespace price overrides.
     ///
     /// Deprecated in the API.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list_overrides(
         &self,
         params: &models::ListLLMCostOverridesParams,
@@ -1089,6 +1417,10 @@ impl LLMCostService {
     /// Create a per-namespace price override.
     ///
     /// Deprecated in the API.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create_override(
         &self,
         request: &models::LLMCostOverrideCreate,
@@ -1099,6 +1431,10 @@ impl LLMCostService {
     /// Delete a per-namespace price override.
     ///
     /// Deprecated in the API.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn delete_override(&self, price_id: &str) -> Result<(), Error> {
         self.runtime.block_on(self.inner.delete_override(price_id))
     }
@@ -1113,6 +1449,10 @@ pub struct PlansService {
 
 impl PlansService {
     /// List all plans.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
         params: &models::PlanListParams,
@@ -1128,11 +1468,19 @@ impl PlansService {
     }
 
     /// Create a new plan.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create(&self, request: &models::CreatePlanRequest) -> Result<models::Plan, Error> {
         self.runtime.block_on(self.inner.create(request))
     }
 
     /// Update a plan by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn update(
         &self,
         plan_id: &str,
@@ -1142,21 +1490,37 @@ impl PlansService {
     }
 
     /// Get a plan by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get(&self, plan_id: &str) -> Result<models::Plan, Error> {
         self.runtime.block_on(self.inner.get(plan_id))
     }
 
     /// Delete a plan by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn delete(&self, plan_id: &str) -> Result<(), Error> {
         self.runtime.block_on(self.inner.delete(plan_id))
     }
 
     /// Archive a plan version.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn archive(&self, plan_id: &str) -> Result<models::Plan, Error> {
         self.runtime.block_on(self.inner.archive(plan_id))
     }
 
     /// Publish a plan version.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn publish(&self, plan_id: &str) -> Result<models::Plan, Error> {
         self.runtime.block_on(self.inner.publish(plan_id))
     }
@@ -1171,6 +1535,10 @@ pub struct AddonsService {
 
 impl AddonsService {
     /// List all add-ons.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
         params: &models::AddonListParams,
@@ -1186,11 +1554,19 @@ impl AddonsService {
     }
 
     /// Create a new add-on.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create(&self, request: &models::CreateAddonRequest) -> Result<models::Addon, Error> {
         self.runtime.block_on(self.inner.create(request))
     }
 
     /// Update an add-on by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn update(
         &self,
         addon_id: &str,
@@ -1200,21 +1576,37 @@ impl AddonsService {
     }
 
     /// Get add-on by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get(&self, addon_id: &str) -> Result<models::Addon, Error> {
         self.runtime.block_on(self.inner.get(addon_id))
     }
 
     /// Soft delete add-on by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn delete(&self, addon_id: &str) -> Result<(), Error> {
         self.runtime.block_on(self.inner.delete(addon_id))
     }
 
     /// Archive an add-on version.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn archive(&self, addon_id: &str) -> Result<models::Addon, Error> {
         self.runtime.block_on(self.inner.archive(addon_id))
     }
 
     /// Publish an add-on version.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn publish(&self, addon_id: &str) -> Result<models::Addon, Error> {
         self.runtime.block_on(self.inner.publish(addon_id))
     }
@@ -1229,6 +1621,10 @@ pub struct PlanAddonsService {
 
 impl PlanAddonsService {
     /// List add-ons associated with a plan.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
         plan_id: &str,
@@ -1249,6 +1645,10 @@ impl PlanAddonsService {
     }
 
     /// Add an add-on to a plan.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create(
         &self,
         plan_id: &str,
@@ -1258,12 +1658,20 @@ impl PlanAddonsService {
     }
 
     /// Get an add-on association for a plan.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get(&self, plan_id: &str, plan_addon_id: &str) -> Result<models::PlanAddon, Error> {
         self.runtime
             .block_on(self.inner.get(plan_id, plan_addon_id))
     }
 
     /// Update an add-on association for a plan.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn update(
         &self,
         plan_id: &str,
@@ -1275,6 +1683,10 @@ impl PlanAddonsService {
     }
 
     /// Remove an add-on from a plan.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn delete(&self, plan_id: &str, plan_addon_id: &str) -> Result<(), Error> {
         self.runtime
             .block_on(self.inner.delete(plan_id, plan_addon_id))
@@ -1290,12 +1702,20 @@ pub struct DefaultsService {
 
 impl DefaultsService {
     /// Get organization default tax codes
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get_organization_tax_codes(&self) -> Result<models::OrganizationDefaultTaxCodes, Error> {
         self.runtime
             .block_on(self.inner.get_organization_tax_codes())
     }
 
     /// Update organization default tax codes
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn update_organization_tax_codes(
         &self,
         request: &models::UpdateOrganizationDefaultTaxCodesRequest,
@@ -1321,6 +1741,10 @@ impl EntitlementAccessService {
     ///
     /// _Designed to be called on a fixed refresh interval and the query response is
     /// intended to be cached._
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn query(
         &self,
         request: &models::EntitlementAccessQueryRequest,
@@ -1339,6 +1763,10 @@ pub struct NotificationsService {
 
 impl NotificationsService {
     /// List all notification channels.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list_billing_channels(
         &self,
         params: &models::NotificationChannelListParams,
@@ -1361,6 +1789,10 @@ impl NotificationsService {
     }
 
     /// Create a notification channel.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create_billing_channel(
         &self,
         request: &models::CreateNotificationChannelRequest,
@@ -1370,6 +1802,10 @@ impl NotificationsService {
     }
 
     /// Get a notification channel by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get_billing_channel(
         &self,
         notification_channel_id: &str,
@@ -1379,6 +1815,10 @@ impl NotificationsService {
     }
 
     /// Update a notification channel by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn update_billing_channel(
         &self,
         notification_channel_id: &str,
@@ -1391,6 +1831,10 @@ impl NotificationsService {
     }
 
     /// Delete a notification channel by id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn delete_billing_channel(&self, notification_channel_id: &str) -> Result<(), Error> {
         self.runtime
             .block_on(self.inner.delete_billing_channel(notification_channel_id))
@@ -1399,6 +1843,10 @@ impl NotificationsService {
     /// List all notification rules.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list_billing_rules(
         &self,
         params: &models::NotificationRuleListParams,
@@ -1424,6 +1872,10 @@ impl NotificationsService {
     /// Create a notification rule.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create_billing_rule(
         &self,
         request: &models::NotificationRuleRequest,
@@ -1435,6 +1887,10 @@ impl NotificationsService {
     /// Get a notification rule by id.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get_billing_rule(
         &self,
         notification_rule_id: &str,
@@ -1446,6 +1902,10 @@ impl NotificationsService {
     /// Update a notification rule by id.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn update_billing_rule(
         &self,
         notification_rule_id: &str,
@@ -1460,6 +1920,10 @@ impl NotificationsService {
     /// Delete a notification rule by id.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn delete_billing_rule(&self, notification_rule_id: &str) -> Result<(), Error> {
         self.runtime
             .block_on(self.inner.delete_billing_rule(notification_rule_id))
@@ -1470,6 +1934,10 @@ impl NotificationsService {
     /// event.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn test_billing_rule(
         &self,
         notification_rule_id: &str,
@@ -1481,6 +1949,10 @@ impl NotificationsService {
     /// List all notification events.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list_billing_events(
         &self,
         params: &models::NotificationEventListParams,
@@ -1507,6 +1979,10 @@ impl NotificationsService {
     /// Get a notification event by id.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get_billing_event(
         &self,
         notification_event_id: &str,
@@ -1522,6 +1998,10 @@ impl NotificationsService {
     /// being resent are left untouched.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn resend_billing_event(
         &self,
         notification_event_id: &str,
@@ -1537,6 +2017,10 @@ impl NotificationsService {
     /// types are the same in every namespace. Deprecated event types stay listed.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list_billing_event_types(
         &self,
         params: &models::NotificationEventTypeSummaryListParams,
@@ -1563,6 +2047,10 @@ impl NotificationsService {
     /// Get a notification event type with the JSON Schema of its payload.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get_billing_event_type(
         &self,
         notification_event_type: &str,
@@ -1581,6 +2069,10 @@ pub struct CustomersBillingService {
 
 impl CustomersBillingService {
     /// Get customer billing data
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get(&self, customer_id: &str) -> Result<models::CustomerData, Error> {
         self.runtime.block_on(self.inner.get(customer_id))
     }
@@ -1588,6 +2080,10 @@ impl CustomersBillingService {
     /// Update billing data while preserving the current profile selection when
     /// billing_profile is omitted or null. Use the dedicated billing profile endpoint
     /// to remove the selection.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn update(
         &self,
         customer_id: &str,
@@ -1600,6 +2096,10 @@ impl CustomersBillingService {
     /// Set the customer's explicit billing profile selection. Omitting billing_profile
     /// or setting it to null removes the selection and uses the current namespace
     /// default.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn update_profile(
         &self,
         customer_id: &str,
@@ -1610,6 +2110,10 @@ impl CustomersBillingService {
     }
 
     /// Update customer billing app data
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn update_app_data(
         &self,
         customer_id: &str,
@@ -1630,6 +2134,10 @@ impl CustomersBillingService {
     /// For hosted checkout sessions, redirect customers to the returned URL. For
     /// embedded sessions, use the client_secret to initialize Stripe.js in your
     /// application.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create_stripe_checkout_session(
         &self,
         customer_id: &str,
@@ -1647,6 +2155,10 @@ impl CustomersBillingService {
     /// payment methods, change their billing address and access their invoice history.
     /// Only returns URL if the customer billing profile is linked to a stripe app and
     /// customer.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create_stripe_portal_session(
         &self,
         customer_id: &str,
@@ -1668,6 +2180,7 @@ pub struct CustomersEntitlementsService {
 
 impl CustomersEntitlementsService {
     /// Returns the [`CustomersEntitlementsGrantsService`].
+    #[must_use]
     pub fn grants(&self) -> CustomersEntitlementsGrantsService {
         CustomersEntitlementsGrantsService {
             inner: self.inner.grants(),
@@ -1680,6 +2193,10 @@ impl CustomersEntitlementsService {
     /// A customer can have only one active entitlement per feature. The feature must be
     /// compatible with the entitlement type. Entitlements cannot be modified after
     /// creation, only deleted.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create(
         &self,
         customer_id: &str,
@@ -1697,6 +2214,10 @@ impl CustomersEntitlementsService {
     ///
     /// Fails if the referenced entitlement does not exist, is deleted, or is no longer
     /// active.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn r#override(
         &self,
         customer_id: &str,
@@ -1714,6 +2235,10 @@ impl CustomersEntitlementsService {
     /// the balance at the start of each window. `burndown_history` lists the periods in
     /// which grants were consumed in a fixed order, together with the usage taken from
     /// each grant.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get_history(
         &self,
         customer_id: &str,
@@ -1726,6 +2251,10 @@ impl CustomersEntitlementsService {
 
     /// Get an entitlement of the customer by ID. For checking entitlement access, use
     /// the entitlement access endpoints instead.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get(
         &self,
         customer_id: &str,
@@ -1738,6 +2267,10 @@ impl CustomersEntitlementsService {
     /// List the entitlements of the customer that are active at the time of the
     /// request. For checking entitlement access, use the entitlement access endpoints
     /// instead.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
         customer_id: &str,
@@ -1766,6 +2299,10 @@ impl CustomersEntitlementsService {
     /// Usage is reset automatically at the end of each usage period. Use this operation
     /// to reset it earlier, for example to align the entitlement with the customer's
     /// billing period. The usage period anchor can be moved at the same time.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn reset_usage(
         &self,
         customer_id: &str,
@@ -1783,6 +2320,10 @@ impl CustomersEntitlementsService {
     /// Deletion sets the `deleted_at` timestamp instead of removing history. Access and
     /// status queries for earlier points in time still treat the entitlement as active,
     /// so access changes are never retroactive.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn delete(&self, customer_id: &str, entitlement_id: &str) -> Result<(), Error> {
         self.runtime
             .block_on(self.inner.delete(customer_id, entitlement_id))
@@ -1798,6 +2339,7 @@ pub struct CustomersCreditsService {
 
 impl CustomersCreditsService {
     /// Returns the [`CustomersCreditsGrantsService`].
+    #[must_use]
     pub fn grants(&self) -> CustomersCreditsGrantsService {
         CustomersCreditsGrantsService {
             inner: self.inner.grants(),
@@ -1806,6 +2348,7 @@ impl CustomersCreditsService {
     }
 
     /// Returns the [`CustomersCreditsBalanceService`].
+    #[must_use]
     pub fn balance(&self) -> CustomersCreditsBalanceService {
         CustomersCreditsBalanceService {
             inner: self.inner.balance(),
@@ -1814,6 +2357,7 @@ impl CustomersCreditsService {
     }
 
     /// Returns the [`CustomersCreditsAdjustmentsService`].
+    #[must_use]
     pub fn adjustments(&self) -> CustomersCreditsAdjustmentsService {
         CustomersCreditsAdjustmentsService {
             inner: self.inner.adjustments(),
@@ -1822,6 +2366,7 @@ impl CustomersCreditsService {
     }
 
     /// Returns the [`CustomersCreditsTransactionsService`].
+    #[must_use]
     pub fn transactions(&self) -> CustomersCreditsTransactionsService {
         CustomersCreditsTransactionsService {
             inner: self.inner.transactions(),
@@ -1842,6 +2387,10 @@ impl CustomersChargesService {
     ///
     /// Returns the customer's charges that are represented as either flat fee or
     /// usage-based charges.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
         customer_id: &str,
@@ -1865,6 +2414,10 @@ impl CustomersChargesService {
     }
 
     /// Create customer charge.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create(
         &self,
         customer_id: &str,
@@ -1883,6 +2436,10 @@ impl CustomersChargesService {
     /// lines are eligible, returns a validation error.
     ///
     /// The API marks this operation as internal.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn invoice(
         &self,
         customer_id: &str,
@@ -1906,6 +2463,10 @@ impl CustomersEntitlementsGrantsService {
     ///
     /// Grants are immutable. The amount is added to the balance from `effective_at`,
     /// which cannot be earlier than the start of the current usage period.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create(
         &self,
         customer_id: &str,
@@ -1921,6 +2482,10 @@ impl CustomersEntitlementsGrantsService {
     ///
     /// Deleted grants are excluded unless `include_deleted` is set. Voided and expired
     /// grants are always included, as they are part of the balance history.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
         customer_id: &str,
@@ -1957,6 +2522,10 @@ pub struct CustomersCreditsGrantsService {
 impl CustomersCreditsGrantsService {
     /// Create a new credit grant. A credit grant represents an allocation of prepaid
     /// credits to a customer.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create(
         &self,
         customer_id: &str,
@@ -1967,6 +2536,10 @@ impl CustomersCreditsGrantsService {
     }
 
     /// Get a credit grant.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get(
         &self,
         customer_id: &str,
@@ -1977,6 +2550,10 @@ impl CustomersCreditsGrantsService {
     }
 
     /// List credit grants.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
         customer_id: &str,
@@ -2008,6 +2585,10 @@ impl CustomersCreditsGrantsService {
     /// payments may still collect the original amount. Only `active` grants can be
     /// voided; voiding a pending, expired, or fully consumed grant returns a conflict.
     /// Retrying a successful void is an idempotent success.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn void(
         &self,
         customer_id: &str,
@@ -2022,6 +2603,10 @@ impl CustomersCreditsGrantsService {
     ///
     /// Use this endpoint to synchronize the payment state of an external payment with
     /// the system so that revenue recognition and credit availability work as expected.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn update_external_settlement(
         &self,
         customer_id: &str,
@@ -2045,6 +2630,10 @@ pub struct CustomersCreditsBalanceService {
 
 impl CustomersCreditsBalanceService {
     /// Get a credit balance.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn get(
         &self,
         customer_id: &str,
@@ -2068,6 +2657,10 @@ impl CustomersCreditsAdjustmentsService {
     /// Supported use-cases:
     ///
     /// - Usage correction
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn create(
         &self,
         customer_id: &str,
@@ -2091,6 +2684,10 @@ impl CustomersCreditsTransactionsService {
     /// Returns an immutable, chronological record of credit movements: funded credits
     /// and consumed credits. Transactions are returned in reverse chronological order
     /// by default.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
         customer_id: &str,
@@ -2116,6 +2713,7 @@ impl CustomersCreditsTransactionsService {
 
 impl Client {
     /// Returns the [`EventsService`].
+    #[must_use]
     pub fn events(&self) -> EventsService {
         EventsService {
             inner: self.inner.events(),
@@ -2124,6 +2722,7 @@ impl Client {
     }
 
     /// Returns the [`MetersService`].
+    #[must_use]
     pub fn meters(&self) -> MetersService {
         MetersService {
             inner: self.inner.meters(),
@@ -2132,6 +2731,7 @@ impl Client {
     }
 
     /// Returns the [`CustomersService`].
+    #[must_use]
     pub fn customers(&self) -> CustomersService {
         CustomersService {
             inner: self.inner.customers(),
@@ -2140,6 +2740,7 @@ impl Client {
     }
 
     /// Returns the [`EntitlementsService`].
+    #[must_use]
     pub fn entitlements(&self) -> EntitlementsService {
         EntitlementsService {
             inner: self.inner.entitlements(),
@@ -2148,6 +2749,7 @@ impl Client {
     }
 
     /// Returns the [`GrantsService`].
+    #[must_use]
     pub fn grants(&self) -> GrantsService {
         GrantsService {
             inner: self.inner.grants(),
@@ -2156,6 +2758,7 @@ impl Client {
     }
 
     /// Returns the [`SubscriptionsService`].
+    #[must_use]
     pub fn subscriptions(&self) -> SubscriptionsService {
         SubscriptionsService {
             inner: self.inner.subscriptions(),
@@ -2164,6 +2767,7 @@ impl Client {
     }
 
     /// Returns the [`AppsService`].
+    #[must_use]
     pub fn apps(&self) -> AppsService {
         AppsService {
             inner: self.inner.apps(),
@@ -2172,6 +2776,7 @@ impl Client {
     }
 
     /// Returns the [`BillingService`].
+    #[must_use]
     pub fn billing(&self) -> BillingService {
         BillingService {
             inner: self.inner.billing(),
@@ -2180,6 +2785,7 @@ impl Client {
     }
 
     /// Returns the [`InvoicesService`].
+    #[must_use]
     pub fn invoices(&self) -> InvoicesService {
         InvoicesService {
             inner: self.inner.invoices(),
@@ -2188,6 +2794,7 @@ impl Client {
     }
 
     /// Returns the [`ChargesService`].
+    #[must_use]
     pub fn charges(&self) -> ChargesService {
         ChargesService {
             inner: self.inner.charges(),
@@ -2196,6 +2803,7 @@ impl Client {
     }
 
     /// Returns the [`TaxService`].
+    #[must_use]
     pub fn tax(&self) -> TaxService {
         TaxService {
             inner: self.inner.tax(),
@@ -2204,6 +2812,7 @@ impl Client {
     }
 
     /// Returns the [`CurrenciesService`].
+    #[must_use]
     pub fn currencies(&self) -> CurrenciesService {
         CurrenciesService {
             inner: self.inner.currencies(),
@@ -2212,6 +2821,7 @@ impl Client {
     }
 
     /// Returns the [`FeaturesService`].
+    #[must_use]
     pub fn features(&self) -> FeaturesService {
         FeaturesService {
             inner: self.inner.features(),
@@ -2220,6 +2830,7 @@ impl Client {
     }
 
     /// Returns the [`LLMCostService`].
+    #[must_use]
     pub fn llm_cost(&self) -> LLMCostService {
         LLMCostService {
             inner: self.inner.llm_cost(),
@@ -2228,6 +2839,7 @@ impl Client {
     }
 
     /// Returns the [`PlansService`].
+    #[must_use]
     pub fn plans(&self) -> PlansService {
         PlansService {
             inner: self.inner.plans(),
@@ -2236,6 +2848,7 @@ impl Client {
     }
 
     /// Returns the [`AddonsService`].
+    #[must_use]
     pub fn addons(&self) -> AddonsService {
         AddonsService {
             inner: self.inner.addons(),
@@ -2244,6 +2857,7 @@ impl Client {
     }
 
     /// Returns the [`PlanAddonsService`].
+    #[must_use]
     pub fn plan_addons(&self) -> PlanAddonsService {
         PlanAddonsService {
             inner: self.inner.plan_addons(),
@@ -2252,6 +2866,7 @@ impl Client {
     }
 
     /// Returns the [`DefaultsService`].
+    #[must_use]
     pub fn defaults(&self) -> DefaultsService {
         DefaultsService {
             inner: self.inner.defaults(),
@@ -2260,6 +2875,7 @@ impl Client {
     }
 
     /// Returns the [`EntitlementAccessService`].
+    #[must_use]
     pub fn entitlement_access(&self) -> EntitlementAccessService {
         EntitlementAccessService {
             inner: self.inner.entitlement_access(),
@@ -2268,6 +2884,7 @@ impl Client {
     }
 
     /// Returns the [`NotificationsService`].
+    #[must_use]
     pub fn notifications(&self) -> NotificationsService {
         NotificationsService {
             inner: self.inner.notifications(),

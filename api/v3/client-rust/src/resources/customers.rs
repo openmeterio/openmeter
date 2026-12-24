@@ -12,6 +12,7 @@ pub struct CustomersService {
 
 impl CustomersService {
     /// Returns the [`CustomersBillingService`](super::CustomersBillingService).
+    #[must_use]
     pub fn billing(&self) -> super::CustomersBillingService {
         super::CustomersBillingService {
             client: self.client.clone(),
@@ -19,6 +20,7 @@ impl CustomersService {
     }
 
     /// Returns the [`CustomersEntitlementsService`](super::CustomersEntitlementsService).
+    #[must_use]
     pub fn entitlements(&self) -> super::CustomersEntitlementsService {
         super::CustomersEntitlementsService {
             client: self.client.clone(),
@@ -26,6 +28,7 @@ impl CustomersService {
     }
 
     /// Returns the [`CustomersCreditsService`](super::CustomersCreditsService).
+    #[must_use]
     pub fn credits(&self) -> super::CustomersCreditsService {
         super::CustomersCreditsService {
             client: self.client.clone(),
@@ -33,6 +36,7 @@ impl CustomersService {
     }
 
     /// Returns the [`CustomersChargesService`](super::CustomersChargesService).
+    #[must_use]
     pub fn charges(&self) -> super::CustomersChargesService {
         super::CustomersChargesService {
             client: self.client.clone(),
@@ -40,6 +44,10 @@ impl CustomersService {
     }
 
     /// Create customer
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn create(
         &self,
         request: &models::CreateCustomerRequest,
@@ -52,6 +60,10 @@ impl CustomersService {
     }
 
     /// Get customer
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn get(&self, customer_id: &str) -> Result<models::Customer, Error> {
         self.client
             .request(
@@ -64,6 +76,10 @@ impl CustomersService {
     }
 
     /// List customers
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
         params: &models::CustomerListParams,
@@ -93,6 +109,10 @@ impl CustomersService {
     }
 
     /// Upsert customer
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn upsert(
         &self,
         customer_id: &str,
@@ -110,6 +130,10 @@ impl CustomersService {
     }
 
     /// Delete customer
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn delete(&self, customer_id: &str) -> Result<(), Error> {
         self.client
             .request(

@@ -11,6 +11,12 @@ use crate::names::{doc, ident, snake};
 use crate::schema::{REF, Spec, page_type, union_members};
 
 const JSON: &str = "application/json";
+/// The ways an operation that sends a request can fail.
+const ERRORS: &str = "///
+/// # Errors
+///
+/// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
+";
 /// The keys of a path item that are operations.
 const HTTP_METHODS: [&str; 8] = [
     "get", "put", "post", "delete", "options", "head", "patch", "trace",
@@ -574,6 +580,7 @@ fn render(spec: &Spec, service: &Service, method: &Method) -> Rendered {
                 docs.push_str("///\n");
                 docs.push_str(&doc(&note));
             }
+            docs.push_str(ERRORS);
             Rendered {
                 docs,
                 name,
@@ -698,12 +705,14 @@ pub fn emit(spec: &Spec, services: &[Service]) -> BTreeMap<String, String> {
             let child_name = format!("{}Service", child.name);
             methods.push_str(&format!(
                 "/// Returns the [`{child_name}`](super::{child_name}).
+                #[must_use]
                 pub fn {accessor}(&self) -> super::{child_name} {{
                     super::{child_name} {{ client: self.client.clone() }}
                 }}\n\n"
             ));
             blocking_methods.push_str(&format!(
                 "/// Returns the [`{child_name}`].
+                #[must_use]
                 pub fn {accessor}(&self) -> {child_name} {{
                     {child_name} {{ inner: self.inner.{accessor}(), runtime: self.runtime.clone() }}
                 }}\n\n"
@@ -800,7 +809,7 @@ pub fn emit(spec: &Spec, services: &[Service]) -> BTreeMap<String, String> {
     for service in children(services, &[]) {
         let accessor = snake(&service.path[0]);
         let name = format!("{}Service", service.name);
-        let docs = format!("/// Returns the [`{name}`].\n");
+        let docs = format!("/// Returns the [`{name}`].\n#[must_use]\n");
         accessors.push_str(&format!(
             "{docs}pub fn {accessor}(&self) -> {name} {{
                 {name} {{ client: self.clone() }}

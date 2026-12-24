@@ -73,7 +73,7 @@ fn a_union_variant_writes_and_reads_its_tag() {
         json!({"type": "free"})
     );
     let free: Price = serde_json::from_value(json!({"type": "free", "added_later": true})).unwrap();
-    assert_eq!(free, Price::Free(PriceFree::new()));
+    assert_eq!(free, Price::from(PriceFree::new()));
 }
 
 #[test]

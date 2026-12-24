@@ -159,6 +159,7 @@ pub struct CreateCostBasisRequest {
 
 impl CreateCostBasisRequest {
     /// Creates a new `CreateCostBasisRequest` from its required fields.
+    #[must_use]
     pub fn new(fiat_code: impl Into<String>, rate: impl Into<String>) -> Self {
         Self {
             fiat_code: fiat_code.into(),
@@ -169,12 +170,14 @@ impl CreateCostBasisRequest {
     }
 
     /// Sets `effective_from`.
+    #[must_use]
     pub fn effective_from(mut self, effective_from: impl Into<DateTime<Utc>>) -> Self {
         self.effective_from = Some(effective_from.into());
         self
     }
 
     /// Sets `effective_to`.
+    #[must_use]
     pub fn effective_to(mut self, effective_to: impl Into<DateTime<Utc>>) -> Self {
         self.effective_to = Some(effective_to.into());
         self
@@ -209,6 +212,7 @@ pub struct CreateCurrencyCustomRequest {
 
 impl CreateCurrencyCustomRequest {
     /// Creates a new `CreateCurrencyCustomRequest` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         precision: u32,
@@ -227,6 +231,7 @@ impl CreateCurrencyCustomRequest {
     }
 
     /// Sets `symbol`.
+    #[must_use]
     pub fn symbol(mut self, symbol: impl Into<String>) -> Self {
         self.symbol = Some(symbol.into());
         self
@@ -255,11 +260,13 @@ pub struct ListCostBasesParamsFilter {
 
 impl ListCostBasesParamsFilter {
     /// Creates a new `ListCostBasesParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self { fiat_code: None }
     }
 
     /// Sets `fiat_code`.
+    #[must_use]
     pub fn fiat_code(mut self, fiat_code: impl Into<String>) -> Self {
         self.fiat_code = Some(fiat_code.into());
         self
@@ -281,6 +288,7 @@ pub struct ListCurrenciesParamsFilter {
 
 impl ListCurrenciesParamsFilter {
     /// Creates a new `ListCurrenciesParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             r#type: None,
@@ -289,12 +297,14 @@ impl ListCurrenciesParamsFilter {
     }
 
     /// Sets `type`.
+    #[must_use]
     pub fn r#type(mut self, r#type: impl Into<CurrencyType>) -> Self {
         self.r#type = Some(r#type.into());
         self
     }
 
     /// Sets `code`.
+    #[must_use]
     pub fn code(mut self, code: impl Into<StringFieldFilter>) -> Self {
         self.code = Some(code.into());
         self
@@ -331,6 +341,7 @@ pub struct CurrencyListParams {
 
 impl CurrencyListParams {
     /// Creates a new `CurrencyListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -341,24 +352,28 @@ impl CurrencyListParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListCurrenciesParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
     }
 
     /// Sets `expand`.
+    #[must_use]
     pub fn expand(mut self, expand: impl Into<Vec<CurrencyExpand>>) -> Self {
         self.expand = Some(expand.into());
         self
@@ -382,6 +397,7 @@ pub struct CostBasisListParams {
 
 impl CostBasisListParams {
     /// Creates a new `CostBasisListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             filter: None,
@@ -390,12 +406,14 @@ impl CostBasisListParams {
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListCostBasesParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self

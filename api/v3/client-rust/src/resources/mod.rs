@@ -68,6 +68,7 @@ use crate::Client;
 
 impl Client {
     /// Returns the [`EventsService`].
+    #[must_use]
     pub fn events(&self) -> EventsService {
         EventsService {
             client: self.clone(),
@@ -75,6 +76,7 @@ impl Client {
     }
 
     /// Returns the [`MetersService`].
+    #[must_use]
     pub fn meters(&self) -> MetersService {
         MetersService {
             client: self.clone(),
@@ -82,6 +84,7 @@ impl Client {
     }
 
     /// Returns the [`CustomersService`].
+    #[must_use]
     pub fn customers(&self) -> CustomersService {
         CustomersService {
             client: self.clone(),
@@ -89,6 +92,7 @@ impl Client {
     }
 
     /// Returns the [`EntitlementsService`].
+    #[must_use]
     pub fn entitlements(&self) -> EntitlementsService {
         EntitlementsService {
             client: self.clone(),
@@ -96,6 +100,7 @@ impl Client {
     }
 
     /// Returns the [`GrantsService`].
+    #[must_use]
     pub fn grants(&self) -> GrantsService {
         GrantsService {
             client: self.clone(),
@@ -103,6 +108,7 @@ impl Client {
     }
 
     /// Returns the [`SubscriptionsService`].
+    #[must_use]
     pub fn subscriptions(&self) -> SubscriptionsService {
         SubscriptionsService {
             client: self.clone(),
@@ -110,6 +116,7 @@ impl Client {
     }
 
     /// Returns the [`AppsService`].
+    #[must_use]
     pub fn apps(&self) -> AppsService {
         AppsService {
             client: self.clone(),
@@ -117,6 +124,7 @@ impl Client {
     }
 
     /// Returns the [`BillingService`].
+    #[must_use]
     pub fn billing(&self) -> BillingService {
         BillingService {
             client: self.clone(),
@@ -124,6 +132,7 @@ impl Client {
     }
 
     /// Returns the [`InvoicesService`].
+    #[must_use]
     pub fn invoices(&self) -> InvoicesService {
         InvoicesService {
             client: self.clone(),
@@ -131,6 +140,7 @@ impl Client {
     }
 
     /// Returns the [`ChargesService`].
+    #[must_use]
     pub fn charges(&self) -> ChargesService {
         ChargesService {
             client: self.clone(),
@@ -138,6 +148,7 @@ impl Client {
     }
 
     /// Returns the [`TaxService`].
+    #[must_use]
     pub fn tax(&self) -> TaxService {
         TaxService {
             client: self.clone(),
@@ -145,6 +156,7 @@ impl Client {
     }
 
     /// Returns the [`CurrenciesService`].
+    #[must_use]
     pub fn currencies(&self) -> CurrenciesService {
         CurrenciesService {
             client: self.clone(),
@@ -152,6 +164,7 @@ impl Client {
     }
 
     /// Returns the [`FeaturesService`].
+    #[must_use]
     pub fn features(&self) -> FeaturesService {
         FeaturesService {
             client: self.clone(),
@@ -159,6 +172,7 @@ impl Client {
     }
 
     /// Returns the [`LLMCostService`].
+    #[must_use]
     pub fn llm_cost(&self) -> LLMCostService {
         LLMCostService {
             client: self.clone(),
@@ -166,6 +180,7 @@ impl Client {
     }
 
     /// Returns the [`PlansService`].
+    #[must_use]
     pub fn plans(&self) -> PlansService {
         PlansService {
             client: self.clone(),
@@ -173,6 +188,7 @@ impl Client {
     }
 
     /// Returns the [`AddonsService`].
+    #[must_use]
     pub fn addons(&self) -> AddonsService {
         AddonsService {
             client: self.clone(),
@@ -180,6 +196,7 @@ impl Client {
     }
 
     /// Returns the [`PlanAddonsService`].
+    #[must_use]
     pub fn plan_addons(&self) -> PlanAddonsService {
         PlanAddonsService {
             client: self.clone(),
@@ -187,6 +204,7 @@ impl Client {
     }
 
     /// Returns the [`DefaultsService`].
+    #[must_use]
     pub fn defaults(&self) -> DefaultsService {
         DefaultsService {
             client: self.clone(),
@@ -194,6 +212,7 @@ impl Client {
     }
 
     /// Returns the [`EntitlementAccessService`].
+    #[must_use]
     pub fn entitlement_access(&self) -> EntitlementAccessService {
         EntitlementAccessService {
             client: self.clone(),
@@ -201,6 +220,7 @@ impl Client {
     }
 
     /// Returns the [`NotificationsService`].
+    #[must_use]
     pub fn notifications(&self) -> NotificationsService {
         NotificationsService {
             client: self.clone(),

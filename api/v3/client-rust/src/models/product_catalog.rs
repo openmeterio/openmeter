@@ -239,6 +239,7 @@ pub struct CreateAddonRequest {
 
 impl CreateAddonRequest {
     /// Creates a new `CreateAddonRequest` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         key: impl Into<String>,
@@ -258,12 +259,14 @@ impl CreateAddonRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
@@ -301,6 +304,7 @@ pub struct CreatePlanAddonRequest {
 
 impl CreatePlanAddonRequest {
     /// Creates a new `CreatePlanAddonRequest` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         addon: impl Into<AddonReference>,
@@ -317,18 +321,21 @@ impl CreatePlanAddonRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `max_quantity`.
+    #[must_use]
     pub fn max_quantity(mut self, max_quantity: i64) -> Self {
         self.max_quantity = Some(max_quantity);
         self
@@ -375,6 +382,7 @@ pub struct CreatePlanRequest {
 
 impl CreatePlanRequest {
     /// Creates a new `CreatePlanRequest` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         key: impl Into<String>,
@@ -396,24 +404,28 @@ impl CreatePlanRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `pro_rating_enabled`.
+    #[must_use]
     pub fn pro_rating_enabled(mut self, pro_rating_enabled: bool) -> Self {
         self.pro_rating_enabled = Some(pro_rating_enabled);
         self
     }
 
     /// Sets `settlement_mode`.
+    #[must_use]
     pub fn settlement_mode(mut self, settlement_mode: impl Into<SettlementMode>) -> Self {
         self.settlement_mode = Some(settlement_mode.into());
         self
@@ -443,6 +455,7 @@ pub struct ListAddonsParamsFilter {
 
 impl ListAddonsParamsFilter {
     /// Creates a new `ListAddonsParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             id: None,
@@ -454,30 +467,35 @@ impl ListAddonsParamsFilter {
     }
 
     /// Sets `id`.
+    #[must_use]
     pub fn id(mut self, id: impl Into<ULIDFieldFilter>) -> Self {
         self.id = Some(id.into());
         self
     }
 
     /// Sets `key`.
+    #[must_use]
     pub fn key(mut self, key: impl Into<StringFieldFilter>) -> Self {
         self.key = Some(key.into());
         self
     }
 
     /// Sets `name`.
+    #[must_use]
     pub fn name(mut self, name: impl Into<StringFieldFilter>) -> Self {
         self.name = Some(name.into());
         self
     }
 
     /// Sets `status`.
+    #[must_use]
     pub fn status(mut self, status: impl Into<StringFieldFilterExact>) -> Self {
         self.status = Some(status.into());
         self
     }
 
     /// Sets `currency`.
+    #[must_use]
     pub fn currency(mut self, currency: impl Into<StringFieldFilterExact>) -> Self {
         self.currency = Some(currency.into());
         self
@@ -510,6 +528,7 @@ pub struct ListPlanAddonsParamsFilter {
 
 impl ListPlanAddonsParamsFilter {
     /// Creates a new `ListPlanAddonsParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             id: None,
@@ -522,36 +541,42 @@ impl ListPlanAddonsParamsFilter {
     }
 
     /// Sets `id`.
+    #[must_use]
     pub fn id(mut self, id: impl Into<ULIDFieldFilter>) -> Self {
         self.id = Some(id.into());
         self
     }
 
     /// Sets `plan_key`.
+    #[must_use]
     pub fn plan_key(mut self, plan_key: impl Into<StringFieldFilter>) -> Self {
         self.plan_key = Some(plan_key.into());
         self
     }
 
     /// Sets `addon_id`.
+    #[must_use]
     pub fn addon_id(mut self, addon_id: impl Into<ULIDFieldFilter>) -> Self {
         self.addon_id = Some(addon_id.into());
         self
     }
 
     /// Sets `addon_key`.
+    #[must_use]
     pub fn addon_key(mut self, addon_key: impl Into<StringFieldFilter>) -> Self {
         self.addon_key = Some(addon_key.into());
         self
     }
 
     /// Sets `addon_name`.
+    #[must_use]
     pub fn addon_name(mut self, addon_name: impl Into<StringFieldFilter>) -> Self {
         self.addon_name = Some(addon_name.into());
         self
     }
 
     /// Sets `plan_currency`.
+    #[must_use]
     pub fn plan_currency(mut self, plan_currency: impl Into<StringFieldFilter>) -> Self {
         self.plan_currency = Some(plan_currency.into());
         self
@@ -578,6 +603,7 @@ pub struct ListPlansParamsFilter {
 
 impl ListPlansParamsFilter {
     /// Creates a new `ListPlansParamsFilter` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             key: None,
@@ -588,24 +614,28 @@ impl ListPlansParamsFilter {
     }
 
     /// Sets `key`.
+    #[must_use]
     pub fn key(mut self, key: impl Into<StringFieldFilter>) -> Self {
         self.key = Some(key.into());
         self
     }
 
     /// Sets `name`.
+    #[must_use]
     pub fn name(mut self, name: impl Into<StringFieldFilter>) -> Self {
         self.name = Some(name.into());
         self
     }
 
     /// Sets `status`.
+    #[must_use]
     pub fn status(mut self, status: impl Into<StringFieldFilterExact>) -> Self {
         self.status = Some(status.into());
         self
     }
 
     /// Sets `currency`.
+    #[must_use]
     pub fn currency(mut self, currency: impl Into<StringFieldFilterExact>) -> Self {
         self.currency = Some(currency.into());
         self
@@ -717,6 +747,7 @@ pub struct UpsertAddonRequest {
 
 impl UpsertAddonRequest {
     /// Creates a new `UpsertAddonRequest` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         instance_type: impl Into<AddonInstanceType>,
@@ -732,12 +763,14 @@ impl UpsertAddonRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
@@ -773,6 +806,7 @@ pub struct UpsertPlanAddonRequest {
 
 impl UpsertPlanAddonRequest {
     /// Creates a new `UpsertPlanAddonRequest` from its required fields.
+    #[must_use]
     pub fn new(name: impl Into<String>, from_plan_phase: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -784,18 +818,21 @@ impl UpsertPlanAddonRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `max_quantity`.
+    #[must_use]
     pub fn max_quantity(mut self, max_quantity: i64) -> Self {
         self.max_quantity = Some(max_quantity);
         self
@@ -836,6 +873,7 @@ pub struct UpsertPlanRequest {
 
 impl UpsertPlanRequest {
     /// Creates a new `UpsertPlanRequest` from its required fields.
+    #[must_use]
     pub fn new(name: impl Into<String>, phases: impl Into<Vec<PlanPhase>>) -> Self {
         Self {
             name: name.into(),
@@ -848,24 +886,28 @@ impl UpsertPlanRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
     }
 
     /// Sets `pro_rating_enabled`.
+    #[must_use]
     pub fn pro_rating_enabled(mut self, pro_rating_enabled: bool) -> Self {
         self.pro_rating_enabled = Some(pro_rating_enabled);
         self
     }
 
     /// Sets `settlement_mode`.
+    #[must_use]
     pub fn settlement_mode(mut self, settlement_mode: impl Into<SettlementMode>) -> Self {
         self.settlement_mode = Some(settlement_mode.into());
         self
@@ -895,6 +937,7 @@ pub struct PlanListParams {
 
 impl PlanListParams {
     /// Creates a new `PlanListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -904,18 +947,21 @@ impl PlanListParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListPlansParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
@@ -948,6 +994,7 @@ pub struct AddonListParams {
 
 impl AddonListParams {
     /// Creates a new `AddonListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -957,18 +1004,21 @@ impl AddonListParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListAddonsParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self
@@ -999,6 +1049,7 @@ pub struct PlanAddonListParams {
 
 impl PlanAddonListParams {
     /// Creates a new `PlanAddonListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -1008,18 +1059,21 @@ impl PlanAddonListParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `sort`.
+    #[must_use]
     pub fn sort(mut self, sort: impl Into<String>) -> Self {
         self.sort = Some(sort.into());
         self
     }
 
     /// Sets `filter`.
+    #[must_use]
     pub fn filter(mut self, filter: impl Into<ListPlanAddonsParamsFilter>) -> Self {
         self.filter = Some(filter.into());
         self

@@ -52,6 +52,7 @@ pub struct TaxCodeAppMapping {
 
 impl TaxCodeAppMapping {
     /// Creates a new `TaxCodeAppMapping` from its required fields.
+    #[must_use]
     pub fn new(app_type: impl Into<AppType>, tax_code: impl Into<String>) -> Self {
         Self {
             app_type: app_type.into(),
@@ -86,6 +87,7 @@ pub struct CreateTaxCodeRequest {
 
 impl CreateTaxCodeRequest {
     /// Creates a new `CreateTaxCodeRequest` from its required fields.
+    #[must_use]
     pub fn new(
         name: impl Into<String>,
         key: impl Into<String>,
@@ -101,12 +103,14 @@ impl CreateTaxCodeRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
@@ -148,6 +152,7 @@ pub struct UpsertTaxCodeRequest {
 
 impl UpsertTaxCodeRequest {
     /// Creates a new `UpsertTaxCodeRequest` from its required fields.
+    #[must_use]
     pub fn new(name: impl Into<String>, app_mappings: impl Into<Vec<TaxCodeAppMapping>>) -> Self {
         Self {
             name: name.into(),
@@ -158,12 +163,14 @@ impl UpsertTaxCodeRequest {
     }
 
     /// Sets `description`.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Sets `labels`.
+    #[must_use]
     pub fn labels(mut self, labels: impl Into<BTreeMap<String, String>>) -> Self {
         self.labels = Some(labels.into());
         self
@@ -184,6 +191,7 @@ pub struct TaxCodeListParams {
 
 impl TaxCodeListParams {
     /// Creates a new `TaxCodeListParams` with no field set.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             page: None,
@@ -192,12 +200,14 @@ impl TaxCodeListParams {
     }
 
     /// Sets `page`.
+    #[must_use]
     pub fn page(mut self, page: impl Into<PageParams>) -> Self {
         self.page = Some(page.into());
         self
     }
 
     /// Sets `include_deleted`.
+    #[must_use]
     pub fn include_deleted(mut self, include_deleted: bool) -> Self {
         self.include_deleted = Some(include_deleted);
         self
