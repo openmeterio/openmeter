@@ -207,6 +207,55 @@ jobs:
           path: ~/go/pkg/mod
           key: ${{ steps.go-module-cache.outputs.cache-primary-key }}
 
+  rust-sdk:
+    name: Rust SDK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # A build that runs once needs neither, and the cached build output is a third of the size without them.
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+          use-policy-store: ${{ secrets.STEP_SECURITY_API_KEY != '' }}
+          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the Rust toolchain pinned in rust-toolchain.toml
+        working-directory: api/v3/client-rust
+        run: rustup toolchain install --no-self-update
+
+      - name: Cache Cargo downloads and build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            api/v3/client-rust/target
+          key: ${{ runner.os }}-openmeter-rust-sdk-${{ hashFiles('api/v3/client-rust/Cargo.lock', 'api/v3/client-rust/rust-toolchain.toml') }}
+
+      - name: Ensure the Rust SDK generator is run
+        run: |
+          make generate-rust-sdk
+
+          if [ -n "$(git status --porcelain -- api/v3/client-rust)" ]; then
+            git status --porcelain -- api/v3/client-rust
+            git diff -- api/v3/client-rust
+
+            echo "The Rust SDK is out of date, please run 'make generate-rust-sdk' and commit the changes"
+            exit 1
+          fi
+
+      - name: Run Rust SDK checks
+        run: make test-rust-sdk
+
   go-sdk:
     name: Go SDK
     runs-on: ubuntu-24.04

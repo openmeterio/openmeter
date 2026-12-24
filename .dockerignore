@@ -1,6 +1,7 @@
 .direnv/
 .devenv/
 .github/
+api/v3/client-rust/target/
 bin/
 build/
 ci/

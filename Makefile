@@ -44,6 +44,11 @@ update-notification-definitions-sum: ## Rewrite notification/v4/definitions/defi
 	$(call print-target)
 	go run ./openmeter/notification/v4/definitions/internal/sumgen openmeter/notification/v4/definitions/definitions.sum
 
+.PHONY: generate-rust-sdk
+generate-rust-sdk: ## Generate the v3 Rust SDK from api/v3/openapi.yaml and the Go SDK
+	$(call print-target)
+	cd api/v3/client-rust && cargo run --locked -p openmeter-sdk-generator
+
 .PHONY: generate-javascript-sdk
 generate-javascript-sdk: ## Generate JavaScript SDK
 	$(call print-target)
@@ -257,6 +262,16 @@ test-all: ## Run tests with svix dependencies, bypassing the test cache
 	docker compose up -d postgres svix redis
 	./tools/wait-for-compose.sh postgres svix redis
 	SVIX_HOST="localhost" SVIX_JWT_SECRET="$(SVIX_JWT_SECRET)" go tool gotest.tools/gotestsum $(GOTESTSUM_FLAGS) -- $(GO_TEST_FLAGS) -count=1 ./...
+
+.PHONY: test-rust-sdk
+test-rust-sdk: ## Format-check, lint, test, and build the docs of the v3 Rust SDK (api/v3/client-rust)
+	$(call print-target)
+	cd api/v3/client-rust && cargo fmt --all --check
+	cd api/v3/client-rust && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+	cd api/v3/client-rust && cargo clippy --locked --all-targets -- -D warnings
+	cd api/v3/client-rust && cargo test --locked --all-features
+	cd api/v3/client-rust && cargo test --locked -p openmeter-sdk-generator
+	cd api/v3/client-rust && RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --all-features
 
 .PHONY: test-go-sdk
 test-go-sdk: ## Build, vet, and test the v3 Go SDK module (api/v3/client)
