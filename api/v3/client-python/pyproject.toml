@@ -1,0 +1,33 @@
+[project]
+name = "openmeter-v3"
+version = "0.1.0"
+description = "Python SDK for the OpenMeter API v3"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = ["anyio>=4", "httpx>=0.27", "pydantic>=2.10", "typing-extensions>=4.12.2"]
+
+[project.urls]
+Homepage = "https://openmeter.io"
+Repository = "https://github.com/openmeterio/openmeter"
+
+[dependency-groups]
+dev = ["mypy>=1.13", "pytest>=8", "ruff>=0.8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/openmeter_v3"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: needs a running OpenMeter without real data, set OPENMETER_TEST_URL"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.mypy]
+files = ["src", "tests"]
