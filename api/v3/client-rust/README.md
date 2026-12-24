@@ -24,11 +24,10 @@ There is no page on docs.rs yet. `cargo doc --open -p openmeter-sdk` builds the 
 | Feature | Default | Effect |
 | --- | --- | --- |
 | `rustls` | on | TLS through rustls. The build compiles its crypto library, AWS-LC, and needs a C compiler for that. |
+| `native-tls` | off | TLS through the platform's TLS library. Turn the default features off to leave rustls out. |
 | `blocking` | off | Adds `openmeter_sdk::blocking`, a client for code without an async runtime. |
 
-rustls needs a crypto provider. If the application has installed none, the SDK installs AWS-LC as the default of the process when it builds a client.
-
-With `rustls` off the client reaches `http` URLs only, and a call to an `https` URL fails with `Error::Transport`. To use another TLS library, turn `rustls` off and turn a TLS feature of `reqwest` on in your own `Cargo.toml`.
+With both TLS features off the client reaches `http` URLs only. A call to an `https` URL then fails with `Error::Transport`.
 
 ## Quick start
 

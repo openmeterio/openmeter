@@ -195,11 +195,6 @@ impl ClientBuilder {
         let path = base_url.path().trim_end_matches('/').to_owned();
         base_url.set_path(&path);
 
-        // reqwest is built without a crypto provider and panics when the process has none.
-        // The call changes nothing when the application installed its own.
-        #[cfg(feature = "rustls")]
-        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-
         // The SDK alone decides what is sent again. reqwest's own retries would come on top
         // of it, and a caller's retry policy could repeat a write.
         let http = self

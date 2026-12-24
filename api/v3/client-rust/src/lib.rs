@@ -89,9 +89,8 @@
 //! # Features
 //!
 //! - `rustls`, on by default, provides TLS through rustls. The build compiles its crypto
-//!   library, AWS-LC, and needs a C compiler for that. If the application has installed no
-//!   crypto provider for rustls, the SDK installs AWS-LC as the default of the process when
-//!   it builds a client.
+//!   library, AWS-LC, and needs a C compiler for that.
+//! - `native-tls` provides TLS through the platform's TLS library.
 //! - `blocking` adds the `blocking` module, a client for code without an async runtime.
 
 mod client;
