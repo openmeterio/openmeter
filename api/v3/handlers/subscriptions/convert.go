@@ -142,14 +142,16 @@ func ToAPIBillingSubscription(view subscription.SubscriptionView) (apiv3models.B
 
 	result := mapSubscriptionBaseToFull(subscriptionBaseFields(view.Subscription, now))
 
-	// The current aligned billing period only has a value while the subscription is
-	// active and aligned. Querying it before the subscription starts is expected, not
-	// an error, so that case leaves current_period unset.
-	if period, err := view.Spec.GetAlignedBillingPeriodAt(now); err != nil {
-		if !subscription.IsErrSubscriptionBillingPeriodQueriedBeforeSubscriptionStart(err) {
+	// Only a running subscription has a current period. A canceled one keeps it until
+	// it ends. The spec lookup also answers after the end, because billing sync needs
+	// the last period, so check the status here.
+	switch view.Subscription.GetStatusAt(now) {
+	case subscription.SubscriptionStatusActive, subscription.SubscriptionStatusCanceled:
+		period, err := view.Spec.GetAlignedBillingPeriodAt(now)
+		if err != nil {
 			return apiv3models.BillingSubscription{}, err
 		}
-	} else {
+
 		result.CurrentPeriod = &apiv3models.ClosedPeriod{From: period.From, To: period.To}
 	}
 

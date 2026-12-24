@@ -15,6 +15,7 @@ import (
 	"github.com/openmeterio/openmeter/openmeter/testutils"
 	"github.com/openmeterio/openmeter/pkg/clock"
 	"github.com/openmeterio/openmeter/pkg/currencyx"
+	"github.com/openmeterio/openmeter/pkg/datetime"
 	"github.com/openmeterio/openmeter/pkg/models"
 )
 
@@ -225,4 +226,102 @@ func TestToAPIBillingSubscriptionViewRoundtrip(t *testing.T) {
 	delete(fullFields, "phases")
 	delete(fullFields, "current_period")
 	require.Equal(t, fullFields, baseFields)
+}
+
+func TestToAPIBillingSubscriptionCurrentPeriod(t *testing.T) {
+	// given:
+	// - a monthly subscription, billed on the 1st, that started on November 1
+	startsAt := time.Date(2025, time.November, 1, 0, 0, 0, 0, time.UTC)
+	december1 := time.Date(2025, time.December, 1, 0, 0, 0, 0, time.UTC)
+	endsAt := time.Date(2025, time.December, 10, 0, 0, 0, 0, time.UTC)
+	january1 := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name       string
+		activeTo   *time.Time
+		now        time.Time
+		wantStatus subscription.SubscriptionStatus
+		want       *apiv3models.ClosedPeriod
+	}{
+		{
+			name:       "not started",
+			now:        startsAt.Add(-time.Second),
+			wantStatus: subscription.SubscriptionStatusScheduled,
+		},
+		{
+			name:       "active",
+			now:        time.Date(2025, time.December, 5, 0, 0, 0, 0, time.UTC),
+			wantStatus: subscription.SubscriptionStatusActive,
+			want:       &apiv3models.ClosedPeriod{From: december1, To: january1},
+		},
+		{
+			name:       "canceled but not ended",
+			activeTo:   &endsAt,
+			now:        time.Date(2025, time.December, 5, 0, 0, 0, 0, time.UTC),
+			wantStatus: subscription.SubscriptionStatusCanceled,
+			want:       &apiv3models.ClosedPeriod{From: december1, To: endsAt},
+		},
+		{
+			name:       "at the exact end",
+			activeTo:   &endsAt,
+			now:        endsAt,
+			wantStatus: subscription.SubscriptionStatusInactive,
+		},
+		{
+			name:       "ended in the same period",
+			activeTo:   &endsAt,
+			now:        time.Date(2025, time.December, 23, 0, 0, 0, 0, time.UTC),
+			wantStatus: subscription.SubscriptionStatusInactive,
+		},
+		{
+			name:       "ended in an earlier period",
+			activeTo:   &endsAt,
+			now:        time.Date(2026, time.January, 5, 0, 0, 0, 0, time.UTC),
+			wantStatus: subscription.SubscriptionStatusInactive,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clock.FreezeTime(tt.now)
+			defer clock.UnFreeze()
+
+			billingCadence := datetime.MustParseDuration(t, "P1M")
+			view := subscription.SubscriptionView{
+				Subscription: subscription.Subscription{
+					CadencedModel:  models.CadencedModel{ActiveFrom: startsAt, ActiveTo: tt.activeTo},
+					BillingCadence: billingCadence,
+					BillingAnchor:  startsAt,
+				},
+				Spec: subscription.SubscriptionSpec{
+					CreateSubscriptionPlanInput: subscription.CreateSubscriptionPlanInput{
+						BillingCadence: billingCadence,
+					},
+					CreateSubscriptionCustomerInput: subscription.CreateSubscriptionCustomerInput{
+						ActiveFrom:    startsAt,
+						ActiveTo:      tt.activeTo,
+						BillingAnchor: startsAt,
+					},
+					Phases: map[string]*subscription.SubscriptionPhaseSpec{
+						"default": {
+							CreateSubscriptionPhasePlanInput: subscription.CreateSubscriptionPhasePlanInput{
+								PhaseKey:   "default",
+								StartAfter: datetime.MustParseDuration(t, "P0D"),
+							},
+						},
+					},
+				},
+			}
+
+			// when:
+			// - the view is mapped to the v3 API
+			result, err := ToAPIBillingSubscription(view)
+
+			// then:
+			// - only a running subscription exposes a current period
+			require.NoError(t, err)
+			require.Equal(t, string(tt.wantStatus), string(result.Status))
+			require.Equal(t, tt.want, result.CurrentPeriod)
+		})
+	}
 }
