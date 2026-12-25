@@ -214,7 +214,7 @@ import httpx
 from openmeter_v3 import Client
 
 http_client = httpx.Client(proxy="http://proxy.internal:3128")
-client = Client(
+proxied_client = Client(
     "https://openmeter.cloud/api/v3",
     token=os.environ["OPENMETER_API_KEY"],
     http_client=http_client,

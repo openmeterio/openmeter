@@ -38,6 +38,10 @@ def refuse(request: httpx.Request) -> httpx.Response:
     return httpx.Response(404, json={"status": 404, "title": "Not Found"})
 
 
+def through_the_placeholder_proxy(request: httpx.Request) -> None:
+    raise AssertionError(f"{request.method} {request.url} would go through the placeholder proxy of the README")
+
+
 @pytest.mark.usefixtures("no_proxy_settings")
 def test_examples_run_from_top_to_bottom(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async def answer_async(transport: httpx.AsyncHTTPTransport, request: httpx.Request) -> httpx.Response:
@@ -56,6 +60,8 @@ def test_examples_run_from_top_to_bottom(monkeypatch: pytest.MonkeyPatch, tmp_pa
         reply = refuse if "except APIError" in example else answer
         monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda _, request, reply=reply: reply(request))
         names = runpy.run_path(str(script), init_globals=names)
+        if "http_client" in names:
+            names["http_client"].event_hooks = {"request": [through_the_placeholder_proxy]}
 
     asyncio.run(names["export"](names["AsyncClient"](BASE_URL), "m1"))
 
