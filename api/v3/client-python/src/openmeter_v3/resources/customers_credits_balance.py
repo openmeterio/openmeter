@@ -14,15 +14,26 @@ class CustomersCreditsBalance(Resource):
         timestamp: models.DateTime | None = None,
         filter: models.GetCreditBalanceParamsFilter | None = None,
     ) -> models.CreditBalances:
-        """Get a credit balance."""
-        content = self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/credits/balance",
-            path_params={"customer_id": customer_id},
-            query={"timestamp": timestamp, "filter": filter},
-            accept="application/json",
+        """Get a credit balance.
+
+        Args:
+            timestamp: Return credit balances at this timestamp using all currently recorded postings,
+                including corrections recorded later. This is not a snapshot of what was known
+                at the requested time.
+
+                Defaults to the current time. Historical responses return `live` as zero because
+                live charge impacts are only available for current balances.
+        """
+        return parse(
+            models.CreditBalances,
+            self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/credits/balance",
+                path_params={"customer_id": customer_id},
+                query={"timestamp": timestamp, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.CreditBalances, content)
 
 
 class AsyncCustomersCreditsBalance(AsyncResource):
@@ -33,12 +44,23 @@ class AsyncCustomersCreditsBalance(AsyncResource):
         timestamp: models.DateTime | None = None,
         filter: models.GetCreditBalanceParamsFilter | None = None,
     ) -> models.CreditBalances:
-        """Get a credit balance."""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/credits/balance",
-            path_params={"customer_id": customer_id},
-            query={"timestamp": timestamp, "filter": filter},
-            accept="application/json",
+        """Get a credit balance.
+
+        Args:
+            timestamp: Return credit balances at this timestamp using all currently recorded postings,
+                including corrections recorded later. This is not a snapshot of what was known
+                at the requested time.
+
+                Defaults to the current time. Historical responses return `live` as zero because
+                live charge impacts are only available for current balances.
+        """
+        return parse(
+            models.CreditBalances,
+            await self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/credits/balance",
+                path_params={"customer_id": customer_id},
+                query={"timestamp": timestamp, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.CreditBalances, content)

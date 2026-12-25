@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator, Sequence
 
 from .. import models
-from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, Resource, paginate, paginate_async, parse
+from .._base import AsyncResource, Resource, paginate, paginate_async, parse
 
 
 class Events(Resource):
@@ -16,11 +16,28 @@ class Events(Resource):
         filter: models.ListEventsParamsFilter | None = None,
         sort: models.SortQuery | None = None,
     ) -> models.IngestedEventPaginatedResponse:
-        """List ingested events."""
-        content = self._client._request(
-            "GET", "/openmeter/events", query={"page": page, "filter": filter, "sort": sort}, accept="application/json"
+        """List ingested events.
+
+        Args:
+            sort: Sort events returned in the response. Supported sort attributes are:
+
+                - `time` (default)
+                - `ingested_at`
+                - `stored_at`
+
+                When omitted, events are sorted by `time desc` (most recent first). When a sort
+                field is provided without a suffix, it sorts descending. Append the `asc` suffix
+                to sort ascending, or the `desc` suffix to sort descending.
+        """
+        return parse(
+            models.IngestedEventPaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/events",
+                query={"page": page, "filter": filter, "sort": sort},
+                accept="application/json",
+            ),
         )
-        return parse(models.IngestedEventPaginatedResponse, content)
 
     def list_all(
         self,
@@ -29,24 +46,42 @@ class Events(Resource):
         filter: models.ListEventsParamsFilter | None = None,
         sort: models.SortQuery | None = None,
     ) -> Iterator[models.IngestedEvent]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate(
-            lambda page: self.list(page=page, filter=filter, sort=sort),
-            page or models.ListEventsPage(size=LIST_ALL_PAGE_SIZE),
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort events returned in the response. Supported sort attributes are:
+
+                - `time` (default)
+                - `ingested_at`
+                - `stored_at`
+
+                When omitted, events are sorted by `time desc` (most recent first). When a sort
+                field is provided without a suffix, it sorts descending. Append the `asc` suffix
+                to sort ascending, or the `desc` suffix to sort descending.
+        """
+        return paginate(lambda page: self.list(page=page, filter=filter, sort=sort), page, models.ListEventsPage)
 
     def ingest_event(self, request: models.Event) -> None:
-        """Ingests an event or batch of events following the CloudEvents specification."""
+        """Ingests an event or batch of events following the CloudEvents specification.
+
+        This method sends `Content-Type: application/cloudevents+json`.
+        """
         self._client._request("POST", "/openmeter/events", body=request, content_type="application/cloudevents+json")
 
     def ingest_events(self, request: Sequence[models.Event]) -> None:
-        """Ingests an event or batch of events following the CloudEvents specification."""
+        """Ingests an event or batch of events following the CloudEvents specification.
+
+        This method sends `Content-Type: application/cloudevents-batch+json`.
+        """
         self._client._request(
             "POST", "/openmeter/events", body=request, content_type="application/cloudevents-batch+json"
         )
 
     def ingest_events_json(self, request: models.Event | Sequence[models.Event]) -> None:
-        """Ingests an event or batch of events following the CloudEvents specification."""
+        """Ingests an event or batch of events following the CloudEvents specification.
+
+        This method sends `Content-Type: application/json`.
+        """
         self._client._request("POST", "/openmeter/events", body=request)
 
 
@@ -58,11 +93,28 @@ class AsyncEvents(AsyncResource):
         filter: models.ListEventsParamsFilter | None = None,
         sort: models.SortQuery | None = None,
     ) -> models.IngestedEventPaginatedResponse:
-        """List ingested events."""
-        content = await self._client._request(
-            "GET", "/openmeter/events", query={"page": page, "filter": filter, "sort": sort}, accept="application/json"
+        """List ingested events.
+
+        Args:
+            sort: Sort events returned in the response. Supported sort attributes are:
+
+                - `time` (default)
+                - `ingested_at`
+                - `stored_at`
+
+                When omitted, events are sorted by `time desc` (most recent first). When a sort
+                field is provided without a suffix, it sorts descending. Append the `asc` suffix
+                to sort ascending, or the `desc` suffix to sort descending.
+        """
+        return parse(
+            models.IngestedEventPaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/events",
+                query={"page": page, "filter": filter, "sort": sort},
+                accept="application/json",
+            ),
         )
-        return parse(models.IngestedEventPaginatedResponse, content)
 
     def list_all(
         self,
@@ -71,24 +123,42 @@ class AsyncEvents(AsyncResource):
         filter: models.ListEventsParamsFilter | None = None,
         sort: models.SortQuery | None = None,
     ) -> AsyncIterator[models.IngestedEvent]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate_async(
-            lambda page: self.list(page=page, filter=filter, sort=sort),
-            page or models.ListEventsPage(size=LIST_ALL_PAGE_SIZE),
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort events returned in the response. Supported sort attributes are:
+
+                - `time` (default)
+                - `ingested_at`
+                - `stored_at`
+
+                When omitted, events are sorted by `time desc` (most recent first). When a sort
+                field is provided without a suffix, it sorts descending. Append the `asc` suffix
+                to sort ascending, or the `desc` suffix to sort descending.
+        """
+        return paginate_async(lambda page: self.list(page=page, filter=filter, sort=sort), page, models.ListEventsPage)
 
     async def ingest_event(self, request: models.Event) -> None:
-        """Ingests an event or batch of events following the CloudEvents specification."""
+        """Ingests an event or batch of events following the CloudEvents specification.
+
+        This method sends `Content-Type: application/cloudevents+json`.
+        """
         await self._client._request(
             "POST", "/openmeter/events", body=request, content_type="application/cloudevents+json"
         )
 
     async def ingest_events(self, request: Sequence[models.Event]) -> None:
-        """Ingests an event or batch of events following the CloudEvents specification."""
+        """Ingests an event or batch of events following the CloudEvents specification.
+
+        This method sends `Content-Type: application/cloudevents-batch+json`.
+        """
         await self._client._request(
             "POST", "/openmeter/events", body=request, content_type="application/cloudevents-batch+json"
         )
 
     async def ingest_events_json(self, request: models.Event | Sequence[models.Event]) -> None:
-        """Ingests an event or batch of events following the CloudEvents specification."""
+        """Ingests an event or batch of events following the CloudEvents specification.
+
+        This method sends `Content-Type: application/json`.
+        """
         await self._client._request("POST", "/openmeter/events", body=request)

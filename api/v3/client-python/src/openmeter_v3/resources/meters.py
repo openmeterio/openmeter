@@ -8,21 +8,24 @@ from contextlib import AbstractAsyncContextManager, AbstractContextManager
 import httpx
 
 from .. import models
-from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, paginate, paginate_async, parse
+from .._base import AsyncResource, PageParams, Resource, paginate, paginate_async, parse
 
 
 class Meters(Resource):
     def create(self, request: models.CreateMeterRequest) -> models.Meter:
         """Create a meter."""
-        content = self._client._request("POST", "/openmeter/meters", body=request, accept="application/json")
-        return parse(models.Meter, content)
+        return parse(
+            models.Meter, self._client._request("POST", "/openmeter/meters", body=request, accept="application/json")
+        )
 
     def get(self, meter_id: str) -> models.Meter:
         """Get a meter by ID."""
-        content = self._client._request(
-            "GET", "/openmeter/meters/{meter_id}", path_params={"meter_id": meter_id}, accept="application/json"
+        return parse(
+            models.Meter,
+            self._client._request(
+                "GET", "/openmeter/meters/{meter_id}", path_params={"meter_id": meter_id}, accept="application/json"
+            ),
         )
-        return parse(models.Meter, content)
 
     def list(
         self,
@@ -31,11 +34,29 @@ class Meters(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListMetersParamsFilter | None = None,
     ) -> models.MeterPagePaginatedResponse:
-        """List meters."""
-        content = self._client._request(
-            "GET", "/openmeter/meters", query={"page": page, "sort": sort, "filter": filter}, accept="application/json"
+        """List meters.
+
+        Args:
+            sort: Sort meters returned in the response. Supported sort attributes are:
+
+                - `key`
+                - `name`
+                - `aggregation`
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.MeterPagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/meters",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.MeterPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -44,21 +65,37 @@ class Meters(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListMetersParamsFilter | None = None,
     ) -> Iterator[models.Meter]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate(
-            lambda page: self.list(page=page, sort=sort, filter=filter), page or PageParams(size=LIST_ALL_PAGE_SIZE)
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort meters returned in the response. Supported sort attributes are:
+
+                - `key`
+                - `name`
+                - `aggregation`
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate(lambda page: self.list(page=page, sort=sort, filter=filter), page, PageParams)
 
     def update(self, meter_id: str, request: models.UpdateMeterRequest) -> models.Meter:
-        """Update a meter."""
-        content = self._client._request(
-            "PUT",
-            "/openmeter/meters/{meter_id}",
-            path_params={"meter_id": meter_id},
-            body=request,
-            accept="application/json",
+        """Update a meter.
+
+        Unless documented otherwise, a field you leave out may be cleared: send every field you want to keep.
+        """
+        return parse(
+            models.Meter,
+            self._client._request(
+                "PUT",
+                "/openmeter/meters/{meter_id}",
+                path_params={"meter_id": meter_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.Meter, content)
 
     def delete(self, meter_id: str) -> None:
         """Delete a meter."""
@@ -76,15 +113,19 @@ class Meters(Resource):
         The `subject` column is emitted only when `subject` is in the query's
         `group_by_dimensions`. The three `customer_*` columns are emitted together only
         when `customer_id` is in the query's `group_by_dimensions`.
+
+        This method sends `Accept: application/json`.
         """
-        content = self._client._request(
-            "POST",
-            "/openmeter/meters/{meter_id}/query",
-            path_params={"meter_id": meter_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.MeterQueryResult,
+            self._client._request(
+                "POST",
+                "/openmeter/meters/{meter_id}/query",
+                path_params={"meter_id": meter_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.MeterQueryResult, content)
 
     def query_csv(self, meter_id: str, request: models.MeterQueryRequest) -> str:
         """Query a meter for usage.
@@ -98,6 +139,8 @@ class Meters(Resource):
         The `subject` column is emitted only when `subject` is in the query's
         `group_by_dimensions`. The three `customer_*` columns are emitted together only
         when `customer_id` is in the query's `group_by_dimensions`.
+
+        This method sends `Accept: text/csv`.
         """
         content = self._client._request(
             "POST",
@@ -123,6 +166,8 @@ class Meters(Resource):
         `group_by_dimensions`. The three `customer_*` columns are emitted together only
         when `customer_id` is in the query's `group_by_dimensions`.
 
+        This method sends `Accept: text/csv`.
+
         Streams the response. Use it as a context manager and read the body in chunks.
         """
         return self._client._stream(
@@ -137,15 +182,19 @@ class Meters(Resource):
 class AsyncMeters(AsyncResource):
     async def create(self, request: models.CreateMeterRequest) -> models.Meter:
         """Create a meter."""
-        content = await self._client._request("POST", "/openmeter/meters", body=request, accept="application/json")
-        return parse(models.Meter, content)
+        return parse(
+            models.Meter,
+            await self._client._request("POST", "/openmeter/meters", body=request, accept="application/json"),
+        )
 
     async def get(self, meter_id: str) -> models.Meter:
         """Get a meter by ID."""
-        content = await self._client._request(
-            "GET", "/openmeter/meters/{meter_id}", path_params={"meter_id": meter_id}, accept="application/json"
+        return parse(
+            models.Meter,
+            await self._client._request(
+                "GET", "/openmeter/meters/{meter_id}", path_params={"meter_id": meter_id}, accept="application/json"
+            ),
         )
-        return parse(models.Meter, content)
 
     async def list(
         self,
@@ -154,11 +203,29 @@ class AsyncMeters(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListMetersParamsFilter | None = None,
     ) -> models.MeterPagePaginatedResponse:
-        """List meters."""
-        content = await self._client._request(
-            "GET", "/openmeter/meters", query={"page": page, "sort": sort, "filter": filter}, accept="application/json"
+        """List meters.
+
+        Args:
+            sort: Sort meters returned in the response. Supported sort attributes are:
+
+                - `key`
+                - `name`
+                - `aggregation`
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.MeterPagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/meters",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.MeterPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -167,21 +234,37 @@ class AsyncMeters(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListMetersParamsFilter | None = None,
     ) -> AsyncIterator[models.Meter]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate_async(
-            lambda page: self.list(page=page, sort=sort, filter=filter), page or PageParams(size=LIST_ALL_PAGE_SIZE)
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort meters returned in the response. Supported sort attributes are:
+
+                - `key`
+                - `name`
+                - `aggregation`
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate_async(lambda page: self.list(page=page, sort=sort, filter=filter), page, PageParams)
 
     async def update(self, meter_id: str, request: models.UpdateMeterRequest) -> models.Meter:
-        """Update a meter."""
-        content = await self._client._request(
-            "PUT",
-            "/openmeter/meters/{meter_id}",
-            path_params={"meter_id": meter_id},
-            body=request,
-            accept="application/json",
+        """Update a meter.
+
+        Unless documented otherwise, a field you leave out may be cleared: send every field you want to keep.
+        """
+        return parse(
+            models.Meter,
+            await self._client._request(
+                "PUT",
+                "/openmeter/meters/{meter_id}",
+                path_params={"meter_id": meter_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.Meter, content)
 
     async def delete(self, meter_id: str) -> None:
         """Delete a meter."""
@@ -199,15 +282,19 @@ class AsyncMeters(AsyncResource):
         The `subject` column is emitted only when `subject` is in the query's
         `group_by_dimensions`. The three `customer_*` columns are emitted together only
         when `customer_id` is in the query's `group_by_dimensions`.
+
+        This method sends `Accept: application/json`.
         """
-        content = await self._client._request(
-            "POST",
-            "/openmeter/meters/{meter_id}/query",
-            path_params={"meter_id": meter_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.MeterQueryResult,
+            await self._client._request(
+                "POST",
+                "/openmeter/meters/{meter_id}/query",
+                path_params={"meter_id": meter_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.MeterQueryResult, content)
 
     async def query_csv(self, meter_id: str, request: models.MeterQueryRequest) -> str:
         """Query a meter for usage.
@@ -221,6 +308,8 @@ class AsyncMeters(AsyncResource):
         The `subject` column is emitted only when `subject` is in the query's
         `group_by_dimensions`. The three `customer_*` columns are emitted together only
         when `customer_id` is in the query's `group_by_dimensions`.
+
+        This method sends `Accept: text/csv`.
         """
         content = await self._client._request(
             "POST",
@@ -245,6 +334,8 @@ class AsyncMeters(AsyncResource):
         The `subject` column is emitted only when `subject` is in the query's
         `group_by_dimensions`. The three `customer_*` columns are emitted together only
         when `customer_id` is in the query's `group_by_dimensions`.
+
+        This method sends `Accept: text/csv`.
 
         Streams the response. Use it as a context manager and read the body in chunks.
         """

@@ -7,6 +7,8 @@ from .._base import AsyncResource, Resource, parse
 
 
 class InternalCustomersCharges(Resource):
+    """Operations the API marks internal. They are not part of the stable API and can change without notice."""
+
     def invoice(
         self, customer_id: str, request: models.InvoiceCustomerChargesInput | None = None
     ) -> models.InvoiceCustomerChargesResult:
@@ -18,17 +20,21 @@ class InternalCustomersCharges(Resource):
         by their owning engine remain pending. If all eligible lines are blocked or no
         lines are eligible, returns a validation error.
         """
-        content = self._client._request(
-            "POST",
-            "/openmeter/customers/{customer_id}/charges/invoice",
-            path_params={"customer_id": customer_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.InvoiceCustomerChargesResult,
+            self._client._request(
+                "POST",
+                "/openmeter/customers/{customer_id}/charges/invoice",
+                path_params={"customer_id": customer_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.InvoiceCustomerChargesResult, content)
 
 
 class AsyncInternalCustomersCharges(AsyncResource):
+    """Operations the API marks internal. They are not part of the stable API and can change without notice."""
+
     async def invoice(
         self, customer_id: str, request: models.InvoiceCustomerChargesInput | None = None
     ) -> models.InvoiceCustomerChargesResult:
@@ -40,11 +46,13 @@ class AsyncInternalCustomersCharges(AsyncResource):
         by their owning engine remain pending. If all eligible lines are blocked or no
         lines are eligible, returns a validation error.
         """
-        content = await self._client._request(
-            "POST",
-            "/openmeter/customers/{customer_id}/charges/invoice",
-            path_params={"customer_id": customer_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.InvoiceCustomerChargesResult,
+            await self._client._request(
+                "POST",
+                "/openmeter/customers/{customer_id}/charges/invoice",
+                path_params={"customer_id": customer_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.InvoiceCustomerChargesResult, content)

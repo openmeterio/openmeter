@@ -9,12 +9,18 @@ from .internal_customers_charges import AsyncInternalCustomersCharges, InternalC
 
 
 class InternalCustomers(Resource):
+    """Operations the API marks internal. They are not part of the stable API and can change without notice."""
+
     @cached_property
     def charges(self) -> InternalCustomersCharges:
+        """Operations the API marks internal. They are not part of the stable API and can change without notice."""
         return InternalCustomersCharges(self._client)
 
 
 class AsyncInternalCustomers(AsyncResource):
+    """Operations the API marks internal. They are not part of the stable API and can change without notice."""
+
     @cached_property
     def charges(self) -> AsyncInternalCustomersCharges:
+        """Operations the API marks internal. They are not part of the stable API and can change without notice."""
         return AsyncInternalCustomersCharges(self._client)

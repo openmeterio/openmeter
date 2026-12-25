@@ -999,7 +999,7 @@ class NotificationEventV1CustomerUsageAttribution(Model):
     or more subjects, but one subject can only belong to one customer.
     """
 
-    subject_keys: Annotated[list[str] | None, Field(...)]
+    subject_keys: Annotated[list[str] | None, Field(json_schema_extra={"nullable": True})]
     """
     The subjects that are attributed to the customer. Can be empty when no subjects
     are associated with the customer.
@@ -1063,59 +1063,65 @@ class NotificationEventV1FilterString(Model):
     A filter for a string field.
     """
 
-    field_eq: Annotated[str | None, Field(alias="$eq")] = None
+    field_eq: Annotated[str | None, Field(alias="$eq", json_schema_extra={"nullable": True})] = None
     """
     The field must be equal to the provided value.
     """
-    field_ne: Annotated[str | None, Field(alias="$ne")] = None
+    field_ne: Annotated[str | None, Field(alias="$ne", json_schema_extra={"nullable": True})] = None
     """
     The field must not be equal to the provided value.
     """
-    field_in: Annotated[list[str] | None, Field(alias="$in")] = None
+    field_in: Annotated[list[str] | None, Field(alias="$in", json_schema_extra={"nullable": True})] = None
     """
     The field must be in the provided list of values.
     """
-    field_nin: Annotated[list[str] | None, Field(alias="$nin")] = None
+    field_nin: Annotated[list[str] | None, Field(alias="$nin", json_schema_extra={"nullable": True})] = None
     """
     The field must not be in the provided list of values.
     """
-    field_like: Annotated[str | None, Field(alias="$like")] = None
+    field_like: Annotated[str | None, Field(alias="$like", json_schema_extra={"nullable": True})] = None
     """
     The field must match the provided value.
     """
-    field_nlike: Annotated[str | None, Field(alias="$nlike")] = None
+    field_nlike: Annotated[str | None, Field(alias="$nlike", json_schema_extra={"nullable": True})] = None
     """
     The field must not match the provided value.
     """
-    field_ilike: Annotated[str | None, Field(alias="$ilike")] = None
+    field_ilike: Annotated[str | None, Field(alias="$ilike", json_schema_extra={"nullable": True})] = None
     """
     The field must match the provided value, ignoring case.
     """
-    field_nilike: Annotated[str | None, Field(alias="$nilike")] = None
+    field_nilike: Annotated[str | None, Field(alias="$nilike", json_schema_extra={"nullable": True})] = None
     """
     The field must not match the provided value, ignoring case.
     """
-    field_gt: Annotated[str | None, Field(alias="$gt")] = None
+    field_gt: Annotated[str | None, Field(alias="$gt", json_schema_extra={"nullable": True})] = None
     """
     The field must be greater than the provided value.
     """
-    field_gte: Annotated[str | None, Field(alias="$gte")] = None
+    field_gte: Annotated[str | None, Field(alias="$gte", json_schema_extra={"nullable": True})] = None
     """
     The field must be greater than or equal to the provided value.
     """
-    field_lt: Annotated[str | None, Field(alias="$lt")] = None
+    field_lt: Annotated[str | None, Field(alias="$lt", json_schema_extra={"nullable": True})] = None
     """
     The field must be less than the provided value.
     """
-    field_lte: Annotated[str | None, Field(alias="$lte")] = None
+    field_lte: Annotated[str | None, Field(alias="$lte", json_schema_extra={"nullable": True})] = None
     """
     The field must be less than or equal to the provided value.
     """
-    field_and: Annotated[list[NotificationEventV1FilterString] | None, Field(alias="$and")] = None
+    field_and: Annotated[
+        list[NotificationEventV1FilterString] | None,
+        Field(alias="$and", json_schema_extra={"nullable": True}),
+    ] = None
     """
     Provide a list of filters to be combined with a logical AND.
     """
-    field_or: Annotated[list[NotificationEventV1FilterString] | None, Field(alias="$or")] = None
+    field_or: Annotated[
+        list[NotificationEventV1FilterString] | None,
+        Field(alias="$or", json_schema_extra={"nullable": True}),
+    ] = None
     """
     Provide a list of filters to be combined with a logical OR.
     """
@@ -1557,11 +1563,11 @@ class NotificationEventV1Subject(Model):
     A unique, human-readable identifier for the subject. This is typically a
     database ID or a customer key.
     """
-    display_name: str | None = None
+    display_name: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
     """
     A human-readable display name for the subject.
     """
-    metadata: dict[str, Any] | None = None
+    metadata: Annotated[dict[str, Any] | None, Field(json_schema_extra={"nullable": True})] = None
     """
     Metadata for the subject.
     """
@@ -1573,7 +1579,7 @@ class NotificationEventV1Subject(Model):
     """
     The end of the current period for the subject.
     """
-    stripe_customer_id: Annotated[str | None, Field(deprecated=True)] = None
+    stripe_customer_id: Annotated[str | None, Field(deprecated=True, json_schema_extra={"nullable": True})] = None
     """
     The Stripe customer ID for the subject.
     """
@@ -2334,12 +2340,15 @@ class Event(Model):
     Contains a value describing the type of event related to the originating
     occurrence.
     """
-    datacontenttype: Literal["application/json"] | str | None = None
+    datacontenttype: Annotated[
+        Literal["application/json"] | str | None,
+        Field(json_schema_extra={"nullable": True}),
+    ] = None
     """
     Content type of the CloudEvents data value. Only the value "application/json" is
     allowed over HTTP.
     """
-    dataschema: str | None = None
+    dataschema: Annotated[str | None, Field(json_schema_extra={"nullable": True})] = None
     """
     Identifies the schema that data adheres to.
     """
@@ -2348,11 +2357,11 @@ class Event(Model):
     Describes the subject of the event in the context of the event producer
     (identified by source).
     """
-    time: DateTime | None = None
+    time: Annotated[DateTime | None, Field(json_schema_extra={"nullable": True})] = None
     """
     Timestamp of when the occurrence happened. Must adhere to RFC 3339.
     """
-    data: dict[str, Any] | None = None
+    data: Annotated[dict[str, Any] | None, Field(json_schema_extra={"nullable": True})] = None
     """
     The event payload. Optional, if present it must be a JSON object.
     """
@@ -2917,9 +2926,9 @@ class PageMeta(Model):
     Contains pagination query parameters and the total number of objects returned.
     """
 
-    number: float
-    size: float
-    total: float
+    number: int
+    size: int
+    total: int
 
 
 class PaginatedMeta(Model):
@@ -3005,7 +3014,7 @@ invalid parameters rules
 
 class InvalidParameterStandard(Model):
     field: str
-    rule: InvalidRules | None = None
+    rule: Annotated[InvalidRules | None, Field(json_schema_extra={"nullable": True})] = None
     source: str | None = None
     reason: str
 
@@ -3056,12 +3065,15 @@ class InvalidParameterChoiceItem(Model):
 
 class InvalidParameterDependentItem(Model):
     field: str
-    rule: Annotated[Literal["dependent_fields"] | str | None, Field(...)]
+    rule: Annotated[
+        Literal["dependent_fields"] | str | None,
+        Field(json_schema_extra={"nullable": True}),
+    ]
     """
     invalid parameters rules
     """
     reason: str
-    dependents: Annotated[list[Any] | None, Field(...)]
+    dependents: Annotated[list[Any] | None, Field(json_schema_extra={"nullable": True})]
     source: str | None = None
 
 
@@ -3268,15 +3280,15 @@ class CursorMetaPage(Model):
     """
     URI to the last page
     """
-    next: Annotated[str | None, Field(...)]
+    next: Annotated[str | None, Field(json_schema_extra={"nullable": True})]
     """
     URI to the next page
     """
-    previous: Annotated[str | None, Field(...)]
+    previous: Annotated[str | None, Field(json_schema_extra={"nullable": True})]
     """
     URI to the previous page
     """
-    size: float
+    size: int
     """
     Requested page size
     """
@@ -5757,7 +5769,10 @@ class NotificationEventV1InvoiceDetailedLineRateCard(Model):
     The tax config of the rate card. When undefined, the tax config of the feature
     or the default tax config of the plan is used.
     """
-    price: Annotated[NotificationEventV1FlatPriceWithPaymentTerm | None, Field(...)]
+    price: Annotated[
+        NotificationEventV1FlatPriceWithPaymentTerm | None,
+        Field(json_schema_extra={"nullable": True}),
+    ]
     """
     The price of the rate card. When null, the feature or service is free.
     """
@@ -6017,11 +6032,11 @@ class NotificationEventV1PriceTier(Model):
     Up to and including to this quantity will be contained in the tier. If null, the
     tier is open-ended.
     """
-    flat_price: Annotated[NotificationEventV1FlatPrice | None, Field(...)]
+    flat_price: Annotated[NotificationEventV1FlatPrice | None, Field(json_schema_extra={"nullable": True})]
     """
     The flat price component of the tier.
     """
-    unit_price: Annotated[NotificationEventV1UnitPrice | None, Field(...)]
+    unit_price: Annotated[NotificationEventV1UnitPrice | None, Field(json_schema_extra={"nullable": True})]
     """
     The unit price component of the tier.
     """
@@ -6102,7 +6117,7 @@ class NotificationEventV1SandboxApp(Model):
     """
     Optional description of the resource. Maximum 1024 characters.
     """
-    metadata: NotificationEventV1Metadata | None = None
+    metadata: Annotated[NotificationEventV1Metadata | None, Field(json_schema_extra={"nullable": True})] = None
     """
     Additional metadata for the resource.
     """
@@ -6149,7 +6164,7 @@ class NotificationEventV1StripeApp(Model):
     """
     Optional description of the resource. Maximum 1024 characters.
     """
-    metadata: NotificationEventV1Metadata | None = None
+    metadata: Annotated[NotificationEventV1Metadata | None, Field(json_schema_extra={"nullable": True})] = None
     """
     Additional metadata for the resource.
     """
@@ -6208,7 +6223,7 @@ class NotificationEventV1Subscription(Model):
     """
     Optional description of the resource. Maximum 1024 characters.
     """
-    metadata: NotificationEventV1Metadata | None = None
+    metadata: Annotated[NotificationEventV1Metadata | None, Field(json_schema_extra={"nullable": True})] = None
     """
     Additional metadata for the resource.
     """
@@ -6670,7 +6685,7 @@ class SubscriptionPhaseCreate(Model):
     """
     An optional description of the phase.
     """
-    start_after: Annotated[ISO8601Duration | None, Field(...)]
+    start_after: Annotated[ISO8601Duration | None, Field(json_schema_extra={"nullable": True})]
     """
     The ISO-8601 interval after the subscription start at which the phase begins.
     When null, the phase starts immediately after the subscription starts.
@@ -7456,7 +7471,7 @@ class FeatureCostQueryRow(Model):
     """
     The metered usage value for the period.
     """
-    cost: Annotated[Numeric | None, Field(...)]
+    cost: Annotated[Numeric | None, Field(json_schema_extra={"nullable": True})]
     """
     The computed cost amount (usage × unit cost). Null when pricing is not available
     for the given combination of dimensions.
@@ -8262,14 +8277,17 @@ class UpsertAppCustomerDataRequest(Model):
     AppCustomerData upsert request.
     """
 
-    stripe: AppCustomerDataStripe | None = None
+    stripe: Annotated[AppCustomerDataStripe | None, Field(json_schema_extra={"nullable": True})] = None
     """
     Used if the customer has a linked Stripe app.
 
     Set to `null` to remove the Stripe data of the customer; omit to leave it
     unchanged.
     """
-    external_invoicing: AppCustomerDataExternalInvoicing | None = None
+    external_invoicing: Annotated[
+        AppCustomerDataExternalInvoicing | None,
+        Field(json_schema_extra={"nullable": True}),
+    ] = None
     """
     Used if the customer has a linked external invoicing app.
 
@@ -8283,7 +8301,7 @@ class UpsertCustomerBillingProfileRequest(Model):
     CustomerBillingProfile upsert request.
     """
 
-    billing_profile: ProfileReference | None = None
+    billing_profile: Annotated[ProfileReference | None, Field(json_schema_extra={"nullable": True})] = None
     """
     The billing profile explicitly selected for the customer.
 
@@ -8423,14 +8441,17 @@ class AppCustomerData(Model):
     App customer data.
     """
 
-    stripe: AppCustomerDataStripe | None = None
+    stripe: Annotated[AppCustomerDataStripe | None, Field(json_schema_extra={"nullable": True})] = None
     """
     Used if the customer has a linked Stripe app.
 
     Set to `null` to remove the Stripe data of the customer; omit to leave it
     unchanged.
     """
-    external_invoicing: AppCustomerDataExternalInvoicing | None = None
+    external_invoicing: Annotated[
+        AppCustomerDataExternalInvoicing | None,
+        Field(json_schema_extra={"nullable": True}),
+    ] = None
     """
     Used if the customer has a linked external invoicing app.
 
@@ -8864,7 +8885,7 @@ class CustomerData(Model):
     Billing customer data.
     """
 
-    billing_profile: ProfileReference | None = None
+    billing_profile: Annotated[ProfileReference | None, Field(json_schema_extra={"nullable": True})] = None
     """
     The billing profile explicitly selected for the customer.
 
@@ -8887,7 +8908,7 @@ class CustomerProfile(Model):
     Customer billing profile selection.
     """
 
-    billing_profile: ProfileReference | None = None
+    billing_profile: Annotated[ProfileReference | None, Field(json_schema_extra={"nullable": True})] = None
     """
     The billing profile explicitly selected for the customer.
 
@@ -9393,7 +9414,7 @@ class NotificationEventV1CustomInvoicingApp(Model):
     """
     Optional description of the resource. Maximum 1024 characters.
     """
-    metadata: NotificationEventV1Metadata | None = None
+    metadata: Annotated[NotificationEventV1Metadata | None, Field(json_schema_extra={"nullable": True})] = None
     """
     Additional metadata for the resource.
     """
@@ -9454,7 +9475,7 @@ class NotificationEventV1Customer(Model):
     """
     Optional description of the resource. Maximum 1024 characters.
     """
-    metadata: NotificationEventV1Metadata | None = None
+    metadata: Annotated[NotificationEventV1Metadata | None, Field(json_schema_extra={"nullable": True})] = None
     """
     Additional metadata for the resource.
     """
@@ -11560,7 +11581,7 @@ class UpdateFeatureRequest(Model):
     updated.
     """
 
-    unit_cost: FeatureUnitCost | None = None
+    unit_cost: Annotated[FeatureUnitCost | None, Field(json_schema_extra={"nullable": True})] = None
     """
     Optional per-unit cost configuration. Use "manual" for a fixed per-unit cost, or
     "llm" to look up cost from the LLM cost database based on meter group-by
@@ -11595,7 +11616,7 @@ class UpsertCustomerBillingDataRequest(Model):
     CustomerBillingData upsert request.
     """
 
-    billing_profile: ProfileReference | None = None
+    billing_profile: Annotated[ProfileReference | None, Field(json_schema_extra={"nullable": True})] = None
     """
     The billing profile explicitly selected for the customer.
 
@@ -12054,15 +12075,15 @@ class NotificationEventV1BillingProfileApps(Model):
     BillingProfileApps represents the applications used by a billing profile
     """
 
-    tax: Annotated[NotificationEventV1App | None, Field(...)]
+    tax: Annotated[NotificationEventV1App | None, Field(json_schema_extra={"nullable": True})]
     """
     The tax app used for this workflow
     """
-    invoicing: Annotated[NotificationEventV1App | None, Field(...)]
+    invoicing: Annotated[NotificationEventV1App | None, Field(json_schema_extra={"nullable": True})]
     """
     The invoicing app used for this workflow
     """
-    payment: Annotated[NotificationEventV1App | None, Field(...)]
+    payment: Annotated[NotificationEventV1App | None, Field(json_schema_extra={"nullable": True})]
     """
     The payment app used for this workflow
     """
@@ -12309,7 +12330,10 @@ class NotificationEventV1InvoiceUsageBasedRateCard(Model):
     The tax config of the rate card. When undefined, the tax config of the feature
     or the default tax config of the plan is used.
     """
-    price: Annotated[NotificationEventV1RateCardUsageBasedPrice | None, Field(...)]
+    price: Annotated[
+        NotificationEventV1RateCardUsageBasedPrice | None,
+        Field(json_schema_extra={"nullable": True}),
+    ]
     """
     The price of the rate card. When null, the feature or service is free.
     """
@@ -12949,7 +12973,7 @@ class NotificationEventV1InvoiceDetailedLine(Model):
     """
     Optional description of the resource. Maximum 1024 characters.
     """
-    metadata: NotificationEventV1Metadata | None = None
+    metadata: Annotated[NotificationEventV1Metadata | None, Field(json_schema_extra={"nullable": True})] = None
     """
     Additional metadata for the resource.
     """
@@ -13073,7 +13097,7 @@ class NotificationEventV1InvoiceLine(Model):
     """
     Optional description of the resource. Maximum 1024 characters.
     """
-    metadata: NotificationEventV1Metadata | None = None
+    metadata: Annotated[NotificationEventV1Metadata | None, Field(json_schema_extra={"nullable": True})] = None
     """
     Additional metadata for the resource.
     """
@@ -13795,7 +13819,7 @@ class InvoiceCreatedV1Payload(Model):
     """
     Optional description of the resource. Maximum 1024 characters.
     """
-    metadata: NotificationEventV1Metadata | None = None
+    metadata: Annotated[NotificationEventV1Metadata | None, Field(json_schema_extra={"nullable": True})] = None
     """
     Additional metadata for the resource.
     """
@@ -14086,7 +14110,7 @@ class InvoiceUpdatedV1Payload(Model):
     """
     Optional description of the resource. Maximum 1024 characters.
     """
-    metadata: NotificationEventV1Metadata | None = None
+    metadata: Annotated[NotificationEventV1Metadata | None, Field(json_schema_extra={"nullable": True})] = None
     """
     Additional metadata for the resource.
     """

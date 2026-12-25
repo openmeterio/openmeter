@@ -5,56 +5,72 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator
 
 from .. import models
-from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, paginate, paginate_async, parse
+from .._base import AsyncResource, PageParams, Resource, paginate, paginate_async, parse
 
 
 class Tax(Resource):
     def create_code(self, request: models.CreateTaxCodeRequest) -> models.TaxCode:
         """Create tax code"""
-        content = self._client._request("POST", "/openmeter/tax-codes", body=request, accept="application/json")
-        return parse(models.TaxCode, content)
+        return parse(
+            models.TaxCode,
+            self._client._request("POST", "/openmeter/tax-codes", body=request, accept="application/json"),
+        )
 
     def get_code(self, tax_code_id: str) -> models.TaxCode:
         """Get tax code"""
-        content = self._client._request(
-            "GET",
-            "/openmeter/tax-codes/{tax_code_id}",
-            path_params={"tax_code_id": tax_code_id},
-            accept="application/json",
+        return parse(
+            models.TaxCode,
+            self._client._request(
+                "GET",
+                "/openmeter/tax-codes/{tax_code_id}",
+                path_params={"tax_code_id": tax_code_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.TaxCode, content)
 
     def list_codes(
         self, *, page: PageParams | None = None, include_deleted: bool | None = None
     ) -> models.TaxCodePagePaginatedResponse:
-        """List tax codes"""
-        content = self._client._request(
-            "GET",
-            "/openmeter/tax-codes",
-            query={"page": page, "include_deleted": include_deleted},
-            accept="application/json",
+        """List tax codes
+
+        Args:
+            include_deleted: Include deleted tax codes in the response.
+        """
+        return parse(
+            models.TaxCodePagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/tax-codes",
+                query={"page": page, "include_deleted": include_deleted},
+                accept="application/json",
+            ),
         )
-        return parse(models.TaxCodePagePaginatedResponse, content)
 
     def list_codes_all(
         self, *, page: PageParams | None = None, include_deleted: bool | None = None
     ) -> Iterator[models.TaxCode]:
-        """Iterate over every item of `list_codes`, fetching further pages as needed."""
-        return paginate(
-            lambda page: self.list_codes(page=page, include_deleted=include_deleted),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
-        )
+        """Iterate over every item of `list_codes`, fetching further pages as needed.
+
+        Args:
+            include_deleted: Include deleted tax codes in the response.
+        """
+        return paginate(lambda page: self.list_codes(page=page, include_deleted=include_deleted), page, PageParams)
 
     def upsert_code(self, tax_code_id: str, request: models.UpsertTaxCodeRequest) -> models.TaxCode:
-        """Upsert tax code"""
-        content = self._client._request(
-            "PUT",
-            "/openmeter/tax-codes/{tax_code_id}",
-            path_params={"tax_code_id": tax_code_id},
-            body=request,
-            accept="application/json",
+        """Upsert tax code
+
+        Unless documented otherwise, a field you leave out may be cleared: send every field you want to keep.
+        """
+        return parse(
+            models.TaxCode,
+            self._client._request(
+                "PUT",
+                "/openmeter/tax-codes/{tax_code_id}",
+                path_params={"tax_code_id": tax_code_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.TaxCode, content)
 
     def delete_code(self, tax_code_id: str) -> None:
         """Delete tax code"""
@@ -64,50 +80,68 @@ class Tax(Resource):
 class AsyncTax(AsyncResource):
     async def create_code(self, request: models.CreateTaxCodeRequest) -> models.TaxCode:
         """Create tax code"""
-        content = await self._client._request("POST", "/openmeter/tax-codes", body=request, accept="application/json")
-        return parse(models.TaxCode, content)
+        return parse(
+            models.TaxCode,
+            await self._client._request("POST", "/openmeter/tax-codes", body=request, accept="application/json"),
+        )
 
     async def get_code(self, tax_code_id: str) -> models.TaxCode:
         """Get tax code"""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/tax-codes/{tax_code_id}",
-            path_params={"tax_code_id": tax_code_id},
-            accept="application/json",
+        return parse(
+            models.TaxCode,
+            await self._client._request(
+                "GET",
+                "/openmeter/tax-codes/{tax_code_id}",
+                path_params={"tax_code_id": tax_code_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.TaxCode, content)
 
     async def list_codes(
         self, *, page: PageParams | None = None, include_deleted: bool | None = None
     ) -> models.TaxCodePagePaginatedResponse:
-        """List tax codes"""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/tax-codes",
-            query={"page": page, "include_deleted": include_deleted},
-            accept="application/json",
+        """List tax codes
+
+        Args:
+            include_deleted: Include deleted tax codes in the response.
+        """
+        return parse(
+            models.TaxCodePagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/tax-codes",
+                query={"page": page, "include_deleted": include_deleted},
+                accept="application/json",
+            ),
         )
-        return parse(models.TaxCodePagePaginatedResponse, content)
 
     def list_codes_all(
         self, *, page: PageParams | None = None, include_deleted: bool | None = None
     ) -> AsyncIterator[models.TaxCode]:
-        """Iterate over every item of `list_codes`, fetching further pages as needed."""
+        """Iterate over every item of `list_codes`, fetching further pages as needed.
+
+        Args:
+            include_deleted: Include deleted tax codes in the response.
+        """
         return paginate_async(
-            lambda page: self.list_codes(page=page, include_deleted=include_deleted),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
+            lambda page: self.list_codes(page=page, include_deleted=include_deleted), page, PageParams
         )
 
     async def upsert_code(self, tax_code_id: str, request: models.UpsertTaxCodeRequest) -> models.TaxCode:
-        """Upsert tax code"""
-        content = await self._client._request(
-            "PUT",
-            "/openmeter/tax-codes/{tax_code_id}",
-            path_params={"tax_code_id": tax_code_id},
-            body=request,
-            accept="application/json",
+        """Upsert tax code
+
+        Unless documented otherwise, a field you leave out may be cleared: send every field you want to keep.
+        """
+        return parse(
+            models.TaxCode,
+            await self._client._request(
+                "PUT",
+                "/openmeter/tax-codes/{tax_code_id}",
+                path_params={"tax_code_id": tax_code_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.TaxCode, content)
 
     async def delete_code(self, tax_code_id: str) -> None:
         """Delete tax code"""

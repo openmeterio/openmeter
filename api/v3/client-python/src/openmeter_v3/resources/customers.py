@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator, Iterator
 from functools import cached_property
 
 from .. import models
-from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, paginate, paginate_async, parse
+from .._base import AsyncResource, PageParams, Resource, paginate, paginate_async, parse
 from .customers_billing import AsyncCustomersBilling, CustomersBilling
 from .customers_charges import AsyncCustomersCharges, CustomersCharges
 from .customers_credits import AsyncCustomersCredits, CustomersCredits
@@ -32,18 +32,22 @@ class Customers(Resource):
 
     def create(self, request: models.CreateCustomerRequest) -> models.Customer:
         """Create customer"""
-        content = self._client._request("POST", "/openmeter/customers", body=request, accept="application/json")
-        return parse(models.Customer, content)
+        return parse(
+            models.Customer,
+            self._client._request("POST", "/openmeter/customers", body=request, accept="application/json"),
+        )
 
     def get(self, customer_id: str) -> models.Customer:
         """Get customer"""
-        content = self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}",
-            path_params={"customer_id": customer_id},
-            accept="application/json",
+        return parse(
+            models.Customer,
+            self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}",
+                path_params={"customer_id": customer_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.Customer, content)
 
     def list(
         self,
@@ -52,14 +56,27 @@ class Customers(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListCustomersParamsFilter | None = None,
     ) -> models.CustomerPagePaginatedResponse:
-        """List customers"""
-        content = self._client._request(
-            "GET",
-            "/openmeter/customers",
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        """List customers
+
+        Args:
+            sort: Sort customers returned in the response. Supported sort attributes are:
+
+                - `id`
+                - `name` (default)
+                - `created_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.CustomerPagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/customers",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.CustomerPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -68,21 +85,35 @@ class Customers(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListCustomersParamsFilter | None = None,
     ) -> Iterator[models.Customer]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate(
-            lambda page: self.list(page=page, sort=sort, filter=filter), page or PageParams(size=LIST_ALL_PAGE_SIZE)
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort customers returned in the response. Supported sort attributes are:
+
+                - `id`
+                - `name` (default)
+                - `created_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate(lambda page: self.list(page=page, sort=sort, filter=filter), page, PageParams)
 
     def upsert(self, customer_id: str, request: models.UpsertCustomerRequest) -> models.Customer:
-        """Upsert customer"""
-        content = self._client._request(
-            "PUT",
-            "/openmeter/customers/{customer_id}",
-            path_params={"customer_id": customer_id},
-            body=request,
-            accept="application/json",
+        """Upsert customer
+
+        Unless documented otherwise, a field you leave out may be cleared: send every field you want to keep.
+        """
+        return parse(
+            models.Customer,
+            self._client._request(
+                "PUT",
+                "/openmeter/customers/{customer_id}",
+                path_params={"customer_id": customer_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.Customer, content)
 
     def delete(self, customer_id: str) -> None:
         """Delete customer"""
@@ -108,18 +139,22 @@ class AsyncCustomers(AsyncResource):
 
     async def create(self, request: models.CreateCustomerRequest) -> models.Customer:
         """Create customer"""
-        content = await self._client._request("POST", "/openmeter/customers", body=request, accept="application/json")
-        return parse(models.Customer, content)
+        return parse(
+            models.Customer,
+            await self._client._request("POST", "/openmeter/customers", body=request, accept="application/json"),
+        )
 
     async def get(self, customer_id: str) -> models.Customer:
         """Get customer"""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}",
-            path_params={"customer_id": customer_id},
-            accept="application/json",
+        return parse(
+            models.Customer,
+            await self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}",
+                path_params={"customer_id": customer_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.Customer, content)
 
     async def list(
         self,
@@ -128,14 +163,27 @@ class AsyncCustomers(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListCustomersParamsFilter | None = None,
     ) -> models.CustomerPagePaginatedResponse:
-        """List customers"""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/customers",
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        """List customers
+
+        Args:
+            sort: Sort customers returned in the response. Supported sort attributes are:
+
+                - `id`
+                - `name` (default)
+                - `created_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.CustomerPagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/customers",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.CustomerPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -144,21 +192,35 @@ class AsyncCustomers(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListCustomersParamsFilter | None = None,
     ) -> AsyncIterator[models.Customer]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate_async(
-            lambda page: self.list(page=page, sort=sort, filter=filter), page or PageParams(size=LIST_ALL_PAGE_SIZE)
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort customers returned in the response. Supported sort attributes are:
+
+                - `id`
+                - `name` (default)
+                - `created_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate_async(lambda page: self.list(page=page, sort=sort, filter=filter), page, PageParams)
 
     async def upsert(self, customer_id: str, request: models.UpsertCustomerRequest) -> models.Customer:
-        """Upsert customer"""
-        content = await self._client._request(
-            "PUT",
-            "/openmeter/customers/{customer_id}",
-            path_params={"customer_id": customer_id},
-            body=request,
-            accept="application/json",
+        """Upsert customer
+
+        Unless documented otherwise, a field you leave out may be cleared: send every field you want to keep.
+        """
+        return parse(
+            models.Customer,
+            await self._client._request(
+                "PUT",
+                "/openmeter/customers/{customer_id}",
+                path_params={"customer_id": customer_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.Customer, content)
 
     async def delete(self, customer_id: str) -> None:
         """Delete customer"""

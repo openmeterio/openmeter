@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator
 
 from .. import models
-from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, paginate, paginate_async, parse
+from .._base import AsyncResource, PageParams, Resource, paginate, paginate_async, parse
 
 
 class CustomersCreditsGrants(Resource):
@@ -13,24 +13,28 @@ class CustomersCreditsGrants(Resource):
         """Create a new credit grant. A credit grant represents an allocation of prepaid
         credits to a customer.
         """
-        content = self._client._request(
-            "POST",
-            "/openmeter/customers/{customer_id}/credits/grants",
-            path_params={"customer_id": customer_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.CreditGrant,
+            self._client._request(
+                "POST",
+                "/openmeter/customers/{customer_id}/credits/grants",
+                path_params={"customer_id": customer_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.CreditGrant, content)
 
     def get(self, customer_id: str, credit_grant_id: str) -> models.CreditGrant:
         """Get a credit grant."""
-        content = self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/credits/grants/{credit_grant_id}",
-            path_params={"customer_id": customer_id, "credit_grant_id": credit_grant_id},
-            accept="application/json",
+        return parse(
+            models.CreditGrant,
+            self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/credits/grants/{credit_grant_id}",
+                path_params={"customer_id": customer_id, "credit_grant_id": credit_grant_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.CreditGrant, content)
 
     def list(
         self,
@@ -40,15 +44,23 @@ class CustomersCreditsGrants(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListCreditGrantsParamsFilter | None = None,
     ) -> models.CreditGrantPagePaginatedResponse:
-        """List credit grants."""
-        content = self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/credits/grants",
-            path_params={"customer_id": customer_id},
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        """List credit grants.
+
+        Args:
+            sort: Sort credit grants by `created_at`, `updated_at`, `name`, or `id`. Defaults to
+                `created_at desc`. The `asc` suffix is optional when a sort attribute is
+                supplied. Supports one attribute; ties are broken by `id` in the same direction.
+        """
+        return parse(
+            models.CreditGrantPagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/credits/grants",
+                path_params={"customer_id": customer_id},
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.CreditGrantPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -58,11 +70,14 @@ class CustomersCreditsGrants(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListCreditGrantsParamsFilter | None = None,
     ) -> Iterator[models.CreditGrant]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate(
-            lambda page: self.list(customer_id, page=page, sort=sort, filter=filter),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort credit grants by `created_at`, `updated_at`, `name`, or `id`. Defaults to
+                `created_at desc`. The `asc` suffix is optional when a sort attribute is
+                supplied. Supports one attribute; ties are broken by `id` in the same direction.
+        """
+        return paginate(lambda page: self.list(customer_id, page=page, sort=sort, filter=filter), page, PageParams)
 
     def void(
         self, customer_id: str, credit_grant_id: str, request: models.VoidCreditGrantRequest | None = None
@@ -77,14 +92,16 @@ class CustomersCreditsGrants(Resource):
         voided; voiding a pending, expired, or fully consumed grant returns a conflict.
         Retrying a successful void is an idempotent success.
         """
-        content = self._client._request(
-            "POST",
-            "/openmeter/customers/{customer_id}/credits/grants/{credit_grant_id}/void",
-            path_params={"customer_id": customer_id, "credit_grant_id": credit_grant_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.CreditGrant,
+            self._client._request(
+                "POST",
+                "/openmeter/customers/{customer_id}/credits/grants/{credit_grant_id}/void",
+                path_params={"customer_id": customer_id, "credit_grant_id": credit_grant_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.CreditGrant, content)
 
     def update_external_settlement(
         self, customer_id: str, credit_grant_id: str, request: models.UpdateCreditGrantExternalSettlementRequest
@@ -94,14 +111,16 @@ class CustomersCreditsGrants(Resource):
         Use this endpoint to synchronize the payment state of an external payment with
         the system so that revenue recognition and credit availability work as expected.
         """
-        content = self._client._request(
-            "POST",
-            "/openmeter/customers/{customer_id}/credits/grants/{credit_grant_id}/settlement/external",
-            path_params={"customer_id": customer_id, "credit_grant_id": credit_grant_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.CreditGrant,
+            self._client._request(
+                "POST",
+                "/openmeter/customers/{customer_id}/credits/grants/{credit_grant_id}/settlement/external",
+                path_params={"customer_id": customer_id, "credit_grant_id": credit_grant_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.CreditGrant, content)
 
 
 class AsyncCustomersCreditsGrants(AsyncResource):
@@ -109,24 +128,28 @@ class AsyncCustomersCreditsGrants(AsyncResource):
         """Create a new credit grant. A credit grant represents an allocation of prepaid
         credits to a customer.
         """
-        content = await self._client._request(
-            "POST",
-            "/openmeter/customers/{customer_id}/credits/grants",
-            path_params={"customer_id": customer_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.CreditGrant,
+            await self._client._request(
+                "POST",
+                "/openmeter/customers/{customer_id}/credits/grants",
+                path_params={"customer_id": customer_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.CreditGrant, content)
 
     async def get(self, customer_id: str, credit_grant_id: str) -> models.CreditGrant:
         """Get a credit grant."""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/credits/grants/{credit_grant_id}",
-            path_params={"customer_id": customer_id, "credit_grant_id": credit_grant_id},
-            accept="application/json",
+        return parse(
+            models.CreditGrant,
+            await self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/credits/grants/{credit_grant_id}",
+                path_params={"customer_id": customer_id, "credit_grant_id": credit_grant_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.CreditGrant, content)
 
     async def list(
         self,
@@ -136,15 +159,23 @@ class AsyncCustomersCreditsGrants(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListCreditGrantsParamsFilter | None = None,
     ) -> models.CreditGrantPagePaginatedResponse:
-        """List credit grants."""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/credits/grants",
-            path_params={"customer_id": customer_id},
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        """List credit grants.
+
+        Args:
+            sort: Sort credit grants by `created_at`, `updated_at`, `name`, or `id`. Defaults to
+                `created_at desc`. The `asc` suffix is optional when a sort attribute is
+                supplied. Supports one attribute; ties are broken by `id` in the same direction.
+        """
+        return parse(
+            models.CreditGrantPagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/credits/grants",
+                path_params={"customer_id": customer_id},
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.CreditGrantPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -154,10 +185,15 @@ class AsyncCustomersCreditsGrants(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListCreditGrantsParamsFilter | None = None,
     ) -> AsyncIterator[models.CreditGrant]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort credit grants by `created_at`, `updated_at`, `name`, or `id`. Defaults to
+                `created_at desc`. The `asc` suffix is optional when a sort attribute is
+                supplied. Supports one attribute; ties are broken by `id` in the same direction.
+        """
         return paginate_async(
-            lambda page: self.list(customer_id, page=page, sort=sort, filter=filter),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
+            lambda page: self.list(customer_id, page=page, sort=sort, filter=filter), page, PageParams
         )
 
     async def void(
@@ -173,14 +209,16 @@ class AsyncCustomersCreditsGrants(AsyncResource):
         voided; voiding a pending, expired, or fully consumed grant returns a conflict.
         Retrying a successful void is an idempotent success.
         """
-        content = await self._client._request(
-            "POST",
-            "/openmeter/customers/{customer_id}/credits/grants/{credit_grant_id}/void",
-            path_params={"customer_id": customer_id, "credit_grant_id": credit_grant_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.CreditGrant,
+            await self._client._request(
+                "POST",
+                "/openmeter/customers/{customer_id}/credits/grants/{credit_grant_id}/void",
+                path_params={"customer_id": customer_id, "credit_grant_id": credit_grant_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.CreditGrant, content)
 
     async def update_external_settlement(
         self, customer_id: str, credit_grant_id: str, request: models.UpdateCreditGrantExternalSettlementRequest
@@ -190,11 +228,13 @@ class AsyncCustomersCreditsGrants(AsyncResource):
         Use this endpoint to synchronize the payment state of an external payment with
         the system so that revenue recognition and credit availability work as expected.
         """
-        content = await self._client._request(
-            "POST",
-            "/openmeter/customers/{customer_id}/credits/grants/{credit_grant_id}/settlement/external",
-            path_params={"customer_id": customer_id, "credit_grant_id": credit_grant_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.CreditGrant,
+            await self._client._request(
+                "POST",
+                "/openmeter/customers/{customer_id}/credits/grants/{credit_grant_id}/settlement/external",
+                path_params={"customer_id": customer_id, "credit_grant_id": credit_grant_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.CreditGrant, content)

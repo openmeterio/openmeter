@@ -16,18 +16,22 @@ class Internal(Resource):
 
     @cached_property
     def customers(self) -> InternalCustomers:
+        """Operations the API marks internal. They are not part of the stable API and can change without notice."""
         return InternalCustomers(self._client)
 
     @cached_property
     def subscriptions(self) -> InternalSubscriptions:
+        """Operations the API marks internal. They are not part of the stable API and can change without notice."""
         return InternalSubscriptions(self._client)
 
     @cached_property
     def apps(self) -> InternalApps:
+        """Operations the API marks internal. They are not part of the stable API and can change without notice."""
         return InternalApps(self._client)
 
     @cached_property
     def notifications(self) -> InternalNotifications:
+        """Operations the API marks internal. They are not part of the stable API and can change without notice."""
         return InternalNotifications(self._client)
 
 
@@ -36,16 +40,20 @@ class AsyncInternal(AsyncResource):
 
     @cached_property
     def customers(self) -> AsyncInternalCustomers:
+        """Operations the API marks internal. They are not part of the stable API and can change without notice."""
         return AsyncInternalCustomers(self._client)
 
     @cached_property
     def subscriptions(self) -> AsyncInternalSubscriptions:
+        """Operations the API marks internal. They are not part of the stable API and can change without notice."""
         return AsyncInternalSubscriptions(self._client)
 
     @cached_property
     def apps(self) -> AsyncInternalApps:
+        """Operations the API marks internal. They are not part of the stable API and can change without notice."""
         return AsyncInternalApps(self._client)
 
     @cached_property
     def notifications(self) -> AsyncInternalNotifications:
+        """Operations the API marks internal. They are not part of the stable API and can change without notice."""
         return AsyncInternalNotifications(self._client)

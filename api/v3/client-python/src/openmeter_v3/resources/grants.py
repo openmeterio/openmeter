@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator
 
 from .. import models
-from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, paginate, paginate_async, parse
+from .._base import AsyncResource, PageParams, Resource, paginate, paginate_async, parse
 
 
 class Grants(Resource):
@@ -22,14 +22,28 @@ class Grants(Resource):
 
         Deleted grants are excluded unless `include_deleted` is set. Voided and expired
         grants are always included, as they are part of the balance history.
+
+        Args:
+            sort: Sort grants returned in the response. Supported sort attributes are:
+
+                - `created_at` (default)
+                - `updated_at`
+                - `effective_at`
+                - `expires_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+            include_deleted: Include deleted grants in the response.
         """
-        content = self._client._request(
-            "GET",
-            "/openmeter/grants",
-            query={"page": page, "sort": sort, "filter": filter, "include_deleted": include_deleted},
-            accept="application/json",
+        return parse(
+            models.EntitlementGrantPagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/grants",
+                query={"page": page, "sort": sort, "filter": filter, "include_deleted": include_deleted},
+                accept="application/json",
+            ),
         )
-        return parse(models.EntitlementGrantPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -39,15 +53,33 @@ class Grants(Resource):
         filter: models.ListGrantsParamsFilter | None = None,
         include_deleted: bool | None = None,
     ) -> Iterator[models.EntitlementGrant]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort grants returned in the response. Supported sort attributes are:
+
+                - `created_at` (default)
+                - `updated_at`
+                - `effective_at`
+                - `expires_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+            include_deleted: Include deleted grants in the response.
+        """
         return paginate(
             lambda page: self.list(page=page, sort=sort, filter=filter, include_deleted=include_deleted),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
+            page,
+            PageParams,
         )
 
     def void(self, grant_id: str, *, voided_at: models.DateTime | None = None) -> None:
         """Void a grant so it no longer adds to the balance. Usage already deducted from
         the grant is kept.
+
+        Args:
+            voided_at: The time the grant is voided from. Defaults to now; it cannot be in the future
+                or before the start of the current usage period.
         """
         self._client._request(
             "DELETE", "/openmeter/grants/{grant_id}", path_params={"grant_id": grant_id}, query={"voided_at": voided_at}
@@ -68,14 +100,28 @@ class AsyncGrants(AsyncResource):
 
         Deleted grants are excluded unless `include_deleted` is set. Voided and expired
         grants are always included, as they are part of the balance history.
+
+        Args:
+            sort: Sort grants returned in the response. Supported sort attributes are:
+
+                - `created_at` (default)
+                - `updated_at`
+                - `effective_at`
+                - `expires_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+            include_deleted: Include deleted grants in the response.
         """
-        content = await self._client._request(
-            "GET",
-            "/openmeter/grants",
-            query={"page": page, "sort": sort, "filter": filter, "include_deleted": include_deleted},
-            accept="application/json",
+        return parse(
+            models.EntitlementGrantPagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/grants",
+                query={"page": page, "sort": sort, "filter": filter, "include_deleted": include_deleted},
+                accept="application/json",
+            ),
         )
-        return parse(models.EntitlementGrantPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -85,15 +131,33 @@ class AsyncGrants(AsyncResource):
         filter: models.ListGrantsParamsFilter | None = None,
         include_deleted: bool | None = None,
     ) -> AsyncIterator[models.EntitlementGrant]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort grants returned in the response. Supported sort attributes are:
+
+                - `created_at` (default)
+                - `updated_at`
+                - `effective_at`
+                - `expires_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+            include_deleted: Include deleted grants in the response.
+        """
         return paginate_async(
             lambda page: self.list(page=page, sort=sort, filter=filter, include_deleted=include_deleted),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
+            page,
+            PageParams,
         )
 
     async def void(self, grant_id: str, *, voided_at: models.DateTime | None = None) -> None:
         """Void a grant so it no longer adds to the balance. Usage already deducted from
         the grant is kept.
+
+        Args:
+            voided_at: The time the grant is voided from. Defaults to now; it cannot be in the future
+                or before the start of the current usage period.
         """
         await self._client._request(
             "DELETE", "/openmeter/grants/{grant_id}", path_params={"grant_id": grant_id}, query={"voided_at": voided_at}

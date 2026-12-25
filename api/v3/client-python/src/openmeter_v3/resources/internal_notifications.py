@@ -5,10 +5,12 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator
 
 from .. import models
-from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, paginate, paginate_async, parse
+from .._base import AsyncResource, PageParams, Resource, paginate, paginate_async, parse
 
 
 class InternalNotifications(Resource):
+    """Operations the API marks internal. They are not part of the stable API and can change without notice."""
+
     def list_billing_rules(
         self,
         *,
@@ -16,14 +18,28 @@ class InternalNotifications(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListNotificationRulesParamsFilter | None = None,
     ) -> models.NotificationRulePagePaginatedResponse:
-        """List all notification rules."""
-        content = self._client._request(
-            "GET",
-            "/openmeter/notification/rules",
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        """List all notification rules.
+
+        Args:
+            sort: Sort notification rules returned in the response. Supported sort attributes are:
+
+                - `id` (default)
+                - `type`
+                - `created_at`
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.NotificationRulePagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/notification/rules",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationRulePagePaginatedResponse, content)
 
     def list_billing_rules_all(
         self,
@@ -32,41 +48,57 @@ class InternalNotifications(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListNotificationRulesParamsFilter | None = None,
     ) -> Iterator[models.NotificationRule]:
-        """Iterate over every item of `list_billing_rules`, fetching further pages as needed."""
-        return paginate(
-            lambda page: self.list_billing_rules(page=page, sort=sort, filter=filter),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
-        )
+        """Iterate over every item of `list_billing_rules`, fetching further pages as needed.
+
+        Args:
+            sort: Sort notification rules returned in the response. Supported sort attributes are:
+
+                - `id` (default)
+                - `type`
+                - `created_at`
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate(lambda page: self.list_billing_rules(page=page, sort=sort, filter=filter), page, PageParams)
 
     def create_billing_rule(self, request: models.NotificationRuleRequest) -> models.NotificationRule:
         """Create a notification rule."""
-        content = self._client._request(
-            "POST", "/openmeter/notification/rules", body=request, accept="application/json"
+        return parse(
+            models.NotificationRule,
+            self._client._request("POST", "/openmeter/notification/rules", body=request, accept="application/json"),
         )
-        return parse(models.NotificationRule, content)
 
     def get_billing_rule(self, notification_rule_id: str) -> models.NotificationRule:
         """Get a notification rule by id."""
-        content = self._client._request(
-            "GET",
-            "/openmeter/notification/rules/{notification_rule_id}",
-            path_params={"notification_rule_id": notification_rule_id},
-            accept="application/json",
+        return parse(
+            models.NotificationRule,
+            self._client._request(
+                "GET",
+                "/openmeter/notification/rules/{notification_rule_id}",
+                path_params={"notification_rule_id": notification_rule_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationRule, content)
 
     def update_billing_rule(
         self, notification_rule_id: str, request: models.NotificationRuleRequest
     ) -> models.NotificationRule:
-        """Update a notification rule by id."""
-        content = self._client._request(
-            "PUT",
-            "/openmeter/notification/rules/{notification_rule_id}",
-            path_params={"notification_rule_id": notification_rule_id},
-            body=request,
-            accept="application/json",
+        """Update a notification rule by id.
+
+        Unless documented otherwise, a field you leave out may be cleared: send every field you want to keep.
+        """
+        return parse(
+            models.NotificationRule,
+            self._client._request(
+                "PUT",
+                "/openmeter/notification/rules/{notification_rule_id}",
+                path_params={"notification_rule_id": notification_rule_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationRule, content)
 
     def delete_billing_rule(self, notification_rule_id: str) -> None:
         """Delete a notification rule by id."""
@@ -81,13 +113,15 @@ class InternalNotifications(Resource):
         it to the rule's channels. The test event is persisted and listed like any other
         event.
         """
-        content = self._client._request(
-            "POST",
-            "/openmeter/notification/rules/{notification_rule_id}/test",
-            path_params={"notification_rule_id": notification_rule_id},
-            accept="application/json",
+        return parse(
+            models.NotificationEvent,
+            self._client._request(
+                "POST",
+                "/openmeter/notification/rules/{notification_rule_id}/test",
+                path_params={"notification_rule_id": notification_rule_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationEvent, content)
 
     def list_billing_events(
         self,
@@ -96,14 +130,29 @@ class InternalNotifications(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListNotificationEventsParamsFilter | None = None,
     ) -> models.NotificationEventPagePaginatedResponse:
-        """List all notification events."""
-        content = self._client._request(
-            "GET",
-            "/openmeter/notification/events",
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        """List all notification events.
+
+        Args:
+            sort: Sort notification events returned in the response. Supported sort attributes
+                are:
+
+                - `created_at` (default)
+                - `id`
+                - `type`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order. Without a `sort` parameter, events
+                are returned newest first.
+        """
+        return parse(
+            models.NotificationEventPagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/notification/events",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationEventPagePaginatedResponse, content)
 
     def list_billing_events_all(
         self,
@@ -112,21 +161,33 @@ class InternalNotifications(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListNotificationEventsParamsFilter | None = None,
     ) -> Iterator[models.NotificationEvent]:
-        """Iterate over every item of `list_billing_events`, fetching further pages as needed."""
-        return paginate(
-            lambda page: self.list_billing_events(page=page, sort=sort, filter=filter),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
-        )
+        """Iterate over every item of `list_billing_events`, fetching further pages as needed.
+
+        Args:
+            sort: Sort notification events returned in the response. Supported sort attributes
+                are:
+
+                - `created_at` (default)
+                - `id`
+                - `type`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order. Without a `sort` parameter, events
+                are returned newest first.
+        """
+        return paginate(lambda page: self.list_billing_events(page=page, sort=sort, filter=filter), page, PageParams)
 
     def get_billing_event(self, notification_event_id: str) -> models.NotificationEvent:
         """Get a notification event by id."""
-        content = self._client._request(
-            "GET",
-            "/openmeter/notification/events/{notification_event_id}",
-            path_params={"notification_event_id": notification_event_id},
-            accept="application/json",
+        return parse(
+            models.NotificationEvent,
+            self._client._request(
+                "GET",
+                "/openmeter/notification/events/{notification_event_id}",
+                path_params={"notification_event_id": notification_event_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationEvent, content)
 
     def resend_billing_event(
         self, notification_event_id: str, request: models.ResendBillingNotificationEventRequest
@@ -153,13 +214,15 @@ class InternalNotifications(Resource):
         """List the notification event types, without their payload JSON Schema. Event
         types are the same in every namespace. Deprecated event types stay listed.
         """
-        content = self._client._request(
-            "GET",
-            "/openmeter/notification/event-types",
-            query={"page": page, "filter": filter},
-            accept="application/json",
+        return parse(
+            models.NotificationEventTypeSummaryPaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/notification/event-types",
+                query={"page": page, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationEventTypeSummaryPaginatedResponse, content)
 
     def list_billing_event_types_all(
         self,
@@ -169,22 +232,25 @@ class InternalNotifications(Resource):
     ) -> Iterator[models.NotificationEventTypeSummary]:
         """Iterate over every item of `list_billing_event_types`, fetching further pages as needed."""
         return paginate(
-            lambda page: self.list_billing_event_types(page=page, filter=filter),
-            page or models.CursorPaginationQueryPage(size=LIST_ALL_PAGE_SIZE),
+            lambda page: self.list_billing_event_types(page=page, filter=filter), page, models.CursorPaginationQueryPage
         )
 
     def get_billing_event_type(self, notification_event_type: str) -> models.NotificationEventTypeDefinition:
         """Get a notification event type with the JSON Schema of its payload."""
-        content = self._client._request(
-            "GET",
-            "/openmeter/notification/event-types/{notification_event_type}",
-            path_params={"notification_event_type": notification_event_type},
-            accept="application/json",
+        return parse(
+            models.NotificationEventTypeDefinition,
+            self._client._request(
+                "GET",
+                "/openmeter/notification/event-types/{notification_event_type}",
+                path_params={"notification_event_type": notification_event_type},
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationEventTypeDefinition, content)
 
 
 class AsyncInternalNotifications(AsyncResource):
+    """Operations the API marks internal. They are not part of the stable API and can change without notice."""
+
     async def list_billing_rules(
         self,
         *,
@@ -192,14 +258,28 @@ class AsyncInternalNotifications(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListNotificationRulesParamsFilter | None = None,
     ) -> models.NotificationRulePagePaginatedResponse:
-        """List all notification rules."""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/notification/rules",
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        """List all notification rules.
+
+        Args:
+            sort: Sort notification rules returned in the response. Supported sort attributes are:
+
+                - `id` (default)
+                - `type`
+                - `created_at`
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.NotificationRulePagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/notification/rules",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationRulePagePaginatedResponse, content)
 
     def list_billing_rules_all(
         self,
@@ -208,41 +288,61 @@ class AsyncInternalNotifications(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListNotificationRulesParamsFilter | None = None,
     ) -> AsyncIterator[models.NotificationRule]:
-        """Iterate over every item of `list_billing_rules`, fetching further pages as needed."""
+        """Iterate over every item of `list_billing_rules`, fetching further pages as needed.
+
+        Args:
+            sort: Sort notification rules returned in the response. Supported sort attributes are:
+
+                - `id` (default)
+                - `type`
+                - `created_at`
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
         return paginate_async(
-            lambda page: self.list_billing_rules(page=page, sort=sort, filter=filter),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
+            lambda page: self.list_billing_rules(page=page, sort=sort, filter=filter), page, PageParams
         )
 
     async def create_billing_rule(self, request: models.NotificationRuleRequest) -> models.NotificationRule:
         """Create a notification rule."""
-        content = await self._client._request(
-            "POST", "/openmeter/notification/rules", body=request, accept="application/json"
+        return parse(
+            models.NotificationRule,
+            await self._client._request(
+                "POST", "/openmeter/notification/rules", body=request, accept="application/json"
+            ),
         )
-        return parse(models.NotificationRule, content)
 
     async def get_billing_rule(self, notification_rule_id: str) -> models.NotificationRule:
         """Get a notification rule by id."""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/notification/rules/{notification_rule_id}",
-            path_params={"notification_rule_id": notification_rule_id},
-            accept="application/json",
+        return parse(
+            models.NotificationRule,
+            await self._client._request(
+                "GET",
+                "/openmeter/notification/rules/{notification_rule_id}",
+                path_params={"notification_rule_id": notification_rule_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationRule, content)
 
     async def update_billing_rule(
         self, notification_rule_id: str, request: models.NotificationRuleRequest
     ) -> models.NotificationRule:
-        """Update a notification rule by id."""
-        content = await self._client._request(
-            "PUT",
-            "/openmeter/notification/rules/{notification_rule_id}",
-            path_params={"notification_rule_id": notification_rule_id},
-            body=request,
-            accept="application/json",
+        """Update a notification rule by id.
+
+        Unless documented otherwise, a field you leave out may be cleared: send every field you want to keep.
+        """
+        return parse(
+            models.NotificationRule,
+            await self._client._request(
+                "PUT",
+                "/openmeter/notification/rules/{notification_rule_id}",
+                path_params={"notification_rule_id": notification_rule_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationRule, content)
 
     async def delete_billing_rule(self, notification_rule_id: str) -> None:
         """Delete a notification rule by id."""
@@ -257,13 +357,15 @@ class AsyncInternalNotifications(AsyncResource):
         it to the rule's channels. The test event is persisted and listed like any other
         event.
         """
-        content = await self._client._request(
-            "POST",
-            "/openmeter/notification/rules/{notification_rule_id}/test",
-            path_params={"notification_rule_id": notification_rule_id},
-            accept="application/json",
+        return parse(
+            models.NotificationEvent,
+            await self._client._request(
+                "POST",
+                "/openmeter/notification/rules/{notification_rule_id}/test",
+                path_params={"notification_rule_id": notification_rule_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationEvent, content)
 
     async def list_billing_events(
         self,
@@ -272,14 +374,29 @@ class AsyncInternalNotifications(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListNotificationEventsParamsFilter | None = None,
     ) -> models.NotificationEventPagePaginatedResponse:
-        """List all notification events."""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/notification/events",
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        """List all notification events.
+
+        Args:
+            sort: Sort notification events returned in the response. Supported sort attributes
+                are:
+
+                - `created_at` (default)
+                - `id`
+                - `type`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order. Without a `sort` parameter, events
+                are returned newest first.
+        """
+        return parse(
+            models.NotificationEventPagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/notification/events",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationEventPagePaginatedResponse, content)
 
     def list_billing_events_all(
         self,
@@ -288,21 +405,35 @@ class AsyncInternalNotifications(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListNotificationEventsParamsFilter | None = None,
     ) -> AsyncIterator[models.NotificationEvent]:
-        """Iterate over every item of `list_billing_events`, fetching further pages as needed."""
+        """Iterate over every item of `list_billing_events`, fetching further pages as needed.
+
+        Args:
+            sort: Sort notification events returned in the response. Supported sort attributes
+                are:
+
+                - `created_at` (default)
+                - `id`
+                - `type`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order. Without a `sort` parameter, events
+                are returned newest first.
+        """
         return paginate_async(
-            lambda page: self.list_billing_events(page=page, sort=sort, filter=filter),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
+            lambda page: self.list_billing_events(page=page, sort=sort, filter=filter), page, PageParams
         )
 
     async def get_billing_event(self, notification_event_id: str) -> models.NotificationEvent:
         """Get a notification event by id."""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/notification/events/{notification_event_id}",
-            path_params={"notification_event_id": notification_event_id},
-            accept="application/json",
+        return parse(
+            models.NotificationEvent,
+            await self._client._request(
+                "GET",
+                "/openmeter/notification/events/{notification_event_id}",
+                path_params={"notification_event_id": notification_event_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationEvent, content)
 
     async def resend_billing_event(
         self, notification_event_id: str, request: models.ResendBillingNotificationEventRequest
@@ -329,13 +460,15 @@ class AsyncInternalNotifications(AsyncResource):
         """List the notification event types, without their payload JSON Schema. Event
         types are the same in every namespace. Deprecated event types stay listed.
         """
-        content = await self._client._request(
-            "GET",
-            "/openmeter/notification/event-types",
-            query={"page": page, "filter": filter},
-            accept="application/json",
+        return parse(
+            models.NotificationEventTypeSummaryPaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/notification/event-types",
+                query={"page": page, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationEventTypeSummaryPaginatedResponse, content)
 
     def list_billing_event_types_all(
         self,
@@ -345,16 +478,17 @@ class AsyncInternalNotifications(AsyncResource):
     ) -> AsyncIterator[models.NotificationEventTypeSummary]:
         """Iterate over every item of `list_billing_event_types`, fetching further pages as needed."""
         return paginate_async(
-            lambda page: self.list_billing_event_types(page=page, filter=filter),
-            page or models.CursorPaginationQueryPage(size=LIST_ALL_PAGE_SIZE),
+            lambda page: self.list_billing_event_types(page=page, filter=filter), page, models.CursorPaginationQueryPage
         )
 
     async def get_billing_event_type(self, notification_event_type: str) -> models.NotificationEventTypeDefinition:
         """Get a notification event type with the JSON Schema of its payload."""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/notification/event-types/{notification_event_type}",
-            path_params={"notification_event_type": notification_event_type},
-            accept="application/json",
+        return parse(
+            models.NotificationEventTypeDefinition,
+            await self._client._request(
+                "GET",
+                "/openmeter/notification/event-types/{notification_event_type}",
+                path_params={"notification_event_type": notification_event_type},
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationEventTypeDefinition, content)

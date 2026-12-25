@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from openmeter_v3 import AsyncClient, Client, OpenMeterError, PageParams, _base, models
@@ -18,6 +20,13 @@ def test_list_all_walks_pages_until_the_total_is_reached(client: Client, server:
         {"page[size]": "2", "sort": "key", "filter[name]": "m"},
         {"page[size]": "2", "page[number]": "2", "sort": "key", "filter[name]": "m"},
     ]
+
+
+def test_page_counts_are_whole_numbers(client: Client, server: Server) -> None:
+    server.reply(200, meter_page(["m1"], number=1, size=100, total=12))
+
+    page = client.meters.list().meta.page
+    assert repr((page.number, page.size, page.total)) == "(1, 100, 12)"
 
 
 def test_list_all_stops_on_a_short_page(client: Client, server: Server) -> None:
@@ -41,6 +50,14 @@ def test_list_all_starts_from_the_requested_page(client: Client, server: Server)
 
     assert [meter.key for meter in client.meters.list_all(page=PageParams(size=2, number=3))] == ["m5", "m6", "m7"]
     assert [query["page[number]"] for query in server.queries] == ["3", "4"]
+
+
+def test_list_all_reads_the_same_page_as_list_when_the_page_sets_a_number(client: Client, server: Server) -> None:
+    server.reply(200, meter_page([], number=3, size=20, total=0))
+
+    list(client.meters.list_all(page=PageParams(number=3)))
+
+    assert server.queries == [{"page[number]": "3"}]
 
 
 def test_list_all_fetches_lazily(client: Client, server: Server) -> None:
@@ -69,7 +86,10 @@ def test_cursor_walk_with_before_follows_previous(client: Client, server: Server
     )
 
     assert [item.type for item in event_types] == ["t9a", "t9b", "t8"]
-    assert server.queries == [{"page[before]": "cur9"}, {"page[before]": "cur8"}]
+    assert server.queries == [
+        {"page[size]": "100", "page[before]": "cur9"},
+        {"page[size]": "100", "page[before]": "cur8"},
+    ]
 
 
 def test_cursor_walk_stops_on_an_empty_page_even_with_a_cursor(client: Client, server: Server) -> None:
@@ -84,6 +104,17 @@ def test_cursor_walk_rejects_both_cursors_before_any_request(client: Client, ser
 
     with pytest.raises(ValueError, match="both after and before"):
         next(iter(events))
+    assert server.requests == []
+
+
+def test_page_of_the_wrong_kind_is_refused_before_any_request(client: Client, server: Server) -> None:
+    numbered: Any = PageParams(size=2)
+    by_cursor: Any = models.ListEventsPage(size=2)
+
+    with pytest.raises(TypeError, match="page must be a ListEventsPage: got PageParams"):
+        next(iter(client.events.list_all(page=numbered)))
+    with pytest.raises(TypeError, match="page must be a PageParams: got ListEventsPage"):
+        next(iter(client.meters.list_all(page=by_cursor)))
     assert server.requests == []
 
 
@@ -131,3 +162,29 @@ async def test_async_cursor_walk_and_cut_off(
     server.reply(200, event_page(["e1", "e2"], next="cur2"))
     with pytest.raises(OpenMeterError, match="did not end within 1 pages"):
         [item async for item in async_client.events.list_all()]
+
+
+@pytest.mark.anyio
+async def test_async_cursor_walk_rejects_both_cursors_before_any_request(
+    async_client: AsyncClient, server: Server
+) -> None:
+    events = async_client.events.list_all(page=models.ListEventsPage(after="a", before="b"))
+
+    with pytest.raises(ValueError, match="both after and before"):
+        [item async for item in events]
+    assert server.requests == []
+
+
+@pytest.mark.anyio
+async def test_async_page_of_the_wrong_kind_is_refused_and_a_missing_size_is_filled_in(
+    async_client: AsyncClient, server: Server
+) -> None:
+    numbered: Any = PageParams(size=2)
+
+    with pytest.raises(TypeError, match="page must be a ListEventsPage: got PageParams"):
+        [item async for item in async_client.events.list_all(page=numbered)]
+    assert server.requests == []
+
+    server.reply(200, event_page([]))
+    assert [item async for item in async_client.events.list_all(page=models.ListEventsPage(after="cur1"))] == []
+    assert server.queries == [{"page[size]": "100", "page[after]": "cur1"}]

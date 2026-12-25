@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator, Sequence
 
 from .. import models
-from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, paginate, paginate_async, parse
+from .._base import AsyncResource, PageParams, Resource, paginate, paginate_async, parse
 
 
 class Currencies(Resource):
@@ -17,14 +17,29 @@ class Currencies(Resource):
         filter: models.ListCurrenciesParamsFilter | None = None,
         expand: Sequence[models.CurrencyExpand] | None = None,
     ) -> models.CurrencyPagePaginatedResponse:
-        """List currencies supported by the billing system."""
-        content = self._client._request(
-            "GET",
-            "/openmeter/currencies",
-            query={"page": page, "sort": sort, "filter": filter, "expand": expand},
-            accept="application/json",
+        """List currencies supported by the billing system.
+
+        Args:
+            sort: Sort currencies returned in the response. Supported sort attributes are:
+
+                - `code` (default)
+                - `name`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+            expand: Expand the currencies returned in the response.
+
+                To include the active and scheduled cost basis add: expand=cost_basis
+        """
+        return parse(
+            models.CurrencyPagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/currencies",
+                query={"page": page, "sort": sort, "filter": filter, "expand": expand},
+                accept="application/json",
+            ),
         )
-        return parse(models.CurrencyPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -34,28 +49,42 @@ class Currencies(Resource):
         filter: models.ListCurrenciesParamsFilter | None = None,
         expand: Sequence[models.CurrencyExpand] | None = None,
     ) -> Iterator[models.Currency]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate(
-            lambda page: self.list(page=page, sort=sort, filter=filter, expand=expand),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort currencies returned in the response. Supported sort attributes are:
+
+                - `code` (default)
+                - `name`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+            expand: Expand the currencies returned in the response.
+
+                To include the active and scheduled cost basis add: expand=cost_basis
+        """
+        return paginate(lambda page: self.list(page=page, sort=sort, filter=filter, expand=expand), page, PageParams)
 
     def create_custom_currency(self, request: models.CreateCurrencyCustomRequest) -> models.CurrencyCustom:
         """Create a custom currency. This operation allows defining your own custom
         currency for billing purposes.
         """
-        content = self._client._request("POST", "/openmeter/currencies/custom", body=request, accept="application/json")
-        return parse(models.CurrencyCustom, content)
+        return parse(
+            models.CurrencyCustom,
+            self._client._request("POST", "/openmeter/currencies/custom", body=request, accept="application/json"),
+        )
 
     def get_custom_currency(self, currency_id: str) -> models.CurrencyCustom:
         """Get a custom currency."""
-        content = self._client._request(
-            "GET",
-            "/openmeter/currencies/custom/{currency_id}",
-            path_params={"currency_id": currency_id},
-            accept="application/json",
+        return parse(
+            models.CurrencyCustom,
+            self._client._request(
+                "GET",
+                "/openmeter/currencies/custom/{currency_id}",
+                path_params={"currency_id": currency_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.CurrencyCustom, content)
 
     def list_cost_bases(
         self,
@@ -67,14 +96,16 @@ class Currencies(Resource):
         """List cost bases for a currency. For custom currencies, there can be multiple
         cost bases with different `effective_from` dates.
         """
-        content = self._client._request(
-            "GET",
-            "/openmeter/currencies/custom/{currency_id}/cost-bases",
-            path_params={"currency_id": currency_id},
-            query={"filter": filter, "page": page},
-            accept="application/json",
+        return parse(
+            models.CostBasisPagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/currencies/custom/{currency_id}/cost-bases",
+                path_params={"currency_id": currency_id},
+                query={"filter": filter, "page": page},
+                accept="application/json",
+            ),
         )
-        return parse(models.CostBasisPagePaginatedResponse, content)
 
     def list_cost_bases_all(
         self,
@@ -84,21 +115,20 @@ class Currencies(Resource):
         page: PageParams | None = None,
     ) -> Iterator[models.CostBasis]:
         """Iterate over every item of `list_cost_bases`, fetching further pages as needed."""
-        return paginate(
-            lambda page: self.list_cost_bases(currency_id, page=page, filter=filter),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
-        )
+        return paginate(lambda page: self.list_cost_bases(currency_id, page=page, filter=filter), page, PageParams)
 
     def create_cost_basis(self, currency_id: str, request: models.CreateCostBasisRequest) -> models.CostBasis:
         """Create a cost basis for a currency."""
-        content = self._client._request(
-            "POST",
-            "/openmeter/currencies/custom/{currency_id}/cost-bases",
-            path_params={"currency_id": currency_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.CostBasis,
+            self._client._request(
+                "POST",
+                "/openmeter/currencies/custom/{currency_id}/cost-bases",
+                path_params={"currency_id": currency_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.CostBasis, content)
 
 
 class AsyncCurrencies(AsyncResource):
@@ -110,14 +140,29 @@ class AsyncCurrencies(AsyncResource):
         filter: models.ListCurrenciesParamsFilter | None = None,
         expand: Sequence[models.CurrencyExpand] | None = None,
     ) -> models.CurrencyPagePaginatedResponse:
-        """List currencies supported by the billing system."""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/currencies",
-            query={"page": page, "sort": sort, "filter": filter, "expand": expand},
-            accept="application/json",
+        """List currencies supported by the billing system.
+
+        Args:
+            sort: Sort currencies returned in the response. Supported sort attributes are:
+
+                - `code` (default)
+                - `name`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+            expand: Expand the currencies returned in the response.
+
+                To include the active and scheduled cost basis add: expand=cost_basis
+        """
+        return parse(
+            models.CurrencyPagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/currencies",
+                query={"page": page, "sort": sort, "filter": filter, "expand": expand},
+                accept="application/json",
+            ),
         )
-        return parse(models.CurrencyPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -127,30 +172,46 @@ class AsyncCurrencies(AsyncResource):
         filter: models.ListCurrenciesParamsFilter | None = None,
         expand: Sequence[models.CurrencyExpand] | None = None,
     ) -> AsyncIterator[models.Currency]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort currencies returned in the response. Supported sort attributes are:
+
+                - `code` (default)
+                - `name`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+            expand: Expand the currencies returned in the response.
+
+                To include the active and scheduled cost basis add: expand=cost_basis
+        """
         return paginate_async(
-            lambda page: self.list(page=page, sort=sort, filter=filter, expand=expand),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
+            lambda page: self.list(page=page, sort=sort, filter=filter, expand=expand), page, PageParams
         )
 
     async def create_custom_currency(self, request: models.CreateCurrencyCustomRequest) -> models.CurrencyCustom:
         """Create a custom currency. This operation allows defining your own custom
         currency for billing purposes.
         """
-        content = await self._client._request(
-            "POST", "/openmeter/currencies/custom", body=request, accept="application/json"
+        return parse(
+            models.CurrencyCustom,
+            await self._client._request(
+                "POST", "/openmeter/currencies/custom", body=request, accept="application/json"
+            ),
         )
-        return parse(models.CurrencyCustom, content)
 
     async def get_custom_currency(self, currency_id: str) -> models.CurrencyCustom:
         """Get a custom currency."""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/currencies/custom/{currency_id}",
-            path_params={"currency_id": currency_id},
-            accept="application/json",
+        return parse(
+            models.CurrencyCustom,
+            await self._client._request(
+                "GET",
+                "/openmeter/currencies/custom/{currency_id}",
+                path_params={"currency_id": currency_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.CurrencyCustom, content)
 
     async def list_cost_bases(
         self,
@@ -162,14 +223,16 @@ class AsyncCurrencies(AsyncResource):
         """List cost bases for a currency. For custom currencies, there can be multiple
         cost bases with different `effective_from` dates.
         """
-        content = await self._client._request(
-            "GET",
-            "/openmeter/currencies/custom/{currency_id}/cost-bases",
-            path_params={"currency_id": currency_id},
-            query={"filter": filter, "page": page},
-            accept="application/json",
+        return parse(
+            models.CostBasisPagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/currencies/custom/{currency_id}/cost-bases",
+                path_params={"currency_id": currency_id},
+                query={"filter": filter, "page": page},
+                accept="application/json",
+            ),
         )
-        return parse(models.CostBasisPagePaginatedResponse, content)
 
     def list_cost_bases_all(
         self,
@@ -180,17 +243,18 @@ class AsyncCurrencies(AsyncResource):
     ) -> AsyncIterator[models.CostBasis]:
         """Iterate over every item of `list_cost_bases`, fetching further pages as needed."""
         return paginate_async(
-            lambda page: self.list_cost_bases(currency_id, page=page, filter=filter),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
+            lambda page: self.list_cost_bases(currency_id, page=page, filter=filter), page, PageParams
         )
 
     async def create_cost_basis(self, currency_id: str, request: models.CreateCostBasisRequest) -> models.CostBasis:
         """Create a cost basis for a currency."""
-        content = await self._client._request(
-            "POST",
-            "/openmeter/currencies/custom/{currency_id}/cost-bases",
-            path_params={"currency_id": currency_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.CostBasis,
+            await self._client._request(
+                "POST",
+                "/openmeter/currencies/custom/{currency_id}/cost-bases",
+                path_params={"currency_id": currency_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.CostBasis, content)

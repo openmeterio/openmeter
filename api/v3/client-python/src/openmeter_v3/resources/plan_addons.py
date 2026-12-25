@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator
 
 from .. import models
-from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, paginate, paginate_async, parse
+from .._base import AsyncResource, PageParams, Resource, paginate, paginate_async, parse
 
 
 class PlanAddons(Resource):
@@ -17,15 +17,28 @@ class PlanAddons(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListPlanAddonsParamsFilter | None = None,
     ) -> models.PlanAddonPagePaginatedResponse:
-        """List add-ons associated with a plan."""
-        content = self._client._request(
-            "GET",
-            "/openmeter/plans/{plan_id}/addons",
-            path_params={"plan_id": plan_id},
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        """List add-ons associated with a plan.
+
+        Args:
+            sort: Sort plan add-ons returned in the response. Supported sort attributes are:
+
+                - `id` (default)
+                - `created_at`
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.PlanAddonPagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/plans/{plan_id}/addons",
+                path_params={"plan_id": plan_id},
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.PlanAddonPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -35,43 +48,60 @@ class PlanAddons(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListPlanAddonsParamsFilter | None = None,
     ) -> Iterator[models.PlanAddon]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate(
-            lambda page: self.list(plan_id, page=page, sort=sort, filter=filter),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort plan add-ons returned in the response. Supported sort attributes are:
+
+                - `id` (default)
+                - `created_at`
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate(lambda page: self.list(plan_id, page=page, sort=sort, filter=filter), page, PageParams)
 
     def create(self, plan_id: str, request: models.CreatePlanAddonRequest) -> models.PlanAddon:
         """Add an add-on to a plan."""
-        content = self._client._request(
-            "POST",
-            "/openmeter/plans/{plan_id}/addons",
-            path_params={"plan_id": plan_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.PlanAddon,
+            self._client._request(
+                "POST",
+                "/openmeter/plans/{plan_id}/addons",
+                path_params={"plan_id": plan_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.PlanAddon, content)
 
     def get(self, plan_id: str, plan_addon_id: str) -> models.PlanAddon:
         """Get an add-on association for a plan."""
-        content = self._client._request(
-            "GET",
-            "/openmeter/plans/{plan_id}/addons/{plan_addon_id}",
-            path_params={"plan_id": plan_id, "plan_addon_id": plan_addon_id},
-            accept="application/json",
+        return parse(
+            models.PlanAddon,
+            self._client._request(
+                "GET",
+                "/openmeter/plans/{plan_id}/addons/{plan_addon_id}",
+                path_params={"plan_id": plan_id, "plan_addon_id": plan_addon_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.PlanAddon, content)
 
     def update(self, plan_id: str, plan_addon_id: str, request: models.UpsertPlanAddonRequest) -> models.PlanAddon:
-        """Update an add-on association for a plan."""
-        content = self._client._request(
-            "PUT",
-            "/openmeter/plans/{plan_id}/addons/{plan_addon_id}",
-            path_params={"plan_id": plan_id, "plan_addon_id": plan_addon_id},
-            body=request,
-            accept="application/json",
+        """Update an add-on association for a plan.
+
+        Unless documented otherwise, a field you leave out may be cleared: send every field you want to keep.
+        """
+        return parse(
+            models.PlanAddon,
+            self._client._request(
+                "PUT",
+                "/openmeter/plans/{plan_id}/addons/{plan_addon_id}",
+                path_params={"plan_id": plan_id, "plan_addon_id": plan_addon_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.PlanAddon, content)
 
     def delete(self, plan_id: str, plan_addon_id: str) -> None:
         """Remove an add-on from a plan."""
@@ -91,15 +121,28 @@ class AsyncPlanAddons(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListPlanAddonsParamsFilter | None = None,
     ) -> models.PlanAddonPagePaginatedResponse:
-        """List add-ons associated with a plan."""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/plans/{plan_id}/addons",
-            path_params={"plan_id": plan_id},
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        """List add-ons associated with a plan.
+
+        Args:
+            sort: Sort plan add-ons returned in the response. Supported sort attributes are:
+
+                - `id` (default)
+                - `created_at`
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.PlanAddonPagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/plans/{plan_id}/addons",
+                path_params={"plan_id": plan_id},
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.PlanAddonPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -109,45 +152,62 @@ class AsyncPlanAddons(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListPlanAddonsParamsFilter | None = None,
     ) -> AsyncIterator[models.PlanAddon]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate_async(
-            lambda page: self.list(plan_id, page=page, sort=sort, filter=filter),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort plan add-ons returned in the response. Supported sort attributes are:
+
+                - `id` (default)
+                - `created_at`
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate_async(lambda page: self.list(plan_id, page=page, sort=sort, filter=filter), page, PageParams)
 
     async def create(self, plan_id: str, request: models.CreatePlanAddonRequest) -> models.PlanAddon:
         """Add an add-on to a plan."""
-        content = await self._client._request(
-            "POST",
-            "/openmeter/plans/{plan_id}/addons",
-            path_params={"plan_id": plan_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.PlanAddon,
+            await self._client._request(
+                "POST",
+                "/openmeter/plans/{plan_id}/addons",
+                path_params={"plan_id": plan_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.PlanAddon, content)
 
     async def get(self, plan_id: str, plan_addon_id: str) -> models.PlanAddon:
         """Get an add-on association for a plan."""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/plans/{plan_id}/addons/{plan_addon_id}",
-            path_params={"plan_id": plan_id, "plan_addon_id": plan_addon_id},
-            accept="application/json",
+        return parse(
+            models.PlanAddon,
+            await self._client._request(
+                "GET",
+                "/openmeter/plans/{plan_id}/addons/{plan_addon_id}",
+                path_params={"plan_id": plan_id, "plan_addon_id": plan_addon_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.PlanAddon, content)
 
     async def update(
         self, plan_id: str, plan_addon_id: str, request: models.UpsertPlanAddonRequest
     ) -> models.PlanAddon:
-        """Update an add-on association for a plan."""
-        content = await self._client._request(
-            "PUT",
-            "/openmeter/plans/{plan_id}/addons/{plan_addon_id}",
-            path_params={"plan_id": plan_id, "plan_addon_id": plan_addon_id},
-            body=request,
-            accept="application/json",
+        """Update an add-on association for a plan.
+
+        Unless documented otherwise, a field you leave out may be cleared: send every field you want to keep.
+        """
+        return parse(
+            models.PlanAddon,
+            await self._client._request(
+                "PUT",
+                "/openmeter/plans/{plan_id}/addons/{plan_addon_id}",
+                path_params={"plan_id": plan_id, "plan_addon_id": plan_addon_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.PlanAddon, content)
 
     async def delete(self, plan_id: str, plan_addon_id: str) -> None:
         """Remove an add-on from a plan."""

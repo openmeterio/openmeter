@@ -19,10 +19,16 @@ class EntitlementAccess(Resource):
         _Designed to be called on a fixed refresh interval and the query response is
         intended to be cached._
         """
-        content = self._client._request(
-            "POST", "/openmeter/entitlement-access/query", query={"page": page}, body=request, accept="application/json"
+        return parse(
+            models.EntitlementAccessQueryResponse,
+            self._client._request(
+                "POST",
+                "/openmeter/entitlement-access/query",
+                query={"page": page},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.EntitlementAccessQueryResponse, content)
 
 
 class AsyncEntitlementAccess(AsyncResource):
@@ -38,7 +44,13 @@ class AsyncEntitlementAccess(AsyncResource):
         _Designed to be called on a fixed refresh interval and the query response is
         intended to be cached._
         """
-        content = await self._client._request(
-            "POST", "/openmeter/entitlement-access/query", query={"page": page}, body=request, accept="application/json"
+        return parse(
+            models.EntitlementAccessQueryResponse,
+            await self._client._request(
+                "POST",
+                "/openmeter/entitlement-access/query",
+                query={"page": page},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.EntitlementAccessQueryResponse, content)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator
 
 from .. import models
-from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, paginate, paginate_async, parse
+from .._base import AsyncResource, PageParams, Resource, paginate, paginate_async, parse
 
 
 class Features(Resource):
@@ -16,14 +16,28 @@ class Features(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListFeatureParamsFilter | None = None,
     ) -> models.FeaturePagePaginatedResponse:
-        """List all features."""
-        content = self._client._request(
-            "GET",
-            "/openmeter/features",
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        """List all features.
+
+        Args:
+            sort: Sort features returned in the response. Supported sort attributes are:
+
+                - `key`
+                - `name`
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.FeaturePagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/features",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.FeaturePagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -32,33 +46,52 @@ class Features(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListFeatureParamsFilter | None = None,
     ) -> Iterator[models.Feature]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate(
-            lambda page: self.list(page=page, sort=sort, filter=filter), page or PageParams(size=LIST_ALL_PAGE_SIZE)
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort features returned in the response. Supported sort attributes are:
+
+                - `key`
+                - `name`
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate(lambda page: self.list(page=page, sort=sort, filter=filter), page, PageParams)
 
     def create(self, request: models.CreateFeatureRequest) -> models.Feature:
         """Create a feature."""
-        content = self._client._request("POST", "/openmeter/features", body=request, accept="application/json")
-        return parse(models.Feature, content)
+        return parse(
+            models.Feature,
+            self._client._request("POST", "/openmeter/features", body=request, accept="application/json"),
+        )
 
     def get(self, feature_id: str) -> models.Feature:
         """Get a feature by id."""
-        content = self._client._request(
-            "GET", "/openmeter/features/{feature_id}", path_params={"feature_id": feature_id}, accept="application/json"
+        return parse(
+            models.Feature,
+            self._client._request(
+                "GET",
+                "/openmeter/features/{feature_id}",
+                path_params={"feature_id": feature_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.Feature, content)
 
     def update(self, feature_id: str, request: models.UpdateFeatureRequest) -> models.Feature:
         """Update a feature by id. Currently only the unit_cost field can be updated."""
-        content = self._client._request(
-            "PATCH",
-            "/openmeter/features/{feature_id}",
-            path_params={"feature_id": feature_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.Feature,
+            self._client._request(
+                "PATCH",
+                "/openmeter/features/{feature_id}",
+                path_params={"feature_id": feature_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.Feature, content)
 
     def delete(self, feature_id: str) -> None:
         """Delete a feature by id."""
@@ -68,14 +101,16 @@ class Features(Resource):
         self, feature_id: str, request: models.MeterQueryRequest | None = None
     ) -> models.FeatureCostQueryResult:
         """Query the cost of a feature."""
-        content = self._client._request(
-            "POST",
-            "/openmeter/features/{feature_id}/cost/query",
-            path_params={"feature_id": feature_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.FeatureCostQueryResult,
+            self._client._request(
+                "POST",
+                "/openmeter/features/{feature_id}/cost/query",
+                path_params={"feature_id": feature_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.FeatureCostQueryResult, content)
 
 
 class AsyncFeatures(AsyncResource):
@@ -86,14 +121,28 @@ class AsyncFeatures(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListFeatureParamsFilter | None = None,
     ) -> models.FeaturePagePaginatedResponse:
-        """List all features."""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/features",
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        """List all features.
+
+        Args:
+            sort: Sort features returned in the response. Supported sort attributes are:
+
+                - `key`
+                - `name`
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.FeaturePagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/features",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.FeaturePagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -102,33 +151,52 @@ class AsyncFeatures(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListFeatureParamsFilter | None = None,
     ) -> AsyncIterator[models.Feature]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate_async(
-            lambda page: self.list(page=page, sort=sort, filter=filter), page or PageParams(size=LIST_ALL_PAGE_SIZE)
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort features returned in the response. Supported sort attributes are:
+
+                - `key`
+                - `name`
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate_async(lambda page: self.list(page=page, sort=sort, filter=filter), page, PageParams)
 
     async def create(self, request: models.CreateFeatureRequest) -> models.Feature:
         """Create a feature."""
-        content = await self._client._request("POST", "/openmeter/features", body=request, accept="application/json")
-        return parse(models.Feature, content)
+        return parse(
+            models.Feature,
+            await self._client._request("POST", "/openmeter/features", body=request, accept="application/json"),
+        )
 
     async def get(self, feature_id: str) -> models.Feature:
         """Get a feature by id."""
-        content = await self._client._request(
-            "GET", "/openmeter/features/{feature_id}", path_params={"feature_id": feature_id}, accept="application/json"
+        return parse(
+            models.Feature,
+            await self._client._request(
+                "GET",
+                "/openmeter/features/{feature_id}",
+                path_params={"feature_id": feature_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.Feature, content)
 
     async def update(self, feature_id: str, request: models.UpdateFeatureRequest) -> models.Feature:
         """Update a feature by id. Currently only the unit_cost field can be updated."""
-        content = await self._client._request(
-            "PATCH",
-            "/openmeter/features/{feature_id}",
-            path_params={"feature_id": feature_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.Feature,
+            await self._client._request(
+                "PATCH",
+                "/openmeter/features/{feature_id}",
+                path_params={"feature_id": feature_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.Feature, content)
 
     async def delete(self, feature_id: str) -> None:
         """Delete a feature by id."""
@@ -140,11 +208,13 @@ class AsyncFeatures(AsyncResource):
         self, feature_id: str, request: models.MeterQueryRequest | None = None
     ) -> models.FeatureCostQueryResult:
         """Query the cost of a feature."""
-        content = await self._client._request(
-            "POST",
-            "/openmeter/features/{feature_id}/cost/query",
-            path_params={"feature_id": feature_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.FeatureCostQueryResult,
+            await self._client._request(
+                "POST",
+                "/openmeter/features/{feature_id}/cost/query",
+                path_params={"feature_id": feature_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.FeatureCostQueryResult, content)

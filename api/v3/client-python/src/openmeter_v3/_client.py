@@ -139,6 +139,7 @@ class Client(BaseClient):
 
     @cached_property
     def internal(self) -> Internal:
+        """Operations the API marks internal. They are not part of the stable API and can change without notice."""
         return Internal(self)
 
 
@@ -230,4 +231,5 @@ class AsyncClient(AsyncBaseClient):
 
     @cached_property
     def internal(self) -> AsyncInternal:
+        """Operations the API marks internal. They are not part of the stable API and can change without notice."""
         return AsyncInternal(self)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator, Sequence
 
 from .. import models
-from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, paginate, paginate_async, parse
+from .._base import AsyncResource, PageParams, Resource, paginate, paginate_async, parse
 
 
 class Charges(Resource):
@@ -13,15 +13,20 @@ class Charges(Resource):
         """Get a flat fee or usage-based charge by ID.
 
         Deleted charges are returned with their status and realization history.
+
+        Args:
+            expand: Expand related entities, realization details, or real-time usage.
         """
-        content = self._client._request(
-            "GET",
-            "/openmeter/charges/{charge_id}",
-            path_params={"charge_id": charge_id},
-            query={"expand": expand},
-            accept="application/json",
+        return parse(
+            models.Charge,
+            self._client._request(
+                "GET",
+                "/openmeter/charges/{charge_id}",
+                path_params={"charge_id": charge_id},
+                query={"expand": expand},
+                accept="application/json",
+            ),
         )
-        return parse(models.Charge, content)
 
     def list(
         self,
@@ -35,14 +40,41 @@ class Charges(Resource):
 
         Returns the charges of every customer that are represented as either flat fee or
         usage-based charges.
+
+        Args:
+            sort: Sort charges returned in the response.
+
+                Supported sort attributes are:
+
+                - `id`
+                - `created_at`
+                - `service_period.from`
+                - `billing_period.from`
+            expand: Expand full objects for referenced entities.
+
+                Supported values are:
+
+                - `real_time_usage`: Set `usage` and `totals.realtime` for active usage-based
+                charges and created usage-based charges whose effective service period
+                contains the current time (inclusive start, exclusive end). Deleted charges
+                are skipped.
+                - `customer`: Expand the charge's customer to the complete entity.
+                - `feature`: Expand the charge's feature to the complete entity.
+                - `subscription`: Expand the charge's subscription to the complete entity.
+                - `realization.invoice`: Expand each realization's invoice to the complete
+                entity.
+                - `realization.totals`: Expand each realization run's `totals`.
+                - `realization.detailed_lines`: Expand each realization run's `detailed_lines`.
         """
-        content = self._client._request(
-            "GET",
-            "/openmeter/charges",
-            query={"page": page, "sort": sort, "filter": filter, "expand": expand},
-            accept="application/json",
+        return parse(
+            models.ChargePagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/charges",
+                query={"page": page, "sort": sort, "filter": filter, "expand": expand},
+                accept="application/json",
+            ),
         )
-        return parse(models.ChargePagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -52,11 +84,34 @@ class Charges(Resource):
         filter: models.ListChargesParamsFilter | None = None,
         expand: Sequence[models.ChargesExpand] | None = None,
     ) -> Iterator[models.Charge]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate(
-            lambda page: self.list(page=page, sort=sort, filter=filter, expand=expand),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort charges returned in the response.
+
+                Supported sort attributes are:
+
+                - `id`
+                - `created_at`
+                - `service_period.from`
+                - `billing_period.from`
+            expand: Expand full objects for referenced entities.
+
+                Supported values are:
+
+                - `real_time_usage`: Set `usage` and `totals.realtime` for active usage-based
+                charges and created usage-based charges whose effective service period
+                contains the current time (inclusive start, exclusive end). Deleted charges
+                are skipped.
+                - `customer`: Expand the charge's customer to the complete entity.
+                - `feature`: Expand the charge's feature to the complete entity.
+                - `subscription`: Expand the charge's subscription to the complete entity.
+                - `realization.invoice`: Expand each realization's invoice to the complete
+                entity.
+                - `realization.totals`: Expand each realization run's `totals`.
+                - `realization.detailed_lines`: Expand each realization run's `detailed_lines`.
+        """
+        return paginate(lambda page: self.list(page=page, sort=sort, filter=filter, expand=expand), page, PageParams)
 
 
 class AsyncCharges(AsyncResource):
@@ -64,15 +119,20 @@ class AsyncCharges(AsyncResource):
         """Get a flat fee or usage-based charge by ID.
 
         Deleted charges are returned with their status and realization history.
+
+        Args:
+            expand: Expand related entities, realization details, or real-time usage.
         """
-        content = await self._client._request(
-            "GET",
-            "/openmeter/charges/{charge_id}",
-            path_params={"charge_id": charge_id},
-            query={"expand": expand},
-            accept="application/json",
+        return parse(
+            models.Charge,
+            await self._client._request(
+                "GET",
+                "/openmeter/charges/{charge_id}",
+                path_params={"charge_id": charge_id},
+                query={"expand": expand},
+                accept="application/json",
+            ),
         )
-        return parse(models.Charge, content)
 
     async def list(
         self,
@@ -86,14 +146,41 @@ class AsyncCharges(AsyncResource):
 
         Returns the charges of every customer that are represented as either flat fee or
         usage-based charges.
+
+        Args:
+            sort: Sort charges returned in the response.
+
+                Supported sort attributes are:
+
+                - `id`
+                - `created_at`
+                - `service_period.from`
+                - `billing_period.from`
+            expand: Expand full objects for referenced entities.
+
+                Supported values are:
+
+                - `real_time_usage`: Set `usage` and `totals.realtime` for active usage-based
+                charges and created usage-based charges whose effective service period
+                contains the current time (inclusive start, exclusive end). Deleted charges
+                are skipped.
+                - `customer`: Expand the charge's customer to the complete entity.
+                - `feature`: Expand the charge's feature to the complete entity.
+                - `subscription`: Expand the charge's subscription to the complete entity.
+                - `realization.invoice`: Expand each realization's invoice to the complete
+                entity.
+                - `realization.totals`: Expand each realization run's `totals`.
+                - `realization.detailed_lines`: Expand each realization run's `detailed_lines`.
         """
-        content = await self._client._request(
-            "GET",
-            "/openmeter/charges",
-            query={"page": page, "sort": sort, "filter": filter, "expand": expand},
-            accept="application/json",
+        return parse(
+            models.ChargePagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/charges",
+                query={"page": page, "sort": sort, "filter": filter, "expand": expand},
+                accept="application/json",
+            ),
         )
-        return parse(models.ChargePagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -103,8 +190,33 @@ class AsyncCharges(AsyncResource):
         filter: models.ListChargesParamsFilter | None = None,
         expand: Sequence[models.ChargesExpand] | None = None,
     ) -> AsyncIterator[models.Charge]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort charges returned in the response.
+
+                Supported sort attributes are:
+
+                - `id`
+                - `created_at`
+                - `service_period.from`
+                - `billing_period.from`
+            expand: Expand full objects for referenced entities.
+
+                Supported values are:
+
+                - `real_time_usage`: Set `usage` and `totals.realtime` for active usage-based
+                charges and created usage-based charges whose effective service period
+                contains the current time (inclusive start, exclusive end). Deleted charges
+                are skipped.
+                - `customer`: Expand the charge's customer to the complete entity.
+                - `feature`: Expand the charge's feature to the complete entity.
+                - `subscription`: Expand the charge's subscription to the complete entity.
+                - `realization.invoice`: Expand each realization's invoice to the complete
+                entity.
+                - `realization.totals`: Expand each realization run's `totals`.
+                - `realization.detailed_lines`: Expand each realization run's `detailed_lines`.
+        """
         return paginate_async(
-            lambda page: self.list(page=page, sort=sort, filter=filter, expand=expand),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
+            lambda page: self.list(page=page, sort=sort, filter=filter, expand=expand), page, PageParams
         )

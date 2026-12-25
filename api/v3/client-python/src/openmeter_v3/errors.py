@@ -31,7 +31,7 @@ class APIError(OpenMeterError):
         self.headers = httpx.Headers(headers)
         try:
             problem = json.loads(body)
-        except ValueError:
+        except (ValueError, RecursionError):
             problem = None
         self.problem: dict[str, Any] = problem if isinstance(problem, dict) else {}
         self.title = self._text("title")
@@ -50,6 +50,17 @@ class APIError(OpenMeterError):
             return f"{self.status_code} {self.title}: {self.detail}"
         if self.title:
             return f"{self.status_code} {self.title}"
+        location = self.headers.get("location")
+        if 300 <= self.status_code < 400 and location:
+            # The query is left out: a redirect can repeat a key that base_url carries there.
+            target = location.split("?")[0][:_MAX_INLINE_BODY]
+            return f"unexpected redirect {self.status_code} to {target}: check base_url"
+        if not self.body:
+            return f"unexpected status {self.status_code}"
         text = self.body[:_MAX_INLINE_BODY].decode(errors="replace")
         suffix = "… (truncated)" if len(self.body) > _MAX_INLINE_BODY else ""
         return f"unexpected status {self.status_code}: {text}{suffix}"
+
+    def __repr__(self) -> str:
+        # The default prints args: the whole body and every response header.
+        return f"{type(self).__name__}({str(self)!r})"

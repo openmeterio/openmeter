@@ -18,9 +18,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, TypeVar
 
 import pytest
-from pydantic import ValidationError
 
-from openmeter_v3 import APIError, AsyncClient, Client, PageParams, models
+from openmeter_v3 import APIError, AsyncClient, Client, OpenMeterError, PageParams, models
 
 # Not OPENMETER_URL and OPENMETER_API_KEY: a shell that has those set for an application
 # must not make a plain pytest run write to that application's organization.
@@ -82,8 +81,10 @@ def test_meter_lifecycle(client: Client) -> None:
         found = client.meters.list(filter=models.ListMetersParamsFilter(key=meter.key))
         assert [item.id for item in found.data] == [meter.id]
 
-        updated = client.meters.update(meter.id, models.UpdateMeterRequest(name="Renamed", description="by the SDK"))
-        assert (updated.name, updated.description) == ("Renamed", "by the SDK")
+        request = models.UpdateMeterRequest.model_validate_json(meter.model_dump_json())
+        request.name, request.description = "Renamed", "by the SDK"
+        updated = client.meters.update(meter.id, request)
+        assert (updated.name, updated.description, updated.dimensions) == ("Renamed", "by the SDK", meter.dimensions)
     finally:
         client.meters.delete(meter.id)
 
@@ -341,7 +342,7 @@ def test_every_argument_free_list_parses_real_responses(client: Client) -> None:
     for name, method in lists:
         try:
             assert isinstance(method().data, list)
-        except (APIError, ValidationError) as error:
+        except OpenMeterError as error:
             failures.append(f"{name}: {type(error).__name__}: {str(error)[:300]}")
     assert not failures, "\n".join(failures)
 

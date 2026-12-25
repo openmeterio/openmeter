@@ -7,18 +7,22 @@ from .._base import AsyncResource, Resource, parse
 
 
 class InternalSubscriptions(Resource):
+    """Operations the API marks internal. They are not part of the stable API and can change without notice."""
+
     def create_addon(
         self, subscription_id: str, request: models.CreateSubscriptionAddonRequest
     ) -> models.SubscriptionAddon:
         """Add add-on to a subscription."""
-        content = self._client._request(
-            "POST",
-            "/openmeter/subscriptions/{subscription_id}/addons",
-            path_params={"subscription_id": subscription_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.SubscriptionAddon,
+            self._client._request(
+                "POST",
+                "/openmeter/subscriptions/{subscription_id}/addons",
+                path_params={"subscription_id": subscription_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.SubscriptionAddon, content)
 
     def update_addon(
         self, subscription_id: str, subscription_addon_id: str, request: models.SubscriptionAddonUpdate
@@ -27,29 +31,35 @@ class InternalSubscriptions(Resource):
         when the new quantity takes effect. A new entry is appended to the add-on's
         timeline.
         """
-        content = self._client._request(
-            "PATCH",
-            "/openmeter/subscriptions/{subscription_id}/addons/{subscription_addon_id}",
-            path_params={"subscription_id": subscription_id, "subscription_addon_id": subscription_addon_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.SubscriptionAddon,
+            self._client._request(
+                "PATCH",
+                "/openmeter/subscriptions/{subscription_id}/addons/{subscription_addon_id}",
+                path_params={"subscription_id": subscription_id, "subscription_addon_id": subscription_addon_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.SubscriptionAddon, content)
 
 
 class AsyncInternalSubscriptions(AsyncResource):
+    """Operations the API marks internal. They are not part of the stable API and can change without notice."""
+
     async def create_addon(
         self, subscription_id: str, request: models.CreateSubscriptionAddonRequest
     ) -> models.SubscriptionAddon:
         """Add add-on to a subscription."""
-        content = await self._client._request(
-            "POST",
-            "/openmeter/subscriptions/{subscription_id}/addons",
-            path_params={"subscription_id": subscription_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.SubscriptionAddon,
+            await self._client._request(
+                "POST",
+                "/openmeter/subscriptions/{subscription_id}/addons",
+                path_params={"subscription_id": subscription_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.SubscriptionAddon, content)
 
     async def update_addon(
         self, subscription_id: str, subscription_addon_id: str, request: models.SubscriptionAddonUpdate
@@ -58,11 +68,13 @@ class AsyncInternalSubscriptions(AsyncResource):
         when the new quantity takes effect. A new entry is appended to the add-on's
         timeline.
         """
-        content = await self._client._request(
-            "PATCH",
-            "/openmeter/subscriptions/{subscription_id}/addons/{subscription_addon_id}",
-            path_params={"subscription_id": subscription_id, "subscription_addon_id": subscription_addon_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.SubscriptionAddon,
+            await self._client._request(
+                "PATCH",
+                "/openmeter/subscriptions/{subscription_id}/addons/{subscription_addon_id}",
+                path_params={"subscription_id": subscription_id, "subscription_addon_id": subscription_addon_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.SubscriptionAddon, content)

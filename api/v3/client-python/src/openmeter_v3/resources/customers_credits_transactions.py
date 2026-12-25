@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator
 
 from .. import models
-from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, Resource, paginate, paginate_async, parse
+from .._base import AsyncResource, Resource, paginate, paginate_async, parse
 
 
 class CustomersCreditsTransactions(Resource):
@@ -22,14 +22,16 @@ class CustomersCreditsTransactions(Resource):
         and consumed credits. Transactions are returned in reverse chronological order
         by default.
         """
-        content = self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/credits/transactions",
-            path_params={"customer_id": customer_id},
-            query={"page": page, "filter": filter},
-            accept="application/json",
+        return parse(
+            models.CreditTransactionPaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/credits/transactions",
+                path_params={"customer_id": customer_id},
+                query={"page": page, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.CreditTransactionPaginatedResponse, content)
 
     def list_all(
         self,
@@ -40,8 +42,7 @@ class CustomersCreditsTransactions(Resource):
     ) -> Iterator[models.CreditTransaction]:
         """Iterate over every item of `list`, fetching further pages as needed."""
         return paginate(
-            lambda page: self.list(customer_id, page=page, filter=filter),
-            page or models.CursorPaginationQueryPage(size=LIST_ALL_PAGE_SIZE),
+            lambda page: self.list(customer_id, page=page, filter=filter), page, models.CursorPaginationQueryPage
         )
 
 
@@ -59,14 +60,16 @@ class AsyncCustomersCreditsTransactions(AsyncResource):
         and consumed credits. Transactions are returned in reverse chronological order
         by default.
         """
-        content = await self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/credits/transactions",
-            path_params={"customer_id": customer_id},
-            query={"page": page, "filter": filter},
-            accept="application/json",
+        return parse(
+            models.CreditTransactionPaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/credits/transactions",
+                path_params={"customer_id": customer_id},
+                query={"page": page, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.CreditTransactionPaginatedResponse, content)
 
     def list_all(
         self,
@@ -77,6 +80,5 @@ class AsyncCustomersCreditsTransactions(AsyncResource):
     ) -> AsyncIterator[models.CreditTransaction]:
         """Iterate over every item of `list`, fetching further pages as needed."""
         return paginate_async(
-            lambda page: self.list(customer_id, page=page, filter=filter),
-            page or models.CursorPaginationQueryPage(size=LIST_ALL_PAGE_SIZE),
+            lambda page: self.list(customer_id, page=page, filter=filter), page, models.CursorPaginationQueryPage
         )

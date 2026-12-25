@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator
 
 from .. import models
-from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, paginate, paginate_async, parse
+from .._base import AsyncResource, PageParams, Resource, paginate, paginate_async, parse
 
 
 class Billing(Resource):
@@ -16,14 +16,27 @@ class Billing(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListBillingProfilesParamsFilter | None = None,
     ) -> models.ProfilePagePaginatedResponse:
-        """List billing profiles."""
-        content = self._client._request(
-            "GET",
-            "/openmeter/profiles",
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        """List billing profiles.
+
+        Args:
+            sort: Sort billing profiles returned in the response. Supported sort attributes are:
+
+                - `id`
+                - `name`
+                - `created_at` (default)
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.ProfilePagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/profiles",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.ProfilePagePaginatedResponse, content)
 
     def list_profiles_all(
         self,
@@ -32,11 +45,19 @@ class Billing(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListBillingProfilesParamsFilter | None = None,
     ) -> Iterator[models.Profile]:
-        """Iterate over every item of `list_profiles`, fetching further pages as needed."""
-        return paginate(
-            lambda page: self.list_profiles(page=page, sort=sort, filter=filter),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
-        )
+        """Iterate over every item of `list_profiles`, fetching further pages as needed.
+
+        Args:
+            sort: Sort billing profiles returned in the response. Supported sort attributes are:
+
+                - `id`
+                - `name`
+                - `created_at` (default)
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate(lambda page: self.list_profiles(page=page, sort=sort, filter=filter), page, PageParams)
 
     def create_profile(self, request: models.CreateBillingProfileRequest) -> models.Profile:
         """Create a new billing profile.
@@ -46,22 +67,29 @@ class Billing(Resource):
         billing profile is linked to a specific app. This association is established
         during the billing profile's creation and remains immutable.
         """
-        content = self._client._request("POST", "/openmeter/profiles", body=request, accept="application/json")
-        return parse(models.Profile, content)
+        return parse(
+            models.Profile,
+            self._client._request("POST", "/openmeter/profiles", body=request, accept="application/json"),
+        )
 
     def get_profile(self, id: str) -> models.Profile:
         """Get a billing profile."""
-        content = self._client._request(
-            "GET", "/openmeter/profiles/{id}", path_params={"id": id}, accept="application/json"
+        return parse(
+            models.Profile,
+            self._client._request("GET", "/openmeter/profiles/{id}", path_params={"id": id}, accept="application/json"),
         )
-        return parse(models.Profile, content)
 
     def update_profile(self, id: str, request: models.UpsertBillingProfileRequest) -> models.Profile:
-        """Update a billing profile."""
-        content = self._client._request(
-            "PUT", "/openmeter/profiles/{id}", path_params={"id": id}, body=request, accept="application/json"
+        """Update a billing profile.
+
+        Unless documented otherwise, a field you leave out may be cleared: send every field you want to keep.
+        """
+        return parse(
+            models.Profile,
+            self._client._request(
+                "PUT", "/openmeter/profiles/{id}", path_params={"id": id}, body=request, accept="application/json"
+            ),
         )
-        return parse(models.Profile, content)
 
     def delete_profile(self, id: str) -> None:
         """Delete a billing profile.
@@ -83,14 +111,27 @@ class AsyncBilling(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListBillingProfilesParamsFilter | None = None,
     ) -> models.ProfilePagePaginatedResponse:
-        """List billing profiles."""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/profiles",
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        """List billing profiles.
+
+        Args:
+            sort: Sort billing profiles returned in the response. Supported sort attributes are:
+
+                - `id`
+                - `name`
+                - `created_at` (default)
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.ProfilePagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/profiles",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.ProfilePagePaginatedResponse, content)
 
     def list_profiles_all(
         self,
@@ -99,11 +140,19 @@ class AsyncBilling(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListBillingProfilesParamsFilter | None = None,
     ) -> AsyncIterator[models.Profile]:
-        """Iterate over every item of `list_profiles`, fetching further pages as needed."""
-        return paginate_async(
-            lambda page: self.list_profiles(page=page, sort=sort, filter=filter),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
-        )
+        """Iterate over every item of `list_profiles`, fetching further pages as needed.
+
+        Args:
+            sort: Sort billing profiles returned in the response. Supported sort attributes are:
+
+                - `id`
+                - `name`
+                - `created_at` (default)
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate_async(lambda page: self.list_profiles(page=page, sort=sort, filter=filter), page, PageParams)
 
     async def create_profile(self, request: models.CreateBillingProfileRequest) -> models.Profile:
         """Create a new billing profile.
@@ -113,22 +162,31 @@ class AsyncBilling(AsyncResource):
         billing profile is linked to a specific app. This association is established
         during the billing profile's creation and remains immutable.
         """
-        content = await self._client._request("POST", "/openmeter/profiles", body=request, accept="application/json")
-        return parse(models.Profile, content)
+        return parse(
+            models.Profile,
+            await self._client._request("POST", "/openmeter/profiles", body=request, accept="application/json"),
+        )
 
     async def get_profile(self, id: str) -> models.Profile:
         """Get a billing profile."""
-        content = await self._client._request(
-            "GET", "/openmeter/profiles/{id}", path_params={"id": id}, accept="application/json"
+        return parse(
+            models.Profile,
+            await self._client._request(
+                "GET", "/openmeter/profiles/{id}", path_params={"id": id}, accept="application/json"
+            ),
         )
-        return parse(models.Profile, content)
 
     async def update_profile(self, id: str, request: models.UpsertBillingProfileRequest) -> models.Profile:
-        """Update a billing profile."""
-        content = await self._client._request(
-            "PUT", "/openmeter/profiles/{id}", path_params={"id": id}, body=request, accept="application/json"
+        """Update a billing profile.
+
+        Unless documented otherwise, a field you leave out may be cleared: send every field you want to keep.
+        """
+        return parse(
+            models.Profile,
+            await self._client._request(
+                "PUT", "/openmeter/profiles/{id}", path_params={"id": id}, body=request, accept="application/json"
+            ),
         )
-        return parse(models.Profile, content)
 
     async def delete_profile(self, id: str) -> None:
         """Delete a billing profile.

@@ -5,14 +5,16 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator
 
 from .. import models
-from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, paginate, paginate_async, parse
+from .._base import AsyncResource, PageParams, Resource, paginate, paginate_async, parse
 
 
 class Subscriptions(Resource):
     def create(self, request: models.SubscriptionCreate) -> models.Subscription:
         """Create subscription"""
-        content = self._client._request("POST", "/openmeter/subscriptions", body=request, accept="application/json")
-        return parse(models.Subscription, content)
+        return parse(
+            models.Subscription,
+            self._client._request("POST", "/openmeter/subscriptions", body=request, accept="application/json"),
+        )
 
     def list(
         self,
@@ -21,14 +23,27 @@ class Subscriptions(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListSubscriptionsParamsFilter | None = None,
     ) -> models.SubscriptionPagePaginatedResponse:
-        """List subscriptions"""
-        content = self._client._request(
-            "GET",
-            "/openmeter/subscriptions",
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        """List subscriptions
+
+        Args:
+            sort: Sort subscriptions returned in the response. Supported sort attributes are:
+
+                - `id`
+                - `active_from` (default)
+                - `active_to`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.SubscriptionPagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/subscriptions",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.SubscriptionPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -37,43 +52,58 @@ class Subscriptions(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListSubscriptionsParamsFilter | None = None,
     ) -> Iterator[models.Subscription]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate(
-            lambda page: self.list(page=page, sort=sort, filter=filter), page or PageParams(size=LIST_ALL_PAGE_SIZE)
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort subscriptions returned in the response. Supported sort attributes are:
+
+                - `id`
+                - `active_from` (default)
+                - `active_to`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate(lambda page: self.list(page=page, sort=sort, filter=filter), page, PageParams)
 
     def get(self, subscription_id: str) -> models.Subscription:
         """Get subscription"""
-        content = self._client._request(
-            "GET",
-            "/openmeter/subscriptions/{subscription_id}",
-            path_params={"subscription_id": subscription_id},
-            accept="application/json",
+        return parse(
+            models.Subscription,
+            self._client._request(
+                "GET",
+                "/openmeter/subscriptions/{subscription_id}",
+                path_params={"subscription_id": subscription_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.Subscription, content)
 
     def cancel(self, subscription_id: str, request: models.SubscriptionCancel) -> models.Subscription:
         """Cancels the subscription. Will result in a scheduling conflict if there are
         other subscriptions scheduled to start after the cancelation time.
         """
-        content = self._client._request(
-            "POST",
-            "/openmeter/subscriptions/{subscription_id}/cancel",
-            path_params={"subscription_id": subscription_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.Subscription,
+            self._client._request(
+                "POST",
+                "/openmeter/subscriptions/{subscription_id}/cancel",
+                path_params={"subscription_id": subscription_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.Subscription, content)
 
     def unschedule_cancelation(self, subscription_id: str) -> models.Subscription:
         """Unschedules the subscription cancelation."""
-        content = self._client._request(
-            "POST",
-            "/openmeter/subscriptions/{subscription_id}/unschedule-cancelation",
-            path_params={"subscription_id": subscription_id},
-            accept="application/json",
+        return parse(
+            models.Subscription,
+            self._client._request(
+                "POST",
+                "/openmeter/subscriptions/{subscription_id}/unschedule-cancelation",
+                path_params={"subscription_id": subscription_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.Subscription, content)
 
     def unschedule(self, subscription_id: str) -> None:
         """Deletes a scheduled subscription that has not yet become active, removing it and
@@ -94,26 +124,30 @@ class Subscriptions(Resource):
         future-dated change, which schedules a successor. Restore is not available when
         multi-subscription is enabled.
         """
-        content = self._client._request(
-            "POST",
-            "/openmeter/subscriptions/{subscription_id}/restore",
-            path_params={"subscription_id": subscription_id},
-            accept="application/json",
+        return parse(
+            models.Subscription,
+            self._client._request(
+                "POST",
+                "/openmeter/subscriptions/{subscription_id}/restore",
+                path_params={"subscription_id": subscription_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.Subscription, content)
 
     def change(self, subscription_id: str, request: models.SubscriptionChange) -> models.SubscriptionChangeResponse:
         """Closes a running subscription and starts a new one according to the
         specification. Can be used for upgrades, downgrades, and plan changes.
         """
-        content = self._client._request(
-            "POST",
-            "/openmeter/subscriptions/{subscription_id}/change",
-            path_params={"subscription_id": subscription_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.SubscriptionChangeResponse,
+            self._client._request(
+                "POST",
+                "/openmeter/subscriptions/{subscription_id}/change",
+                path_params={"subscription_id": subscription_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.SubscriptionChangeResponse, content)
 
     def migrate(self, subscription_id: str, request: models.SubscriptionMigrate) -> models.SubscriptionMigrateResponse:
         """Migrates to a later version of the current plan. With starting_phase omitted and
@@ -125,14 +159,16 @@ class Subscriptions(Resource):
         which resets the phase timeline, may produce billing adjustments, and does not
         transfer addons. Custom subscriptions cannot be migrated.
         """
-        content = self._client._request(
-            "POST",
-            "/openmeter/subscriptions/{subscription_id}/migrate",
-            path_params={"subscription_id": subscription_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.SubscriptionMigrateResponse,
+            self._client._request(
+                "POST",
+                "/openmeter/subscriptions/{subscription_id}/migrate",
+                path_params={"subscription_id": subscription_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.SubscriptionMigrateResponse, content)
 
     def edit(self, subscription_id: str, request: models.SubscriptionEdit) -> models.Subscription:
         """Edits a running subscription by applying an ordered batch of customizations
@@ -140,55 +176,82 @@ class Subscriptions(Resource):
         unscheduling a pending edit). The changes may take effect immediately or at the
         next billing cycle. Subscriptions that have add-ons cannot be edited.
         """
-        content = self._client._request(
-            "POST",
-            "/openmeter/subscriptions/{subscription_id}/edit",
-            path_params={"subscription_id": subscription_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.Subscription,
+            self._client._request(
+                "POST",
+                "/openmeter/subscriptions/{subscription_id}/edit",
+                path_params={"subscription_id": subscription_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.Subscription, content)
 
     def list_addons(
         self, subscription_id: str, *, page: PageParams | None = None, sort: models.SortQuery | None = None
     ) -> models.SubscriptionAddonPagePaginatedResponse:
-        """List the add-ons of a subscription."""
-        content = self._client._request(
-            "GET",
-            "/openmeter/subscriptions/{subscription_id}/addons",
-            path_params={"subscription_id": subscription_id},
-            query={"page": page, "sort": sort},
-            accept="application/json",
+        """List the add-ons of a subscription.
+
+        Args:
+            sort: Sort subscription addons returned in the response. Supported sort attributes
+                are:
+
+                - `id`
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.SubscriptionAddonPagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/subscriptions/{subscription_id}/addons",
+                path_params={"subscription_id": subscription_id},
+                query={"page": page, "sort": sort},
+                accept="application/json",
+            ),
         )
-        return parse(models.SubscriptionAddonPagePaginatedResponse, content)
 
     def list_addons_all(
         self, subscription_id: str, *, page: PageParams | None = None, sort: models.SortQuery | None = None
     ) -> Iterator[models.SubscriptionAddon]:
-        """Iterate over every item of `list_addons`, fetching further pages as needed."""
-        return paginate(
-            lambda page: self.list_addons(subscription_id, page=page, sort=sort),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
-        )
+        """Iterate over every item of `list_addons`, fetching further pages as needed.
+
+        Args:
+            sort: Sort subscription addons returned in the response. Supported sort attributes
+                are:
+
+                - `id`
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate(lambda page: self.list_addons(subscription_id, page=page, sort=sort), page, PageParams)
 
     def get_addon(self, subscription_id: str, subscription_addon_id: str) -> models.SubscriptionAddon:
         """Get an add-on association for a subscription."""
-        content = self._client._request(
-            "GET",
-            "/openmeter/subscriptions/{subscription_id}/addons/{subscription_addon_id}",
-            path_params={"subscription_id": subscription_id, "subscription_addon_id": subscription_addon_id},
-            accept="application/json",
+        return parse(
+            models.SubscriptionAddon,
+            self._client._request(
+                "GET",
+                "/openmeter/subscriptions/{subscription_id}/addons/{subscription_addon_id}",
+                path_params={"subscription_id": subscription_id, "subscription_addon_id": subscription_addon_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.SubscriptionAddon, content)
 
 
 class AsyncSubscriptions(AsyncResource):
     async def create(self, request: models.SubscriptionCreate) -> models.Subscription:
         """Create subscription"""
-        content = await self._client._request(
-            "POST", "/openmeter/subscriptions", body=request, accept="application/json"
+        return parse(
+            models.Subscription,
+            await self._client._request("POST", "/openmeter/subscriptions", body=request, accept="application/json"),
         )
-        return parse(models.Subscription, content)
 
     async def list(
         self,
@@ -197,14 +260,27 @@ class AsyncSubscriptions(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListSubscriptionsParamsFilter | None = None,
     ) -> models.SubscriptionPagePaginatedResponse:
-        """List subscriptions"""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/subscriptions",
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        """List subscriptions
+
+        Args:
+            sort: Sort subscriptions returned in the response. Supported sort attributes are:
+
+                - `id`
+                - `active_from` (default)
+                - `active_to`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.SubscriptionPagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/subscriptions",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.SubscriptionPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -213,43 +289,58 @@ class AsyncSubscriptions(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListSubscriptionsParamsFilter | None = None,
     ) -> AsyncIterator[models.Subscription]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate_async(
-            lambda page: self.list(page=page, sort=sort, filter=filter), page or PageParams(size=LIST_ALL_PAGE_SIZE)
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort subscriptions returned in the response. Supported sort attributes are:
+
+                - `id`
+                - `active_from` (default)
+                - `active_to`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate_async(lambda page: self.list(page=page, sort=sort, filter=filter), page, PageParams)
 
     async def get(self, subscription_id: str) -> models.Subscription:
         """Get subscription"""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/subscriptions/{subscription_id}",
-            path_params={"subscription_id": subscription_id},
-            accept="application/json",
+        return parse(
+            models.Subscription,
+            await self._client._request(
+                "GET",
+                "/openmeter/subscriptions/{subscription_id}",
+                path_params={"subscription_id": subscription_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.Subscription, content)
 
     async def cancel(self, subscription_id: str, request: models.SubscriptionCancel) -> models.Subscription:
         """Cancels the subscription. Will result in a scheduling conflict if there are
         other subscriptions scheduled to start after the cancelation time.
         """
-        content = await self._client._request(
-            "POST",
-            "/openmeter/subscriptions/{subscription_id}/cancel",
-            path_params={"subscription_id": subscription_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.Subscription,
+            await self._client._request(
+                "POST",
+                "/openmeter/subscriptions/{subscription_id}/cancel",
+                path_params={"subscription_id": subscription_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.Subscription, content)
 
     async def unschedule_cancelation(self, subscription_id: str) -> models.Subscription:
         """Unschedules the subscription cancelation."""
-        content = await self._client._request(
-            "POST",
-            "/openmeter/subscriptions/{subscription_id}/unschedule-cancelation",
-            path_params={"subscription_id": subscription_id},
-            accept="application/json",
+        return parse(
+            models.Subscription,
+            await self._client._request(
+                "POST",
+                "/openmeter/subscriptions/{subscription_id}/unschedule-cancelation",
+                path_params={"subscription_id": subscription_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.Subscription, content)
 
     async def unschedule(self, subscription_id: str) -> None:
         """Deletes a scheduled subscription that has not yet become active, removing it and
@@ -270,13 +361,15 @@ class AsyncSubscriptions(AsyncResource):
         future-dated change, which schedules a successor. Restore is not available when
         multi-subscription is enabled.
         """
-        content = await self._client._request(
-            "POST",
-            "/openmeter/subscriptions/{subscription_id}/restore",
-            path_params={"subscription_id": subscription_id},
-            accept="application/json",
+        return parse(
+            models.Subscription,
+            await self._client._request(
+                "POST",
+                "/openmeter/subscriptions/{subscription_id}/restore",
+                path_params={"subscription_id": subscription_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.Subscription, content)
 
     async def change(
         self, subscription_id: str, request: models.SubscriptionChange
@@ -284,14 +377,16 @@ class AsyncSubscriptions(AsyncResource):
         """Closes a running subscription and starts a new one according to the
         specification. Can be used for upgrades, downgrades, and plan changes.
         """
-        content = await self._client._request(
-            "POST",
-            "/openmeter/subscriptions/{subscription_id}/change",
-            path_params={"subscription_id": subscription_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.SubscriptionChangeResponse,
+            await self._client._request(
+                "POST",
+                "/openmeter/subscriptions/{subscription_id}/change",
+                path_params={"subscription_id": subscription_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.SubscriptionChangeResponse, content)
 
     async def migrate(
         self, subscription_id: str, request: models.SubscriptionMigrate
@@ -305,14 +400,16 @@ class AsyncSubscriptions(AsyncResource):
         which resets the phase timeline, may produce billing adjustments, and does not
         transfer addons. Custom subscriptions cannot be migrated.
         """
-        content = await self._client._request(
-            "POST",
-            "/openmeter/subscriptions/{subscription_id}/migrate",
-            path_params={"subscription_id": subscription_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.SubscriptionMigrateResponse,
+            await self._client._request(
+                "POST",
+                "/openmeter/subscriptions/{subscription_id}/migrate",
+                path_params={"subscription_id": subscription_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.SubscriptionMigrateResponse, content)
 
     async def edit(self, subscription_id: str, request: models.SubscriptionEdit) -> models.Subscription:
         """Edits a running subscription by applying an ordered batch of customizations
@@ -320,43 +417,70 @@ class AsyncSubscriptions(AsyncResource):
         unscheduling a pending edit). The changes may take effect immediately or at the
         next billing cycle. Subscriptions that have add-ons cannot be edited.
         """
-        content = await self._client._request(
-            "POST",
-            "/openmeter/subscriptions/{subscription_id}/edit",
-            path_params={"subscription_id": subscription_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.Subscription,
+            await self._client._request(
+                "POST",
+                "/openmeter/subscriptions/{subscription_id}/edit",
+                path_params={"subscription_id": subscription_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.Subscription, content)
 
     async def list_addons(
         self, subscription_id: str, *, page: PageParams | None = None, sort: models.SortQuery | None = None
     ) -> models.SubscriptionAddonPagePaginatedResponse:
-        """List the add-ons of a subscription."""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/subscriptions/{subscription_id}/addons",
-            path_params={"subscription_id": subscription_id},
-            query={"page": page, "sort": sort},
-            accept="application/json",
+        """List the add-ons of a subscription.
+
+        Args:
+            sort: Sort subscription addons returned in the response. Supported sort attributes
+                are:
+
+                - `id`
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.SubscriptionAddonPagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/subscriptions/{subscription_id}/addons",
+                path_params={"subscription_id": subscription_id},
+                query={"page": page, "sort": sort},
+                accept="application/json",
+            ),
         )
-        return parse(models.SubscriptionAddonPagePaginatedResponse, content)
 
     def list_addons_all(
         self, subscription_id: str, *, page: PageParams | None = None, sort: models.SortQuery | None = None
     ) -> AsyncIterator[models.SubscriptionAddon]:
-        """Iterate over every item of `list_addons`, fetching further pages as needed."""
-        return paginate_async(
-            lambda page: self.list_addons(subscription_id, page=page, sort=sort),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
-        )
+        """Iterate over every item of `list_addons`, fetching further pages as needed.
+
+        Args:
+            sort: Sort subscription addons returned in the response. Supported sort attributes
+                are:
+
+                - `id`
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate_async(lambda page: self.list_addons(subscription_id, page=page, sort=sort), page, PageParams)
 
     async def get_addon(self, subscription_id: str, subscription_addon_id: str) -> models.SubscriptionAddon:
         """Get an add-on association for a subscription."""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/subscriptions/{subscription_id}/addons/{subscription_addon_id}",
-            path_params={"subscription_id": subscription_id, "subscription_addon_id": subscription_addon_id},
-            accept="application/json",
+        return parse(
+            models.SubscriptionAddon,
+            await self._client._request(
+                "GET",
+                "/openmeter/subscriptions/{subscription_id}/addons/{subscription_addon_id}",
+                path_params={"subscription_id": subscription_id, "subscription_addon_id": subscription_addon_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.SubscriptionAddon, content)

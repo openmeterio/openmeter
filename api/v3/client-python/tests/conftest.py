@@ -15,20 +15,26 @@ Handler = Callable[[httpx.Request], httpx.Response]
 
 
 class Server:
-    """A fake API that records every request and answers with a canned response."""
+    """A fake API that records every request and answers with a canned response or failure."""
 
     def __init__(self) -> None:
         self.requests: list[httpx.Request] = []
-        self.responses: list[httpx.Response] = []
+        self.responses: list[httpx.Response | httpx.TransportError] = []
 
     def reply(self, status_code: int = 200, body: Any = None, **kwargs: Any) -> None:
         if body is not None:
             kwargs["json"] = body
         self.responses.append(httpx.Response(status_code, **kwargs))
 
+    def fail(self, error: httpx.TransportError) -> None:
+        self.responses.append(error)
+
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
-        return self.responses.pop(0) if self.responses else httpx.Response(204)
+        response = self.responses.pop(0) if self.responses else httpx.Response(204)
+        if isinstance(response, httpx.TransportError):
+            raise response
+        return response
 
     @property
     def request(self) -> httpx.Request:
@@ -41,6 +47,13 @@ class Server:
     @property
     def queries(self) -> list[dict[str, str]]:
         return [dict(request.url.params) for request in self.requests]
+
+
+@pytest.fixture
+def no_proxy_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.lower(), raising=False)
 
 
 @pytest.fixture

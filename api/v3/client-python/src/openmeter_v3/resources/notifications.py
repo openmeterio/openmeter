@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator
 
 from .. import models
-from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, paginate, paginate_async, parse
+from .._base import AsyncResource, PageParams, Resource, paginate, paginate_async, parse
 
 
 class Notifications(Resource):
@@ -16,14 +16,29 @@ class Notifications(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListNotificationChannelsParamsFilter | None = None,
     ) -> models.NotificationChannelPagePaginatedResponse:
-        """List all notification channels."""
-        content = self._client._request(
-            "GET",
-            "/openmeter/notification/channels",
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        """List all notification channels.
+
+        Args:
+            sort: Sort notification channels returned in the response. Supported sort attributes
+                are:
+
+                - `id` (default)
+                - `type`
+                - `created_at`
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.NotificationChannelPagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/notification/channels",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationChannelPagePaginatedResponse, content)
 
     def list_billing_channels_all(
         self,
@@ -32,41 +47,58 @@ class Notifications(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListNotificationChannelsParamsFilter | None = None,
     ) -> Iterator[models.NotificationChannel]:
-        """Iterate over every item of `list_billing_channels`, fetching further pages as needed."""
-        return paginate(
-            lambda page: self.list_billing_channels(page=page, sort=sort, filter=filter),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
-        )
+        """Iterate over every item of `list_billing_channels`, fetching further pages as needed.
+
+        Args:
+            sort: Sort notification channels returned in the response. Supported sort attributes
+                are:
+
+                - `id` (default)
+                - `type`
+                - `created_at`
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate(lambda page: self.list_billing_channels(page=page, sort=sort, filter=filter), page, PageParams)
 
     def create_billing_channel(self, request: models.CreateNotificationChannelRequest) -> models.NotificationChannel:
         """Create a notification channel."""
-        content = self._client._request(
-            "POST", "/openmeter/notification/channels", body=request, accept="application/json"
+        return parse(
+            models.NotificationChannel,
+            self._client._request("POST", "/openmeter/notification/channels", body=request, accept="application/json"),
         )
-        return parse(models.NotificationChannel, content)
 
     def get_billing_channel(self, notification_channel_id: str) -> models.NotificationChannel:
         """Get a notification channel by id."""
-        content = self._client._request(
-            "GET",
-            "/openmeter/notification/channels/{notification_channel_id}",
-            path_params={"notification_channel_id": notification_channel_id},
-            accept="application/json",
+        return parse(
+            models.NotificationChannel,
+            self._client._request(
+                "GET",
+                "/openmeter/notification/channels/{notification_channel_id}",
+                path_params={"notification_channel_id": notification_channel_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationChannel, content)
 
     def update_billing_channel(
         self, notification_channel_id: str, request: models.UpdateBillingNotificationChannelRequest
     ) -> models.NotificationChannel:
-        """Update a notification channel by id."""
-        content = self._client._request(
-            "PUT",
-            "/openmeter/notification/channels/{notification_channel_id}",
-            path_params={"notification_channel_id": notification_channel_id},
-            body=request,
-            accept="application/json",
+        """Update a notification channel by id.
+
+        Unless documented otherwise, a field you leave out may be cleared: send every field you want to keep.
+        """
+        return parse(
+            models.NotificationChannel,
+            self._client._request(
+                "PUT",
+                "/openmeter/notification/channels/{notification_channel_id}",
+                path_params={"notification_channel_id": notification_channel_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationChannel, content)
 
     def delete_billing_channel(self, notification_channel_id: str) -> None:
         """Delete a notification channel by id."""
@@ -85,14 +117,29 @@ class AsyncNotifications(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListNotificationChannelsParamsFilter | None = None,
     ) -> models.NotificationChannelPagePaginatedResponse:
-        """List all notification channels."""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/notification/channels",
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        """List all notification channels.
+
+        Args:
+            sort: Sort notification channels returned in the response. Supported sort attributes
+                are:
+
+                - `id` (default)
+                - `type`
+                - `created_at`
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.NotificationChannelPagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/notification/channels",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationChannelPagePaginatedResponse, content)
 
     def list_billing_channels_all(
         self,
@@ -101,43 +148,64 @@ class AsyncNotifications(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListNotificationChannelsParamsFilter | None = None,
     ) -> AsyncIterator[models.NotificationChannel]:
-        """Iterate over every item of `list_billing_channels`, fetching further pages as needed."""
+        """Iterate over every item of `list_billing_channels`, fetching further pages as needed.
+
+        Args:
+            sort: Sort notification channels returned in the response. Supported sort attributes
+                are:
+
+                - `id` (default)
+                - `type`
+                - `created_at`
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
         return paginate_async(
-            lambda page: self.list_billing_channels(page=page, sort=sort, filter=filter),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
+            lambda page: self.list_billing_channels(page=page, sort=sort, filter=filter), page, PageParams
         )
 
     async def create_billing_channel(
         self, request: models.CreateNotificationChannelRequest
     ) -> models.NotificationChannel:
         """Create a notification channel."""
-        content = await self._client._request(
-            "POST", "/openmeter/notification/channels", body=request, accept="application/json"
+        return parse(
+            models.NotificationChannel,
+            await self._client._request(
+                "POST", "/openmeter/notification/channels", body=request, accept="application/json"
+            ),
         )
-        return parse(models.NotificationChannel, content)
 
     async def get_billing_channel(self, notification_channel_id: str) -> models.NotificationChannel:
         """Get a notification channel by id."""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/notification/channels/{notification_channel_id}",
-            path_params={"notification_channel_id": notification_channel_id},
-            accept="application/json",
+        return parse(
+            models.NotificationChannel,
+            await self._client._request(
+                "GET",
+                "/openmeter/notification/channels/{notification_channel_id}",
+                path_params={"notification_channel_id": notification_channel_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationChannel, content)
 
     async def update_billing_channel(
         self, notification_channel_id: str, request: models.UpdateBillingNotificationChannelRequest
     ) -> models.NotificationChannel:
-        """Update a notification channel by id."""
-        content = await self._client._request(
-            "PUT",
-            "/openmeter/notification/channels/{notification_channel_id}",
-            path_params={"notification_channel_id": notification_channel_id},
-            body=request,
-            accept="application/json",
+        """Update a notification channel by id.
+
+        Unless documented otherwise, a field you leave out may be cleared: send every field you want to keep.
+        """
+        return parse(
+            models.NotificationChannel,
+            await self._client._request(
+                "PUT",
+                "/openmeter/notification/channels/{notification_channel_id}",
+                path_params={"notification_channel_id": notification_channel_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.NotificationChannel, content)
 
     async def delete_billing_channel(self, notification_channel_id: str) -> None:
         """Delete a notification channel by id."""

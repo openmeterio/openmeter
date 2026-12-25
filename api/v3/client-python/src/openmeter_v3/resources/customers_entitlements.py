@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator, Iterator
 from functools import cached_property
 
 from .. import models
-from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, paginate, paginate_async, parse
+from .._base import AsyncResource, PageParams, Resource, paginate, paginate_async, parse
 from .customers_entitlements_grants import AsyncCustomersEntitlementsGrants, CustomersEntitlementsGrants
 
 
@@ -22,14 +22,16 @@ class CustomersEntitlements(Resource):
         compatible with the entitlement type. Entitlements cannot be modified after
         creation, only deleted.
         """
-        content = self._client._request(
-            "POST",
-            "/openmeter/customers/{customer_id}/entitlements",
-            path_params={"customer_id": customer_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.Entitlement,
+            self._client._request(
+                "POST",
+                "/openmeter/customers/{customer_id}/entitlements",
+                path_params={"customer_id": customer_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.Entitlement, content)
 
     def override(
         self, customer_id: str, entitlement_id: str, request: models.CreateEntitlementRequest
@@ -42,15 +44,19 @@ class CustomersEntitlements(Resource):
 
         Fails if the referenced entitlement does not exist, is deleted, or is no longer
         active.
+
+        Unless documented otherwise, a field you leave out may be cleared: send every field you want to keep.
         """
-        content = self._client._request(
-            "PUT",
-            "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/override",
-            path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.Entitlement,
+            self._client._request(
+                "PUT",
+                "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/override",
+                path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.Entitlement, content)
 
     def get_history(
         self,
@@ -69,27 +75,39 @@ class CustomersEntitlements(Resource):
         the balance at the start of each window. `burndown_history` lists the periods in
         which grants were consumed in a fixed order, together with the usage taken from
         each grant.
+
+        Args:
+            from_: The start of the queried range. Defaults to the last reset. Truncated to the
+                minute. The range may span at most 1000 windows.
+            to: The end of the queried range. Defaults to the current time. Truncated to the
+                minute unless it is the current time.
+            window_size: The size of the windows the usage is grouped into.
+            time_zone: The IANA time zone the windows are aligned to.
         """
-        content = self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/history",
-            path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
-            query={"from": from_, "to": to, "window_size": window_size, "time_zone": time_zone},
-            accept="application/json",
+        return parse(
+            models.EntitlementHistory,
+            self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/history",
+                path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
+                query={"from": from_, "to": to, "window_size": window_size, "time_zone": time_zone},
+                accept="application/json",
+            ),
         )
-        return parse(models.EntitlementHistory, content)
 
     def get(self, customer_id: str, entitlement_id: str) -> models.Entitlement:
         """Get an entitlement of the customer by ID. For checking entitlement access, use
         the entitlement access endpoints instead.
         """
-        content = self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}",
-            path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
-            accept="application/json",
+        return parse(
+            models.Entitlement,
+            self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}",
+                path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.Entitlement, content)
 
     def list(
         self,
@@ -102,15 +120,26 @@ class CustomersEntitlements(Resource):
         """List the entitlements of the customer that are active at the time of the
         request. For checking entitlement access, use the entitlement access endpoints
         instead.
+
+        Args:
+            sort: Sort entitlements returned in the response. Supported sort attributes are:
+
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
         """
-        content = self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/entitlements",
-            path_params={"customer_id": customer_id},
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        return parse(
+            models.EntitlementPagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/entitlements",
+                path_params={"customer_id": customer_id},
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.EntitlementPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -120,11 +149,18 @@ class CustomersEntitlements(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListCustomerEntitlementsParamsFilter | None = None,
     ) -> Iterator[models.Entitlement]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate(
-            lambda page: self.list(customer_id, page=page, sort=sort, filter=filter),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort entitlements returned in the response. Supported sort attributes are:
+
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate(lambda page: self.list(customer_id, page=page, sort=sort, filter=filter), page, PageParams)
 
     def reset_usage(
         self, customer_id: str, entitlement_id: str, request: models.ResetCustomerEntitlementUsageRequest | None = None
@@ -171,14 +207,16 @@ class AsyncCustomersEntitlements(AsyncResource):
         compatible with the entitlement type. Entitlements cannot be modified after
         creation, only deleted.
         """
-        content = await self._client._request(
-            "POST",
-            "/openmeter/customers/{customer_id}/entitlements",
-            path_params={"customer_id": customer_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.Entitlement,
+            await self._client._request(
+                "POST",
+                "/openmeter/customers/{customer_id}/entitlements",
+                path_params={"customer_id": customer_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.Entitlement, content)
 
     async def override(
         self, customer_id: str, entitlement_id: str, request: models.CreateEntitlementRequest
@@ -191,15 +229,19 @@ class AsyncCustomersEntitlements(AsyncResource):
 
         Fails if the referenced entitlement does not exist, is deleted, or is no longer
         active.
+
+        Unless documented otherwise, a field you leave out may be cleared: send every field you want to keep.
         """
-        content = await self._client._request(
-            "PUT",
-            "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/override",
-            path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.Entitlement,
+            await self._client._request(
+                "PUT",
+                "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/override",
+                path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.Entitlement, content)
 
     async def get_history(
         self,
@@ -218,27 +260,39 @@ class AsyncCustomersEntitlements(AsyncResource):
         the balance at the start of each window. `burndown_history` lists the periods in
         which grants were consumed in a fixed order, together with the usage taken from
         each grant.
+
+        Args:
+            from_: The start of the queried range. Defaults to the last reset. Truncated to the
+                minute. The range may span at most 1000 windows.
+            to: The end of the queried range. Defaults to the current time. Truncated to the
+                minute unless it is the current time.
+            window_size: The size of the windows the usage is grouped into.
+            time_zone: The IANA time zone the windows are aligned to.
         """
-        content = await self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/history",
-            path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
-            query={"from": from_, "to": to, "window_size": window_size, "time_zone": time_zone},
-            accept="application/json",
+        return parse(
+            models.EntitlementHistory,
+            await self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/history",
+                path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
+                query={"from": from_, "to": to, "window_size": window_size, "time_zone": time_zone},
+                accept="application/json",
+            ),
         )
-        return parse(models.EntitlementHistory, content)
 
     async def get(self, customer_id: str, entitlement_id: str) -> models.Entitlement:
         """Get an entitlement of the customer by ID. For checking entitlement access, use
         the entitlement access endpoints instead.
         """
-        content = await self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}",
-            path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
-            accept="application/json",
+        return parse(
+            models.Entitlement,
+            await self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}",
+                path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.Entitlement, content)
 
     async def list(
         self,
@@ -251,15 +305,26 @@ class AsyncCustomersEntitlements(AsyncResource):
         """List the entitlements of the customer that are active at the time of the
         request. For checking entitlement access, use the entitlement access endpoints
         instead.
+
+        Args:
+            sort: Sort entitlements returned in the response. Supported sort attributes are:
+
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
         """
-        content = await self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/entitlements",
-            path_params={"customer_id": customer_id},
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        return parse(
+            models.EntitlementPagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/entitlements",
+                path_params={"customer_id": customer_id},
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.EntitlementPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -269,10 +334,19 @@ class AsyncCustomersEntitlements(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListCustomerEntitlementsParamsFilter | None = None,
     ) -> AsyncIterator[models.Entitlement]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort entitlements returned in the response. Supported sort attributes are:
+
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
         return paginate_async(
-            lambda page: self.list(customer_id, page=page, sort=sort, filter=filter),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
+            lambda page: self.list(customer_id, page=page, sort=sort, filter=filter), page, PageParams
         )
 
     async def reset_usage(

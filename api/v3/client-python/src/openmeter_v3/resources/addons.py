@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator
 
 from .. import models
-from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, paginate, paginate_async, parse
+from .._base import AsyncResource, PageParams, Resource, paginate, paginate_async, parse
 
 
 class Addons(Resource):
@@ -16,11 +16,29 @@ class Addons(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListAddonsParamsFilter | None = None,
     ) -> models.AddonPagePaginatedResponse:
-        """List all add-ons."""
-        content = self._client._request(
-            "GET", "/openmeter/addons", query={"page": page, "sort": sort, "filter": filter}, accept="application/json"
+        """List all add-ons.
+
+        Args:
+            sort: Sort add-ons returned in the response. Supported sort attributes are:
+
+                - `id`
+                - `key`
+                - `name`
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.AddonPagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/addons",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.AddonPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -29,33 +47,52 @@ class Addons(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListAddonsParamsFilter | None = None,
     ) -> Iterator[models.Addon]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate(
-            lambda page: self.list(page=page, sort=sort, filter=filter), page or PageParams(size=LIST_ALL_PAGE_SIZE)
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort add-ons returned in the response. Supported sort attributes are:
+
+                - `id`
+                - `key`
+                - `name`
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate(lambda page: self.list(page=page, sort=sort, filter=filter), page, PageParams)
 
     def create(self, request: models.CreateAddonRequest) -> models.Addon:
         """Create a new add-on."""
-        content = self._client._request("POST", "/openmeter/addons", body=request, accept="application/json")
-        return parse(models.Addon, content)
+        return parse(
+            models.Addon, self._client._request("POST", "/openmeter/addons", body=request, accept="application/json")
+        )
 
     def update(self, addon_id: str, request: models.UpsertAddonRequest) -> models.Addon:
-        """Update an add-on by id."""
-        content = self._client._request(
-            "PUT",
-            "/openmeter/addons/{addon_id}",
-            path_params={"addon_id": addon_id},
-            body=request,
-            accept="application/json",
+        """Update an add-on by id.
+
+        Unless documented otherwise, a field you leave out may be cleared: send every field you want to keep.
+        """
+        return parse(
+            models.Addon,
+            self._client._request(
+                "PUT",
+                "/openmeter/addons/{addon_id}",
+                path_params={"addon_id": addon_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.Addon, content)
 
     def get(self, addon_id: str) -> models.Addon:
         """Get add-on by id."""
-        content = self._client._request(
-            "GET", "/openmeter/addons/{addon_id}", path_params={"addon_id": addon_id}, accept="application/json"
+        return parse(
+            models.Addon,
+            self._client._request(
+                "GET", "/openmeter/addons/{addon_id}", path_params={"addon_id": addon_id}, accept="application/json"
+            ),
         )
-        return parse(models.Addon, content)
 
     def delete(self, addon_id: str) -> None:
         """Soft delete add-on by id."""
@@ -63,23 +100,27 @@ class Addons(Resource):
 
     def archive(self, addon_id: str) -> models.Addon:
         """Archive an add-on version."""
-        content = self._client._request(
-            "POST",
-            "/openmeter/addons/{addon_id}/archive",
-            path_params={"addon_id": addon_id},
-            accept="application/json",
+        return parse(
+            models.Addon,
+            self._client._request(
+                "POST",
+                "/openmeter/addons/{addon_id}/archive",
+                path_params={"addon_id": addon_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.Addon, content)
 
     def publish(self, addon_id: str) -> models.Addon:
         """Publish an add-on version."""
-        content = self._client._request(
-            "POST",
-            "/openmeter/addons/{addon_id}/publish",
-            path_params={"addon_id": addon_id},
-            accept="application/json",
+        return parse(
+            models.Addon,
+            self._client._request(
+                "POST",
+                "/openmeter/addons/{addon_id}/publish",
+                path_params={"addon_id": addon_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.Addon, content)
 
 
 class AsyncAddons(AsyncResource):
@@ -90,11 +131,29 @@ class AsyncAddons(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListAddonsParamsFilter | None = None,
     ) -> models.AddonPagePaginatedResponse:
-        """List all add-ons."""
-        content = await self._client._request(
-            "GET", "/openmeter/addons", query={"page": page, "sort": sort, "filter": filter}, accept="application/json"
+        """List all add-ons.
+
+        Args:
+            sort: Sort add-ons returned in the response. Supported sort attributes are:
+
+                - `id`
+                - `key`
+                - `name`
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.AddonPagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/addons",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.AddonPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -103,33 +162,53 @@ class AsyncAddons(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListAddonsParamsFilter | None = None,
     ) -> AsyncIterator[models.Addon]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate_async(
-            lambda page: self.list(page=page, sort=sort, filter=filter), page or PageParams(size=LIST_ALL_PAGE_SIZE)
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort add-ons returned in the response. Supported sort attributes are:
+
+                - `id`
+                - `key`
+                - `name`
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate_async(lambda page: self.list(page=page, sort=sort, filter=filter), page, PageParams)
 
     async def create(self, request: models.CreateAddonRequest) -> models.Addon:
         """Create a new add-on."""
-        content = await self._client._request("POST", "/openmeter/addons", body=request, accept="application/json")
-        return parse(models.Addon, content)
+        return parse(
+            models.Addon,
+            await self._client._request("POST", "/openmeter/addons", body=request, accept="application/json"),
+        )
 
     async def update(self, addon_id: str, request: models.UpsertAddonRequest) -> models.Addon:
-        """Update an add-on by id."""
-        content = await self._client._request(
-            "PUT",
-            "/openmeter/addons/{addon_id}",
-            path_params={"addon_id": addon_id},
-            body=request,
-            accept="application/json",
+        """Update an add-on by id.
+
+        Unless documented otherwise, a field you leave out may be cleared: send every field you want to keep.
+        """
+        return parse(
+            models.Addon,
+            await self._client._request(
+                "PUT",
+                "/openmeter/addons/{addon_id}",
+                path_params={"addon_id": addon_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.Addon, content)
 
     async def get(self, addon_id: str) -> models.Addon:
         """Get add-on by id."""
-        content = await self._client._request(
-            "GET", "/openmeter/addons/{addon_id}", path_params={"addon_id": addon_id}, accept="application/json"
+        return parse(
+            models.Addon,
+            await self._client._request(
+                "GET", "/openmeter/addons/{addon_id}", path_params={"addon_id": addon_id}, accept="application/json"
+            ),
         )
-        return parse(models.Addon, content)
 
     async def delete(self, addon_id: str) -> None:
         """Soft delete add-on by id."""
@@ -137,20 +216,24 @@ class AsyncAddons(AsyncResource):
 
     async def archive(self, addon_id: str) -> models.Addon:
         """Archive an add-on version."""
-        content = await self._client._request(
-            "POST",
-            "/openmeter/addons/{addon_id}/archive",
-            path_params={"addon_id": addon_id},
-            accept="application/json",
+        return parse(
+            models.Addon,
+            await self._client._request(
+                "POST",
+                "/openmeter/addons/{addon_id}/archive",
+                path_params={"addon_id": addon_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.Addon, content)
 
     async def publish(self, addon_id: str) -> models.Addon:
         """Publish an add-on version."""
-        content = await self._client._request(
-            "POST",
-            "/openmeter/addons/{addon_id}/publish",
-            path_params={"addon_id": addon_id},
-            accept="application/json",
+        return parse(
+            models.Addon,
+            await self._client._request(
+                "POST",
+                "/openmeter/addons/{addon_id}/publish",
+                path_params={"addon_id": addon_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.Addon, content)

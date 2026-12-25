@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator
 
 from .. import models
-from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, paginate, paginate_async, parse
+from .._base import AsyncResource, PageParams, Resource, paginate, paginate_async, parse
 
 
 class Apps(Resource):
@@ -16,11 +16,26 @@ class Apps(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListAppsParamsFilter | None = None,
     ) -> models.AppPagePaginatedResponse:
-        """List installed apps."""
-        content = self._client._request(
-            "GET", "/openmeter/apps", query={"page": page, "sort": sort, "filter": filter}, accept="application/json"
+        """List installed apps.
+
+        Args:
+            sort: Sort apps returned in the response. Supported sort attributes are:
+
+                - `id`
+                - `created_at` (default)
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.AppPagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/apps",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.AppPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -29,53 +44,77 @@ class Apps(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListAppsParamsFilter | None = None,
     ) -> Iterator[models.App]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate(
-            lambda page: self.list(page=page, sort=sort, filter=filter), page or PageParams(size=LIST_ALL_PAGE_SIZE)
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort apps returned in the response. Supported sort attributes are:
+
+                - `id`
+                - `created_at` (default)
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate(lambda page: self.list(page=page, sort=sort, filter=filter), page, PageParams)
 
     def get(self, app_id: str) -> models.App:
         """Get an installed app."""
-        content = self._client._request(
-            "GET", "/openmeter/apps/{app_id}", path_params={"app_id": app_id}, accept="application/json"
+        return parse(
+            models.App,
+            self._client._request(
+                "GET", "/openmeter/apps/{app_id}", path_params={"app_id": app_id}, accept="application/json"
+            ),
         )
-        return parse(models.App, content)
 
     def uninstall(self, app_id: str) -> None:
         """Uninstall an app by ID."""
         self._client._request("DELETE", "/openmeter/apps/{app_id}", path_params={"app_id": app_id})
 
     def update(self, app_id: str, request: models.UpdateAppRequest) -> models.App:
-        """Update an installed app."""
-        content = self._client._request(
-            "PUT", "/openmeter/apps/{app_id}", path_params={"app_id": app_id}, body=request, accept="application/json"
+        """Update an installed app.
+
+        Unless documented otherwise, a field you leave out may be cleared: send every field you want to keep.
+        """
+        return parse(
+            models.App,
+            self._client._request(
+                "PUT",
+                "/openmeter/apps/{app_id}",
+                path_params={"app_id": app_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.App, content)
 
     def list_catalog(self, *, page: PageParams | None = None) -> models.AppCatalogItemPagePaginatedResponse:
         """List available apps."""
-        content = self._client._request(
-            "GET", "/openmeter/app-catalog", query={"page": page}, accept="application/json"
+        return parse(
+            models.AppCatalogItemPagePaginatedResponse,
+            self._client._request("GET", "/openmeter/app-catalog", query={"page": page}, accept="application/json"),
         )
-        return parse(models.AppCatalogItemPagePaginatedResponse, content)
 
     def list_catalog_all(self, *, page: PageParams | None = None) -> Iterator[models.AppCatalogItem]:
         """Iterate over every item of `list_catalog`, fetching further pages as needed."""
-        return paginate(lambda page: self.list_catalog(page=page), page or PageParams(size=LIST_ALL_PAGE_SIZE))
+        return paginate(lambda page: self.list_catalog(page=page), page, PageParams)
 
     def get_catalog_item(self, app_type: str) -> models.AppCatalogItem:
         """Get an app catalog item by type."""
-        content = self._client._request(
-            "GET", "/openmeter/app-catalog/{app_type}", path_params={"app_type": app_type}, accept="application/json"
+        return parse(
+            models.AppCatalogItem,
+            self._client._request(
+                "GET",
+                "/openmeter/app-catalog/{app_type}",
+                path_params={"app_type": app_type},
+                accept="application/json",
+            ),
         )
-        return parse(models.AppCatalogItem, content)
 
     def install(self, request: models.InstallAppRequest) -> models.InstallAppResponse:
         """Install an app from the catalog."""
-        content = self._client._request(
-            "POST", "/openmeter/app-catalog/install", body=request, accept="application/json"
+        return parse(
+            models.InstallAppResponse,
+            self._client._request("POST", "/openmeter/app-catalog/install", body=request, accept="application/json"),
         )
-        return parse(models.InstallAppResponse, content)
 
 
 class AsyncApps(AsyncResource):
@@ -86,11 +125,26 @@ class AsyncApps(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListAppsParamsFilter | None = None,
     ) -> models.AppPagePaginatedResponse:
-        """List installed apps."""
-        content = await self._client._request(
-            "GET", "/openmeter/apps", query={"page": page, "sort": sort, "filter": filter}, accept="application/json"
+        """List installed apps.
+
+        Args:
+            sort: Sort apps returned in the response. Supported sort attributes are:
+
+                - `id`
+                - `created_at` (default)
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return parse(
+            models.AppPagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/apps",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.AppPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -99,50 +153,78 @@ class AsyncApps(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListAppsParamsFilter | None = None,
     ) -> AsyncIterator[models.App]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate_async(
-            lambda page: self.list(page=page, sort=sort, filter=filter), page or PageParams(size=LIST_ALL_PAGE_SIZE)
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort apps returned in the response. Supported sort attributes are:
+
+                - `id`
+                - `created_at` (default)
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate_async(lambda page: self.list(page=page, sort=sort, filter=filter), page, PageParams)
 
     async def get(self, app_id: str) -> models.App:
         """Get an installed app."""
-        content = await self._client._request(
-            "GET", "/openmeter/apps/{app_id}", path_params={"app_id": app_id}, accept="application/json"
+        return parse(
+            models.App,
+            await self._client._request(
+                "GET", "/openmeter/apps/{app_id}", path_params={"app_id": app_id}, accept="application/json"
+            ),
         )
-        return parse(models.App, content)
 
     async def uninstall(self, app_id: str) -> None:
         """Uninstall an app by ID."""
         await self._client._request("DELETE", "/openmeter/apps/{app_id}", path_params={"app_id": app_id})
 
     async def update(self, app_id: str, request: models.UpdateAppRequest) -> models.App:
-        """Update an installed app."""
-        content = await self._client._request(
-            "PUT", "/openmeter/apps/{app_id}", path_params={"app_id": app_id}, body=request, accept="application/json"
+        """Update an installed app.
+
+        Unless documented otherwise, a field you leave out may be cleared: send every field you want to keep.
+        """
+        return parse(
+            models.App,
+            await self._client._request(
+                "PUT",
+                "/openmeter/apps/{app_id}",
+                path_params={"app_id": app_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.App, content)
 
     async def list_catalog(self, *, page: PageParams | None = None) -> models.AppCatalogItemPagePaginatedResponse:
         """List available apps."""
-        content = await self._client._request(
-            "GET", "/openmeter/app-catalog", query={"page": page}, accept="application/json"
+        return parse(
+            models.AppCatalogItemPagePaginatedResponse,
+            await self._client._request(
+                "GET", "/openmeter/app-catalog", query={"page": page}, accept="application/json"
+            ),
         )
-        return parse(models.AppCatalogItemPagePaginatedResponse, content)
 
     def list_catalog_all(self, *, page: PageParams | None = None) -> AsyncIterator[models.AppCatalogItem]:
         """Iterate over every item of `list_catalog`, fetching further pages as needed."""
-        return paginate_async(lambda page: self.list_catalog(page=page), page or PageParams(size=LIST_ALL_PAGE_SIZE))
+        return paginate_async(lambda page: self.list_catalog(page=page), page, PageParams)
 
     async def get_catalog_item(self, app_type: str) -> models.AppCatalogItem:
         """Get an app catalog item by type."""
-        content = await self._client._request(
-            "GET", "/openmeter/app-catalog/{app_type}", path_params={"app_type": app_type}, accept="application/json"
+        return parse(
+            models.AppCatalogItem,
+            await self._client._request(
+                "GET",
+                "/openmeter/app-catalog/{app_type}",
+                path_params={"app_type": app_type},
+                accept="application/json",
+            ),
         )
-        return parse(models.AppCatalogItem, content)
 
     async def install(self, request: models.InstallAppRequest) -> models.InstallAppResponse:
         """Install an app from the catalog."""
-        content = await self._client._request(
-            "POST", "/openmeter/app-catalog/install", body=request, accept="application/json"
+        return parse(
+            models.InstallAppResponse,
+            await self._client._request(
+                "POST", "/openmeter/app-catalog/install", body=request, accept="application/json"
+            ),
         )
-        return parse(models.InstallAppResponse, content)

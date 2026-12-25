@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator
 
 from .. import models
-from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, paginate, paginate_async, parse
+from .._base import AsyncResource, PageParams, Resource, paginate, paginate_async, parse
 
 
 class CustomersEntitlementsGrants(Resource):
@@ -18,14 +18,16 @@ class CustomersEntitlementsGrants(Resource):
         Grants are immutable. The amount is added to the balance from `effective_at`,
         which cannot be earlier than the start of the current usage period.
         """
-        content = self._client._request(
-            "POST",
-            "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/grants",
-            path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.EntitlementGrant,
+            self._client._request(
+                "POST",
+                "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/grants",
+                path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.EntitlementGrant, content)
 
     def list(
         self,
@@ -41,15 +43,29 @@ class CustomersEntitlementsGrants(Resource):
 
         Deleted grants are excluded unless `include_deleted` is set. Voided and expired
         grants are always included, as they are part of the balance history.
+
+        Args:
+            sort: Sort grants returned in the response. Supported sort attributes are:
+
+                - `created_at` (default)
+                - `updated_at`
+                - `effective_at`
+                - `expires_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+            include_deleted: Include deleted grants in the response.
         """
-        content = self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/grants",
-            path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
-            query={"page": page, "sort": sort, "include_deleted": include_deleted},
-            accept="application/json",
+        return parse(
+            models.EntitlementGrantPagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/grants",
+                path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
+                query={"page": page, "sort": sort, "include_deleted": include_deleted},
+                accept="application/json",
+            ),
         )
-        return parse(models.EntitlementGrantPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -60,10 +76,24 @@ class CustomersEntitlementsGrants(Resource):
         sort: models.SortQuery | None = None,
         include_deleted: bool | None = None,
     ) -> Iterator[models.EntitlementGrant]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort grants returned in the response. Supported sort attributes are:
+
+                - `created_at` (default)
+                - `updated_at`
+                - `effective_at`
+                - `expires_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+            include_deleted: Include deleted grants in the response.
+        """
         return paginate(
             lambda page: self.list(customer_id, entitlement_id, page=page, sort=sort, include_deleted=include_deleted),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
+            page,
+            PageParams,
         )
 
 
@@ -77,14 +107,16 @@ class AsyncCustomersEntitlementsGrants(AsyncResource):
         Grants are immutable. The amount is added to the balance from `effective_at`,
         which cannot be earlier than the start of the current usage period.
         """
-        content = await self._client._request(
-            "POST",
-            "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/grants",
-            path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
-            body=request,
-            accept="application/json",
+        return parse(
+            models.EntitlementGrant,
+            await self._client._request(
+                "POST",
+                "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/grants",
+                path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
+                body=request,
+                accept="application/json",
+            ),
         )
-        return parse(models.EntitlementGrant, content)
 
     async def list(
         self,
@@ -100,15 +132,29 @@ class AsyncCustomersEntitlementsGrants(AsyncResource):
 
         Deleted grants are excluded unless `include_deleted` is set. Voided and expired
         grants are always included, as they are part of the balance history.
+
+        Args:
+            sort: Sort grants returned in the response. Supported sort attributes are:
+
+                - `created_at` (default)
+                - `updated_at`
+                - `effective_at`
+                - `expires_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+            include_deleted: Include deleted grants in the response.
         """
-        content = await self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/grants",
-            path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
-            query={"page": page, "sort": sort, "include_deleted": include_deleted},
-            accept="application/json",
+        return parse(
+            models.EntitlementGrantPagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/grants",
+                path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
+                query={"page": page, "sort": sort, "include_deleted": include_deleted},
+                accept="application/json",
+            ),
         )
-        return parse(models.EntitlementGrantPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -119,8 +165,22 @@ class AsyncCustomersEntitlementsGrants(AsyncResource):
         sort: models.SortQuery | None = None,
         include_deleted: bool | None = None,
     ) -> AsyncIterator[models.EntitlementGrant]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort grants returned in the response. Supported sort attributes are:
+
+                - `created_at` (default)
+                - `updated_at`
+                - `effective_at`
+                - `expires_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+            include_deleted: Include deleted grants in the response.
+        """
         return paginate_async(
             lambda page: self.list(customer_id, entitlement_id, page=page, sort=sort, include_deleted=include_deleted),
-            page or PageParams(size=LIST_ALL_PAGE_SIZE),
+            page,
+            PageParams,
         )

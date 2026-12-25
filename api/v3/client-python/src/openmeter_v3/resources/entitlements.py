@@ -5,29 +5,33 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator, Sequence
 
 from .. import models
-from .._base import LIST_ALL_PAGE_SIZE, AsyncResource, PageParams, Resource, paginate, paginate_async, parse
+from .._base import AsyncResource, PageParams, Resource, paginate, paginate_async, parse
 
 
 class Entitlements(Resource):
     def list_customer_access(self, customer_id: str) -> models.ListCustomerEntitlementAccessResponseData:
         """List customer entitlement access"""
-        content = self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/entitlement-access",
-            path_params={"customer_id": customer_id},
-            accept="application/json",
+        return parse(
+            models.ListCustomerEntitlementAccessResponseData,
+            self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/entitlement-access",
+                path_params={"customer_id": customer_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.ListCustomerEntitlementAccessResponseData, content)
 
     def get_customer_access(self, customer_id: str, feature_key: str) -> models.EntitlementAccessCheckResult:
         """Get the customer's access to a single feature."""
-        content = self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/entitlement-access/features/{feature_key}",
-            path_params={"customer_id": customer_id, "feature_key": feature_key},
-            accept="application/json",
+        return parse(
+            models.EntitlementAccessCheckResult,
+            self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/entitlement-access/features/{feature_key}",
+                path_params={"customer_id": customer_id, "feature_key": feature_key},
+                accept="application/json",
+            ),
         )
-        return parse(models.EntitlementAccessCheckResult, content)
 
     def get_customer_value_by_feature_key(
         self,
@@ -39,15 +43,26 @@ class Entitlements(Resource):
     ) -> models.EntitlementFeatureValueResult:
         """Get the customer's entitlement value for a feature at a point in time. Without
         an active entitlement, the result denies access and omits the type.
+
+        Args:
+            expand: Expand computed fields.
+
+                Supported values are:
+
+                - `value`: Expand the balance details of a metered entitlement; it sets the
+                `value` field.
+            at: The point in time to evaluate the entitlement at. Defaults to the current time.
         """
-        content = self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/entitlement-access/features/{feature_key}/value",
-            path_params={"customer_id": customer_id, "feature_key": feature_key},
-            query={"expand": expand, "at": at},
-            accept="application/json",
+        return parse(
+            models.EntitlementFeatureValueResult,
+            self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/entitlement-access/features/{feature_key}/value",
+                path_params={"customer_id": customer_id, "feature_key": feature_key},
+                query={"expand": expand, "at": at},
+                accept="application/json",
+            ),
         )
-        return parse(models.EntitlementFeatureValueResult, content)
 
     def list(
         self,
@@ -59,14 +74,25 @@ class Entitlements(Resource):
         """List the active entitlements of all customers. Intended for administrative use.
         To list the entitlements of a single customer, use the customer entitlements
         endpoints; to check entitlement access, use the entitlement access endpoints.
+
+        Args:
+            sort: Sort entitlements returned in the response. Supported sort attributes are:
+
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
         """
-        content = self._client._request(
-            "GET",
-            "/openmeter/entitlements",
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        return parse(
+            models.EntitlementPagePaginatedResponse,
+            self._client._request(
+                "GET",
+                "/openmeter/entitlements",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.EntitlementPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -75,22 +101,32 @@ class Entitlements(Resource):
         sort: models.SortQuery | None = None,
         filter: models.ListEntitlementsParamsFilter | None = None,
     ) -> Iterator[models.Entitlement]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate(
-            lambda page: self.list(page=page, sort=sort, filter=filter), page or PageParams(size=LIST_ALL_PAGE_SIZE)
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort entitlements returned in the response. Supported sort attributes are:
+
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate(lambda page: self.list(page=page, sort=sort, filter=filter), page, PageParams)
 
     def get(self, entitlement_id: str) -> models.Entitlement:
         """Get an entitlement by ID. To check entitlement access, use the entitlement
         access endpoints instead.
         """
-        content = self._client._request(
-            "GET",
-            "/openmeter/entitlements/{entitlement_id}",
-            path_params={"entitlement_id": entitlement_id},
-            accept="application/json",
+        return parse(
+            models.Entitlement,
+            self._client._request(
+                "GET",
+                "/openmeter/entitlements/{entitlement_id}",
+                path_params={"entitlement_id": entitlement_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.Entitlement, content)
 
     def get_customer_value(
         self,
@@ -102,37 +138,52 @@ class Entitlements(Resource):
     ) -> models.EntitlementValueResult:
         """Get the customer's access through a single entitlement, optionally evaluated at
         a point in time.
+
+        Args:
+            expand: Expand computed fields.
+
+                Supported values are:
+
+                - `value`: Expand the balance details of a metered entitlement; it sets the
+                `value` field.
+            at: The point in time to evaluate the entitlement at. Defaults to the current time.
         """
-        content = self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/value",
-            path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
-            query={"expand": expand, "at": at},
-            accept="application/json",
+        return parse(
+            models.EntitlementValueResult,
+            self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/value",
+                path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
+                query={"expand": expand, "at": at},
+                accept="application/json",
+            ),
         )
-        return parse(models.EntitlementValueResult, content)
 
 
 class AsyncEntitlements(AsyncResource):
     async def list_customer_access(self, customer_id: str) -> models.ListCustomerEntitlementAccessResponseData:
         """List customer entitlement access"""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/entitlement-access",
-            path_params={"customer_id": customer_id},
-            accept="application/json",
+        return parse(
+            models.ListCustomerEntitlementAccessResponseData,
+            await self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/entitlement-access",
+                path_params={"customer_id": customer_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.ListCustomerEntitlementAccessResponseData, content)
 
     async def get_customer_access(self, customer_id: str, feature_key: str) -> models.EntitlementAccessCheckResult:
         """Get the customer's access to a single feature."""
-        content = await self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/entitlement-access/features/{feature_key}",
-            path_params={"customer_id": customer_id, "feature_key": feature_key},
-            accept="application/json",
+        return parse(
+            models.EntitlementAccessCheckResult,
+            await self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/entitlement-access/features/{feature_key}",
+                path_params={"customer_id": customer_id, "feature_key": feature_key},
+                accept="application/json",
+            ),
         )
-        return parse(models.EntitlementAccessCheckResult, content)
 
     async def get_customer_value_by_feature_key(
         self,
@@ -144,15 +195,26 @@ class AsyncEntitlements(AsyncResource):
     ) -> models.EntitlementFeatureValueResult:
         """Get the customer's entitlement value for a feature at a point in time. Without
         an active entitlement, the result denies access and omits the type.
+
+        Args:
+            expand: Expand computed fields.
+
+                Supported values are:
+
+                - `value`: Expand the balance details of a metered entitlement; it sets the
+                `value` field.
+            at: The point in time to evaluate the entitlement at. Defaults to the current time.
         """
-        content = await self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/entitlement-access/features/{feature_key}/value",
-            path_params={"customer_id": customer_id, "feature_key": feature_key},
-            query={"expand": expand, "at": at},
-            accept="application/json",
+        return parse(
+            models.EntitlementFeatureValueResult,
+            await self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/entitlement-access/features/{feature_key}/value",
+                path_params={"customer_id": customer_id, "feature_key": feature_key},
+                query={"expand": expand, "at": at},
+                accept="application/json",
+            ),
         )
-        return parse(models.EntitlementFeatureValueResult, content)
 
     async def list(
         self,
@@ -164,14 +226,25 @@ class AsyncEntitlements(AsyncResource):
         """List the active entitlements of all customers. Intended for administrative use.
         To list the entitlements of a single customer, use the customer entitlements
         endpoints; to check entitlement access, use the entitlement access endpoints.
+
+        Args:
+            sort: Sort entitlements returned in the response. Supported sort attributes are:
+
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
         """
-        content = await self._client._request(
-            "GET",
-            "/openmeter/entitlements",
-            query={"page": page, "sort": sort, "filter": filter},
-            accept="application/json",
+        return parse(
+            models.EntitlementPagePaginatedResponse,
+            await self._client._request(
+                "GET",
+                "/openmeter/entitlements",
+                query={"page": page, "sort": sort, "filter": filter},
+                accept="application/json",
+            ),
         )
-        return parse(models.EntitlementPagePaginatedResponse, content)
 
     def list_all(
         self,
@@ -180,22 +253,32 @@ class AsyncEntitlements(AsyncResource):
         sort: models.SortQuery | None = None,
         filter: models.ListEntitlementsParamsFilter | None = None,
     ) -> AsyncIterator[models.Entitlement]:
-        """Iterate over every item of `list`, fetching further pages as needed."""
-        return paginate_async(
-            lambda page: self.list(page=page, sort=sort, filter=filter), page or PageParams(size=LIST_ALL_PAGE_SIZE)
-        )
+        """Iterate over every item of `list`, fetching further pages as needed.
+
+        Args:
+            sort: Sort entitlements returned in the response. Supported sort attributes are:
+
+                - `created_at` (default)
+                - `updated_at`
+
+                The `asc` suffix is optional as the default sort order is ascending. The `desc`
+                suffix is used to specify a descending order.
+        """
+        return paginate_async(lambda page: self.list(page=page, sort=sort, filter=filter), page, PageParams)
 
     async def get(self, entitlement_id: str) -> models.Entitlement:
         """Get an entitlement by ID. To check entitlement access, use the entitlement
         access endpoints instead.
         """
-        content = await self._client._request(
-            "GET",
-            "/openmeter/entitlements/{entitlement_id}",
-            path_params={"entitlement_id": entitlement_id},
-            accept="application/json",
+        return parse(
+            models.Entitlement,
+            await self._client._request(
+                "GET",
+                "/openmeter/entitlements/{entitlement_id}",
+                path_params={"entitlement_id": entitlement_id},
+                accept="application/json",
+            ),
         )
-        return parse(models.Entitlement, content)
 
     async def get_customer_value(
         self,
@@ -207,12 +290,23 @@ class AsyncEntitlements(AsyncResource):
     ) -> models.EntitlementValueResult:
         """Get the customer's access through a single entitlement, optionally evaluated at
         a point in time.
+
+        Args:
+            expand: Expand computed fields.
+
+                Supported values are:
+
+                - `value`: Expand the balance details of a metered entitlement; it sets the
+                `value` field.
+            at: The point in time to evaluate the entitlement at. Defaults to the current time.
         """
-        content = await self._client._request(
-            "GET",
-            "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/value",
-            path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
-            query={"expand": expand, "at": at},
-            accept="application/json",
+        return parse(
+            models.EntitlementValueResult,
+            await self._client._request(
+                "GET",
+                "/openmeter/customers/{customer_id}/entitlements/{entitlement_id}/value",
+                path_params={"customer_id": customer_id, "entitlement_id": entitlement_id},
+                query={"expand": expand, "at": at},
+                accept="application/json",
+            ),
         )
-        return parse(models.EntitlementValueResult, content)
