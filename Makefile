@@ -49,13 +49,22 @@ generate-javascript-sdk: ## Generate JavaScript SDK
 	$(call print-target)
 	$(MAKE) -C api/client/javascript generate
 
+.PHONY: generate-python-sdk
+generate-python-sdk: ## Generate the v3 Python SDK from api/v3/openapi.yaml and the Go SDK
+	$(call print-target)
+	cd api/v3/client-python && uv run --locked generate.py
+
+# The Python generator reads the Go SDK that update-openapi writes, so it runs
+# in the recipe instead of as a prerequisite that a parallel make could start early.
 .PHONY: gen-api
 gen-api: update-openapi generate-javascript-sdk ## Generate API and SDKs
 	$(call print-target)
+	$(MAKE) generate-python-sdk
 
 .PHONY: generate-all
 generate-all: update-openapi generate-javascript-sdk ## Execute all code generators
 	$(call print-target)
+	$(MAKE) generate-python-sdk
 	go generate ./...
 
 .PHONY: migrate-check
@@ -264,6 +273,23 @@ test-go-sdk: ## Build, vet, and test the v3 Go SDK module (api/v3/client)
 	go -C api/v3/client build ./...
 	go -C api/v3/client vet ./...
 	go -C api/v3/client test ./...
+
+.PHONY: test-python-sdk
+test-python-sdk: ## Lint, type-check, and test the v3 Python SDK (api/v3/client-python)
+	$(call print-target)
+	cd api/v3/client-python && uv run --locked ruff check .
+	cd api/v3/client-python && uv run --locked ruff format --check .
+	cd api/v3/client-python && uv run --locked mypy
+	cd api/v3/client-python && uv run --locked pytest
+
+# The Nix dev shell tells uv to use only the Python the shell provides and to
+# download none, so this target asks for a uv-managed Python 3.10 itself.
+.PHONY: test-python-sdk-lowest
+test-python-sdk-lowest: ## Test the v3 Python SDK on the oldest Python and dependencies it supports
+	$(call print-target)
+	cd api/v3/client-python && UV_PYTHON_DOWNLOADS=automatic UV_PYTHON_PREFERENCE=managed \
+		uv run --isolated --no-project --python 3.10 --resolution lowest-direct \
+		--with-editable . --with 'pytest>=8' pytest
 
 .PHONY: lint
 lint: lint-go lint-api-spec lint-openapi lint-helm ## Run linters

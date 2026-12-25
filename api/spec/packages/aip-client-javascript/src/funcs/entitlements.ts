@@ -3,7 +3,11 @@
 import { type Client, http } from '../core.js'
 import { type Result, type RequestOptions } from '../lib/types.js'
 import { request } from '../lib/request.js'
-import { toURLSearchParams, encodeSort } from '../lib/encodings.js'
+import {
+  encodePathParam,
+  toURLSearchParams,
+  encodeSort,
+} from '../lib/encodings.js'
 import {
   toWire,
   toPathWire,
@@ -53,12 +57,7 @@ export function listCustomerEntitlementAccess(
         pathParams,
       )
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/entitlement-access`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/entitlement-access`
     return http(client)
       .get(path, options)
       .json()
@@ -100,17 +99,7 @@ export function getCustomerEntitlementAccess(
         pathParams,
       )
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/entitlement-access/features/${(() => {
-      if (pathParams.featureKey === undefined) {
-        throw new Error('missing path parameter: featureKey')
-      }
-      return encodeURIComponent(String(pathParams.featureKey))
-    })()}`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/entitlement-access/features/${encodePathParam('featureKey', pathParams.featureKey)}`
     return http(client)
       .get(path, options)
       .json()
@@ -153,17 +142,7 @@ export function getCustomerEntitlementValueByFeatureKey(
         pathParams,
       )
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/entitlement-access/features/${(() => {
-      if (pathParams.featureKey === undefined) {
-        throw new Error('missing path parameter: featureKey')
-      }
-      return encodeURIComponent(String(pathParams.featureKey))
-    })()}/value`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/entitlement-access/features/${encodePathParam('featureKey', pathParams.featureKey)}/value`
     const query = toWire(
       {
         expand: req.expand,
@@ -261,12 +240,7 @@ export function getEntitlement(
     if (client._options.validate) {
       assertValid(schemas.getEntitlementPathParamsWire, pathParams)
     }
-    const path = `openmeter/entitlements/${(() => {
-      if (pathParams.entitlementId === undefined) {
-        throw new Error('missing path parameter: entitlementId')
-      }
-      return encodeURIComponent(String(pathParams.entitlementId))
-    })()}`
+    const path = `openmeter/entitlements/${encodePathParam('entitlementId', pathParams.entitlementId)}`
     return http(client)
       .get(path, options)
       .json()
@@ -306,17 +280,7 @@ export function getCustomerEntitlementValue(
     if (client._options.validate) {
       assertValid(schemas.getCustomerEntitlementValuePathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/entitlements/${(() => {
-      if (pathParams.entitlementId === undefined) {
-        throw new Error('missing path parameter: entitlementId')
-      }
-      return encodeURIComponent(String(pathParams.entitlementId))
-    })()}/value`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/entitlements/${encodePathParam('entitlementId', pathParams.entitlementId)}/value`
     const query = toWire(
       {
         expand: req.expand,

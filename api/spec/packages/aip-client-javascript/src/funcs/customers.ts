@@ -3,7 +3,11 @@
 import { type Client, http } from '../core.js'
 import { type Result, type RequestOptions } from '../lib/types.js'
 import { request } from '../lib/request.js'
-import { toURLSearchParams, encodeSort } from '../lib/encodings.js'
+import {
+  encodePathParam,
+  toURLSearchParams,
+  encodeSort,
+} from '../lib/encodings.js'
 import {
   toWire,
   toPathWire,
@@ -124,12 +128,7 @@ export function getCustomer(
     if (client._options.validate) {
       assertValid(schemas.getCustomerPathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}`
     return http(client)
       .get(path, options)
       .json()
@@ -200,12 +199,7 @@ export function upsertCustomer(
     if (client._options.validate) {
       assertValid(schemas.upsertCustomerPathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}`
     const body = toWire(req.body, schemas.upsertCustomerBody)
     if (client._options.validate) {
       assertValid(schemas.upsertCustomerBodyWire, body)
@@ -242,12 +236,7 @@ export function deleteCustomer(
     if (client._options.validate) {
       assertValid(schemas.deleteCustomerPathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}`
     await http(client).delete(path, options)
   })
 }
@@ -272,12 +261,7 @@ export function getCustomerBilling(
     if (client._options.validate) {
       assertValid(schemas.getCustomerBillingPathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/billing`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/billing`
     return http(client)
       .get(path, options)
       .json()
@@ -314,12 +298,7 @@ export function updateCustomerBilling(
     if (client._options.validate) {
       assertValid(schemas.updateCustomerBillingPathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/billing`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/billing`
     const body = toWire(req.body, schemas.updateCustomerBillingBody)
     if (client._options.validate) {
       assertValid(schemas.updateCustomerBillingBodyWire, body)
@@ -366,12 +345,7 @@ export function updateCustomerBillingProfile(
         pathParams,
       )
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/billing/profile`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/billing/profile`
     const body = toWire(req.body, schemas.updateCustomerBillingProfileBody)
     if (client._options.validate) {
       assertValid(schemas.updateCustomerBillingProfileBodyWire, body)
@@ -414,12 +388,7 @@ export function updateCustomerBillingAppData(
         pathParams,
       )
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/billing/app-data`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/billing/app-data`
     const body = toWire(req.body, schemas.updateCustomerBillingAppDataBody)
     if (client._options.validate) {
       assertValid(schemas.updateCustomerBillingAppDataBodyWire, body)
@@ -474,12 +443,7 @@ export function createCustomerStripeCheckoutSession(
         pathParams,
       )
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/billing/stripe/checkout-sessions`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/billing/stripe/checkout-sessions`
     const body = toWire(
       req.body,
       schemas.createCustomerStripeCheckoutSessionBody,
@@ -538,12 +502,7 @@ export function createCustomerStripePortalSession(
         pathParams,
       )
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/billing/stripe/portal-sessions`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/billing/stripe/portal-sessions`
     const body = toWire(req.body, schemas.createCustomerStripePortalSessionBody)
     if (client._options.validate) {
       assertValid(schemas.createCustomerStripePortalSessionBodyWire, body)
@@ -589,12 +548,7 @@ export function createCustomerEntitlement(
     if (client._options.validate) {
       assertValid(schemas.createCustomerEntitlementPathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/entitlements`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/entitlements`
     const body = toWire(req.body, schemas.createCustomerEntitlementBody)
     if (client._options.validate) {
       assertValid(schemas.createCustomerEntitlementBodyWire, body)
@@ -644,17 +598,7 @@ export function overrideCustomerEntitlement(
     if (client._options.validate) {
       assertValid(schemas.overrideCustomerEntitlementPathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/entitlements/${(() => {
-      if (pathParams.entitlementId === undefined) {
-        throw new Error('missing path parameter: entitlementId')
-      }
-      return encodeURIComponent(String(pathParams.entitlementId))
-    })()}/override`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/entitlements/${encodePathParam('entitlementId', pathParams.entitlementId)}/override`
     const body = toWire(req.body, schemas.overrideCustomerEntitlementBody)
     if (client._options.validate) {
       assertValid(schemas.overrideCustomerEntitlementBodyWire, body)
@@ -706,17 +650,7 @@ export function getCustomerEntitlementHistory(
         pathParams,
       )
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/entitlements/${(() => {
-      if (pathParams.entitlementId === undefined) {
-        throw new Error('missing path parameter: entitlementId')
-      }
-      return encodeURIComponent(String(pathParams.entitlementId))
-    })()}/history`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/entitlements/${encodePathParam('entitlementId', pathParams.entitlementId)}/history`
     const query = toWire(
       {
         from: req.from,
@@ -766,17 +700,7 @@ export function getCustomerEntitlement(
     if (client._options.validate) {
       assertValid(schemas.getCustomerEntitlementPathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/entitlements/${(() => {
-      if (pathParams.entitlementId === undefined) {
-        throw new Error('missing path parameter: entitlementId')
-      }
-      return encodeURIComponent(String(pathParams.entitlementId))
-    })()}`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/entitlements/${encodePathParam('entitlementId', pathParams.entitlementId)}`
     return http(client)
       .get(path, options)
       .json()
@@ -813,12 +737,7 @@ export function listCustomerEntitlements(
     if (client._options.validate) {
       assertValid(schemas.listCustomerEntitlementsPathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/entitlements`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/entitlements`
     if (client._options.validate && req.sort !== undefined) {
       assertValid(
         schemas.listCustomerEntitlementsQueryParams.shape.sort,
@@ -883,17 +802,7 @@ export function resetCustomerEntitlementUsage(
         pathParams,
       )
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/entitlements/${(() => {
-      if (pathParams.entitlementId === undefined) {
-        throw new Error('missing path parameter: entitlementId')
-      }
-      return encodeURIComponent(String(pathParams.entitlementId))
-    })()}/reset`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/entitlements/${encodePathParam('entitlementId', pathParams.entitlementId)}/reset`
     const body = toWire(req.body, schemas.resetCustomerEntitlementUsageBody)
     if (client._options.validate && body !== undefined) {
       assertValid(schemas.resetCustomerEntitlementUsageBodyWire, body)
@@ -931,17 +840,7 @@ export function deleteCustomerEntitlement(
     if (client._options.validate) {
       assertValid(schemas.deleteCustomerEntitlementPathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/entitlements/${(() => {
-      if (pathParams.entitlementId === undefined) {
-        throw new Error('missing path parameter: entitlementId')
-      }
-      return encodeURIComponent(String(pathParams.entitlementId))
-    })()}`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/entitlements/${encodePathParam('entitlementId', pathParams.entitlementId)}`
     await http(client).delete(path, options)
   })
 }
@@ -979,17 +878,7 @@ export function createCustomerEntitlementGrant(
         pathParams,
       )
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/entitlements/${(() => {
-      if (pathParams.entitlementId === undefined) {
-        throw new Error('missing path parameter: entitlementId')
-      }
-      return encodeURIComponent(String(pathParams.entitlementId))
-    })()}/grants`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/entitlements/${encodePathParam('entitlementId', pathParams.entitlementId)}/grants`
     const body = toWire(req.body, schemas.createCustomerEntitlementGrantBody)
     if (client._options.validate) {
       assertValid(schemas.createCustomerEntitlementGrantBodyWire, body)
@@ -1039,17 +928,7 @@ export function listCustomerEntitlementGrants(
         pathParams,
       )
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/entitlements/${(() => {
-      if (pathParams.entitlementId === undefined) {
-        throw new Error('missing path parameter: entitlementId')
-      }
-      return encodeURIComponent(String(pathParams.entitlementId))
-    })()}/grants`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/entitlements/${encodePathParam('entitlementId', pathParams.entitlementId)}/grants`
     if (client._options.validate && req.sort !== undefined) {
       assertValid(
         schemas.listCustomerEntitlementGrantsQueryParams.shape.sort,
@@ -1103,12 +982,7 @@ export function createCreditGrant(
     if (client._options.validate) {
       assertValid(schemas.createCreditGrantPathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/credits/grants`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/credits/grants`
     const body = toWire(req.body, schemas.createCreditGrantBody)
     if (client._options.validate) {
       assertValid(schemas.createCreditGrantBodyWire, body)
@@ -1148,17 +1022,7 @@ export function getCreditGrant(
     if (client._options.validate) {
       assertValid(schemas.getCreditGrantPathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/credits/grants/${(() => {
-      if (pathParams.creditGrantId === undefined) {
-        throw new Error('missing path parameter: creditGrantId')
-      }
-      return encodeURIComponent(String(pathParams.creditGrantId))
-    })()}`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/credits/grants/${encodePathParam('creditGrantId', pathParams.creditGrantId)}`
     return http(client)
       .get(path, options)
       .json()
@@ -1193,12 +1057,7 @@ export function listCreditGrants(
     if (client._options.validate) {
       assertValid(schemas.listCreditGrantsPathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/credits/grants`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/credits/grants`
     if (client._options.validate && req.sort !== undefined) {
       assertValid(schemas.listCreditGrantsQueryParams.shape.sort, req.sort)
     }
@@ -1248,12 +1107,7 @@ export function getCustomerCreditBalance(
     if (client._options.validate) {
       assertValid(schemas.getCustomerCreditBalancePathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/credits/balance`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/credits/balance`
     const query = toWire(
       {
         timestamp: req.timestamp,
@@ -1304,12 +1158,7 @@ export function createCreditAdjustment(
     if (client._options.validate) {
       assertValid(schemas.createCreditAdjustmentPathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/credits/adjustments`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/credits/adjustments`
     const body = toWire(req.body, schemas.createCreditAdjustmentBody)
     if (client._options.validate) {
       assertValid(schemas.createCreditAdjustmentBodyWire, body)
@@ -1357,17 +1206,7 @@ export function voidCreditGrant(
     if (client._options.validate) {
       assertValid(schemas.voidCreditGrantPathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/credits/grants/${(() => {
-      if (pathParams.creditGrantId === undefined) {
-        throw new Error('missing path parameter: creditGrantId')
-      }
-      return encodeURIComponent(String(pathParams.creditGrantId))
-    })()}/void`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/credits/grants/${encodePathParam('creditGrantId', pathParams.creditGrantId)}/void`
     const body = toWire(req.body, schemas.voidCreditGrantBody)
     if (client._options.validate && body !== undefined) {
       assertValid(schemas.voidCreditGrantBodyWire, body)
@@ -1416,17 +1255,7 @@ export function updateCreditGrantExternalSettlement(
         pathParams,
       )
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/credits/grants/${(() => {
-      if (pathParams.creditGrantId === undefined) {
-        throw new Error('missing path parameter: creditGrantId')
-      }
-      return encodeURIComponent(String(pathParams.creditGrantId))
-    })()}/settlement/external`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/credits/grants/${encodePathParam('creditGrantId', pathParams.creditGrantId)}/settlement/external`
     const body = toWire(
       req.body,
       schemas.updateCreditGrantExternalSettlementBody,
@@ -1478,12 +1307,7 @@ export function listCreditTransactions(
     if (client._options.validate) {
       assertValid(schemas.listCreditTransactionsPathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/credits/transactions`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/credits/transactions`
     const query = toWire(
       {
         page: req.page,
@@ -1532,12 +1356,7 @@ export function listCustomerCharges(
     if (client._options.validate) {
       assertValid(schemas.listCustomerChargesPathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/charges`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/charges`
     if (client._options.validate && req.sort !== undefined) {
       assertValid(schemas.listCustomerChargesQueryParams.shape.sort, req.sort)
     }
@@ -1588,12 +1407,7 @@ export function createCustomerCharges(
     if (client._options.validate) {
       assertValid(schemas.createCustomerChargesPathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/charges`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/charges`
     const body = toWire(req.body, schemas.createCustomerChargesBody)
     if (client._options.validate) {
       assertValid(schemas.createCustomerChargesBodyWire, body)
@@ -1638,12 +1452,7 @@ export function invoiceCustomerCharges(
     if (client._options.validate) {
       assertValid(schemas.invoiceCustomerChargesPathParamsWire, pathParams)
     }
-    const path = `openmeter/customers/${(() => {
-      if (pathParams.customerId === undefined) {
-        throw new Error('missing path parameter: customerId')
-      }
-      return encodeURIComponent(String(pathParams.customerId))
-    })()}/charges/invoice`
+    const path = `openmeter/customers/${encodePathParam('customerId', pathParams.customerId)}/charges/invoice`
     const body = toWire(req.body, schemas.invoiceCustomerChargesBody)
     if (client._options.validate && body !== undefined) {
       assertValid(schemas.invoiceCustomerChargesBodyWire, body)

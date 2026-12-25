@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"net/http"
 	"net/url"
@@ -80,8 +79,8 @@ func (p ListCustomerEntitlementsParams) values() url.Values {
 // compatible with the entitlement type. Entitlements cannot be modified after
 // creation, only deleted.
 func (s *CustomersEntitlementsService) Create(ctx context.Context, customerID string, request CreateEntitlementRequest) (*Entitlement, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/entitlements"
@@ -110,12 +109,12 @@ func (s *CustomersEntitlementsService) Create(ctx context.Context, customerID st
 // Fails if the referenced entitlement does not exist, is deleted, or is no longer
 // active.
 func (s *CustomersEntitlementsService) Override(ctx context.Context, customerID string, entitlementID string, request CreateEntitlementRequest) (*Entitlement, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
-	if entitlementID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "entitlementID", ErrEmptyID)
+	if err := checkID("entitlementID", entitlementID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/entitlements/{entitlementId}/override"
@@ -145,12 +144,12 @@ func (s *CustomersEntitlementsService) Override(ctx context.Context, customerID 
 // which grants were consumed in a fixed order, together with the usage taken from
 // each grant.
 func (s *CustomersEntitlementsService) GetHistory(ctx context.Context, customerID string, entitlementID string, params GetCustomerEntitlementHistoryParams) (*EntitlementHistory, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
-	if entitlementID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "entitlementID", ErrEmptyID)
+	if err := checkID("entitlementID", entitlementID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/entitlements/{entitlementId}/history"
@@ -175,12 +174,12 @@ func (s *CustomersEntitlementsService) GetHistory(ctx context.Context, customerI
 // Get an entitlement of the customer by ID. For checking entitlement access, use
 // the entitlement access endpoints instead.
 func (s *CustomersEntitlementsService) Get(ctx context.Context, customerID string, entitlementID string) (*Entitlement, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
-	if entitlementID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "entitlementID", ErrEmptyID)
+	if err := checkID("entitlementID", entitlementID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/entitlements/{entitlementId}"
@@ -206,8 +205,8 @@ func (s *CustomersEntitlementsService) Get(ctx context.Context, customerID strin
 // request. For checking entitlement access, use the entitlement access endpoints
 // instead.
 func (s *CustomersEntitlementsService) List(ctx context.Context, customerID string, params ListCustomerEntitlementsParams) (*EntitlementPagePaginatedResponse, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/entitlements"
@@ -249,12 +248,12 @@ func (s *CustomersEntitlementsService) ListAll(ctx context.Context, customerID s
 // to reset it earlier, for example to align the entitlement with the customer's
 // billing period. The usage period anchor can be moved at the same time.
 func (s *CustomersEntitlementsService) ResetUsage(ctx context.Context, customerID string, entitlementID string, request *ResetCustomerEntitlementUsageRequest) error {
-	if customerID == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return err
 	}
 
-	if entitlementID == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "entitlementID", ErrEmptyID)
+	if err := checkID("entitlementID", entitlementID); err != nil {
+		return err
 	}
 
 	path := "/openmeter/customers/{customerId}/entitlements/{entitlementId}/reset"
@@ -280,12 +279,12 @@ func (s *CustomersEntitlementsService) ResetUsage(ctx context.Context, customerI
 // status queries for earlier points in time still treat the entitlement as active,
 // so access changes are never retroactive.
 func (s *CustomersEntitlementsService) Delete(ctx context.Context, customerID string, entitlementID string) error {
-	if customerID == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return err
 	}
 
-	if entitlementID == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "entitlementID", ErrEmptyID)
+	if err := checkID("entitlementID", entitlementID); err != nil {
+		return err
 	}
 
 	path := "/openmeter/customers/{customerId}/entitlements/{entitlementId}"

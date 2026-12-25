@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"net/http"
 	"net/url"
@@ -102,8 +101,8 @@ func (s *GrantsService) ListAll(ctx context.Context, params ListGrantsParams) it
 // Void a grant so it no longer adds to the balance. Usage already deducted from
 // the grant is kept.
 func (s *GrantsService) Void(ctx context.Context, grantID string, params VoidGrantParams) error {
-	if grantID == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "grantID", ErrEmptyID)
+	if err := checkID("grantID", grantID); err != nil {
+		return err
 	}
 
 	path := "/openmeter/grants/{grantId}"

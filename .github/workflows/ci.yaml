@@ -240,6 +240,50 @@ jobs:
       - name: Run Go SDK checks
         run: make test-go-sdk
 
+  python-sdk:
+    name: Python SDK
+    runs-on: ubuntu-24.04
+    env:
+      # The newest Python the SDK is tested on. The last step asks for the oldest one itself.
+      UV_PYTHON: "3.14"
+
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+          use-policy-store: ${{ secrets.STEP_SECURITY_API_KEY != '' }}
+          api-key: ${{ secrets.STEP_SECURITY_API_KEY }}
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        run: pipx install uv==0.12.18
+
+      - name: Ensure the Python SDK generator is run
+        run: |
+          make generate-python-sdk
+
+          if [ -n "$(git status --porcelain -- api/v3/client-python)" ]; then
+            git status --porcelain -- api/v3/client-python
+            git diff -- api/v3/client-python
+
+            echo "The Python SDK is out of date, please run 'make generate-python-sdk' and commit the changes"
+            exit 1
+          fi
+
+      - name: Run Python SDK checks
+        run: make test-python-sdk
+
+      - name: Run Python SDK tests on the lowest supported versions
+        env:
+          # The Nix dev shell sets both. The target has to find Python 3.10 there as well.
+          UV_PYTHON_DOWNLOADS: never
+          UV_PYTHON_PREFERENCE: only-system
+        run: make test-python-sdk-lowest
+
   test:
     name: Test
     runs-on: depot-ubuntu-24.04-16

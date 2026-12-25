@@ -3,7 +3,11 @@
 import { type Client, http } from '../core.js'
 import { type Result, type RequestOptions } from '../lib/types.js'
 import { request } from '../lib/request.js'
-import { toURLSearchParams, encodeSort } from '../lib/encodings.js'
+import {
+  encodePathParam,
+  toURLSearchParams,
+  encodeSort,
+} from '../lib/encodings.js'
 import {
   toWire,
   toPathWire,
@@ -120,12 +124,7 @@ export function updatePlan(
     if (client._options.validate) {
       assertValid(schemas.updatePlanPathParamsWire, pathParams)
     }
-    const path = `openmeter/plans/${(() => {
-      if (pathParams.planId === undefined) {
-        throw new Error('missing path parameter: planId')
-      }
-      return encodeURIComponent(String(pathParams.planId))
-    })()}`
+    const path = `openmeter/plans/${encodePathParam('planId', pathParams.planId)}`
     const body = toWire(req.body, schemas.updatePlanBody)
     if (client._options.validate) {
       assertValid(schemas.updatePlanBodyWire, body)
@@ -164,12 +163,7 @@ export function getPlan(
     if (client._options.validate) {
       assertValid(schemas.getPlanPathParamsWire, pathParams)
     }
-    const path = `openmeter/plans/${(() => {
-      if (pathParams.planId === undefined) {
-        throw new Error('missing path parameter: planId')
-      }
-      return encodeURIComponent(String(pathParams.planId))
-    })()}`
+    const path = `openmeter/plans/${encodePathParam('planId', pathParams.planId)}`
     return http(client)
       .get(path, options)
       .json()
@@ -204,12 +198,7 @@ export function deletePlan(
     if (client._options.validate) {
       assertValid(schemas.deletePlanPathParamsWire, pathParams)
     }
-    const path = `openmeter/plans/${(() => {
-      if (pathParams.planId === undefined) {
-        throw new Error('missing path parameter: planId')
-      }
-      return encodeURIComponent(String(pathParams.planId))
-    })()}`
+    const path = `openmeter/plans/${encodePathParam('planId', pathParams.planId)}`
     await http(client).delete(path, options)
   })
 }
@@ -236,12 +225,7 @@ export function archivePlan(
     if (client._options.validate) {
       assertValid(schemas.archivePlanPathParamsWire, pathParams)
     }
-    const path = `openmeter/plans/${(() => {
-      if (pathParams.planId === undefined) {
-        throw new Error('missing path parameter: planId')
-      }
-      return encodeURIComponent(String(pathParams.planId))
-    })()}/archive`
+    const path = `openmeter/plans/${encodePathParam('planId', pathParams.planId)}/archive`
     return http(client)
       .post(path, options)
       .json()
@@ -276,12 +260,7 @@ export function publishPlan(
     if (client._options.validate) {
       assertValid(schemas.publishPlanPathParamsWire, pathParams)
     }
-    const path = `openmeter/plans/${(() => {
-      if (pathParams.planId === undefined) {
-        throw new Error('missing path parameter: planId')
-      }
-      return encodeURIComponent(String(pathParams.planId))
-    })()}/publish`
+    const path = `openmeter/plans/${encodePathParam('planId', pathParams.planId)}/publish`
     return http(client)
       .post(path, options)
       .json()

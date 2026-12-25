@@ -3,7 +3,11 @@
 import { type Client, http } from '../core.js'
 import { type Result, type RequestOptions } from '../lib/types.js'
 import { request } from '../lib/request.js'
-import { toURLSearchParams, encodeSort } from '../lib/encodings.js'
+import {
+  encodePathParam,
+  toURLSearchParams,
+  encodeSort,
+} from '../lib/encodings.js'
 import {
   toWire,
   toPathWire,
@@ -118,12 +122,7 @@ export function getCustomCurrency(
     if (client._options.validate) {
       assertValid(schemas.getCustomCurrencyPathParamsWire, pathParams)
     }
-    const path = `openmeter/currencies/custom/${(() => {
-      if (pathParams.currencyId === undefined) {
-        throw new Error('missing path parameter: currencyId')
-      }
-      return encodeURIComponent(String(pathParams.currencyId))
-    })()}`
+    const path = `openmeter/currencies/custom/${encodePathParam('currencyId', pathParams.currencyId)}`
     return http(client)
       .get(path, options)
       .json()
@@ -159,12 +158,7 @@ export function listCostBases(
     if (client._options.validate) {
       assertValid(schemas.listCostBasesPathParamsWire, pathParams)
     }
-    const path = `openmeter/currencies/custom/${(() => {
-      if (pathParams.currencyId === undefined) {
-        throw new Error('missing path parameter: currencyId')
-      }
-      return encodeURIComponent(String(pathParams.currencyId))
-    })()}/cost-bases`
+    const path = `openmeter/currencies/custom/${encodePathParam('currencyId', pathParams.currencyId)}/cost-bases`
     const query = toWire(
       {
         filter: req.filter,
@@ -210,12 +204,7 @@ export function createCostBasis(
     if (client._options.validate) {
       assertValid(schemas.createCostBasisPathParamsWire, pathParams)
     }
-    const path = `openmeter/currencies/custom/${(() => {
-      if (pathParams.currencyId === undefined) {
-        throw new Error('missing path parameter: currencyId')
-      }
-      return encodeURIComponent(String(pathParams.currencyId))
-    })()}/cost-bases`
+    const path = `openmeter/currencies/custom/${encodePathParam('currencyId', pathParams.currencyId)}/cost-bases`
     const body = toWire(req.body, schemas.createCostBasisBody)
     if (client._options.validate) {
       assertValid(schemas.createCostBasisBodyWire, body)

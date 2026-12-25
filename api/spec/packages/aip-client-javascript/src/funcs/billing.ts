@@ -3,7 +3,11 @@
 import { type Client, http } from '../core.js'
 import { type Result, type RequestOptions } from '../lib/types.js'
 import { request } from '../lib/request.js'
-import { toURLSearchParams, encodeSort } from '../lib/encodings.js'
+import {
+  encodePathParam,
+  toURLSearchParams,
+  encodeSort,
+} from '../lib/encodings.js'
 import {
   toWire,
   toPathWire,
@@ -121,12 +125,7 @@ export function getBillingProfile(
     if (client._options.validate) {
       assertValid(schemas.getBillingProfilePathParamsWire, pathParams)
     }
-    const path = `openmeter/profiles/${(() => {
-      if (pathParams.id === undefined) {
-        throw new Error('missing path parameter: id')
-      }
-      return encodeURIComponent(String(pathParams.id))
-    })()}`
+    const path = `openmeter/profiles/${encodePathParam('id', pathParams.id)}`
     return http(client)
       .get(path, options)
       .json()
@@ -161,12 +160,7 @@ export function updateBillingProfile(
     if (client._options.validate) {
       assertValid(schemas.updateBillingProfilePathParamsWire, pathParams)
     }
-    const path = `openmeter/profiles/${(() => {
-      if (pathParams.id === undefined) {
-        throw new Error('missing path parameter: id')
-      }
-      return encodeURIComponent(String(pathParams.id))
-    })()}`
+    const path = `openmeter/profiles/${encodePathParam('id', pathParams.id)}`
     const body = toWire(req.body, schemas.updateBillingProfileBody)
     if (client._options.validate) {
       assertValid(schemas.updateBillingProfileBodyWire, body)
@@ -211,12 +205,7 @@ export function deleteBillingProfile(
     if (client._options.validate) {
       assertValid(schemas.deleteBillingProfilePathParamsWire, pathParams)
     }
-    const path = `openmeter/profiles/${(() => {
-      if (pathParams.id === undefined) {
-        throw new Error('missing path parameter: id')
-      }
-      return encodeURIComponent(String(pathParams.id))
-    })()}`
+    const path = `openmeter/profiles/${encodePathParam('id', pathParams.id)}`
     await http(client).delete(path, options)
   })
 }

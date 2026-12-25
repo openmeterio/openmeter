@@ -3,7 +3,11 @@
 import { type Client, http } from '../core.js'
 import { type Result, type RequestOptions } from '../lib/types.js'
 import { request } from '../lib/request.js'
-import { toURLSearchParams, encodeSort } from '../lib/encodings.js'
+import {
+  encodePathParam,
+  toURLSearchParams,
+  encodeSort,
+} from '../lib/encodings.js'
 import {
   toWire,
   toPathWire,
@@ -150,12 +154,7 @@ export function getBillingNotificationChannel(
         pathParams,
       )
     }
-    const path = `openmeter/notification/channels/${(() => {
-      if (pathParams.notificationChannelId === undefined) {
-        throw new Error('missing path parameter: notificationChannelId')
-      }
-      return encodeURIComponent(String(pathParams.notificationChannelId))
-    })()}`
+    const path = `openmeter/notification/channels/${encodePathParam('notificationChannelId', pathParams.notificationChannelId)}`
     return http(client)
       .get(path, options)
       .json()
@@ -196,12 +195,7 @@ export function updateBillingNotificationChannel(
         pathParams,
       )
     }
-    const path = `openmeter/notification/channels/${(() => {
-      if (pathParams.notificationChannelId === undefined) {
-        throw new Error('missing path parameter: notificationChannelId')
-      }
-      return encodeURIComponent(String(pathParams.notificationChannelId))
-    })()}`
+    const path = `openmeter/notification/channels/${encodePathParam('notificationChannelId', pathParams.notificationChannelId)}`
     const body = toWire(req.body, schemas.updateBillingNotificationChannelBody)
     if (client._options.validate) {
       assertValid(schemas.updateBillingNotificationChannelBodyWire, body)
@@ -249,12 +243,7 @@ export function deleteBillingNotificationChannel(
         pathParams,
       )
     }
-    const path = `openmeter/notification/channels/${(() => {
-      if (pathParams.notificationChannelId === undefined) {
-        throw new Error('missing path parameter: notificationChannelId')
-      }
-      return encodeURIComponent(String(pathParams.notificationChannelId))
-    })()}`
+    const path = `openmeter/notification/channels/${encodePathParam('notificationChannelId', pathParams.notificationChannelId)}`
     await http(client).delete(path, options)
   })
 }
@@ -356,12 +345,7 @@ export function getBillingNotificationRule(
     if (client._options.validate) {
       assertValid(schemas.getBillingNotificationRulePathParamsWire, pathParams)
     }
-    const path = `openmeter/notification/rules/${(() => {
-      if (pathParams.notificationRuleId === undefined) {
-        throw new Error('missing path parameter: notificationRuleId')
-      }
-      return encodeURIComponent(String(pathParams.notificationRuleId))
-    })()}`
+    const path = `openmeter/notification/rules/${encodePathParam('notificationRuleId', pathParams.notificationRuleId)}`
     return http(client)
       .get(path, options)
       .json()
@@ -402,12 +386,7 @@ export function updateBillingNotificationRule(
         pathParams,
       )
     }
-    const path = `openmeter/notification/rules/${(() => {
-      if (pathParams.notificationRuleId === undefined) {
-        throw new Error('missing path parameter: notificationRuleId')
-      }
-      return encodeURIComponent(String(pathParams.notificationRuleId))
-    })()}`
+    const path = `openmeter/notification/rules/${encodePathParam('notificationRuleId', pathParams.notificationRuleId)}`
     const body = toWire(req.body, schemas.updateBillingNotificationRuleBody)
     if (client._options.validate) {
       assertValid(schemas.updateBillingNotificationRuleBodyWire, body)
@@ -452,12 +431,7 @@ export function deleteBillingNotificationRule(
         pathParams,
       )
     }
-    const path = `openmeter/notification/rules/${(() => {
-      if (pathParams.notificationRuleId === undefined) {
-        throw new Error('missing path parameter: notificationRuleId')
-      }
-      return encodeURIComponent(String(pathParams.notificationRuleId))
-    })()}`
+    const path = `openmeter/notification/rules/${encodePathParam('notificationRuleId', pathParams.notificationRuleId)}`
     await http(client).delete(path, options)
   })
 }
@@ -489,12 +463,7 @@ export function testBillingNotificationRule(
     if (client._options.validate) {
       assertValid(schemas.testBillingNotificationRulePathParamsWire, pathParams)
     }
-    const path = `openmeter/notification/rules/${(() => {
-      if (pathParams.notificationRuleId === undefined) {
-        throw new Error('missing path parameter: notificationRuleId')
-      }
-      return encodeURIComponent(String(pathParams.notificationRuleId))
-    })()}/test`
+    const path = `openmeter/notification/rules/${encodePathParam('notificationRuleId', pathParams.notificationRuleId)}/test`
     return http(client)
       .post(path, options)
       .json()
@@ -575,12 +544,7 @@ export function getBillingNotificationEvent(
     if (client._options.validate) {
       assertValid(schemas.getBillingNotificationEventPathParamsWire, pathParams)
     }
-    const path = `openmeter/notification/events/${(() => {
-      if (pathParams.notificationEventId === undefined) {
-        throw new Error('missing path parameter: notificationEventId')
-      }
-      return encodeURIComponent(String(pathParams.notificationEventId))
-    })()}`
+    const path = `openmeter/notification/events/${encodePathParam('notificationEventId', pathParams.notificationEventId)}`
     return http(client)
       .get(path, options)
       .json()
@@ -625,12 +589,7 @@ export function resendBillingNotificationEvent(
         pathParams,
       )
     }
-    const path = `openmeter/notification/events/${(() => {
-      if (pathParams.notificationEventId === undefined) {
-        throw new Error('missing path parameter: notificationEventId')
-      }
-      return encodeURIComponent(String(pathParams.notificationEventId))
-    })()}/resend`
+    const path = `openmeter/notification/events/${encodePathParam('notificationEventId', pathParams.notificationEventId)}/resend`
     const body = toWire(req.body, schemas.resendBillingNotificationEventBody)
     if (client._options.validate) {
       assertValid(schemas.resendBillingNotificationEventBodyWire, body)
@@ -710,12 +669,7 @@ export function getBillingNotificationEventType(
         pathParams,
       )
     }
-    const path = `openmeter/notification/event-types/${(() => {
-      if (pathParams.notificationEventType === undefined) {
-        throw new Error('missing path parameter: notificationEventType')
-      }
-      return encodeURIComponent(String(pathParams.notificationEventType))
-    })()}`
+    const path = `openmeter/notification/event-types/${encodePathParam('notificationEventType', pathParams.notificationEventType)}`
     return http(client)
       .get(path, options)
       .json()

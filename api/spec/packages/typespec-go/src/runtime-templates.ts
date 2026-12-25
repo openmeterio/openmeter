@@ -19,6 +19,23 @@ import (
 // response. Match it with errors.Is.
 var ErrEmptyID = errors.New("openmeter: resource ID must not be empty")
 
+// ErrDotSegmentID is returned by operations that target a single resource when
+// the resource ID is "." or "..". URL resolution collapses those segments, so
+// the request would reach another route: DELETE /plans/../addons/x is sent as
+// DELETE /addons/x. Match it with errors.Is.
+var ErrDotSegmentID = errors.New("openmeter: resource ID must not be a dot segment")
+
+func checkID(name, value string) error {
+	switch value {
+	case "":
+		return fmt.Errorf("openmeter: %s must not be empty: %w", name, ErrEmptyID)
+	case ".", "..":
+		return fmt.Errorf("openmeter: %s must not be %q: %w", name, value, ErrDotSegmentID)
+	}
+
+	return nil
+}
+
 // APIError is returned for any non-2xx API response. It mirrors the API's
 // RFC 7807-style problem body. When the body cannot be parsed as such, Title is
 // left empty and RawBody carries the undecoded payload.

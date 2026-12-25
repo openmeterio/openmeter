@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"net/http"
 	"net/url"
@@ -96,8 +95,8 @@ func (s *BillingService) CreateProfile(ctx context.Context, request CreateBillin
 
 // Get a billing profile.
 func (s *BillingService) GetProfile(ctx context.Context, id string) (*Profile, error) {
-	if id == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "id", ErrEmptyID)
+	if err := checkID("id", id); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/profiles/{id}"
@@ -119,8 +118,8 @@ func (s *BillingService) GetProfile(ctx context.Context, id string) (*Profile, e
 
 // Update a billing profile.
 func (s *BillingService) UpdateProfile(ctx context.Context, id string, request UpsertBillingProfileRequest) (*Profile, error) {
-	if id == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "id", ErrEmptyID)
+	if err := checkID("id", id); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/profiles/{id}"
@@ -148,8 +147,8 @@ func (s *BillingService) UpdateProfile(ctx context.Context, id string, request U
 // - not pinned to any customer using customer overrides
 // - only have finalized invoices
 func (s *BillingService) DeleteProfile(ctx context.Context, id string) error {
-	if id == "" {
-		return fmt.Errorf("openmeter: %s must not be empty: %w", "id", ErrEmptyID)
+	if err := checkID("id", id); err != nil {
+		return err
 	}
 
 	path := "/openmeter/profiles/{id}"

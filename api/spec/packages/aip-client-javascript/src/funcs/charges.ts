@@ -3,7 +3,11 @@
 import { type Client, http } from '../core.js'
 import { type Result, type RequestOptions } from '../lib/types.js'
 import { request } from '../lib/request.js'
-import { toURLSearchParams, encodeSort } from '../lib/encodings.js'
+import {
+  encodePathParam,
+  toURLSearchParams,
+  encodeSort,
+} from '../lib/encodings.js'
 import {
   toWire,
   toPathWire,
@@ -43,12 +47,7 @@ export function getCharge(
     if (client._options.validate) {
       assertValid(schemas.getChargePathParamsWire, pathParams)
     }
-    const path = `openmeter/charges/${(() => {
-      if (pathParams.chargeId === undefined) {
-        throw new Error('missing path parameter: chargeId')
-      }
-      return encodeURIComponent(String(pathParams.chargeId))
-    })()}`
+    const path = `openmeter/charges/${encodePathParam('chargeId', pathParams.chargeId)}`
     const query = toWire(
       {
         expand: req.expand,

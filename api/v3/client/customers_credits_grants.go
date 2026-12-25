@@ -4,7 +4,6 @@ package openmeter
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"net/http"
 	"net/url"
@@ -58,8 +57,8 @@ func (p CreditGrantListParams) values() url.Values {
 // Create a new credit grant. A credit grant represents an allocation of prepaid
 // credits to a customer.
 func (s *CustomersCreditsGrantsService) Create(ctx context.Context, customerID string, request CreateCreditGrantRequest) (*CreditGrant, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/credits/grants"
@@ -81,12 +80,12 @@ func (s *CustomersCreditsGrantsService) Create(ctx context.Context, customerID s
 
 // Get a credit grant.
 func (s *CustomersCreditsGrantsService) Get(ctx context.Context, customerID string, creditGrantID string) (*CreditGrant, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
-	if creditGrantID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "creditGrantID", ErrEmptyID)
+	if err := checkID("creditGrantID", creditGrantID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/credits/grants/{creditGrantId}"
@@ -110,8 +109,8 @@ func (s *CustomersCreditsGrantsService) Get(ctx context.Context, customerID stri
 
 // List credit grants.
 func (s *CustomersCreditsGrantsService) List(ctx context.Context, customerID string, params CreditGrantListParams) (*CreditGrantPagePaginatedResponse, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/credits/grants"
@@ -156,12 +155,12 @@ func (s *CustomersCreditsGrantsService) ListAll(ctx context.Context, customerID 
 // voided; voiding a pending, expired, or fully consumed grant returns a conflict.
 // Retrying a successful void is an idempotent success.
 func (s *CustomersCreditsGrantsService) Void(ctx context.Context, customerID string, creditGrantID string, request *VoidCreditGrantRequest) (*CreditGrant, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
-	if creditGrantID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "creditGrantID", ErrEmptyID)
+	if err := checkID("creditGrantID", creditGrantID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/credits/grants/{creditGrantId}/void"
@@ -188,12 +187,12 @@ func (s *CustomersCreditsGrantsService) Void(ctx context.Context, customerID str
 // Use this endpoint to synchronize the payment state of an external payment with
 // the system so that revenue recognition and credit availability work as expected.
 func (s *CustomersCreditsGrantsService) UpdateExternalSettlement(ctx context.Context, customerID string, creditGrantID string, request UpdateCreditGrantExternalSettlementRequest) (*CreditGrant, error) {
-	if customerID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "customerID", ErrEmptyID)
+	if err := checkID("customerID", customerID); err != nil {
+		return nil, err
 	}
 
-	if creditGrantID == "" {
-		return nil, fmt.Errorf("openmeter: %s must not be empty: %w", "creditGrantID", ErrEmptyID)
+	if err := checkID("creditGrantID", creditGrantID); err != nil {
+		return nil, err
 	}
 
 	path := "/openmeter/customers/{customerId}/credits/grants/{creditGrantId}/settlement/external"

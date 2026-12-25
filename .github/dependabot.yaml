@@ -136,3 +136,22 @@ updates:
         dependency-type: "production"
       development-dependencies:
         dependency-type: "development"
+
+  - package-ecosystem: uv
+    open-pull-requests-limit: 1
+    directory: "/api/v3/client-python"
+    # test-python-sdk-lowest tests the version floors in pyproject.toml, so only uv.lock moves.
+    versioning-strategy: lockfile-only
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    labels:
+      - area/dependencies
+      - dependency/python
+      - release-note/dependency-update
+    groups:
+      production-dependencies:
+        dependency-type: "production"
+      development-dependencies:
+        dependency-type: "development"

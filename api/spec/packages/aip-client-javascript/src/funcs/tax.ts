@@ -3,7 +3,7 @@
 import { type Client, http } from '../core.js'
 import { type Result, type RequestOptions } from '../lib/types.js'
 import { request } from '../lib/request.js'
-import { toURLSearchParams } from '../lib/encodings.js'
+import { encodePathParam, toURLSearchParams } from '../lib/encodings.js'
 import { toWire, toPathWire, fromWire, assertValid } from '../lib/wire.js'
 import * as schemas from '../models/schemas.js'
 import type {
@@ -66,12 +66,7 @@ export function getTaxCode(
     if (client._options.validate) {
       assertValid(schemas.getTaxCodePathParamsWire, pathParams)
     }
-    const path = `openmeter/tax-codes/${(() => {
-      if (pathParams.taxCodeId === undefined) {
-        throw new Error('missing path parameter: taxCodeId')
-      }
-      return encodeURIComponent(String(pathParams.taxCodeId))
-    })()}`
+    const path = `openmeter/tax-codes/${encodePathParam('taxCodeId', pathParams.taxCodeId)}`
     return http(client)
       .get(path, options)
       .json()
@@ -138,12 +133,7 @@ export function upsertTaxCode(
     if (client._options.validate) {
       assertValid(schemas.upsertTaxCodePathParamsWire, pathParams)
     }
-    const path = `openmeter/tax-codes/${(() => {
-      if (pathParams.taxCodeId === undefined) {
-        throw new Error('missing path parameter: taxCodeId')
-      }
-      return encodeURIComponent(String(pathParams.taxCodeId))
-    })()}`
+    const path = `openmeter/tax-codes/${encodePathParam('taxCodeId', pathParams.taxCodeId)}`
     const body = toWire(req.body, schemas.upsertTaxCodeBody)
     if (client._options.validate) {
       assertValid(schemas.upsertTaxCodeBodyWire, body)
@@ -180,12 +170,7 @@ export function deleteTaxCode(
     if (client._options.validate) {
       assertValid(schemas.deleteTaxCodePathParamsWire, pathParams)
     }
-    const path = `openmeter/tax-codes/${(() => {
-      if (pathParams.taxCodeId === undefined) {
-        throw new Error('missing path parameter: taxCodeId')
-      }
-      return encodeURIComponent(String(pathParams.taxCodeId))
-    })()}`
+    const path = `openmeter/tax-codes/${encodePathParam('taxCodeId', pathParams.taxCodeId)}`
     await http(client).delete(path, options)
   })
 }

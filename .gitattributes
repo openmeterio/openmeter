@@ -9,3 +9,9 @@ ent/db/** linguist-generated
 api/v3/client/** linguist-generated=true
 api/v3/client/*_test.go linguist-generated=false
 api/v3/client/testdata/** linguist-generated=false
+
+# generate.py writes the models, the client and the resources of the v3 Python SDK.
+api/v3/client-python/src/openmeter_v3/models.py linguist-generated=true
+api/v3/client-python/src/openmeter_v3/_client.py linguist-generated=true
+api/v3/client-python/src/openmeter_v3/resources/** linguist-generated=true
+api/v3/client-python/*.lock linguist-generated=true

@@ -3,7 +3,11 @@
 import { type Client, http } from '../core.js'
 import { type Result, type RequestOptions } from '../lib/types.js'
 import { request } from '../lib/request.js'
-import { toURLSearchParams, encodeSort } from '../lib/encodings.js'
+import {
+  encodePathParam,
+  toURLSearchParams,
+  encodeSort,
+} from '../lib/encodings.js'
 import {
   toWire,
   toPathWire,
@@ -128,12 +132,7 @@ export function getSubscription(
     if (client._options.validate) {
       assertValid(schemas.getSubscriptionPathParamsWire, pathParams)
     }
-    const path = `openmeter/subscriptions/${(() => {
-      if (pathParams.subscriptionId === undefined) {
-        throw new Error('missing path parameter: subscriptionId')
-      }
-      return encodeURIComponent(String(pathParams.subscriptionId))
-    })()}`
+    const path = `openmeter/subscriptions/${encodePathParam('subscriptionId', pathParams.subscriptionId)}`
     return http(client)
       .get(path, options)
       .json()
@@ -169,12 +168,7 @@ export function cancelSubscription(
     if (client._options.validate) {
       assertValid(schemas.cancelSubscriptionPathParamsWire, pathParams)
     }
-    const path = `openmeter/subscriptions/${(() => {
-      if (pathParams.subscriptionId === undefined) {
-        throw new Error('missing path parameter: subscriptionId')
-      }
-      return encodeURIComponent(String(pathParams.subscriptionId))
-    })()}/cancel`
+    const path = `openmeter/subscriptions/${encodePathParam('subscriptionId', pathParams.subscriptionId)}/cancel`
     const body = toWire(req.body, schemas.cancelSubscriptionBody)
     if (client._options.validate) {
       assertValid(schemas.cancelSubscriptionBodyWire, body)
@@ -213,12 +207,7 @@ export function unscheduleCancelation(
     if (client._options.validate) {
       assertValid(schemas.unscheduleCancelationPathParamsWire, pathParams)
     }
-    const path = `openmeter/subscriptions/${(() => {
-      if (pathParams.subscriptionId === undefined) {
-        throw new Error('missing path parameter: subscriptionId')
-      }
-      return encodeURIComponent(String(pathParams.subscriptionId))
-    })()}/unschedule-cancelation`
+    const path = `openmeter/subscriptions/${encodePathParam('subscriptionId', pathParams.subscriptionId)}/unschedule-cancelation`
     return http(client)
       .post(path, options)
       .json()
@@ -257,12 +246,7 @@ export function unscheduleSubscription(
     if (client._options.validate) {
       assertValid(schemas.unscheduleSubscriptionPathParamsWire, pathParams)
     }
-    const path = `openmeter/subscriptions/${(() => {
-      if (pathParams.subscriptionId === undefined) {
-        throw new Error('missing path parameter: subscriptionId')
-      }
-      return encodeURIComponent(String(pathParams.subscriptionId))
-    })()}/unschedule`
+    const path = `openmeter/subscriptions/${encodePathParam('subscriptionId', pathParams.subscriptionId)}/unschedule`
     await http(client).post(path, options)
   })
 }
@@ -292,12 +276,7 @@ export function restoreSubscription(
     if (client._options.validate) {
       assertValid(schemas.restoreSubscriptionPathParamsWire, pathParams)
     }
-    const path = `openmeter/subscriptions/${(() => {
-      if (pathParams.subscriptionId === undefined) {
-        throw new Error('missing path parameter: subscriptionId')
-      }
-      return encodeURIComponent(String(pathParams.subscriptionId))
-    })()}/restore`
+    const path = `openmeter/subscriptions/${encodePathParam('subscriptionId', pathParams.subscriptionId)}/restore`
     return http(client)
       .post(path, options)
       .json()
@@ -333,12 +312,7 @@ export function changeSubscription(
     if (client._options.validate) {
       assertValid(schemas.changeSubscriptionPathParamsWire, pathParams)
     }
-    const path = `openmeter/subscriptions/${(() => {
-      if (pathParams.subscriptionId === undefined) {
-        throw new Error('missing path parameter: subscriptionId')
-      }
-      return encodeURIComponent(String(pathParams.subscriptionId))
-    })()}/change`
+    const path = `openmeter/subscriptions/${encodePathParam('subscriptionId', pathParams.subscriptionId)}/change`
     const body = toWire(req.body, schemas.changeSubscriptionBody)
     if (client._options.validate) {
       assertValid(schemas.changeSubscriptionBodyWire, body)
@@ -384,12 +358,7 @@ export function migrateSubscription(
     if (client._options.validate) {
       assertValid(schemas.migrateSubscriptionPathParamsWire, pathParams)
     }
-    const path = `openmeter/subscriptions/${(() => {
-      if (pathParams.subscriptionId === undefined) {
-        throw new Error('missing path parameter: subscriptionId')
-      }
-      return encodeURIComponent(String(pathParams.subscriptionId))
-    })()}/migrate`
+    const path = `openmeter/subscriptions/${encodePathParam('subscriptionId', pathParams.subscriptionId)}/migrate`
     const body = toWire(req.body, schemas.migrateSubscriptionBody)
     if (client._options.validate) {
       assertValid(schemas.migrateSubscriptionBodyWire, body)
@@ -431,12 +400,7 @@ export function editSubscription(
     if (client._options.validate) {
       assertValid(schemas.editSubscriptionPathParamsWire, pathParams)
     }
-    const path = `openmeter/subscriptions/${(() => {
-      if (pathParams.subscriptionId === undefined) {
-        throw new Error('missing path parameter: subscriptionId')
-      }
-      return encodeURIComponent(String(pathParams.subscriptionId))
-    })()}/edit`
+    const path = `openmeter/subscriptions/${encodePathParam('subscriptionId', pathParams.subscriptionId)}/edit`
     const body = toWire(req.body, schemas.editSubscriptionBody)
     if (client._options.validate) {
       assertValid(schemas.editSubscriptionBodyWire, body)
@@ -475,12 +439,7 @@ export function createSubscriptionAddon(
     if (client._options.validate) {
       assertValid(schemas.createSubscriptionAddonPathParamsWire, pathParams)
     }
-    const path = `openmeter/subscriptions/${(() => {
-      if (pathParams.subscriptionId === undefined) {
-        throw new Error('missing path parameter: subscriptionId')
-      }
-      return encodeURIComponent(String(pathParams.subscriptionId))
-    })()}/addons`
+    const path = `openmeter/subscriptions/${encodePathParam('subscriptionId', pathParams.subscriptionId)}/addons`
     const body = toWire(req.body, schemas.createSubscriptionAddonBody)
     if (client._options.validate) {
       assertValid(schemas.createSubscriptionAddonBodyWire, body)
@@ -519,12 +478,7 @@ export function listSubscriptionAddons(
     if (client._options.validate) {
       assertValid(schemas.listSubscriptionAddonsPathParamsWire, pathParams)
     }
-    const path = `openmeter/subscriptions/${(() => {
-      if (pathParams.subscriptionId === undefined) {
-        throw new Error('missing path parameter: subscriptionId')
-      }
-      return encodeURIComponent(String(pathParams.subscriptionId))
-    })()}/addons`
+    const path = `openmeter/subscriptions/${encodePathParam('subscriptionId', pathParams.subscriptionId)}/addons`
     if (client._options.validate && req.sort !== undefined) {
       assertValid(
         schemas.listSubscriptionAddonsQueryParams.shape.sort,
@@ -577,17 +531,7 @@ export function getSubscriptionAddon(
     if (client._options.validate) {
       assertValid(schemas.getSubscriptionAddonPathParamsWire, pathParams)
     }
-    const path = `openmeter/subscriptions/${(() => {
-      if (pathParams.subscriptionId === undefined) {
-        throw new Error('missing path parameter: subscriptionId')
-      }
-      return encodeURIComponent(String(pathParams.subscriptionId))
-    })()}/addons/${(() => {
-      if (pathParams.subscriptionAddonId === undefined) {
-        throw new Error('missing path parameter: subscriptionAddonId')
-      }
-      return encodeURIComponent(String(pathParams.subscriptionAddonId))
-    })()}`
+    const path = `openmeter/subscriptions/${encodePathParam('subscriptionId', pathParams.subscriptionId)}/addons/${encodePathParam('subscriptionAddonId', pathParams.subscriptionAddonId)}`
     return http(client)
       .get(path, options)
       .json()
@@ -625,17 +569,7 @@ export function updateSubscriptionAddon(
     if (client._options.validate) {
       assertValid(schemas.updateSubscriptionAddonPathParamsWire, pathParams)
     }
-    const path = `openmeter/subscriptions/${(() => {
-      if (pathParams.subscriptionId === undefined) {
-        throw new Error('missing path parameter: subscriptionId')
-      }
-      return encodeURIComponent(String(pathParams.subscriptionId))
-    })()}/addons/${(() => {
-      if (pathParams.subscriptionAddonId === undefined) {
-        throw new Error('missing path parameter: subscriptionAddonId')
-      }
-      return encodeURIComponent(String(pathParams.subscriptionAddonId))
-    })()}`
+    const path = `openmeter/subscriptions/${encodePathParam('subscriptionId', pathParams.subscriptionId)}/addons/${encodePathParam('subscriptionAddonId', pathParams.subscriptionAddonId)}`
     const body = toWire(req.body, schemas.updateSubscriptionAddonBody)
     if (client._options.validate) {
       assertValid(schemas.updateSubscriptionAddonBodyWire, body)

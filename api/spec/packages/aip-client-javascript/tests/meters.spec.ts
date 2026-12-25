@@ -102,3 +102,32 @@ describe('responses are mapped to the camelCase shape', () => {
     expect('brand_new_field' in result.value!).toBe(false)
   })
 })
+
+describe('path parameters', () => {
+  // URL resolution collapses "." and ".." segments, and an empty segment
+  // leaves the collection path, so each would address another resource.
+  it.each(['', '.', '..'])(
+    'refuses %j before any request is sent',
+    async (meterId) => {
+      fetchMock.route('*', 204)
+      const result = await funcs.deleteMeter(client(), { meterId })
+      expect(result.ok).toBe(false)
+      expect(result.error?.message).toBe('invalid path parameter: meterId')
+      expect(fetchMock.callHistory.calls()).toHaveLength(0)
+    },
+  )
+
+  it.each(['', '.', '..'])(
+    'refuses %j for an ID before the last one',
+    async (planId) => {
+      fetchMock.route('*', 204)
+      const result = await funcs.deletePlanAddon(client(), {
+        planId,
+        planAddonId: 'pa-1',
+      })
+      expect(result.ok).toBe(false)
+      expect(result.error?.message).toBe('invalid path parameter: planId')
+      expect(fetchMock.callHistory.calls()).toHaveLength(0)
+    },
+  )
+})

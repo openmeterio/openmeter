@@ -47,10 +47,6 @@ func (i UpdateFeatureInputs) Validate() error {
 		errs = append(errs, errors.New("id is required"))
 	}
 
-	if !i.UnitCost.IsSpecified() {
-		errs = append(errs, errors.New("unitCost is required"))
-	}
-
 	return models.NewNillableGenericValidationError(errors.Join(errs...))
 }
 
@@ -284,6 +280,12 @@ func (c *featureConnector) UpdateFeature(ctx context.Context, input UpdateFeatur
 	feat, err := c.GetFeature(ctx, input.Namespace, input.ID, IncludeArchivedFeatureFalse)
 	if err != nil {
 		return Feature{}, err
+	}
+
+	// The API lets callers omit unit cost to keep it as is, so there is nothing
+	// to write and no update event to publish.
+	if !input.UnitCost.IsSpecified() {
+		return *feat, nil
 	}
 
 	// Validate unit cost if a value is provided (not null/clear)

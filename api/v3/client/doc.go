@@ -17,8 +17,8 @@
 // Any non-2xx response is returned as an [APIError] carrying the HTTP status
 // code and the RFC 7807 problem fields; unwrap it with [errors.As] or
 // [AsAPIError]. Client-side validation failures such as an empty resource ID
-// are reported before any request is sent and match [ErrEmptyID] via
-// [errors.Is].
+// or one that is "." or ".." are reported before any request is sent and
+// match [ErrEmptyID] or [ErrDotSegmentID] via [errors.Is].
 //
 // Paginated list operations additionally provide ...All variants returning
 // [iter.Seq2] sequences that fetch pages lazily and yield each item together
