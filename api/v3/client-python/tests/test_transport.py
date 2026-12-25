@@ -512,6 +512,23 @@ def test_only_a_redirect_names_a_target_and_a_long_target_is_cut() -> None:
     assert len(str(APIError(302, b"", {"Location": "/" + "x" * 5000}))) < 600
 
 
+@pytest.mark.parametrize(
+    "location",
+    [
+        str(httpx.URL("https://openmeter.test/login", username="user", password="s3cret")),
+        "https://" + "user:s3@cret" + "@openmeter.test/login",
+        "https://openmeter.test/login?token=s3cret",
+        "https://openmeter.test/login#access_token=s3cret",
+        "https://openmeter.test/login?token=s3cret#access_token=s3cret",
+    ],
+    ids=["user info", "user info with a second @", "query", "fragment", "query and fragment"],
+)
+def test_redirect_target_is_named_without_the_parts_that_can_hold_a_credential(location: str) -> None:
+    assert str(APIError(302, b"", {"Location": location})) == (
+        "unexpected redirect 302 to https://openmeter.test/login: check base_url"
+    )
+
+
 def test_repr_of_an_api_error_is_its_message_and_leaves_out_the_headers() -> None:
     error = APIError(502, b"x" * 5000, {"Set-Cookie": "session=s3cret"})
 

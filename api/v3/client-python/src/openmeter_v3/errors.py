@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -52,8 +53,10 @@ class APIError(OpenMeterError):
             return f"{self.status_code} {self.title}"
         location = self.headers.get("location")
         if 300 <= self.status_code < 400 and location:
-            # The query is left out: a redirect can repeat a key that base_url carries there.
-            target = location.split("?")[0][:_MAX_INLINE_BODY]
+            # Only the address is shown: the user info, the query and the fragment of the
+            # target can hold a credential.
+            address = re.split("[?#]", location, maxsplit=1)[0]
+            target = re.sub(r"^([^/]*//)[^/]*@", r"\1", address)[:_MAX_INLINE_BODY]
             return f"unexpected redirect {self.status_code} to {target}: check base_url"
         if not self.body:
             return f"unexpected status {self.status_code}"
