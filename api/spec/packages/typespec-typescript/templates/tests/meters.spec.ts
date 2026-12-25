@@ -114,4 +114,18 @@ describe('path parameters', () => {
       expect(fetchMock.callHistory.calls()).toHaveLength(0)
     },
   )
+
+  it.each(['', '.', '..'])(
+    'refuses %j for an ID before the last one',
+    async (planId) => {
+      fetchMock.route('*', 204)
+      const result = await funcs.deletePlanAddon(client(), {
+        planId,
+        planAddonId: 'pa-1',
+      })
+      expect(result.ok).toBe(false)
+      expect(result.error?.message).toBe('invalid path parameter: planId')
+      expect(fetchMock.callHistory.calls()).toHaveLength(0)
+    },
+  )
 })

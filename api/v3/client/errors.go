@@ -16,8 +16,8 @@ var ErrEmptyID = errors.New("openmeter: resource ID must not be empty")
 
 // ErrDotSegmentID is returned by operations that target a single resource when
 // the resource ID is "." or "..". URL resolution collapses those segments, so
-// the request would reach another resource: deleting entitlement ".." of a
-// customer would delete the customer. Match it with errors.Is.
+// the request would reach another route: DELETE /plans/../addons/x is sent as
+// DELETE /addons/x. Match it with errors.Is.
 var ErrDotSegmentID = errors.New("openmeter: resource ID must not be a dot segment")
 
 func checkID(name, value string) error {

@@ -270,22 +270,38 @@ func TestDotSegmentIDGuard(t *testing.T) {
 	t.Parallel()
 
 	// URL resolution collapses "." and ".." segments, so such an ID would send
-	// the request to another resource: deleting entitlement ".." of a customer
-	// would delete the customer.
+	// the request to another route: DELETE /plans/../addons/x is sent as
+	// DELETE /addons/x.
 	om := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("unexpected HTTP request %s %s for a dot-segment ID", r.Method, r.URL)
 	}))
 
-	for _, id := range []string{".", ".."} {
-		t.Run(id, func(t *testing.T) {
-			err := om.Customers.Entitlements.Delete(t.Context(), "c-1", id)
-			if !errors.Is(err, openmeter.ErrDotSegmentID) {
-				t.Errorf("errors.Is(err, ErrDotSegmentID) = false for %v", err)
-			}
+	cases := []struct {
+		wantParam string
+		call      func(ctx context.Context, id string) error
+	}{
+		{
+			wantParam: "planID",
+			call:      func(ctx context.Context, id string) error { return om.PlanAddons.Delete(ctx, id, "pa-1") },
+		},
+		{
+			wantParam: "planAddonID",
+			call:      func(ctx context.Context, id string) error { return om.PlanAddons.Delete(ctx, "p-1", id) },
+		},
+	}
 
-			if err != nil && !strings.Contains(err.Error(), "entitlementID") {
-				t.Errorf("error %q does not name the parameter %q", err, "entitlementID")
-			}
-		})
+	for _, tc := range cases {
+		for _, id := range []string{".", ".."} {
+			t.Run(tc.wantParam+" "+id, func(t *testing.T) {
+				err := tc.call(t.Context(), id)
+				if !errors.Is(err, openmeter.ErrDotSegmentID) {
+					t.Fatalf("errors.Is(err, ErrDotSegmentID) = false for %v", err)
+				}
+
+				if !strings.Contains(err.Error(), tc.wantParam) {
+					t.Errorf("error %q does not name the parameter %q", err, tc.wantParam)
+				}
+			})
+		}
 	}
 }
