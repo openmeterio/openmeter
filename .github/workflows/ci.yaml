@@ -243,6 +243,9 @@ jobs:
   python-sdk:
     name: Python SDK
     runs-on: ubuntu-24.04
+    env:
+      # The newest Python the SDK is tested on. The last step asks for the oldest one itself.
+      UV_PYTHON: "3.14"
 
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -275,6 +278,10 @@ jobs:
         run: make test-python-sdk
 
       - name: Run Python SDK tests on the lowest supported versions
+        env:
+          # The Nix dev shell sets both. The target has to find Python 3.10 there as well.
+          UV_PYTHON_DOWNLOADS: never
+          UV_PYTHON_PREFERENCE: only-system
         run: make test-python-sdk-lowest
 
   test:

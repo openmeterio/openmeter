@@ -282,10 +282,13 @@ test-python-sdk: ## Lint, type-check, and test the v3 Python SDK (api/v3/client-
 	cd api/v3/client-python && uv run --locked mypy
 	cd api/v3/client-python && uv run --locked pytest
 
+# The Nix dev shell tells uv to use only the Python the shell provides and to
+# download none, so this target asks for a uv-managed Python 3.10 itself.
 .PHONY: test-python-sdk-lowest
 test-python-sdk-lowest: ## Test the v3 Python SDK on the oldest Python and dependencies it supports
 	$(call print-target)
-	cd api/v3/client-python && uv run --isolated --no-project --python 3.10 --resolution lowest-direct \
+	cd api/v3/client-python && UV_PYTHON_DOWNLOADS=automatic UV_PYTHON_PREFERENCE=managed \
+		uv run --isolated --no-project --python 3.10 --resolution lowest-direct \
 		--with-editable . --with 'pytest>=8' pytest
 
 .PHONY: lint
