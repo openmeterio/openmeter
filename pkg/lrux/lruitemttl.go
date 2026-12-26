@@ -105,8 +105,16 @@ func (c *CacheWithItemTTL[K, V]) fetchItem(ctx context.Context, key K) (CacheIte
 		return CacheItemWithTTL[V]{}, err
 	}
 
+	// A zero TTL means the item does not expire: leave ExpiresAt at its zero
+	// value, which Get treats as never expiring. Setting it to now would make
+	// every Get miss and refetch.
+	var expiresAt time.Time
+	if c.ttl > 0 {
+		expiresAt = clock.Now().Add(c.ttl)
+	}
+
 	return CacheItemWithTTL[V]{
 		Value:     item,
-		ExpiresAt: clock.Now().Add(c.ttl),
+		ExpiresAt: expiresAt,
 	}, nil
 }

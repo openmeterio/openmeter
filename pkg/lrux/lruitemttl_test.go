@@ -69,3 +69,27 @@ func TestCacheWithItemTTLSanity_ErrorHandling(t *testing.T) {
 	_, err = cache.Refresh(t.Context(), "test")
 	require.Error(err)
 }
+
+func TestCacheWithItemTTL_ZeroTTLDoesNotExpire(t *testing.T) {
+	require := require.New(t)
+
+	calls := 0
+	cache, err := NewCacheWithItemTTL(10, func(ctx context.Context, key string) (int, error) {
+		calls++
+		return calls, nil
+	})
+	require.NoError(err)
+
+	ctx := t.Context()
+
+	item, err := cache.Get(ctx, "test")
+	require.NoError(err)
+	require.Equal(1, item)
+
+	// A zero TTL means no expiry (the constructor accepts it and Get treats a
+	// zero ExpiresAt as never expiring), so the second Get must be a hit.
+	item, err = cache.Get(ctx, "test")
+	require.NoError(err)
+	require.Equal(1, item)
+	require.Equal(1, calls)
+}
