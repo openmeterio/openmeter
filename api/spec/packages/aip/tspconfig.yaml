@@ -2,6 +2,7 @@ emit:
   - '@typespec/openapi3'
   - '@openmeter/typespec-typescript'
   - '@openmeter/typespec-go'
+  - '@openmeter/typespec-rust'
   # Notification Event contracts: the JSON Schemas of @jsonSchema payloads and
   # Rule configurations, plus definitions.gen.go and the manifest consumed by
   # scripts/generate-notification-events.mjs.
@@ -57,6 +58,29 @@ options:
       - 'OpenMeter'
       - 'Metering'
     go-version: '1.26.11'
+  '@openmeter/typespec-rust':
+    # Writes src/models, src/resources and src/blocking/resources.rs. The rest of the crate
+    # is written by hand.
+    emitter-output-dir: '{output-dir}/../../../v3/client-rust'
+    include-services:
+      - 'OpenMeter'
+    strip-name-prefixes:
+      - 'Billing'
+      - 'OpenMeter'
+      - 'Metering'
+    # Credentials the API definition does not mark with @secret. Debug output leaves them out.
+    secret-properties:
+      - 'signing_secret'
+      - 'custom_headers'
+      - 'client_secret'
+      # Stripe session links sign their bearer in, and the address of a chat tool's incoming
+      # webhook carries its token in the path.
+      - 'AppStripeCreateCheckoutSessionResult.url'
+      - 'AppStripeCreateCustomerPortalSessionResult.url'
+      - 'NotificationChannel.url'
+      - 'NotificationEventDeliveryAttemptResponse.url'
+      - 'CreateNotificationChannelRequest.url'
+      - 'UpdateBillingNotificationChannelRequest.url'
   '@typespec/json-schema':
     emitter-output-dir: '{output-dir}/output/notification-events/jsonschema'
     file-type: json

@@ -6,11 +6,11 @@ import type { Program } from '@typespec/compiler'
 import {
   collectHttpOperations,
   describeOperations,
-  type GoOperation,
-} from '../dist/operations.js'
+  isPlainPageEnvelope,
+  type SdkOperation,
+} from '@openmeter/typespec-sdk-common'
 import {
   deepObjectName,
-  isPlainPageEnvelope,
   localName,
   queryScalarValue,
   resolveListParamsNames,
@@ -18,7 +18,7 @@ import {
 
 async function compileResource(
   code: string,
-): Promise<{ program: Program; operations: GoOperation[] }> {
+): Promise<{ program: Program; operations: SdkOperation[] }> {
   const host = await createTestHost({
     libraries: [HttpTestLibrary, OpenAPITestLibrary],
   })
@@ -36,7 +36,10 @@ async function compileResource(
   }
 }
 
-function operationNamed(operations: GoOperation[], name: string): GoOperation {
+function operationNamed(
+  operations: SdkOperation[],
+  name: string,
+): SdkOperation {
   const operation = operations.find(
     (candidate) => candidate.operation.name === name,
   )

@@ -12,15 +12,6 @@ const ACRONYMS = new Map([
 ])
 const SPLIT_BY_INTERFACE = new Set(['ProductCatalog'])
 
-function lowerFirst(name: string): string {
-  const match = name.match(/^([A-Z]{2,})([A-Z][a-z].*)$/)
-  if (match?.[1] && match[2]) {
-    return match[1].toLowerCase() + match[2]
-  }
-
-  return name.charAt(0).toLowerCase() + name.slice(1)
-}
-
 export function resourceWords(resource: string): string[] {
   return resource
     .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
@@ -125,7 +116,7 @@ export function groupOperations(
         ? `${operation.interface.name}.${operation.name}`
         : operation.name
       throw new Error(
-        `typespec-go: cannot place operation ${qualifiedName} in a resource group: its source declaration is not inside a named namespace. Declare it in an interface that extends a resource namespace interface (for example \`interface Endpoints extends Customers.Operations\`) or reference a namespaced operation with \`is\`, so the emitter knows which Go sub-client owns it.`,
+        `cannot place operation ${qualifiedName} in a resource group: its source declaration is not inside a named namespace. Declare it in an interface that extends a resource namespace interface (for example \`interface Endpoints extends Customers.Operations\`) or reference a namespaced operation with \`is\`, so the emitter knows which sub-client owns it.`,
       )
     }
 
@@ -156,12 +147,4 @@ export function pluralize(word: string): string {
   }
 
   return `${word}s`
-}
-
-export function namespaceNames(resource: string): {
-  class: string
-  getter: string
-} {
-  const className = resource.charAt(0).toUpperCase() + resource.slice(1)
-  return { class: className, getter: lowerFirst(className) }
 }

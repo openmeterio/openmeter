@@ -5,6 +5,13 @@ import { promisify } from 'node:util'
 import { type EmitContext, emitFile, resolvePath } from '@typespec/compiler'
 import { $ } from '@typespec/compiler/typekit'
 import { Output, writeOutput } from '@typespec/emitter-framework'
+import {
+  collectHttpOperations,
+  describeOperations,
+  groupOperations,
+  jsonBodyOverrides,
+  operationNestPath,
+} from '@openmeter/typespec-sdk-common'
 import { GoClient } from './components/GoClient.js'
 import { GoModels } from './components/GoModels.js'
 import { GoResource, resolveListParamsNames } from './components/GoResource.js'
@@ -17,7 +24,6 @@ import {
   setSyntheticTypeNames,
   type GoDeclarationPlan,
 } from './go-types.js'
-import { groupOperations, operationNestPath } from './grouping.js'
 import type { GoEmitterOptions } from './lib.js'
 import {
   computeDivergentTypes,
@@ -26,11 +32,6 @@ import {
   planDeclarations,
   promoteAnonymousModels,
 } from './projections.js'
-import {
-  collectHttpOperations,
-  describeOperations,
-  jsonBodyOverrides,
-} from './operations.js'
 import { readmeFile } from './readme.js'
 import { RUNTIME_TEMPLATES } from './runtime-templates.js'
 import {

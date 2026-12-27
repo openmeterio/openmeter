@@ -3,14 +3,19 @@ import * as go from '@alloy-js/go'
 import type { Refkey } from '@alloy-js/core'
 import {
   resolveEncodedName,
-  walkPropertiesInherited,
   type ModelProperty,
   type Operation,
   type Program,
   type Type,
 } from '@typespec/compiler'
 import { $ } from '@typespec/compiler/typekit'
-import { isHeader, isStatusCode } from '@typespec/http'
+import {
+  describeOperations,
+  isPlainPageEnvelope,
+  operationBaseName,
+  type SdkOperation,
+  type SdkParameter,
+} from '@openmeter/typespec-sdk-common'
 import {
   goExportedName,
   goType,
@@ -18,12 +23,6 @@ import {
   queryScalarKind,
   typeName,
 } from '../go-types.js'
-import {
-  describeOperations,
-  operationBaseName,
-  type GoOperation,
-  type GoParameter,
-} from '../operations.js'
 import { context, iter, strconv, strings, url } from '../stdlib.js'
 import { GoStruct } from './GoStruct.js'
 
@@ -127,7 +126,7 @@ function OperationMethod({
   paramsNames,
 }: {
   program: Program
-  operation: GoOperation
+  operation: SdkOperation
   serviceRefkey: Refkey
   paramsNames: Map<Operation, string>
 }) {
@@ -215,7 +214,7 @@ function ListAllMethod({
   paramsNames,
 }: {
   program: Program
-  operation: GoOperation
+  operation: SdkOperation
   serviceRefkey: Refkey
   paramsNames: Map<Operation, string>
 }) {
@@ -269,7 +268,7 @@ function CursorListAllMethod({
   paramsNames,
 }: {
   program: Program
-  operation: GoOperation
+  operation: SdkOperation
   serviceRefkey: Refkey
   paramsNames: Map<Operation, string>
 }) {
@@ -312,7 +311,7 @@ function StreamMethod({
   paramsNames,
 }: {
   program: Program
-  operation: GoOperation
+  operation: SdkOperation
   serviceRefkey: Refkey
   paramsNames: Map<Operation, string>
 }) {
@@ -350,7 +349,7 @@ function StreamMethod({
 
 function listParameterDeclarations(
   program: Program,
-  operations: GoOperation[],
+  operations: SdkOperation[],
   paramsNames: Map<Operation, string>,
 ) {
   const emitted = new Set<string>()
@@ -422,7 +421,7 @@ function listParameterDeclarations(
 
 function queryParamField(
   program: Program,
-  parameter: GoParameter,
+  parameter: SdkParameter,
   deepObjectNames: Map<string, string>,
 ) {
   switch (parameter.queryCodec?.kind) {
@@ -458,7 +457,7 @@ function queryParamField(
   }
 }
 
-function queryValuesBody(program: Program, parameters: GoParameter[]) {
+function queryValuesBody(program: Program, parameters: SdkParameter[]) {
   const statements: ay.Children[] = [ay.code`q := ${url.Values}{}`]
 
   for (const parameter of parameters) {
@@ -532,7 +531,7 @@ function queryValuesBody(program: Program, parameters: GoParameter[]) {
 
 export function deepObjectName(
   paramsName: string,
-  parameter: GoParameter,
+  parameter: SdkParameter,
 ): string {
   if (parameter.name === 'filter') {
     return `${paramsName.replace(/ListParams$/, '').replace(/Params$/, '')}Filter`
@@ -587,7 +586,7 @@ function queryFilterField(program: Program, property: ModelProperty) {
 
 function deepObjectValues(
   program: Program,
-  parameter: GoParameter,
+  parameter: SdkParameter,
 ): ay.Children {
   const codec = parameter.queryCodec
   if (codec?.kind !== 'deepObject') {
@@ -674,7 +673,7 @@ function isUnsignedType(type: Type): boolean {
 
 function methodParameters(
   program: Program,
-  operation: GoOperation,
+  operation: SdkOperation,
   paramsNames: Map<Operation, string>,
 ): { name: string; type: ay.Children }[] {
   const parameters: { name: string; type: ay.Children }[] = [
@@ -712,7 +711,7 @@ function methodParameters(
   return parameters
 }
 
-function pathCode(operation: GoOperation): ay.Children {
+function pathCode(operation: SdkOperation): ay.Children {
   const errPrefix =
     operation.response || isTextResponse(operation) ? 'nil, ' : ''
   const guards: ay.Children[] = operation.pathParams.map(
@@ -775,7 +774,7 @@ function httpMethod(verb: string): ay.Children {
   }
 }
 
-function isTextResponse(operation: GoOperation): boolean {
+function isTextResponse(operation: SdkOperation): boolean {
   return operation.responseContentType?.startsWith('text/') ?? false
 }
 
@@ -796,9 +795,9 @@ function isTextResponse(operation: GoOperation): boolean {
  */
 export function resolveListParamsNames(
   program: Program,
-  operations: GoOperation[],
+  operations: SdkOperation[],
 ): Map<Operation, string> {
-  const groups = new Map<string, GoOperation[]>()
+  const groups = new Map<string, SdkOperation[]>()
   for (const operation of operations) {
     if (operation.queryParams.length === 0) {
       continue
@@ -843,7 +842,7 @@ export function resolveListParamsNames(
  * field types. Two operations may share a params struct only when their
  * signatures are equal.
  */
-function querySignature(program: Program, parameters: GoParameter[]): string {
+function querySignature(program: Program, parameters: SdkParameter[]): string {
   return parameters
     .map((parameter) => {
       const codec = parameter.queryCodec
@@ -891,11 +890,14 @@ function scalarSignature(program: Program, type: Type): string {
   return typeof mapped === 'string' ? mapped : queryScalarKind(program, type)
 }
 
-function operationParamsName(program: Program, operation: GoOperation): string {
+function operationParamsName(
+  program: Program,
+  operation: SdkOperation,
+): string {
   return `${goExportedName(operationBaseName(program, operation.operation))}Params`
 }
 
-function listParamsName(program: Program, operation: GoOperation): string {
+function listParamsName(program: Program, operation: SdkOperation): string {
   if (operation.pagination && operation.response) {
     try {
       return `${pageElement(program, operation.response)}ListParams`
@@ -908,39 +910,7 @@ function listParamsName(program: Program, operation: GoOperation): string {
   return operationParamsName(program, operation)
 }
 
-/**
- * All-iterators surface only the page elements, so they are emitted only for
- * the canonical {data, meta} page envelope. Any extra response field (for
- * example EntitlementAccessQueryResponse.errors, which reports partial failures)
- * would be silently dropped from the iteration; such operations only get the
- * plain method that returns the full envelope.
- */
-export function isPlainPageEnvelope(
-  program: Program,
-  response: Type | undefined,
-): boolean {
-  if (response?.kind !== 'Model') {
-    return false
-  }
-
-  const properties = [...walkPropertiesInherited(response)].filter(
-    (property) =>
-      !isStatusCode(program, property) && !isHeader(program, property),
-  )
-
-  return (
-    properties.length === 2 &&
-    properties.some(
-      (property) =>
-        property.name === 'data' &&
-        property.type.kind === 'Model' &&
-        $(program).array.is(property.type),
-    ) &&
-    properties.some((property) => property.name === 'meta')
-  )
-}
-
-function allIteratorDoc(operation: GoOperation, element: string): string {
+function allIteratorDoc(operation: SdkOperation, element: string): string {
   const listName = goExportedName(operation.methodName)
   return `${listName}All returns an iterator over all ${element} results, fetching pages of ${listName} transparently. Iteration stops at the first error, which is yielded as the second value.`
 }

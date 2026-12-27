@@ -2,11 +2,11 @@ import * as ay from '@alloy-js/core'
 import * as go from '@alloy-js/go'
 import { type Program, type Type, type Union } from '@typespec/compiler'
 import { $ } from '@typespec/compiler/typekit'
+import { nullableUnionElement } from '@openmeter/typespec-sdk-common'
 import {
   goFields,
   goProjectionsOf,
   goType,
-  nullableUnionElement,
   optionalTypeName,
   typeName,
   type GoDeclarationPlan,

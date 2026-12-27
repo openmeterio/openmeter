@@ -12,6 +12,8 @@ packages/
   legacy/                   # legacy OpenAPI output
   typespec-typescript/      # the SDK generator (TypeSpec emitter, Alloy-based)
   typespec-go/              # the Go SDK generator (TypeSpec emitter, Alloy-based)
+  typespec-rust/            # the Rust SDK generator (TypeSpec emitter, Alloy-based)
+  typespec-sdk-common/      # operation grouping and naming, shared by the Go and Rust emitters
   aip-client-javascript/    # generator OUTPUT: the emitted TypeScript SDK
 ```
 
@@ -36,6 +38,8 @@ directly, then run `make -C api/spec generate`.
 - `typespec-go` is a TypeSpec **emitter** built on `@alloy-js/go` +
   `@typespec/emitter-framework`. It emits the Go SDK into `api/v3/client`, which
   is also fully regenerable generated output.
+- `typespec-rust` is a TypeSpec **emitter** built on `@alloy-js/rust`. It emits
+  the generated part of the Rust SDK into `api/v3/client-rust`.
 
 ### How the emitter is structured
 
@@ -157,10 +161,11 @@ renaming.
 | Install / refresh lockfile    | `pnpm install --config.confirmModulesPurge=false`    |
 
 The emitters are bound by **package name** (`@openmeter/typespec-typescript`,
-`@openmeter/typespec-go`) in `packages/aip/tspconfig.yaml` (both the `emit:` list
-and the `options:` keys). The internal lib names in each `src/lib.ts` and their
-`…:` state keys are separate identities used for diagnostics/state and have no
-cross-package references.
+`@openmeter/typespec-go`, `@openmeter/typespec-rust`) in
+`packages/aip/tspconfig.yaml` (both the `emit:` list and the `options:` keys).
+The internal lib names in each `src/lib.ts` and their `…:` state keys are
+separate identities used for diagnostics/state and have no cross-package
+references.
 
 ## The emitted SDK: conventions the generator must reproduce
 
@@ -269,8 +274,7 @@ enum values. It is opt-in defense-in-depth, not the default, precisely because t
 default contract must not break on additive fields.
 
 Models decorated with `@useRef` still need a local TypeSpec shape that matches the
-referenced OpenAPI schema. The TypeScript and Go emitters walk the local TypeSpec
-AST; `@useRef` only changes the emitted OpenAPI reference and does not import the
+referenced OpenAPI schema. The SDK emitters walk the local TypeSpec AST; `@useRef` only changes the emitted OpenAPI reference and does not import the
 referenced schema's requiredness or nullability into language-specific SDKs.
 
 TypeSpec defaults belong only on public schemas. `toWire` reads the public schema to
@@ -278,7 +282,7 @@ materialize required request defaults before wire validation; `…Wire` schemas 
 not use Zod `.default(...)`, because the same schema validates responses and a
 default wrapper would accept a required field the server omitted. The query
 parameter name `sort` is reserved: it must use `Common.SortQuery` directly (not an
-alias), enforced by the AIP `sort-query-type` linter rule. Both SDK emitters select
+alias), enforced by the AIP `sort-query-type` linter rule. The SDK emitters select
 the sort codec from that validated HTTP parameter name. The TypeScript emitter must
 validate the public property schema before encoding and the encoded value against
 the operation's wire schema afterward.
@@ -677,7 +681,7 @@ not "correct" them to mainline ky.
   field name (the server validates snake field names; see
   `api/v3/handlers/.../convert.go`). Every query parameter named `sort` must use
   `Common.SortQuery` directly; the AIP `sort-query-type` rule protects the
-  name-based codec selection used by both SDK emitters.
+  name-based codec selection used by the SDK emitters.
 
 ## Tests
 
@@ -858,3 +862,32 @@ pnpm --filter @openmeter/api-spec-aip run generate   # or: make gen-api (repo ro
 line. In CI, the `generators-openapi` job runs the generated-output drift check
 (`make update-openapi` + clean git diff) and the emitter's `check` script, and
 the `go-sdk` job runs `make test-go-sdk`.
+
+## Rust SDK emitter
+
+[`packages/typespec-rust/README.md`](packages/typespec-rust/README.md) describes
+the emitter and its options.
+
+- Only `src/models`, `src/resources` and `src/blocking/resources.rs` in
+  `api/v3/client-rust` are generated. The runtime, tests, `Cargo.toml` and README
+  of the crate are hand-written, so a renamed or removed operation or model can
+  need a change there too.
+- `typespec-sdk-common` decides the service and method names of both the Go and
+  the Rust SDK. After a change to it, check the diff of both. Do not import one
+  emitter from the other.
+- A new property that holds a credential needs `@secret`, or an entry in
+  `secret-properties` in `packages/aip/tspconfig.yaml`, to stay out of `Debug`
+  output.
+- Generation runs `rustfmt` from the toolchain that
+  `api/v3/client-rust/rust-toolchain.toml` pins. The Nix shell takes the same file.
+- `@alloy-js/rust@0.1.0` asks for `@alloy-js/core` 0.26, and `pnpm-workspace.yaml`
+  gives it the 0.24.1 of the other emitters. Remove that override when they move to
+  0.26.
+
+Verify Rust emitter changes from the repo root:
+
+```bash
+pnpm -C api/spec --filter @openmeter/typespec-rust run check
+make gen-api
+make test-rust-sdk
+```

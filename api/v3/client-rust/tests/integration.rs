@@ -20,18 +20,18 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, Utc};
 use openmeter_sdk::models::{
-    BillingSubscriptionListParams, CreateCreditGrantRequest, CreateCustomerRequest,
-    CreateEntitlementMeteredRequest, CreateFeatureRequest, CreateMeterRequest,
-    CreateNotificationChannelRequest, CreatePlanRequest, CustomerListParams,
-    CustomerUsageAttribution, Entitlement, EntitlementGrantCreateRequest, Event,
-    FeatureMeterReference, FeatureReference, IngestedEventListParams, ListCustomersParamsFilter,
-    ListEventsParamsFilter, ListMetersParamsFilter, ListSubscriptionsParamsFilter, Meter,
-    MeterListParams, MeterQueryRequest, NotificationChannelReference, NotificationRule,
-    NotificationRuleInvoiceCreatedRequest, PlanPhase, Price, PriceFlat, PriceFree, RateCard,
-    RecurringPeriodInput, StringFieldFilter, SubscriptionCancel, SubscriptionCreate,
-    SubscriptionCreateCustomer, SubscriptionCreatePlan, SubscriptionEditTimingEnum,
-    ULIDFieldFilter, UpdateBillingNotificationChannelRequest, UpdateFeatureRequest,
-    UpdateMeterRequest, UpsertBillingProfileRequest, UpsertCustomerRequest,
+    CreateCreditGrantRequest, CreateCustomerRequest, CreateEntitlementMeteredRequest,
+    CreateFeatureRequest, CreateMeterRequest, CreateNotificationChannelRequest, CreatePlanRequest,
+    CustomerListParams, CustomerUsageAttribution, Entitlement, EntitlementGrantCreateRequest,
+    Event, FeatureMeterReference, FeatureReference, IngestedEventListParams,
+    ListCustomersParamsFilter, ListEventsParamsFilter, ListMetersParamsFilter,
+    ListSubscriptionsParamsFilter, Meter, MeterListParams, MeterQueryRequest,
+    NotificationChannelReference, NotificationRule, NotificationRuleInvoiceCreatedRequest,
+    PlanPhase, Price, PriceFlat, PriceFree, RateCard, RecurringPeriodInput, StringFieldFilter,
+    SubscriptionCancel, SubscriptionChangeCustomer, SubscriptionChangePlan, SubscriptionCreate,
+    SubscriptionEditTimingEnum, SubscriptionListParams, ULIDFieldFilter,
+    UpdateBillingNotificationChannelRequest, UpdateFeatureRequest, UpdateMeterRequest,
+    UpsertBillingProfileRequest, UpsertCustomerRequest,
 };
 use openmeter_sdk::{Client, CursorPageParams, Error, OneOrMany, PageParams};
 
@@ -430,8 +430,8 @@ async fn plan_subscription_entitlement_and_credit_flow() {
         let subscriptions = client.subscriptions();
         let subscription = subscriptions
             .create(
-                &SubscriptionCreate::new(SubscriptionCreateCustomer::new().id(&customer.id))
-                    .plan(SubscriptionCreatePlan::new().id(&plan.id)),
+                &SubscriptionCreate::new(SubscriptionChangeCustomer::new().id(&customer.id))
+                    .plan(SubscriptionChangePlan::new().id(&plan.id)),
             )
             .await
             .unwrap();
@@ -451,7 +451,7 @@ async fn plan_subscription_entitlement_and_credit_flow() {
         let by_customer = ListSubscriptionsParamsFilter::new()
             .customer_id(ULIDFieldFilter::new().eq(&customer.id));
         let listed = subscriptions
-            .list_all(&BillingSubscriptionListParams::new().filter(by_customer))
+            .list_all(&SubscriptionListParams::new().filter(by_customer))
             .into_vec()
             .await
             .unwrap();
@@ -601,11 +601,9 @@ async fn notification_channel_and_rule_lifecycle() {
             &name,
             [NotificationChannelReference::new(&channel.id)],
         );
-        let rule = notifications
-            .create_billing_rule(&request.into())
-            .await
-            .unwrap();
-        let (service, id) = (notifications.clone(), id_of(&rule));
+        let internal = client.internal().notifications();
+        let rule = internal.create_billing_rule(&request.into()).await.unwrap();
+        let (service, id) = (internal.clone(), id_of(&rule));
         cleanup.defer("delete rule", async move {
             service.delete_billing_rule(&id).await
         });
@@ -613,13 +611,13 @@ async fn notification_channel_and_rule_lifecycle() {
             panic!("expected an invoice rule, got {rule:?}");
         };
 
-        let read = notifications.get_billing_rule(&rule.id).await.unwrap();
+        let read = internal.get_billing_rule(&rule.id).await.unwrap();
         assert!(
             matches!(read, NotificationRule::InvoiceCreated(_)),
             "{read:?}"
         );
-        let event = notifications.test_billing_rule(&rule.id).await.unwrap();
-        notifications.get_billing_event(&event.id).await.unwrap();
+        let event = internal.test_billing_rule(&rule.id).await.unwrap();
+        internal.get_billing_event(&event.id).await.unwrap();
     })
     .await;
 }
@@ -655,12 +653,15 @@ async fn every_list_response_envelope_decodes() {
                 .notifications()
                 .list_billing_channels(&Default::default()),
             client
+                .internal()
                 .notifications()
                 .list_billing_rules(&Default::default()),
             client
+                .internal()
                 .notifications()
                 .list_billing_events(&Default::default()),
             client
+                .internal()
                 .notifications()
                 .list_billing_event_types(&Default::default()),
             client.plans().list(&Default::default()),

@@ -6,10 +6,11 @@ import { describe, expect, it } from 'vitest'
 import {
   collectHttpOperations,
   describeOperations,
+  groupOperations,
   jsonBodyOverrides,
-  type GoOperation,
-} from '../dist/operations.js'
-import { groupOperations, operationNestPath } from '../dist/grouping.js'
+  operationNestPath,
+  type SdkOperation,
+} from '@openmeter/typespec-sdk-common'
 import { computeDivergentTypes } from '../dist/projections.js'
 import { validateUniqueTypeNames } from '../dist/emitter.js'
 import { isRuntimeBackedTypeName } from '../dist/runtime-symbols.js'
@@ -33,7 +34,7 @@ async function compileProgram(code: string): Promise<Program> {
   return runner.program
 }
 
-async function compileOperations(code: string): Promise<GoOperation[]> {
+async function compileOperations(code: string): Promise<SdkOperation[]> {
   const program = await compileProgram(code)
   const operations = collectHttpOperations(program)
   return describeOperations(program, 'Test', operations)
@@ -438,9 +439,7 @@ describe('operation HTTP IR', () => {
           op get(@header requestId?: string): string;
         }
       `),
-    ).rejects.toThrow(
-      'typespec-go: unsupported header parameter request-id on get',
-    )
+    ).rejects.toThrow('unsupported header parameter request-id on get')
   })
 
   it('derives nested service paths from the source namespace', async () => {

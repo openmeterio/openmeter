@@ -67,10 +67,15 @@ jobs:
         run: |
           yq --version
 
+      - name: Install the Rust toolchain pinned in rust-toolchain.toml
+        working-directory: api/v3/client-rust
+        run: rustup toolchain install --no-self-update
+
       - name: Ensure code generators are run
         run: |
           make update-openapi
           pnpm -C api/spec --filter @openmeter/typespec-go run check
+          pnpm -C api/spec --filter @openmeter/typespec-rust run check
 
           # does not detect new files
           if [ -n "$(git diff --exit-code)" ]; then
@@ -240,18 +245,6 @@ jobs:
             ~/.cargo/registry/cache
             api/v3/client-rust/target
           key: ${{ runner.os }}-openmeter-rust-sdk-${{ hashFiles('api/v3/client-rust/Cargo.lock', 'api/v3/client-rust/rust-toolchain.toml') }}
-
-      - name: Ensure the Rust SDK generator is run
-        run: |
-          make generate-rust-sdk
-
-          if [ -n "$(git status --porcelain -- api/v3/client-rust)" ]; then
-            git status --porcelain -- api/v3/client-rust
-            git diff -- api/v3/client-rust
-
-            echo "The Rust SDK is out of date, please run 'make generate-rust-sdk' and commit the changes"
-            exit 1
-          fi
 
       - name: Run Rust SDK checks
         run: make test-rust-sdk

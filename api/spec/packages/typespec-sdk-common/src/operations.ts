@@ -15,10 +15,9 @@ import {
 } from '@typespec/http'
 import '@typespec/http/experimental/typekit'
 import { getOperationId } from '@typespec/openapi'
-import { optionalTypeName } from './go-types.js'
 import { methodNameFromOperationName, methodNameOf } from './grouping.js'
 
-export type GoQueryCodec =
+export type SdkQueryCodec =
   | { kind: 'page' }
   | { kind: 'cursorPage' }
   | { kind: 'sort' }
@@ -26,26 +25,28 @@ export type GoQueryCodec =
   | { kind: 'array'; explode: boolean }
   | { kind: 'scalar' }
 
-export interface GoOperation {
+export interface SdkOperation {
   operation: Operation
   methodName: string
   verb: string
   path: string
-  pathParams: GoParameter[]
-  queryParams: GoParameter[]
+  pathParams: SdkParameter[]
+  queryParams: SdkParameter[]
   body?: Type
   bodyOptional: boolean
   requestContentType?: string
   response?: Type
+  /** Whether another success of the operation has no body. */
+  responseOptional: boolean
   responseContentType?: string
   pagination?: 'page' | 'cursor'
 }
 
-export interface GoParameter {
+export interface SdkParameter {
   name: string
   property: ModelProperty
   type: Type
-  queryCodec?: GoQueryCodec
+  queryCodec?: SdkQueryCodec
 }
 
 export function collectHttpOperations(
@@ -83,7 +84,7 @@ export function describeOperations(
   operations: Operation[],
   bodyOverrides: Map<string, Type> = new Map(),
   nestPath: string[] = [],
-): GoOperation[] {
+): SdkOperation[] {
   const typekit = $(program)
 
   const described = operations.map((operation) => {
@@ -98,7 +99,7 @@ export function describeOperations(
       httpOperation.parameters.body.bodyKind !== 'single'
     ) {
       throw new Error(
-        `typespec-go: unsupported ${httpOperation.parameters.body.bodyKind} request body on ${operation.name}; add an explicit Go body codec before emitting it`,
+        `unsupported ${httpOperation.parameters.body.bodyKind} request body on ${operation.name}; add an explicit body codec before emitting it`,
       )
     }
     const pathParams = httpOperation.parameters.parameters
@@ -139,9 +140,10 @@ export function describeOperations(
       requestContentType,
       response:
         response &&
-        (optionalTypeName(program, response.type)
+        (declaredTypeName(program, response.type)
           ? response.type
           : response.envelope),
+      responseOptional: response?.optional ?? false,
       responseContentType: response?.contentType,
       pagination: paginationKind(queryParams),
     }
@@ -154,7 +156,7 @@ export function classifyQueryParameter(
   program: Program,
   operation: Operation,
   parameter: HttpOperationQueryParameter,
-): GoQueryCodec {
+): SdkQueryCodec {
   const typekit = $(program)
   const type = parameter.param.type
   if (parameter.name === 'sort') {
@@ -189,7 +191,7 @@ export function classifyQueryParameter(
       }
 
       throw new Error(
-        `typespec-go: query parameter page on ${operation.name} has properties {${[...properties].join(', ')}} matching neither page pagination {size, number} nor cursor pagination {size, after, before}; rename the parameter or align it with a pagination shape before emitting it`,
+        `query parameter page on ${operation.name} has properties {${[...properties].join(', ')}} matching neither page pagination {size, number} nor cursor pagination {size, after, before}; rename the parameter or align it with a pagination shape before emitting it`,
       )
     }
   }
@@ -205,7 +207,7 @@ export function classifyQueryParameter(
  * body is also the request body for the CSV method.
  *
  * Shared-route variants that already declare their own body keep that body and
- * content type. That lets the Go SDK expose explicit media-type-specific
+ * content type. That lets an SDK expose explicit media-type-specific
  * overloads such as CloudEvents single-event, CloudEvents batch, and generic
  * application/json ingest.
  *
@@ -304,7 +306,18 @@ function operationRepresentationKey(
   ].join('|')
 }
 
-function typeKey(
+/** The name the API definition gives a type. A list is named `Array`, a map `Record`. */
+export function declaredTypeName(
+  program: Program,
+  type: Type,
+): string | undefined {
+  const name =
+    getFriendlyName(program, type) ??
+    ('name' in type && typeof type.name === 'string' ? type.name : undefined)
+  return name || undefined
+}
+
+export function typeKey(
   program: Program,
   type: Type | undefined,
   seen = new Set<Type>(),
@@ -313,7 +326,7 @@ function typeKey(
     return ''
   }
 
-  const named = optionalTypeName(program, type)
+  const named = declaredTypeName(program, type)
   if (named) {
     return `${type.kind}:${named}`
   }
@@ -352,8 +365,8 @@ function typeKey(
   }
 }
 
-function disambiguateMethodNames(operations: GoOperation[]): GoOperation[] {
-  const byMethodName = new Map<string, GoOperation[]>()
+function disambiguateMethodNames(operations: SdkOperation[]): SdkOperation[] {
+  const byMethodName = new Map<string, SdkOperation[]>()
   for (const operation of operations) {
     const group = byMethodName.get(operation.methodName)
     if (group) {
@@ -396,7 +409,7 @@ function assertSupportedParameters(
     }
 
     throw new Error(
-      `typespec-go: unsupported ${parameter.type} parameter ${parameter.name} on ${operation.name}; add an explicit Go ${parameter.type} codec before emitting it`,
+      `unsupported ${parameter.type} parameter ${parameter.name} on ${operation.name}; add an explicit ${parameter.type} codec before emitting it`,
     )
   }
 }
@@ -415,9 +428,12 @@ function successBody(
   responses: ReturnType<
     ReturnType<typeof $>['httpOperation']['get']
   >['responses'],
-): { type: Type; envelope: Type; contentType?: string } | undefined {
+):
+  | { type: Type; envelope: Type; contentType?: string; optional: boolean }
+  | undefined {
   let found: { type: Type; envelope: Type; contentType?: string } | undefined
   let foundKey: string | undefined
+  let bare = false
 
   for (const response of responses) {
     if (!is2xx(response.statusCodes)) {
@@ -425,26 +441,28 @@ function successBody(
     }
     for (const content of response.responses) {
       if (!content.body?.type) {
+        bare = true
         continue
       }
       if (found === undefined) {
         found = {
           type: content.body.type,
-          envelope: response.type,
+          // An envelope with an explicit @body is not what the API sends.
+          envelope: content.body.property ? content.body.type : response.type,
           contentType: content.body.contentTypes[0],
         }
         foundKey = typeKey(program, content.body.type)
       } else if (foundKey !== typeKey(program, content.body.type)) {
         const describe = (type: Type) =>
-          optionalTypeName(program, type) ?? type.kind
+          declaredTypeName(program, type) ?? type.kind
         throw new Error(
-          `typespec-go: operation ${operation.name} declares multiple 2xx response bodies with different types (${describe(found.type)} vs ${describe(content.body.type)}); split the variants into @sharedRoute siblings or align the response models before emitting it`,
+          `operation ${operation.name} declares multiple 2xx response bodies with different types (${describe(found.type)} vs ${describe(content.body.type)}); split the variants into @sharedRoute siblings or align the response models before emitting it`,
         )
       }
     }
   }
 
-  return found
+  return found && { ...found, optional: bare }
 }
 
 function preferredContentType(
@@ -456,7 +474,9 @@ function preferredContentType(
   )
 }
 
-function paginationKind(queryParams: GoParameter[]): GoOperation['pagination'] {
+function paginationKind(
+  queryParams: SdkParameter[],
+): SdkOperation['pagination'] {
   for (const parameter of queryParams) {
     if (parameter.queryCodec?.kind === 'page') {
       return 'page'

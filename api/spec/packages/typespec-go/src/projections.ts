@@ -10,11 +10,14 @@ import {
 import { $ } from '@typespec/compiler/typekit'
 import { isHeader, isStatusCode, isVisible, Visibility } from '@typespec/http'
 import {
+  describeOperations,
+  nullableUnionElement,
+  oneOrManyElement,
+} from '@openmeter/typespec-sdk-common'
+import {
   goExportedName,
   goType,
   inputVariantName,
-  nullableUnionElement,
-  oneOrManyElement,
   optionalTypeName,
   runtimeFilterTypeName,
   type GoDeclarationPlan,
@@ -27,7 +30,6 @@ import {
   variantAccessorName,
 } from './components/GoUnion.js'
 import { isRuntimeBackedTypeName } from './runtime-symbols.js'
-import { describeOperations } from './operations.js'
 
 export interface GoReachability {
   /** Types reachable from response bodies, path params, and query params. */

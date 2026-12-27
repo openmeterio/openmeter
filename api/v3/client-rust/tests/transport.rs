@@ -1276,6 +1276,7 @@ async fn a_body_with_nan_is_refused_before_sending() {
         thresholds,
     );
     let error = client(&server.uri())
+        .internal()
         .notifications()
         .create_billing_rule(&rule.into())
         .await

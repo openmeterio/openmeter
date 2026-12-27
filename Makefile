@@ -34,7 +34,7 @@ patch-oapi-templates: ## Patch oapi-codegen server-middleware template with cust
 		rm -f api/v3/templates/server-middleware.tmpl.orig api/v3/templates/server-middleware.tmpl.rej
 
 .PHONY: update-openapi
-update-openapi: patch-oapi-templates ## Update OpenAPI spec
+update-openapi: patch-oapi-templates ## Update OpenAPI spec and the v3 SDKs
 	$(call print-target)
 	$(MAKE) -C api/spec generate
 	go generate ./api/...
@@ -43,11 +43,6 @@ update-openapi: patch-oapi-templates ## Update OpenAPI spec
 update-notification-definitions-sum: ## Rewrite notification/v4/definitions/definitions.sum; only for definitions that were never released
 	$(call print-target)
 	go run ./openmeter/notification/v4/definitions/internal/sumgen openmeter/notification/v4/definitions/definitions.sum
-
-.PHONY: generate-rust-sdk
-generate-rust-sdk: ## Generate the v3 Rust SDK from api/v3/openapi.yaml and the Go SDK
-	$(call print-target)
-	cd api/v3/client-rust && cargo run --locked -p openmeter-sdk-generator
 
 .PHONY: generate-javascript-sdk
 generate-javascript-sdk: ## Generate JavaScript SDK
@@ -266,11 +261,10 @@ test-all: ## Run tests with svix dependencies, bypassing the test cache
 .PHONY: test-rust-sdk
 test-rust-sdk: ## Format-check, lint, test, and build the docs of the v3 Rust SDK (api/v3/client-rust)
 	$(call print-target)
-	cd api/v3/client-rust && cargo fmt --all --check
-	cd api/v3/client-rust && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+	cd api/v3/client-rust && cargo fmt --check
+	cd api/v3/client-rust && cargo clippy --locked --all-targets --all-features -- -D warnings
 	cd api/v3/client-rust && cargo clippy --locked --all-targets -- -D warnings
 	cd api/v3/client-rust && cargo test --locked --all-features
-	cd api/v3/client-rust && cargo test --locked -p openmeter-sdk-generator
 	cd api/v3/client-rust && RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --all-features
 
 .PHONY: test-go-sdk

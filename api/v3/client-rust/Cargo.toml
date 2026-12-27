@@ -1,6 +1,3 @@
-[workspace]
-members = [".", "generator"]
-
 [package]
 name = "openmeter-sdk"
 version = "0.1.0"

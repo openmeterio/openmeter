@@ -15,11 +15,12 @@
     "watch": "alloy build --watch",
     "typecheck": "tsc --noEmit",
     "test": "pnpm run build && vitest --run",
-    "check": "pnpm run typecheck && pnpm run test"
+    "check": "pnpm --filter @openmeter/typespec-sdk-common run build && pnpm run typecheck && pnpm run test"
   },
   "dependencies": {
     "@alloy-js/core": "0.24.1",
     "@alloy-js/go": "0.3.1",
+    "@openmeter/typespec-sdk-common": "workspace:*",
     "@typespec/compiler": "1.16.0",
     "@typespec/emitter-framework": "0.19.0",
     "@typespec/http": "1.16.0",

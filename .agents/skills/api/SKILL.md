@@ -16,6 +16,7 @@ You are helping the user add or modify API endpoints in OpenMeter.
 - **Generated outputs (DO NOT edit manually):**
   - `api/openapi.yaml`, `api/openapi.cloud.yaml` — OpenAPI specs
   - `api/client/javascript/`, `api/client/go/` — SDK clients
+  - `api/v3/client/` except its tests, and `src/models/`, `src/resources/` and `src/blocking/resources.rs` in `api/v3/client-rust/` — v3 Go and Rust SDKs
   - `api/api.gen.go`, `api/v3/api.gen.go` — Go server code (oapi-codegen)
   - `api/models/models.gen.go`, `api/v3/models/models.gen.go` — Go API models and operation parameters
 
