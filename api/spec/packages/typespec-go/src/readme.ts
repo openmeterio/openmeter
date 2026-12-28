@@ -27,13 +27,13 @@ const HEADINGS = {
   pagination: 'Pagination and Streaming',
 } as const
 
-/** GitHub's heading-to-anchor slug: lowercase, strip punctuation, spaces to
- * hyphens. The table of contents is built with this same function so its links
- * always resolve to the headings it points at. */
 function serviceTitle(root: string): string {
   return root.charAt(0).toUpperCase() + root.slice(1)
 }
 
+/** GitHub's heading-to-anchor slug: lowercase, strip punctuation, spaces to
+ * hyphens. The table of contents is built with this same function so its links
+ * always resolve to the headings it points at. */
 function slug(heading: string): string {
   return heading
     .toLowerCase()
