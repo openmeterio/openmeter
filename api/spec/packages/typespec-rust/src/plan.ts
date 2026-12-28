@@ -18,10 +18,11 @@ import {
   resolveEncodedName,
   type Type,
 } from '@typespec/compiler'
+import { isVisible, resolveRequestVisibility } from '@typespec/http'
 import { getExtensions, isReadonlyProperty } from '@typespec/openapi'
 import type { RustEmitterOptions } from './lib.js'
 import { ident, snake, typeName } from './names.js'
-import { nameAnonymous, reachable } from './reach.js'
+import { nameAnonymous, payloadProperties, reachable } from './reach.js'
 import { fixedValue, Types } from './types.js'
 
 export interface Service {
@@ -66,6 +67,7 @@ export function plan(program: Program, options: RustEmitterOptions): Plan {
   const all = new Set([...sent, ...received])
   types.resolveNames(all)
   checkReceived(types, received)
+  operations.forEach((operation) => checkSent(types, operation))
   const params = readParams(types, services)
   nameAnonymous(
     types,
@@ -157,6 +159,31 @@ function checkQuery({ path, queryParams }: SdkOperation): void {
       throw new Error(
         `${path}: src/query.rs does not write the query parameter ${name} the way the API reads it`,
       )
+    }
+  }
+}
+
+/** One struct serves every request that contains it, so each of them has to accept all it sends. */
+function checkSent(
+  types: Types,
+  { operation, verb, path, body }: SdkOperation,
+): void {
+  const { program } = types
+  const visibility = resolveRequestVisibility(program, operation, verb)
+  for (const type of body ? reachable(types, [body], true) : []) {
+    const shape = types.shape(type)
+    if (shape.kind !== 'struct') {
+      continue
+    }
+    for (const property of payloadProperties(program, shape.model, true)) {
+      if (
+        !isReadonlyProperty(program, property) &&
+        !isVisible(program, property, visibility)
+      ) {
+        throw new Error(
+          `${shape.model.name}.${property.name}: ${verb} ${path} does not accept it`,
+        )
+      }
     }
   }
 }

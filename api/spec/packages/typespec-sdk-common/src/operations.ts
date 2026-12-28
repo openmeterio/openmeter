@@ -12,6 +12,7 @@ import {
   type HttpOperationParameter,
   type HttpOperationQueryParameter,
   type HttpStatusCodesEntry,
+  type HttpVerb,
 } from '@typespec/http'
 import '@typespec/http/experimental/typekit'
 import { getOperationId } from '@typespec/openapi'
@@ -28,7 +29,7 @@ export type SdkQueryCodec =
 export interface SdkOperation {
   operation: Operation
   methodName: string
-  verb: string
+  verb: HttpVerb
   path: string
   pathParams: SdkParameter[]
   queryParams: SdkParameter[]

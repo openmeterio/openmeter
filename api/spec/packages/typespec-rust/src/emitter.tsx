@@ -55,6 +55,8 @@ export async function $onEmit({
     return
   }
   const files = await renderCrate(program, options)
+  // rustfmt runs in this directory. A missing one would look like a missing rustfmt.
+  await program.host.mkdirp(emitterOutputDir)
   // Asked first, so that the crate is not left unformatted where there is no rustfmt.
   await rustfmt(emitterOutputDir, ['--version'])
   for (const [path, content] of files) {

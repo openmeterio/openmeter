@@ -11,11 +11,11 @@
     }
   },
   "scripts": {
-    "build": "alloy build",
-    "watch": "alloy build --watch",
-    "typecheck": "tsc --noEmit",
+    "build": "pnpm --filter @openmeter/typespec-sdk-common run build && alloy build",
+    "watch": "pnpm run build && alloy build --watch",
+    "typecheck": "pnpm --filter @openmeter/typespec-sdk-common run build && tsc --noEmit",
     "test": "pnpm run build && vitest --run",
-    "check": "pnpm --filter @openmeter/typespec-sdk-common run build && pnpm run typecheck && pnpm run test"
+    "check": "pnpm run typecheck && pnpm run test"
   },
   "dependencies": {
     "@alloy-js/core": "0.24.1",

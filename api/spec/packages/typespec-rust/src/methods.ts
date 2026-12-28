@@ -263,6 +263,9 @@ function arguments_(plan: Plan, operation: SdkOperation): Method['args'] {
     const { name } = plan.params.get(operation.operation)!
     args.push({ name: 'params', type: `&models::${name}` })
   }
+  if (new Set(args.map(({ name }) => name)).size < args.length) {
+    throw new Error(`${operation.path}: two arguments get the same Rust name`)
+  }
   return args
 }
 

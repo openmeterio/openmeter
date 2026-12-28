@@ -38,7 +38,7 @@ afterEach(async () => {
   await rm(crate, { recursive: true })
 })
 
-async function emit() {
+async function emit(emitterOutputDir = crate) {
   const program = await compile(
     '/** Gets. */ @get get(): Subject;',
     'model Subject { id: string }',
@@ -47,7 +47,7 @@ async function emit() {
   Object.assign(program.host, { mkdirp, readDir, readFile, rm, writeFile })
   await $onEmit({
     program,
-    emitterOutputDir: crate,
+    emitterOutputDir,
     options: {},
   } as EmitContext<RustEmitterOptions>)
 }
@@ -64,6 +64,13 @@ it('writes formatted files and deletes only what it wrote before', async () => {
   expect(
     await readFile(join(crate, 'src/resources/things.rs'), 'utf8'),
   ).toContain('\n    pub async fn get(&self) -> ')
+})
+
+it('creates the crate directory', async () => {
+  const fresh = join(crate, 'new/crate')
+  await emit(fresh)
+
+  expect(await readdir(join(fresh, 'src/resources'))).toContain('things.rs')
 })
 
 it('leaves the crate alone when there is no rustfmt', async () => {

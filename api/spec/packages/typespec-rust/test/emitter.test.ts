@@ -176,6 +176,37 @@ describe('fields', () => {
     expect(models).not.toContain('password')
   })
 
+  it('leaves out a property of type never', async () => {
+    expect(
+      await received('model Subject { id: string; gone: never }'),
+    ).not.toContain('gone')
+  })
+
+  it('holds every value of an integer', async () => {
+    const models = await received(
+      'model Subject { a: uint64; b: uint16; c: int8 }',
+    )
+
+    expect(models.match(/pub \w: \w+/g)).toEqual([
+      'pub a: u64',
+      'pub b: u16',
+      'pub c: i8',
+    ])
+  })
+
+  it('stops at a field that one of its requests does not accept', async () => {
+    const subject =
+      'model Subject { @visibility(Lifecycle.Read, Lifecycle.Create) key: string; name?: string }'
+    const create = '/** Creates. */ @post create(@body body: Subject): void;'
+    const update =
+      '/** Updates. */ @patch update(@path id: string, @body body: Subject): void;'
+
+    expect((await crate(create, subject)).models).toContain('pub key: String,')
+    await expect(crate(create + update, subject)).rejects.toThrow(
+      'Subject.key: patch /things/{id} does not accept it',
+    )
+  })
+
   it('stops at a required field that only the requests of a shared model have', async () => {
     await expect(
       crate(
@@ -208,6 +239,7 @@ describe('fields', () => {
   it.each([
     ['@encode("unixTimestamp", int32) at: utcDateTime', 'unixTimestamp'],
     ['wait: Wait', 'seconds'],
+    ['@encode(string) total: int64', 'a value written as string'],
   ])(
     'stops at an encoding it has no type for: %s',
     async (property, encoding) => {
@@ -347,6 +379,16 @@ describe('unions', () => {
         union Cost { fixed: PriceFlat }
         model Subject { price: Price; cost: Cost }`),
     ).rejects.toThrow('two unions tell PriceFlat apart by different properties')
+  })
+
+  it('stops at a union member without a tag value', async () => {
+    await expect(
+      received(`
+        @discriminated(#{ envelope: "none" }) union Price { flat: PriceFlat, PriceOther }
+        model PriceFlat { kind: "flat" }
+        model PriceOther { amount: string }
+        model Subject { price: Price }`),
+    ).rejects.toThrow('Price has a member without a tag value')
   })
 
   it('stops at a union that wraps its members in an envelope', async () => {
@@ -613,6 +655,10 @@ describe('services', () => {
     [
       '@get get(): { @header contentType: "application/problem+json"; @body body: Subject }',
       'the crate does not read application/problem+json',
+    ],
+    [
+      '@post @route("/{request}") send(@path request: string, @body body: Subject): void',
+      '/things/{request}: two arguments get the same Rust name',
     ],
   ])(
     'stops at a body the crate cannot handle: %s',

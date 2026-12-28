@@ -15,6 +15,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -53,13 +54,16 @@ fn test_url() -> Option<String> {
 }
 
 fn unique(prefix: &str) -> String {
+    // The clock can give two tests that run side by side the same time.
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
     let since_epoch = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("the clock is past 1970");
     format!(
-        "{prefix}_{}_{:04x}",
+        "{prefix}_{}_{:04x}_{}",
         since_epoch.as_nanos(),
-        std::process::id() & 0xffff
+        std::process::id() & 0xffff,
+        CALLS.fetch_add(1, Ordering::Relaxed)
     )
 }
 

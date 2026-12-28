@@ -1,5 +1,6 @@
 import { nullableUnionElement } from '@openmeter/typespec-sdk-common'
 import {
+  isNeverType,
   type Model,
   type ModelProperty,
   type Program,
@@ -20,6 +21,7 @@ export function payloadProperties(
     (property) =>
       !isHeader(program, property) &&
       !isStatusCode(program, property) &&
+      !isNeverType(property.type) &&
       (sent || isVisible(program, property, Visibility.Read)),
   )
 }

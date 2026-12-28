@@ -49,8 +49,11 @@ const INTEGERS: Record<string, string> = {
   int64: 'i64',
   int32: 'i32',
   int16: 'i16',
-  uint8: 'u8',
+  int8: 'i8',
+  uint64: 'u64',
   uint32: 'u32',
+  uint16: 'u16',
+  uint8: 'u8',
 }
 /** The names the generated code takes from outside the API, which no type of it can have. */
 const RESERVED =
@@ -206,6 +209,9 @@ export class Types {
           `${union.name} wraps its members in an envelope, which tagged_union does not read`,
         )
       }
+      if (discriminated.defaultVariant) {
+        throw new Error(`${union.name} has a member without a tag value`)
+      }
       return { kind: 'tagged', union: discriminated }
     }
     const members = unionMembers(union)
@@ -290,8 +296,10 @@ export class Types {
   private checkEncoding(type: Type): void {
     let at: Type | undefined = type
     while (at?.kind === 'ModelProperty' || at?.kind === 'Scalar') {
-      const encoding = getEncode(this.program, at)?.encoding
-      if (encoding && !DEFAULT_ENCODINGS.has(encoding)) {
+      const encode = getEncode(this.program, at)
+      if (encode && !DEFAULT_ENCODINGS.has(encode.encoding ?? '')) {
+        const encoding =
+          encode.encoding ?? `a value written as ${getTypeName(encode.type)}`
         throw new Error(`${at.name}: there is no Rust type for ${encoding}`)
       }
       at = at.kind === 'Scalar' ? at.baseScalar : undefined
