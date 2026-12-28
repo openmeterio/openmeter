@@ -139,6 +139,8 @@ def main(argv=None):
     parser.add_argument("--from", dest="start", type=timestamp, required=True)
     parser.add_argument("--to", dest="end", type=timestamp, required=True)
     args = parser.parse_args(argv)
+    if not args.source.strip():
+        parser.error("--source must not be blank")
     if args.start >= args.end:
         parser.error("--from must precede --to")
 

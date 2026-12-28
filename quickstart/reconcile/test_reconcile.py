@@ -61,7 +61,7 @@ class ReconcileTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.manifest = Path(directory.name) / "expected.json"
 
-    def run_cli(self, ids):
+    def run_cli(self, ids, source="producer+api"):
         self.manifest.write_text(
             json.dumps(
                 [
@@ -81,7 +81,7 @@ class ReconcileTest(unittest.TestCase):
                 "--base-url",
                 self.base_url,
                 "--source",
-                "producer+api",
+                source,
                 "--from",
                 "2026-01-01T01:00:00+01:00",
                 "--to",
@@ -189,6 +189,15 @@ class ReconcileTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertEqual(result.stdout, "")
         self.assertIn("Reconciliation could not complete", result.stderr)
+
+    def test_blank_source_fails_before_the_api_call(self):
+        for source in ["", " ", "\t"]:
+            with self.subTest(source=source):
+                self.pages.append((200, page([])))
+                result = self.run_cli([], source=source)
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn("--source must not be blank", result.stderr)
+                self.assertEqual(self.queries, [])
 
     def test_duplicate_manifest_fails_before_the_api_call(self):
         result = self.run_cli(["duplicate", "duplicate"])
