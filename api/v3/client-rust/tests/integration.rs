@@ -33,7 +33,7 @@ use openmeter_sdk::models::{
     SubscriptionEditTimingEnum, ULIDFieldFilter, UpdateBillingNotificationChannelRequest,
     UpdateFeatureRequest, UpdateMeterRequest, UpsertBillingProfileRequest, UpsertCustomerRequest,
 };
-use openmeter_sdk::{Client, CursorPageParams, Error, OneOrMany, PageParams};
+use openmeter_sdk::{Client, CursorPageParams, Error, OneOrMany, PageParams, Sort};
 
 /// A name under `.invalid` never resolves, so no webhook can be delivered anywhere.
 const WEBHOOK_URL: &str = "https://openmeter-sdk-test.invalid/hook";
@@ -198,7 +198,7 @@ async fn list_all_walks_real_pages() {
         }
         let params = ListMetersParams::new()
             .page(PageParams::new().size(2))
-            .sort("created_at asc")
+            .sort(Sort::asc("created_at"))
             .filter(ListMetersParamsFilter::new().name(StringFieldFilter::new().eq(&name)));
         let listed = client.meters().list_all(&params).into_vec().await.unwrap();
         let ids: Vec<String> = listed.into_iter().map(|meter| meter.id).collect();

@@ -9,8 +9,8 @@ use crate::models::shared::{
     AppType, PaginatedMeta, StringFieldFilter, StringFieldFilterExact, ULIDFieldFilter,
 };
 
-use crate::PageParams;
 use crate::support::{string_enum, tagged_union};
+use crate::{PageParams, Sort};
 
 /// Page paginated response.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -870,7 +870,7 @@ pub struct ListAppsParams {
     /// The `asc` suffix is optional as the default sort order is ascending. The `desc`
     /// suffix is used to specify a descending order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Filter apps returned in the response.
     ///
     /// To filter apps by name add the following query param: filter\[name\]=my-app
@@ -898,7 +898,7 @@ impl ListAppsParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }

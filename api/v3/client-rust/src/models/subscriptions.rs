@@ -12,7 +12,7 @@ use crate::models::shared::{
 };
 
 use crate::support::{string_enum, tagged_union};
-use crate::{PageParams, UnrecognizedVariant};
+use crate::{PageParams, Sort, UnrecognizedVariant};
 
 /// Request for updating a subscription add-on. Only the quantity can be changed;
 /// the timing controls when the new quantity takes effect.
@@ -1272,7 +1272,7 @@ pub struct ListSubscriptionsParams {
     /// The `asc` suffix is optional as the default sort order is ascending. The `desc`
     /// suffix is used to specify a descending order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Filter subscriptions.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub filter: Option<ListSubscriptionsParamsFilter>,
@@ -1298,7 +1298,7 @@ impl ListSubscriptionsParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }
@@ -1328,7 +1328,7 @@ pub struct ListSubscriptionAddonsParams {
     /// The `asc` suffix is optional as the default sort order is ascending. The `desc`
     /// suffix is used to specify a descending order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
 }
 
 impl ListSubscriptionAddonsParams {
@@ -1350,7 +1350,7 @@ impl ListSubscriptionAddonsParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }

@@ -247,9 +247,9 @@ function paramsStruct(api: Plan, secrets: Secrets, params: Params): Item {
         )}
       />
     ),
-    uses: params.parameters
-      .map((parameter) => writtenType(parameter) ?? '')
-      .filter((type) => type.endsWith('PageParams')),
+    uses: params.parameters.flatMap(
+      (parameter) => writtenType(parameter) ?? [],
+    ),
   }
 }
 

@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::shared::{PaginatedMeta, StringFieldFilter};
 
-use crate::PageParams;
 use crate::support::{string_enum, tagged_union};
+use crate::{PageParams, Sort};
 
 /// Describes currency basis supported by billing system.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -328,7 +328,7 @@ pub struct ListCurrenciesParams {
     /// The `asc` suffix is optional as the default sort order is ascending. The `desc`
     /// suffix is used to specify a descending order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Filter currencies returned in the response.
     ///
     /// To filter currencies by type add the following query param: filter\[type\]=custom
@@ -362,7 +362,7 @@ impl ListCurrenciesParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }

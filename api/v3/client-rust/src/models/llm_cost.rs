@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::shared::{PaginatedMeta, StringFieldFilter};
 
-use crate::PageParams;
 use crate::support::string_enum;
+use crate::{PageParams, Sort};
 
 /// LLM Model
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -279,7 +279,7 @@ pub struct ListLLMCostPricesParams {
     /// The `asc` suffix is optional as the default sort order is ascending. The `desc`
     /// suffix is used to specify a descending order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<PageParams>,
@@ -305,7 +305,7 @@ impl ListLLMCostPricesParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }

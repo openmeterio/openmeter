@@ -119,6 +119,7 @@ pub use error::{
     ApiError, ConfigError, DecodeError, Error, InvalidRequestError, PaginationError, TransportError,
 };
 pub use pagination::{CursorPageParams, PageParams, Pager};
+pub use query::Sort;
 pub use support::{OneOrMany, UnrecognizedValue, UnrecognizedVariant};
 pub use transport::ByteStream;
 

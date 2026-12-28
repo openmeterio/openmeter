@@ -15,7 +15,7 @@ use crate::models::shared::{
 };
 
 use crate::support::{string_enum, tagged_union};
-use crate::{CursorPageParams, PageParams};
+use crate::{CursorPageParams, PageParams, Sort};
 
 /// App customer data.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -3352,7 +3352,7 @@ pub struct ListCustomersParams {
     /// The `asc` suffix is optional as the default sort order is ascending. The `desc`
     /// suffix is used to specify a descending order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Filter customers returned in the response.
     ///
     /// To filter customers by key add the following query param: filter\[key\]=my-db-id
@@ -3380,7 +3380,7 @@ impl ListCustomersParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }
@@ -3409,7 +3409,7 @@ pub struct ListCustomerChargesParams {
     /// - `service_period.from`
     /// - `billing_period.from`
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Filter charges.
     ///
     /// To filter charges by status add the following query param:
@@ -3462,7 +3462,7 @@ impl ListCustomerChargesParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }
@@ -3493,7 +3493,7 @@ pub struct ListCreditGrantsParams {
     /// `created_at desc`. The `asc` suffix is optional when a sort attribute is
     /// supplied. Supports one attribute; ties are broken by `id` in the same direction.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Filter credit grants returned in the response.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub filter: Option<ListCreditGrantsParamsFilter>,
@@ -3519,7 +3519,7 @@ impl ListCreditGrantsParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }

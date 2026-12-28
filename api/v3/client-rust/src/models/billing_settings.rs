@@ -11,8 +11,8 @@ use crate::models::shared::{
     TaxConfig, ULIDFieldFilter, WorkflowPaymentSettings,
 };
 
-use crate::PageParams;
 use crate::support::{string_enum, tagged_union};
+use crate::{PageParams, Sort};
 
 /// Party represents a person or business entity.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -1810,7 +1810,7 @@ pub struct ListBillingProfilesParams {
     /// The `asc` suffix is optional as the default sort order is ascending. The `desc`
     /// suffix is used to specify a descending order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Filter billing profiles returned in the response.
     ///
     /// To filter billing profiles by name add the following query param:
@@ -1839,7 +1839,7 @@ impl ListBillingProfilesParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }
@@ -1868,7 +1868,7 @@ pub struct ListInvoicesParams {
     /// The `asc` suffix is optional as the default sort order is ascending. The `desc`
     /// suffix is used to specify a descending order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Filter invoices returned in the response.
     ///
     /// Examples:
@@ -1900,7 +1900,7 @@ impl ListInvoicesParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }
@@ -1953,7 +1953,7 @@ pub struct ListChargesParams {
     /// - `service_period.from`
     /// - `billing_period.from`
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Filter charges.
     ///
     /// To filter charges by customer add the following query param:
@@ -2012,7 +2012,7 @@ impl ListChargesParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }

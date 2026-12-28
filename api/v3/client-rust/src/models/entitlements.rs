@@ -12,7 +12,7 @@ use crate::models::shared::{
 };
 
 use crate::support::{string_enum, tagged_union};
-use crate::{CursorPageParams, PageParams, UnrecognizedVariant};
+use crate::{CursorPageParams, PageParams, Sort, UnrecognizedVariant};
 
 tagged_union! {
     /// An entitlement grants a customer access to a feature.
@@ -1350,7 +1350,7 @@ pub struct ListEntitlementsParams {
     /// The `asc` suffix is optional as the default sort order is ascending. The `desc`
     /// suffix is used to specify a descending order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Filter entitlements returned in the response.
     ///
     /// To filter entitlements by customer, add the following query param:
@@ -1379,7 +1379,7 @@ impl ListEntitlementsParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }
@@ -1451,7 +1451,7 @@ pub struct ListGrantsParams {
     /// The `asc` suffix is optional as the default sort order is ascending. The `desc`
     /// suffix is used to specify a descending order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Filter grants returned in the response.
     ///
     /// To filter grants by customer, add the following query param:
@@ -1484,7 +1484,7 @@ impl ListGrantsParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }
@@ -1621,7 +1621,7 @@ pub struct ListCustomerEntitlementsParams {
     /// The `asc` suffix is optional as the default sort order is ascending. The `desc`
     /// suffix is used to specify a descending order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Filter entitlements returned in the response.
     ///
     /// To filter entitlements by feature key add the following query param:
@@ -1650,7 +1650,7 @@ impl ListCustomerEntitlementsParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }
@@ -1680,7 +1680,7 @@ pub struct ListCustomerEntitlementGrantsParams {
     /// The `asc` suffix is optional as the default sort order is ascending. The `desc`
     /// suffix is used to specify a descending order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Include deleted grants in the response.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub include_deleted: Option<bool>,
@@ -1706,7 +1706,7 @@ impl ListCustomerEntitlementGrantsParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }

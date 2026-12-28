@@ -11,8 +11,8 @@ use crate::models::shared::{
     StringFieldFilterExact, ULIDFieldFilter,
 };
 
-use crate::PageParams;
 use crate::support::string_enum;
+use crate::{PageParams, Sort};
 
 /// Add-on allows extending subscriptions with compatible plans with additional
 /// ratecards.
@@ -950,7 +950,7 @@ pub struct ListPlansParams {
     /// - `created_at` (default)
     /// - `updated_at`
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Filter plans returned in the response.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub filter: Option<ListPlansParamsFilter>,
@@ -976,7 +976,7 @@ impl ListPlansParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }
@@ -1007,7 +1007,7 @@ pub struct ListAddonsParams {
     /// The `asc` suffix is optional as the default sort order is ascending. The `desc`
     /// suffix is used to specify a descending order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Filter add-ons returned in the response.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub filter: Option<ListAddonsParamsFilter>,
@@ -1033,7 +1033,7 @@ impl ListAddonsParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }
@@ -1062,7 +1062,7 @@ pub struct ListPlanAddonsParams {
     /// The `asc` suffix is optional as the default sort order is ascending. The `desc`
     /// suffix is used to specify a descending order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Filter plan add-ons returned in the response.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub filter: Option<ListPlanAddonsParamsFilter>,
@@ -1088,7 +1088,7 @@ impl ListPlanAddonsParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }

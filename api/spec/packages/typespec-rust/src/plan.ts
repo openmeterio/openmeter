@@ -226,7 +226,7 @@ function readParams(types: Types, services: Service[]): Map<Operation, Params> {
 const WRITTEN: Record<string, string> = {
   page: 'PageParams',
   cursorPage: 'CursorPageParams',
-  sort: 'String',
+  sort: 'Sort',
 }
 
 export function writtenType({ queryCodec }: SdkParameter): string | undefined {

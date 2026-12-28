@@ -13,7 +13,7 @@ use openmeter_sdk::models::{
     NotificationBalanceThreshold, NotificationChannelReference,
     NotificationRuleBalanceThresholdRequest, StringFieldFilter, VoidCreditGrantRequest,
 };
-use openmeter_sdk::{Client, Error, OneOrMany, PageParams};
+use openmeter_sdk::{Client, Error, OneOrMany, PageParams, Sort};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -1127,7 +1127,7 @@ async fn the_base_url_keeps_its_path_and_query() {
     ));
     let params = ListMetersParams::new()
         .page(PageParams::new().size(5).number(2))
-        .sort("name desc")
+        .sort(Sort::desc("name"))
         .filter(ListMetersParamsFilter::new().key(StringFieldFilter::new().eq("a&b=c")));
     client.meters().list(&params).await.unwrap();
 

@@ -614,7 +614,7 @@ describe('services', () => {
     expect(resources).not.toContain('query_all')
   })
 
-  it('writes sort and comma-delimited lists as strings, under their HTTP names', async () => {
+  it('writes sort as a type of its own and a comma-delimited list as a string, under their HTTP names', async () => {
     const { models } = await crate(`/** Lists. */ @get list(
       @query("sort") orderBy?: { by: string },
       @query("page_size") pageSize?: int32,
@@ -623,7 +623,8 @@ describe('services', () => {
       },
     ): void;`)
 
-    expect(models).toContain('pub sort: Option<String>,')
+    expect(models).toContain('use crate::{Sort};')
+    expect(models).toContain('pub sort: Option<Sort>,')
     expect(models).toContain('pub page_size: Option<i32>,')
     expect(models).toContain('pub id: Option<String>,')
     expect(models).not.toMatch(/orderBy|pageSize/)

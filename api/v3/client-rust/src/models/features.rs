@@ -10,7 +10,7 @@ use crate::models::shared::{
     ULIDFieldFilter,
 };
 
-use crate::PageParams;
+use crate::{PageParams, Sort};
 
 /// Feature create request.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -236,7 +236,7 @@ pub struct ListFeaturesParams {
     /// The `asc` suffix is optional as the default sort order is ascending. The `desc`
     /// suffix is used to specify a descending order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Filter features returned in the response.
     ///
     /// To filter features by meter_id add the following query param:
@@ -265,7 +265,7 @@ impl ListFeaturesParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }

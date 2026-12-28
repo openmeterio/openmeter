@@ -12,7 +12,7 @@ use crate::models::shared::{
 };
 
 use crate::support::{string_enum, tagged_union};
-use crate::{CursorPageParams, PageParams};
+use crate::{CursorPageParams, PageParams, Sort};
 
 /// An invoice was created. The payload is the invoice as it was created.
 ///
@@ -3958,7 +3958,7 @@ pub struct ListBillingNotificationChannelsParams {
     /// The `asc` suffix is optional as the default sort order is ascending. The `desc`
     /// suffix is used to specify a descending order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Filter notification channels returned in the response.
     ///
     /// To filter notification channels by type add the following query param:
@@ -3987,7 +3987,7 @@ impl ListBillingNotificationChannelsParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }
@@ -4017,7 +4017,7 @@ pub struct ListBillingNotificationRulesParams {
     /// The `asc` suffix is optional as the default sort order is ascending. The `desc`
     /// suffix is used to specify a descending order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Filter notification rules returned in the response.
     ///
     /// Examples:
@@ -4049,7 +4049,7 @@ impl ListBillingNotificationRulesParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }
@@ -4080,7 +4080,7 @@ pub struct ListBillingNotificationEventsParams {
     /// suffix is used to specify a descending order. Without a `sort` parameter, events
     /// are returned newest first.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Filter notification events returned in the response.
     ///
     /// Examples:
@@ -4112,7 +4112,7 @@ impl ListBillingNotificationEventsParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }

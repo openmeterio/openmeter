@@ -196,11 +196,7 @@ function valueType(
     return { node: written, kind: 'copy', float: false }
   }
   if (written) {
-    return {
-      node: written,
-      kind: written === 'String' ? 'text' : 'declared',
-      float: false,
-    }
+    return { node: written, kind: 'declared', float: false }
   }
   const encoding = getEncode(types.program, property)?.encoding
   return encoding === 'ArrayEncoding.commaDelimited'

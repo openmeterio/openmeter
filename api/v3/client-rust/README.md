@@ -161,10 +161,10 @@ A paginated list has two methods. One returns a single page. The other has the s
 
 ```rust,no_run
 use openmeter_sdk::models::ListMetersParams;
-use openmeter_sdk::{Client, Error, PageParams};
+use openmeter_sdk::{Client, Error, PageParams, Sort};
 
 async fn run(client: &Client) -> Result<(), Error> {
-    let params = ListMetersParams::new().page(PageParams::new().size(50)).sort("key asc");
+    let params = ListMetersParams::new().page(PageParams::new().size(50)).sort(Sort::asc("key"));
 
     let page = client.meters().list(&params).await?;
     println!("{} meters in total", page.meta.page.total);

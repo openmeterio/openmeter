@@ -1,7 +1,40 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::Error;
+
+/// How a list is sorted.
+///
+/// A string is sent as it is, so `"name"` and `"name desc"` work too. Without a direction
+/// the default of the list applies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sort(String);
+
+impl Sort {
+    /// Sorts by `field` in ascending order.
+    #[must_use]
+    pub fn asc(field: &str) -> Self {
+        Self(format!("{field} asc"))
+    }
+
+    /// Sorts by `field` in descending order.
+    #[must_use]
+    pub fn desc(field: &str) -> Self {
+        Self(format!("{field} desc"))
+    }
+}
+
+impl From<&str> for Sort {
+    fn from(text: &str) -> Self {
+        Self(text.to_owned())
+    }
+}
+
+impl From<String> for Sort {
+    fn from(text: String) -> Self {
+        Self(text)
+    }
+}
 
 /// Encodes query parameters the way the API reads them.
 ///

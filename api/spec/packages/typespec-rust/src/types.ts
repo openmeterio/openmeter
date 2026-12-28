@@ -57,7 +57,7 @@ const INTEGERS: Record<string, string> = {
 }
 /** The names the generated code takes from outside the API, which no type of it can have. */
 const RESERVED =
-  'BTreeMap Box CursorPageParams DateTime Error Into Option PageParams Result Self String UnrecognizedVariant Utc Value Vec'
+  'BTreeMap Box CursorPageParams DateTime Error Into Option PageParams Result Self Sort String UnrecognizedVariant Utc Value Vec'
 const DEFAULT_ENCODINGS = new Set(['rfc3339', 'ISO8601'])
 const FLOATS = new Set(['numeric', 'float', 'float64', 'float32', 'decimal'])
 

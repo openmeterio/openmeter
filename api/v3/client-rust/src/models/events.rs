@@ -8,8 +8,8 @@ use crate::models::shared::{
     CursorMeta, CustomerReference, DateTimeFieldFilter, StringFieldFilter, ULIDFieldFilter,
 };
 
-use crate::CursorPageParams;
 use crate::support::string_enum;
+use crate::{CursorPageParams, Sort};
 
 /// Cursor paginated response.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -296,7 +296,7 @@ pub struct ListMeteringEventsParams {
     /// field is provided without a suffix, it sorts descending. Append the `asc` suffix
     /// to sort ascending, or the `desc` suffix to sort descending.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
 }
 
 impl ListMeteringEventsParams {
@@ -326,7 +326,7 @@ impl ListMeteringEventsParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }

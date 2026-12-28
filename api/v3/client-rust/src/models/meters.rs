@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::shared::{PaginatedMeta, StringFieldFilter};
 
-use crate::PageParams;
 use crate::support::string_enum;
+use crate::{PageParams, Sort};
 
 /// Meter create request.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -357,7 +357,7 @@ pub struct ListMetersParams {
     /// The `asc` suffix is optional as the default sort order is ascending. The `desc`
     /// suffix is used to specify a descending order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
+    pub sort: Option<Sort>,
     /// Filter meters returned in the response.
     ///
     /// To filter meters by key add the following query param: filter\[key\]=my-meter-key
@@ -385,7 +385,7 @@ impl ListMetersParams {
 
     /// Sets `sort`.
     #[must_use]
-    pub fn sort(mut self, sort: impl Into<String>) -> Self {
+    pub fn sort(mut self, sort: impl Into<Sort>) -> Self {
         self.sort = Some(sort.into());
         self
     }
