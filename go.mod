@@ -33,7 +33,7 @@ require (
 	github.com/go-co-op/gocron/v2 v2.23.2
 	github.com/go-openapi/inflect v1.0.1
 	github.com/go-slog/otelslog v0.3.0
-	github.com/go-viper/mapstructure/v2 v2.5.0
+	github.com/go-viper/mapstructure/v2 v2.6.0
 	github.com/golang-cz/devslog v0.0.17
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/golang-migrate/migrate/v4 v4.20.1
