@@ -7,11 +7,9 @@ import {
   operationNestPath,
   type SdkOperation,
   type SdkParameter,
-  typeKey,
 } from '@openmeter/typespec-sdk-common'
 import {
   getAllTags,
-  type Model,
   type ModelProperty,
   type Operation,
   type Program,
@@ -199,61 +197,29 @@ function checkReceived(types: Types, received: Set<Type>): void {
   }
 }
 
-/** Operations share one type for their query parameters if they list the same thing the same way. */
+/**
+ * Every operation has a type of its own for its query parameters. A shared one would have to be
+ * renamed as soon as one of its operations gets a parameter that the others lack.
+ */
 function readParams(types: Types, services: Service[]): Map<Operation, Params> {
   const { program } = types
-  const described = services.flatMap((service) =>
-    service.operations
-      .filter(({ queryParams }) => queryParams.length > 0)
-      .map((operation) => ({
-        service,
-        operation,
-        element: listElement(types, operation),
-        signature: operation.queryParams
-          .map((parameter) => parameterKey(program, parameter))
-          .join(', '),
-      })),
-  )
   const params = new Map<Operation, Params>()
-  for (const { service, operation, element, signature } of described) {
-    const shared =
-      element !== undefined &&
-      described.every(
-        (other) => other.element !== element || other.signature === signature,
-      )
-    const name = shared
-      ? `${element}ListParams`
-      : `${typeName(operationBaseName(program, operation.operation))}Params`
-    types.claim(name, signature)
-    const method = ident(snake(operation.methodName))
-    params.set(operation.operation, {
-      name,
-      module: moduleName(tagOf(program, operation.operation)),
-      method: `${serviceName(service)}::${method}`,
-      parameters: operation.queryParams,
-    })
+  for (const service of services) {
+    for (const { operation, methodName, queryParams } of service.operations) {
+      if (queryParams.length === 0) {
+        continue
+      }
+      const name = `${typeName(operationBaseName(program, operation))}Params`
+      types.claim(name, operation)
+      params.set(operation, {
+        name,
+        module: moduleName(tagOf(program, operation)),
+        method: `${serviceName(service)}::${ident(snake(methodName))}`,
+        parameters: queryParams,
+      })
+    }
   }
   return params
-}
-
-function listElement(
-  types: Types,
-  operation: SdkOperation,
-): string | undefined {
-  const { pagination, response } = operation
-  if (!pagination || response?.kind !== 'Model') {
-    return undefined
-  }
-  const element = (response.properties.get('data')?.type as Model | undefined)
-    ?.indexer?.value
-  return element && types.has(element) ? types.name(element) : undefined
-}
-
-function parameterKey(program: Program, parameter: SdkParameter): string {
-  const { name, type, property, queryCodec } = parameter
-  const written =
-    type.kind === 'Model' && type.indexer ? type.indexer.value : type
-  return `${name}${property.optional ? '?' : ''}: ${queryCodec?.kind} ${typeKey(program, written)}`
 }
 
 /** The Rust types of the query parameters that are not written the way the API declares them. */

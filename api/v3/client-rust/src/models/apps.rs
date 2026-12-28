@@ -858,7 +858,7 @@ impl UpdateAppStripeRequest {
 /// The query parameters of [`AppsService::list`](crate::resources::AppsService::list).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct AppListParams {
+pub struct ListAppsParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<PageParams>,
@@ -878,8 +878,8 @@ pub struct AppListParams {
     pub filter: Option<ListAppsParamsFilter>,
 }
 
-impl AppListParams {
-    /// Creates a new `AppListParams` with no field set.
+impl ListAppsParams {
+    /// Creates a new `ListAppsParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -914,14 +914,14 @@ impl AppListParams {
 /// The query parameters of [`AppsService::list_catalog`](crate::resources::AppsService::list_catalog).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct AppCatalogItemListParams {
+pub struct ListAppCatalogParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<PageParams>,
 }
 
-impl AppCatalogItemListParams {
-    /// Creates a new `AppCatalogItemListParams` with no field set.
+impl ListAppCatalogParams {
+    /// Creates a new `ListAppCatalogParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self { page: None }

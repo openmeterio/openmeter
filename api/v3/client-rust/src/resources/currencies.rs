@@ -18,7 +18,7 @@ impl CurrenciesService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
-        params: &models::CurrencyListParams,
+        params: &models::ListCurrenciesParams,
     ) -> Result<models::CurrencyPagePaginatedResponse, Error> {
         self.client
             .request(Method::GET, "/openmeter/currencies", &[])?
@@ -30,7 +30,7 @@ impl CurrenciesService {
     /// Returns every item of [`list`](Self::list), requesting pages as the pager is read.
     ///
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
-    pub fn list_all(&self, params: &models::CurrencyListParams) -> Pager<models::Currency> {
+    pub fn list_all(&self, params: &models::ListCurrenciesParams) -> Pager<models::Currency> {
         let service = self.clone();
         let params = params.clone();
         Pager::numbered(params.page.clone(), move |page| {
@@ -89,7 +89,7 @@ impl CurrenciesService {
     pub async fn list_cost_bases(
         &self,
         currency_id: &str,
-        params: &models::CostBasisListParams,
+        params: &models::ListCostBasesParams,
     ) -> Result<models::CostBasisPagePaginatedResponse, Error> {
         self.client
             .request(
@@ -108,7 +108,7 @@ impl CurrenciesService {
     pub fn list_cost_bases_all(
         &self,
         currency_id: &str,
-        params: &models::CostBasisListParams,
+        params: &models::ListCostBasesParams,
     ) -> Pager<models::CostBasis> {
         let service = self.clone();
         let currency_id = currency_id.to_owned();

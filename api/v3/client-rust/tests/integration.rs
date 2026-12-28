@@ -23,16 +23,15 @@ use chrono::{DateTime, Utc};
 use openmeter_sdk::models::{
     CreateCreditGrantRequest, CreateCustomerRequest, CreateEntitlementMeteredRequest,
     CreateFeatureRequest, CreateMeterRequest, CreateNotificationChannelRequest, CreatePlanRequest,
-    CustomerListParams, CustomerUsageAttribution, Entitlement, EntitlementGrantCreateRequest,
-    Event, FeatureMeterReference, FeatureReference, IngestedEventListParams,
-    ListCustomersParamsFilter, ListEventsParamsFilter, ListMetersParamsFilter,
-    ListSubscriptionsParamsFilter, Meter, MeterListParams, MeterQueryRequest,
+    CustomerUsageAttribution, Entitlement, EntitlementGrantCreateRequest, Event,
+    FeatureMeterReference, FeatureReference, ListCustomersParams, ListCustomersParamsFilter,
+    ListEventsParamsFilter, ListMeteringEventsParams, ListMetersParams, ListMetersParamsFilter,
+    ListSubscriptionsParams, ListSubscriptionsParamsFilter, Meter, MeterQueryRequest,
     NotificationChannelReference, NotificationRule, NotificationRuleInvoiceCreatedRequest,
     PlanPhase, Price, PriceFlat, PriceFree, RateCard, RecurringPeriodInput, StringFieldFilter,
     SubscriptionCancel, SubscriptionChangeCustomer, SubscriptionChangePlan, SubscriptionCreate,
-    SubscriptionEditTimingEnum, SubscriptionListParams, ULIDFieldFilter,
-    UpdateBillingNotificationChannelRequest, UpdateFeatureRequest, UpdateMeterRequest,
-    UpsertBillingProfileRequest, UpsertCustomerRequest,
+    SubscriptionEditTimingEnum, ULIDFieldFilter, UpdateBillingNotificationChannelRequest,
+    UpdateFeatureRequest, UpdateMeterRequest, UpsertBillingProfileRequest, UpsertCustomerRequest,
 };
 use openmeter_sdk::{Client, CursorPageParams, Error, OneOrMany, PageParams};
 
@@ -153,8 +152,8 @@ async fn new_meter(client: &Client, cleanup: &Cleanup, name: Option<&str>) -> Me
     meter
 }
 
-fn by_key(key: &str) -> MeterListParams {
-    MeterListParams::new()
+fn by_key(key: &str) -> ListMetersParams {
+    ListMetersParams::new()
         .filter(ListMetersParamsFilter::new().key(StringFieldFilter::new().eq(key)))
 }
 
@@ -197,7 +196,7 @@ async fn list_all_walks_real_pages() {
         for _ in 0..3 {
             created.push(new_meter(&client, &cleanup, Some(&name)).await.id);
         }
-        let params = MeterListParams::new()
+        let params = ListMetersParams::new()
             .page(PageParams::new().size(2))
             .sort("created_at asc")
             .filter(ListMetersParamsFilter::new().name(StringFieldFilter::new().eq(&name)));
@@ -225,7 +224,7 @@ async fn a_missing_resource_is_an_api_error() {
 #[tokio::test]
 async fn an_invalid_request_reports_the_offending_parameters() {
     scenario(|client, _| async move {
-        let params = MeterListParams::new().sort("no_such_field");
+        let params = ListMetersParams::new().sort("no_such_field");
         let error = client.meters().list(&params).await.unwrap_err();
         let api = error
             .as_api()
@@ -271,7 +270,7 @@ async fn ingested_events_can_be_listed_and_queried() {
 
         let by_subject =
             ListEventsParamsFilter::new().subject(StringFieldFilter::new().eq(&subject));
-        let params = IngestedEventListParams::new().filter(by_subject);
+        let params = ListMeteringEventsParams::new().filter(by_subject);
         eventually(|| async {
             let stored = events.list(&params).await.unwrap().data.len();
             (stored == 5).then_some(())
@@ -334,7 +333,7 @@ async fn customer_lifecycle() {
         assert_eq!(renamed.name, "Renamed");
         let filter = ListCustomersParamsFilter::new().key(StringFieldFilter::new().eq(&key));
         let found = customers
-            .list_all(&CustomerListParams::new().filter(filter))
+            .list_all(&ListCustomersParams::new().filter(filter))
             .into_vec()
             .await
             .unwrap();
@@ -455,7 +454,7 @@ async fn plan_subscription_entitlement_and_credit_flow() {
         let by_customer = ListSubscriptionsParamsFilter::new()
             .customer_id(ULIDFieldFilter::new().eq(&customer.id));
         let listed = subscriptions
-            .list_all(&SubscriptionListParams::new().filter(by_customer))
+            .list_all(&ListSubscriptionsParams::new().filter(by_customer))
             .into_vec()
             .await
             .unwrap();

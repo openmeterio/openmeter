@@ -34,7 +34,7 @@ impl SubscriptionsService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
-        params: &models::SubscriptionListParams,
+        params: &models::ListSubscriptionsParams,
     ) -> Result<models::SubscriptionPagePaginatedResponse, Error> {
         self.client
             .request(Method::GET, "/openmeter/subscriptions", &[])?
@@ -46,7 +46,10 @@ impl SubscriptionsService {
     /// Returns every item of [`list`](Self::list), requesting pages as the pager is read.
     ///
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
-    pub fn list_all(&self, params: &models::SubscriptionListParams) -> Pager<models::Subscription> {
+    pub fn list_all(
+        &self,
+        params: &models::ListSubscriptionsParams,
+    ) -> Pager<models::Subscription> {
         let service = self.clone();
         let params = params.clone();
         Pager::numbered(params.page.clone(), move |page| {
@@ -238,7 +241,7 @@ impl SubscriptionsService {
     pub async fn list_addons(
         &self,
         subscription_id: &str,
-        params: &models::SubscriptionAddonListParams,
+        params: &models::ListSubscriptionAddonsParams,
     ) -> Result<models::SubscriptionAddonPagePaginatedResponse, Error> {
         self.client
             .request(
@@ -257,7 +260,7 @@ impl SubscriptionsService {
     pub fn list_addons_all(
         &self,
         subscription_id: &str,
-        params: &models::SubscriptionAddonListParams,
+        params: &models::ListSubscriptionAddonsParams,
     ) -> Pager<models::SubscriptionAddon> {
         let service = self.clone();
         let subscription_id = subscription_id.to_owned();

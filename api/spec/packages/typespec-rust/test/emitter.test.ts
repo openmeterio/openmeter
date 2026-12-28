@@ -47,11 +47,13 @@ describe('fields', () => {
     expect(models).toContain('pub fn size(mut self, size: i32) -> Self')
   })
 
-  it('gives a type that only a response contains no constructor', async () => {
-    const models = await received('model Subject { id: string }')
+  it('gives a type that only a response contains no constructor and no Default', async () => {
+    const subject = 'model Subject { id?: string }'
 
-    expect(models).toContain('pub struct Subject')
-    expect(models).not.toContain('impl Subject')
+    const response = await received(subject)
+    expect(response).toContain('pub struct Subject')
+    expect(response).not.toMatch(/impl Subject|Default/)
+    expect(await sent(subject)).toContain('Default')
   })
 
   it('tells null from absent in a request', async () => {
@@ -207,16 +209,26 @@ describe('fields', () => {
     )
   })
 
-  it('stops at a required field that only the requests of a shared model have', async () => {
-    await expect(
-      crate(
-        '/** Creates. */ @post create(@body body: Subject): Subject;',
-        'model Subject { id: string; @visibility(Lifecycle.Create) password: string }',
-      ),
-    ).rejects.toThrow(
+  it.each([
+    [
+      '@visibility(Lifecycle.Create) password: string',
       'Subject.password: a request needs it and a response never has it',
-    )
-  })
+    ],
+    [
+      '@visibility(Lifecycle.Read) id: string',
+      'Subject.id: a response always has it and a request never does',
+    ],
+  ])(
+    'stops at a required field that only one side of a shared model has: %s',
+    async (property, reason) => {
+      await expect(
+        crate(
+          '/** Creates. */ @post create(@body body: Subject): Subject;',
+          `model Subject { name: string; ${property} }`,
+        ),
+      ).rejects.toThrow(reason)
+    },
+  )
 
   it.each([
     'model Subject { id: string; ...Record<string> }',
@@ -490,18 +502,19 @@ describe('unions', () => {
 })
 
 describe('type names', () => {
-  it('drops a prefix only where the short name is free', async () => {
-    const models = await received(
-      `model BillingPlan { id: string }
-       model BillingAddon { id: string }
-       model Addon { id: string }
-       model Subject { plan: BillingPlan; a: BillingAddon; b: Addon }`,
-      { 'strip-name-prefixes': ['Billing'] },
-    )
+  it('drops a prefix, and stops when the short name is taken', async () => {
+    const options = { 'strip-name-prefixes': ['Billing'] }
+    const plan = 'model BillingPlan { id: string }'
 
-    expect(models).toContain('pub struct Plan {')
-    expect(models).toContain('pub struct BillingAddon {')
-    expect(models).toContain('pub struct Addon {')
+    expect(
+      await received(`${plan} model Subject { plan: BillingPlan }`, options),
+    ).toContain('pub struct Plan {')
+    await expect(
+      received(
+        `${plan} model Plan { id: string } model Subject { a: BillingPlan; b: Plan }`,
+        options,
+      ),
+    ).rejects.toThrow('two different types get the Rust name Plan')
   })
 
   it('takes an ordinary name that ends like a renamed duplicate', async () => {
@@ -547,21 +560,21 @@ describe('services', () => {
 
   it('writes a list, its pager and their blocking twins', async () => {
     const { models, resources, blocking } = await crate(
-      `/** Lists. */ @get list(
+      `/** Lists. */ @operationId("list-things") @get list(
         @query(#{ style: "deepObject", explode: true }) page?: { size?: integer; number?: integer },
         @query(#{ style: "deepObject", explode: true }) filter?: { id?: string },
       ): Page;`,
       page.replace('total?: integer', ''),
     )
 
-    expect(models).toContain('pub struct SubjectListParams {')
+    expect(models).toContain('pub struct ListThingsParams {')
     expect(models).toContain('pub page: Option<PageParams>,')
-    expect(models).toContain('pub struct SubjectListParamsFilter {')
+    expect(models).toContain('pub struct ListThingsParamsFilter {')
     expect(resources).toContain(
-      'pub async fn list(&self, params: &models::SubjectListParams) -> Result<models::Page, Error>',
+      'pub async fn list(&self, params: &models::ListThingsParams) -> Result<models::Page, Error>',
     )
     expect(resources).toContain(
-      'pub fn list_all(&self, params: &models::SubjectListParams) -> Pager<models::Subject>',
+      'pub fn list_all(&self, params: &models::ListThingsParams) -> Pager<models::Subject>',
     )
     expect(resources).toContain('Pager::numbered(params.page.clone()')
     expect(blocking).toContain('self.runtime.block_on(self.inner.list(params))')
@@ -570,21 +583,17 @@ describe('services', () => {
     )
   })
 
-  it('names parameters after the operation when two lists differ', async () => {
+  it('gives each operation its own parameters, even if another takes the same', async () => {
+    const query =
+      '@query(#{ style: "deepObject", explode: true }) page?: { size?: integer; number?: integer }'
     const { models } = await crate(
-      `/** Lists. */ @operationId("list-things") @get list(
-        @query(#{ style: "deepObject", explode: true }) page?: { size?: integer; number?: integer },
-      ): Page;
-      /** Lists some. */ @operationId("list-some-things") @route("/some") @get some(
-        @query(#{ style: "deepObject", explode: true }) page?: { size?: integer; number?: integer },
-        @query key?: string,
-      ): Page;`,
+      `/** Lists. */ @operationId("list-things") @get list(${query}): Page;
+      /** Lists some. */ @operationId("list-some-things") @route("/some") @get some(${query}): Page;`,
       page.replace('total?: integer', ''),
     )
 
     expect(models).toContain('pub struct ListThingsParams {')
     expect(models).toContain('pub struct ListSomeThingsParams {')
-    expect(models).not.toContain('SubjectListParams')
   })
 
   it('follows a cursor, and writes no pager where a page has more than its items', async () => {

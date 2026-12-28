@@ -19,8 +19,8 @@ macro_rules! string_enum {
         #[non_exhaustive]
         pub enum $name {
             $($(#[$variant_meta])* $variant,)+
-            /// A value this version of the SDK does not know.
-            Unrecognized(String),
+            /// A value this version of the SDK does not know. [`as_str`](Self::as_str) returns it.
+            Unrecognized($crate::UnrecognizedValue),
         }
 
         impl $name {
@@ -29,7 +29,7 @@ macro_rules! string_enum {
             pub fn as_str(&self) -> &str {
                 match self {
                     $(Self::$variant => $value,)+
-                    Self::Unrecognized(value) => value,
+                    Self::Unrecognized(value) => &value.0,
                 }
             }
         }
@@ -38,7 +38,7 @@ macro_rules! string_enum {
             fn from(value: &str) -> Self {
                 match value {
                     $($value => Self::$variant,)+
-                    other => Self::Unrecognized(other.to_owned()),
+                    other => Self::Unrecognized($crate::UnrecognizedValue(other.to_owned())),
                 }
             }
         }
@@ -122,6 +122,26 @@ macro_rules! tagged_union {
 }
 
 pub(crate) use {string_enum, tagged_union};
+
+/// An enum value that this version of the SDK does not know.
+///
+/// The text is only available from `as_str` of the enum. A later version can list the
+/// value, which then no longer arrives as `Unrecognized`. A match on the text works with
+/// both versions:
+///
+/// ```
+/// use openmeter_sdk::models::MeterAggregation;
+///
+/// # let aggregation = MeterAggregation::from("median");
+/// let label = match &aggregation {
+///     MeterAggregation::Sum => "total",
+///     other if other.as_str() == "median" => "middle",
+///     other => other.as_str(),
+/// };
+/// # assert_eq!(label, "middle");
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct UnrecognizedValue(pub(crate) String);
 
 /// A member of a union that this version of the SDK does not know.
 ///

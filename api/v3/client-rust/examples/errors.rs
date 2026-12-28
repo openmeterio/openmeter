@@ -9,7 +9,7 @@
 //!
 //! Set `OPENMETER_API_KEY` as well when the server asks for one.
 
-use openmeter_sdk::models::MeterListParams;
+use openmeter_sdk::models::ListMetersParams;
 use openmeter_sdk::{Client, Error};
 
 #[tokio::main]
@@ -32,7 +32,7 @@ async fn main() -> Result<(), Error> {
 
     // Fields outside the standard problem document are in `problem()`.
     if let Err(error) = meters
-        .list(&MeterListParams::new().sort("no_such_field"))
+        .list(&ListMetersParams::new().sort("no_such_field"))
         .await
     {
         let Some(api) = error.as_api() else {
@@ -45,8 +45,8 @@ async fn main() -> Result<(), Error> {
     }
 
     // An ID that would change the request path never leaves the SDK.
-    if let Err(Error::InvalidRequest(reason)) = meters.get("..").await {
-        println!("not sent: {reason}");
+    if let Err(Error::InvalidRequest(error)) = meters.get("..").await {
+        println!("{error}");
     }
 
     // Nothing listens on port 9. One retry keeps the wait short.

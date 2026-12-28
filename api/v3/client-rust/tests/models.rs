@@ -31,10 +31,7 @@ fn unknown_fields_are_ignored() {
 #[test]
 fn an_unknown_enum_value_is_kept() {
     let aggregation: MeterAggregation = serde_json::from_value(json!("p99")).unwrap();
-    assert_eq!(
-        aggregation,
-        MeterAggregation::Unrecognized("p99".to_owned())
-    );
+    assert!(matches!(aggregation, MeterAggregation::Unrecognized(_)));
     assert_eq!(aggregation.as_str(), "p99");
     assert_eq!(serde_json::to_value(&aggregation).unwrap(), json!("p99"));
 
@@ -55,10 +52,11 @@ fn the_value_unknown_is_a_variant_of_its_own() {
     assert_eq!(code, EntitlementAccessQueryErrorCode::Unknown);
     let other: EntitlementAccessQueryErrorCode =
         serde_json::from_value(json!("rate_limited")).unwrap();
-    assert_eq!(
+    assert!(matches!(
         other,
-        EntitlementAccessQueryErrorCode::Unrecognized("rate_limited".to_owned())
-    );
+        EntitlementAccessQueryErrorCode::Unrecognized(_)
+    ));
+    assert_eq!(other.as_str(), "rate_limited");
 }
 
 #[test]

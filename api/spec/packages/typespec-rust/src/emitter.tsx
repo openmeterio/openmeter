@@ -221,11 +221,8 @@ function modelModules(api: Plan, secrets: Secrets): Map<string, Item[]> {
   for (const { type, module } of sorted) {
     add(module, model(api, secrets, type))
   }
-  const params = new Map(
-    [...api.params.values()].map((params) => [params.name, params]),
-  )
-  for (const own of params.values()) {
-    add(own.module, paramsStruct(api, secrets, own))
+  for (const params of api.params.values()) {
+    add(params.module, paramsStruct(api, secrets, params))
   }
   return modules
 }
@@ -458,7 +455,7 @@ const MODELS_DOC = `The request and response types of the API.
 
 The API can grow between two releases of the SDK, so every type accepts data it does
 not know. Structs ignore unknown fields. Enums keep an unknown value in their
-\`Unrecognized\` variant, and unions keep an unknown variant as an
+\`Unrecognized\` variant, and \`as_str\` returns it. Unions keep an unknown variant as an
 [\`UnrecognizedVariant\`](crate::UnrecognizedVariant).
 
 A type that can be sent has a \`new\` function that takes its required fields and one

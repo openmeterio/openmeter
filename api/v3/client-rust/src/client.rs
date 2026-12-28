@@ -168,9 +168,7 @@ impl ClientBuilder {
         let mut base_url = Url::parse(&self.base_url)
             .ok()
             .filter(|url| matches!(url.scheme(), "http" | "https") && url.has_host())
-            .ok_or_else(|| {
-                Error::Config("the base URL must be an absolute http or https URL".into())
-            })?;
+            .ok_or_else(|| Error::config("the base URL must be an absolute http or https URL"))?;
 
         let has_credentials = !base_url.username().is_empty() || base_url.password().is_some();
         let token = self.token.filter(|token| !token.is_empty());
@@ -178,14 +176,14 @@ impl ClientBuilder {
         let authorization = match &token {
             // reqwest sends credentials from the URL in the Authorization header, in place of the token.
             Some(_) if has_credentials => {
-                return Err(Error::Config(
-                    "a token cannot be combined with credentials in the base URL".into(),
+                return Err(Error::config(
+                    "a token cannot be combined with credentials in the base URL",
                 ));
             }
             Some(token) => {
                 let mut value =
                     HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| {
-                        Error::Config("the token contains characters a header cannot carry".into())
+                        Error::config("the token contains characters a header cannot carry")
                     })?;
                 value.set_sensitive(true);
                 Some(value)
@@ -195,7 +193,7 @@ impl ClientBuilder {
         let user_agent =
             HeaderValue::from_str(self.user_agent.as_deref().unwrap_or(DEFAULT_USER_AGENT))
                 .map_err(|_| {
-                    Error::Config("the user agent contains characters a header cannot carry".into())
+                    Error::config("the user agent contains characters a header cannot carry")
                 })?;
 
         base_url.set_fragment(None);
@@ -211,7 +209,7 @@ impl ClientBuilder {
             .retry(reqwest::retry::never())
             .build()
             .map_err(|error| {
-                Error::Config(format!("the HTTP client could not be built: {error}"))
+                Error::config(format!("the HTTP client could not be built: {error}"))
             })?;
 
         // reqwest sends the user name and password of a URL as this header.

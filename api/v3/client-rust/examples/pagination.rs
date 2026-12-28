@@ -9,14 +9,14 @@
 //! Set `OPENMETER_API_KEY` as well when the server asks for one.
 
 use futures_util::TryStreamExt;
-use openmeter_sdk::models::MeterListParams;
+use openmeter_sdk::models::ListMetersParams;
 use openmeter_sdk::{Client, Error, PageParams};
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
     let client = client()?;
     let meters = client.meters();
-    let five_per_page = MeterListParams::new().page(PageParams::new().size(5));
+    let five_per_page = ListMetersParams::new().page(PageParams::new().size(5));
 
     // `list` sends one request and returns one page with the totals the server reports.
     let page = meters.list(&five_per_page).await?;

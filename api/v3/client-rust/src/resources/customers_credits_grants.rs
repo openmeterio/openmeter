@@ -64,7 +64,7 @@ impl CustomersCreditsGrantsService {
     pub async fn list(
         &self,
         customer_id: &str,
-        params: &models::CreditGrantListParams,
+        params: &models::ListCreditGrantsParams,
     ) -> Result<models::CreditGrantPagePaginatedResponse, Error> {
         self.client
             .request(
@@ -83,7 +83,7 @@ impl CustomersCreditsGrantsService {
     pub fn list_all(
         &self,
         customer_id: &str,
-        params: &models::CreditGrantListParams,
+        params: &models::ListCreditGrantsParams,
     ) -> Pager<models::CreditGrant> {
         let service = self.clone();
         let customer_id = customer_id.to_owned();

@@ -342,7 +342,7 @@ impl UpdateMeterRequest {
 /// The query parameters of [`MetersService::list`](crate::resources::MetersService::list).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct MeterListParams {
+pub struct ListMetersParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<PageParams>,
@@ -365,8 +365,8 @@ pub struct MeterListParams {
     pub filter: Option<ListMetersParamsFilter>,
 }
 
-impl MeterListParams {
-    /// Creates a new `MeterListParams` with no field set.
+impl ListMetersParams {
+    /// Creates a new `ListMetersParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {

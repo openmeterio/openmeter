@@ -1532,14 +1532,14 @@ impl VoidGrantParams {
 /// The query parameters of [`EntitlementAccessService::query`](crate::resources::EntitlementAccessService::query).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct EntitlementAccessQueryResultListParams {
+pub struct QueryEntitlementAccessParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<CursorPageParams>,
 }
 
-impl EntitlementAccessQueryResultListParams {
-    /// Creates a new `EntitlementAccessQueryResultListParams` with no field set.
+impl QueryEntitlementAccessParams {
+    /// Creates a new `QueryEntitlementAccessParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self { page: None }

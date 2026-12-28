@@ -18,7 +18,7 @@ impl PlansService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
-        params: &models::PlanListParams,
+        params: &models::ListPlansParams,
     ) -> Result<models::PlanPagePaginatedResponse, Error> {
         self.client
             .request(Method::GET, "/openmeter/plans", &[])?
@@ -30,7 +30,7 @@ impl PlansService {
     /// Returns every item of [`list`](Self::list), requesting pages as the pager is read.
     ///
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
-    pub fn list_all(&self, params: &models::PlanListParams) -> Pager<models::Plan> {
+    pub fn list_all(&self, params: &models::ListPlansParams) -> Pager<models::Plan> {
         let service = self.clone();
         let params = params.clone();
         Pager::numbered(params.page.clone(), move |page| {

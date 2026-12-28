@@ -189,7 +189,7 @@ impl UpsertTaxCodeRequest {
 /// The query parameters of [`TaxService::list_codes`](crate::resources::TaxService::list_codes).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct TaxCodeListParams {
+pub struct ListTaxCodesParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<PageParams>,
@@ -198,8 +198,8 @@ pub struct TaxCodeListParams {
     pub include_deleted: Option<bool>,
 }
 
-impl TaxCodeListParams {
-    /// Creates a new `TaxCodeListParams` with no field set.
+impl ListTaxCodesParams {
+    /// Creates a new `ListTaxCodesParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {

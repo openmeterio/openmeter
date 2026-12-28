@@ -222,7 +222,7 @@ impl UpdateFeatureRequest {
 /// The query parameters of [`FeaturesService::list`](crate::resources::FeaturesService::list).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct FeatureListParams {
+pub struct ListFeaturesParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<PageParams>,
@@ -245,8 +245,8 @@ pub struct FeatureListParams {
     pub filter: Option<ListFeatureParamsFilter>,
 }
 
-impl FeatureListParams {
-    /// Creates a new `FeatureListParams` with no field set.
+impl ListFeaturesParams {
+    /// Creates a new `ListFeaturesParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {

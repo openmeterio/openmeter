@@ -50,7 +50,7 @@ impl TaxService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list_codes(
         &self,
-        params: &models::TaxCodeListParams,
+        params: &models::ListTaxCodesParams,
     ) -> Result<models::TaxCodePagePaginatedResponse, Error> {
         self.client
             .request(Method::GET, "/openmeter/tax-codes", &[])?
@@ -62,7 +62,7 @@ impl TaxService {
     /// Returns every item of [`list_codes`](Self::list_codes), requesting pages as the pager is read.
     ///
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
-    pub fn list_codes_all(&self, params: &models::TaxCodeListParams) -> Pager<models::TaxCode> {
+    pub fn list_codes_all(&self, params: &models::ListTaxCodesParams) -> Pager<models::TaxCode> {
         let service = self.clone();
         let params = params.clone();
         Pager::numbered(params.page.clone(), move |page| {

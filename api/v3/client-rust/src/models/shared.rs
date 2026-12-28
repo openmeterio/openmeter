@@ -1248,7 +1248,7 @@ pub struct InvoiceAvailableActionDetails {
 /// status.
 ///
 /// A field is present only when that action is permitted from the current state.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct InvoiceAvailableActions {
     /// Advance the invoice to the next workflow step.
@@ -1369,7 +1369,7 @@ string_enum! {
 }
 
 /// External identifiers assigned to an invoice by third-party systems.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct InvoiceExternalReferences {
     /// The ID assigned by the external invoicing app (e.g. Stripe invoice ID).
@@ -1422,7 +1422,7 @@ pub struct InvoiceLineCreditsApplied {
 }
 
 /// Discounts applied to an invoice line item.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct InvoiceLineDiscounts {
     /// Monetary amount discounts (e.g. from maximum spend commitments).
@@ -1434,7 +1434,7 @@ pub struct InvoiceLineDiscounts {
 }
 
 /// External identifiers for an invoice line item assigned by third-party systems.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct InvoiceLineExternalReferences {
     /// The ID assigned by the external invoicing app.
@@ -1707,7 +1707,7 @@ pub struct InvoiceUsageQuantityDetail {
 /// Contains only the settings that are meaningful for an already-created invoice:
 /// invoicing behaviour and payment settings. Collection alignment and tax policy
 /// are gather-time / profile-wide concerns and are not included.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct InvoiceWorkflow {
     /// Invoicing settings for this invoice.
@@ -1736,7 +1736,7 @@ pub struct InvoiceWorkflowAppsReferences {
 /// A subset of BillingWorkflowInvoicingSettings limited to fields that are
 /// meaningful per-invoice. progressive_billing is omitted as it is a gather-time /
 /// profile-level decision.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct InvoiceWorkflowInvoicingSettings {
     /// Whether to automatically issue the invoice after the draft_period has passed.
@@ -2756,7 +2756,7 @@ string_enum! {
 /// Structurally a read-only subset of `BillingParty` (the type configured on the
 /// billing profile), so the snapshot stays aligned with the source. `key` is
 /// omitted because it is not part of the snapshotted supplier data.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Supplier {
     /// Legal name or representation of the party.

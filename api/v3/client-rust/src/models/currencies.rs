@@ -316,7 +316,7 @@ impl ListCurrenciesParamsFilter {
 /// The query parameters of [`CurrenciesService::list`](crate::resources::CurrenciesService::list).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct CurrencyListParams {
+pub struct ListCurrenciesParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<PageParams>,
@@ -341,8 +341,8 @@ pub struct CurrencyListParams {
     pub expand: Option<Vec<CurrencyExpand>>,
 }
 
-impl CurrencyListParams {
-    /// Creates a new `CurrencyListParams` with no field set.
+impl ListCurrenciesParams {
+    /// Creates a new `ListCurrenciesParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -385,7 +385,7 @@ impl CurrencyListParams {
 /// The query parameters of [`CurrenciesService::list_cost_bases`](crate::resources::CurrenciesService::list_cost_bases).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct CostBasisListParams {
+pub struct ListCostBasesParams {
     /// Filter cost bases returned in the response.
     ///
     /// To filter cost bases by fiat currency code add the following query param:
@@ -397,8 +397,8 @@ pub struct CostBasisListParams {
     pub page: Option<PageParams>,
 }
 
-impl CostBasisListParams {
-    /// Creates a new `CostBasisListParams` with no field set.
+impl ListCostBasesParams {
+    /// Creates a new `ListCostBasesParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {

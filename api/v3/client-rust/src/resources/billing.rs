@@ -18,7 +18,7 @@ impl BillingService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list_profiles(
         &self,
-        params: &models::ProfileListParams,
+        params: &models::ListBillingProfilesParams,
     ) -> Result<models::ProfilePagePaginatedResponse, Error> {
         self.client
             .request(Method::GET, "/openmeter/profiles", &[])?
@@ -30,7 +30,10 @@ impl BillingService {
     /// Returns every item of [`list_profiles`](Self::list_profiles), requesting pages as the pager is read.
     ///
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
-    pub fn list_profiles_all(&self, params: &models::ProfileListParams) -> Pager<models::Profile> {
+    pub fn list_profiles_all(
+        &self,
+        params: &models::ListBillingProfilesParams,
+    ) -> Pager<models::Profile> {
         let service = self.clone();
         let params = params.clone();
         Pager::numbered(params.page.clone(), move |page| {

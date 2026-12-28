@@ -276,7 +276,7 @@ string_enum! {
 /// The query parameters of [`EventsService::list`](crate::resources::EventsService::list).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct IngestedEventListParams {
+pub struct ListMeteringEventsParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<CursorPageParams>,
@@ -299,8 +299,8 @@ pub struct IngestedEventListParams {
     pub sort: Option<String>,
 }
 
-impl IngestedEventListParams {
-    /// Creates a new `IngestedEventListParams` with no field set.
+impl ListMeteringEventsParams {
+    /// Creates a new `ListMeteringEventsParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {

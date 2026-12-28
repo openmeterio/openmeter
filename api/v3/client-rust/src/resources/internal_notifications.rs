@@ -20,7 +20,7 @@ impl InternalNotificationsService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list_billing_rules(
         &self,
-        params: &models::NotificationRuleListParams,
+        params: &models::ListBillingNotificationRulesParams,
     ) -> Result<models::NotificationRulePagePaginatedResponse, Error> {
         self.client
             .request(Method::GET, "/openmeter/notification/rules", &[])?
@@ -34,7 +34,7 @@ impl InternalNotificationsService {
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
     pub fn list_billing_rules_all(
         &self,
-        params: &models::NotificationRuleListParams,
+        params: &models::ListBillingNotificationRulesParams,
     ) -> Pager<models::NotificationRule> {
         let service = self.clone();
         let params = params.clone();
@@ -149,7 +149,7 @@ impl InternalNotificationsService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list_billing_events(
         &self,
-        params: &models::NotificationEventListParams,
+        params: &models::ListBillingNotificationEventsParams,
     ) -> Result<models::NotificationEventPagePaginatedResponse, Error> {
         self.client
             .request(Method::GET, "/openmeter/notification/events", &[])?
@@ -163,7 +163,7 @@ impl InternalNotificationsService {
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
     pub fn list_billing_events_all(
         &self,
-        params: &models::NotificationEventListParams,
+        params: &models::ListBillingNotificationEventsParams,
     ) -> Pager<models::NotificationEvent> {
         let service = self.clone();
         let params = params.clone();
@@ -230,7 +230,7 @@ impl InternalNotificationsService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list_billing_event_types(
         &self,
-        params: &models::NotificationEventTypeSummaryListParams,
+        params: &models::ListBillingNotificationEventTypesParams,
     ) -> Result<models::NotificationEventTypeSummaryPaginatedResponse, Error> {
         self.client
             .request(Method::GET, "/openmeter/notification/event-types", &[])?
@@ -244,7 +244,7 @@ impl InternalNotificationsService {
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
     pub fn list_billing_event_types_all(
         &self,
-        params: &models::NotificationEventTypeSummaryListParams,
+        params: &models::ListBillingNotificationEventTypesParams,
     ) -> Pager<models::NotificationEventTypeSummary> {
         let service = self.clone();
         let params = params.clone();

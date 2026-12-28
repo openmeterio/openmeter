@@ -10,7 +10,7 @@ use crate::Error;
 /// list are left out.
 pub(crate) fn encode<T: Serialize>(params: &T) -> Result<Vec<(String, String)>, Error> {
     let value = serde_json::to_value(params)
-        .map_err(|error| Error::InvalidRequest(format!("cannot encode the query: {error}")))?;
+        .map_err(|error| Error::invalid_request(format!("cannot encode the query: {error}")))?;
     let mut pairs = Vec::new();
     if let Value::Object(fields) = value {
         for (name, value) in fields {

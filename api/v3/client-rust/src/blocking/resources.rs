@@ -67,7 +67,7 @@ impl EventsService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
-        params: &models::IngestedEventListParams,
+        params: &models::ListMeteringEventsParams,
     ) -> Result<models::IngestedEventPaginatedResponse, Error> {
         self.runtime.block_on(self.inner.list(params))
     }
@@ -77,7 +77,7 @@ impl EventsService {
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
     pub fn list_all(
         &self,
-        params: &models::IngestedEventListParams,
+        params: &models::ListMeteringEventsParams,
     ) -> Pager<models::IngestedEvent> {
         Pager::new(self.runtime.clone(), self.inner.list_all(params))
     }
@@ -150,7 +150,7 @@ impl MetersService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
-        params: &models::MeterListParams,
+        params: &models::ListMetersParams,
     ) -> Result<models::MeterPagePaginatedResponse, Error> {
         self.runtime.block_on(self.inner.list(params))
     }
@@ -158,7 +158,7 @@ impl MetersService {
     /// Returns every item of [`list`](Self::list), requesting pages as the pager is read.
     ///
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
-    pub fn list_all(&self, params: &models::MeterListParams) -> Pager<models::Meter> {
+    pub fn list_all(&self, params: &models::ListMetersParams) -> Pager<models::Meter> {
         Pager::new(self.runtime.clone(), self.inner.list_all(params))
     }
 
@@ -333,7 +333,7 @@ impl CustomersService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
-        params: &models::CustomerListParams,
+        params: &models::ListCustomersParams,
     ) -> Result<models::CustomerPagePaginatedResponse, Error> {
         self.runtime.block_on(self.inner.list(params))
     }
@@ -341,7 +341,7 @@ impl CustomersService {
     /// Returns every item of [`list`](Self::list), requesting pages as the pager is read.
     ///
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
-    pub fn list_all(&self, params: &models::CustomerListParams) -> Pager<models::Customer> {
+    pub fn list_all(&self, params: &models::ListCustomersParams) -> Pager<models::Customer> {
         Pager::new(self.runtime.clone(), self.inner.list_all(params))
     }
 
@@ -543,7 +543,7 @@ impl SubscriptionsService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
-        params: &models::SubscriptionListParams,
+        params: &models::ListSubscriptionsParams,
     ) -> Result<models::SubscriptionPagePaginatedResponse, Error> {
         self.runtime.block_on(self.inner.list(params))
     }
@@ -551,7 +551,10 @@ impl SubscriptionsService {
     /// Returns every item of [`list`](Self::list), requesting pages as the pager is read.
     ///
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
-    pub fn list_all(&self, params: &models::SubscriptionListParams) -> Pager<models::Subscription> {
+    pub fn list_all(
+        &self,
+        params: &models::ListSubscriptionsParams,
+    ) -> Pager<models::Subscription> {
         Pager::new(self.runtime.clone(), self.inner.list_all(params))
     }
 
@@ -679,7 +682,7 @@ impl SubscriptionsService {
     pub fn list_addons(
         &self,
         subscription_id: &str,
-        params: &models::SubscriptionAddonListParams,
+        params: &models::ListSubscriptionAddonsParams,
     ) -> Result<models::SubscriptionAddonPagePaginatedResponse, Error> {
         self.runtime
             .block_on(self.inner.list_addons(subscription_id, params))
@@ -691,7 +694,7 @@ impl SubscriptionsService {
     pub fn list_addons_all(
         &self,
         subscription_id: &str,
-        params: &models::SubscriptionAddonListParams,
+        params: &models::ListSubscriptionAddonsParams,
     ) -> Pager<models::SubscriptionAddon> {
         Pager::new(
             self.runtime.clone(),
@@ -729,7 +732,7 @@ impl AppsService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
-        params: &models::AppListParams,
+        params: &models::ListAppsParams,
     ) -> Result<models::AppPagePaginatedResponse, Error> {
         self.runtime.block_on(self.inner.list(params))
     }
@@ -737,7 +740,7 @@ impl AppsService {
     /// Returns every item of [`list`](Self::list), requesting pages as the pager is read.
     ///
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
-    pub fn list_all(&self, params: &models::AppListParams) -> Pager<models::App> {
+    pub fn list_all(&self, params: &models::ListAppsParams) -> Pager<models::App> {
         Pager::new(self.runtime.clone(), self.inner.list_all(params))
     }
 
@@ -779,7 +782,7 @@ impl AppsService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list_catalog(
         &self,
-        params: &models::AppCatalogItemListParams,
+        params: &models::ListAppCatalogParams,
     ) -> Result<models::AppCatalogItemPagePaginatedResponse, Error> {
         self.runtime.block_on(self.inner.list_catalog(params))
     }
@@ -789,7 +792,7 @@ impl AppsService {
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
     pub fn list_catalog_all(
         &self,
-        params: &models::AppCatalogItemListParams,
+        params: &models::ListAppCatalogParams,
     ) -> Pager<models::AppCatalogItem> {
         Pager::new(self.runtime.clone(), self.inner.list_catalog_all(params))
     }
@@ -831,7 +834,7 @@ impl BillingService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list_profiles(
         &self,
-        params: &models::ProfileListParams,
+        params: &models::ListBillingProfilesParams,
     ) -> Result<models::ProfilePagePaginatedResponse, Error> {
         self.runtime.block_on(self.inner.list_profiles(params))
     }
@@ -839,7 +842,10 @@ impl BillingService {
     /// Returns every item of [`list_profiles`](Self::list_profiles), requesting pages as the pager is read.
     ///
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
-    pub fn list_profiles_all(&self, params: &models::ProfileListParams) -> Pager<models::Profile> {
+    pub fn list_profiles_all(
+        &self,
+        params: &models::ListBillingProfilesParams,
+    ) -> Pager<models::Profile> {
         Pager::new(self.runtime.clone(), self.inner.list_profiles_all(params))
     }
 
@@ -918,7 +924,7 @@ impl InvoicesService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
-        params: &models::InvoiceListParams,
+        params: &models::ListInvoicesParams,
     ) -> Result<models::InvoicePagePaginatedResponse, Error> {
         self.runtime.block_on(self.inner.list(params))
     }
@@ -926,7 +932,7 @@ impl InvoicesService {
     /// Returns every item of [`list`](Self::list), requesting pages as the pager is read.
     ///
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
-    pub fn list_all(&self, params: &models::InvoiceListParams) -> Pager<models::Invoice> {
+    pub fn list_all(&self, params: &models::ListInvoicesParams) -> Pager<models::Invoice> {
         Pager::new(self.runtime.clone(), self.inner.list_all(params))
     }
 
@@ -1119,7 +1125,7 @@ impl TaxService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list_codes(
         &self,
-        params: &models::TaxCodeListParams,
+        params: &models::ListTaxCodesParams,
     ) -> Result<models::TaxCodePagePaginatedResponse, Error> {
         self.runtime.block_on(self.inner.list_codes(params))
     }
@@ -1127,7 +1133,7 @@ impl TaxService {
     /// Returns every item of [`list_codes`](Self::list_codes), requesting pages as the pager is read.
     ///
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
-    pub fn list_codes_all(&self, params: &models::TaxCodeListParams) -> Pager<models::TaxCode> {
+    pub fn list_codes_all(&self, params: &models::ListTaxCodesParams) -> Pager<models::TaxCode> {
         Pager::new(self.runtime.clone(), self.inner.list_codes_all(params))
     }
 
@@ -1170,7 +1176,7 @@ impl CurrenciesService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
-        params: &models::CurrencyListParams,
+        params: &models::ListCurrenciesParams,
     ) -> Result<models::CurrencyPagePaginatedResponse, Error> {
         self.runtime.block_on(self.inner.list(params))
     }
@@ -1178,7 +1184,7 @@ impl CurrenciesService {
     /// Returns every item of [`list`](Self::list), requesting pages as the pager is read.
     ///
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
-    pub fn list_all(&self, params: &models::CurrencyListParams) -> Pager<models::Currency> {
+    pub fn list_all(&self, params: &models::ListCurrenciesParams) -> Pager<models::Currency> {
         Pager::new(self.runtime.clone(), self.inner.list_all(params))
     }
 
@@ -1215,7 +1221,7 @@ impl CurrenciesService {
     pub fn list_cost_bases(
         &self,
         currency_id: &str,
-        params: &models::CostBasisListParams,
+        params: &models::ListCostBasesParams,
     ) -> Result<models::CostBasisPagePaginatedResponse, Error> {
         self.runtime
             .block_on(self.inner.list_cost_bases(currency_id, params))
@@ -1227,7 +1233,7 @@ impl CurrenciesService {
     pub fn list_cost_bases_all(
         &self,
         currency_id: &str,
-        params: &models::CostBasisListParams,
+        params: &models::ListCostBasesParams,
     ) -> Pager<models::CostBasis> {
         Pager::new(
             self.runtime.clone(),
@@ -1265,7 +1271,7 @@ impl FeaturesService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
-        params: &models::FeatureListParams,
+        params: &models::ListFeaturesParams,
     ) -> Result<models::FeaturePagePaginatedResponse, Error> {
         self.runtime.block_on(self.inner.list(params))
     }
@@ -1273,7 +1279,7 @@ impl FeaturesService {
     /// Returns every item of [`list`](Self::list), requesting pages as the pager is read.
     ///
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
-    pub fn list_all(&self, params: &models::FeatureListParams) -> Pager<models::Feature> {
+    pub fn list_all(&self, params: &models::ListFeaturesParams) -> Pager<models::Feature> {
         Pager::new(self.runtime.clone(), self.inner.list_all(params))
     }
 
@@ -1442,7 +1448,7 @@ impl PlansService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
-        params: &models::PlanListParams,
+        params: &models::ListPlansParams,
     ) -> Result<models::PlanPagePaginatedResponse, Error> {
         self.runtime.block_on(self.inner.list(params))
     }
@@ -1450,7 +1456,7 @@ impl PlansService {
     /// Returns every item of [`list`](Self::list), requesting pages as the pager is read.
     ///
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
-    pub fn list_all(&self, params: &models::PlanListParams) -> Pager<models::Plan> {
+    pub fn list_all(&self, params: &models::ListPlansParams) -> Pager<models::Plan> {
         Pager::new(self.runtime.clone(), self.inner.list_all(params))
     }
 
@@ -1528,7 +1534,7 @@ impl AddonsService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list(
         &self,
-        params: &models::AddonListParams,
+        params: &models::ListAddonsParams,
     ) -> Result<models::AddonPagePaginatedResponse, Error> {
         self.runtime.block_on(self.inner.list(params))
     }
@@ -1536,7 +1542,7 @@ impl AddonsService {
     /// Returns every item of [`list`](Self::list), requesting pages as the pager is read.
     ///
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
-    pub fn list_all(&self, params: &models::AddonListParams) -> Pager<models::Addon> {
+    pub fn list_all(&self, params: &models::ListAddonsParams) -> Pager<models::Addon> {
         Pager::new(self.runtime.clone(), self.inner.list_all(params))
     }
 
@@ -1615,7 +1621,7 @@ impl PlanAddonsService {
     pub fn list(
         &self,
         plan_id: &str,
-        params: &models::PlanAddonListParams,
+        params: &models::ListPlanAddonsParams,
     ) -> Result<models::PlanAddonPagePaginatedResponse, Error> {
         self.runtime.block_on(self.inner.list(plan_id, params))
     }
@@ -1626,7 +1632,7 @@ impl PlanAddonsService {
     pub fn list_all(
         &self,
         plan_id: &str,
-        params: &models::PlanAddonListParams,
+        params: &models::ListPlanAddonsParams,
     ) -> Pager<models::PlanAddon> {
         Pager::new(self.runtime.clone(), self.inner.list_all(plan_id, params))
     }
@@ -1735,7 +1741,7 @@ impl EntitlementAccessService {
     pub fn query(
         &self,
         request: &models::EntitlementAccessQueryRequest,
-        params: &models::EntitlementAccessQueryResultListParams,
+        params: &models::QueryEntitlementAccessParams,
     ) -> Result<models::EntitlementAccessQueryResponse, Error> {
         self.runtime.block_on(self.inner.query(request, params))
     }
@@ -1756,7 +1762,7 @@ impl NotificationsService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list_billing_channels(
         &self,
-        params: &models::NotificationChannelListParams,
+        params: &models::ListBillingNotificationChannelsParams,
     ) -> Result<models::NotificationChannelPagePaginatedResponse, Error> {
         self.runtime
             .block_on(self.inner.list_billing_channels(params))
@@ -1767,7 +1773,7 @@ impl NotificationsService {
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
     pub fn list_billing_channels_all(
         &self,
-        params: &models::NotificationChannelListParams,
+        params: &models::ListBillingNotificationChannelsParams,
     ) -> Pager<models::NotificationChannel> {
         Pager::new(
             self.runtime.clone(),
@@ -2296,7 +2302,7 @@ impl InternalNotificationsService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list_billing_rules(
         &self,
-        params: &models::NotificationRuleListParams,
+        params: &models::ListBillingNotificationRulesParams,
     ) -> Result<models::NotificationRulePagePaginatedResponse, Error> {
         self.runtime.block_on(self.inner.list_billing_rules(params))
     }
@@ -2306,7 +2312,7 @@ impl InternalNotificationsService {
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
     pub fn list_billing_rules_all(
         &self,
-        params: &models::NotificationRuleListParams,
+        params: &models::ListBillingNotificationRulesParams,
     ) -> Pager<models::NotificationRule> {
         Pager::new(
             self.runtime.clone(),
@@ -2388,7 +2394,7 @@ impl InternalNotificationsService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list_billing_events(
         &self,
-        params: &models::NotificationEventListParams,
+        params: &models::ListBillingNotificationEventsParams,
     ) -> Result<models::NotificationEventPagePaginatedResponse, Error> {
         self.runtime
             .block_on(self.inner.list_billing_events(params))
@@ -2399,7 +2405,7 @@ impl InternalNotificationsService {
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
     pub fn list_billing_events_all(
         &self,
-        params: &models::NotificationEventListParams,
+        params: &models::ListBillingNotificationEventsParams,
     ) -> Pager<models::NotificationEvent> {
         Pager::new(
             self.runtime.clone(),
@@ -2448,7 +2454,7 @@ impl InternalNotificationsService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub fn list_billing_event_types(
         &self,
-        params: &models::NotificationEventTypeSummaryListParams,
+        params: &models::ListBillingNotificationEventTypesParams,
     ) -> Result<models::NotificationEventTypeSummaryPaginatedResponse, Error> {
         self.runtime
             .block_on(self.inner.list_billing_event_types(params))
@@ -2459,7 +2465,7 @@ impl InternalNotificationsService {
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
     pub fn list_billing_event_types_all(
         &self,
-        params: &models::NotificationEventTypeSummaryListParams,
+        params: &models::ListBillingNotificationEventTypesParams,
     ) -> Pager<models::NotificationEventTypeSummary> {
         Pager::new(
             self.runtime.clone(),
@@ -2588,7 +2594,7 @@ impl CustomersCreditsGrantsService {
     pub fn list(
         &self,
         customer_id: &str,
-        params: &models::CreditGrantListParams,
+        params: &models::ListCreditGrantsParams,
     ) -> Result<models::CreditGrantPagePaginatedResponse, Error> {
         self.runtime.block_on(self.inner.list(customer_id, params))
     }
@@ -2599,7 +2605,7 @@ impl CustomersCreditsGrantsService {
     pub fn list_all(
         &self,
         customer_id: &str,
-        params: &models::CreditGrantListParams,
+        params: &models::ListCreditGrantsParams,
     ) -> Pager<models::CreditGrant> {
         Pager::new(
             self.runtime.clone(),
@@ -2722,7 +2728,7 @@ impl CustomersCreditsTransactionsService {
     pub fn list(
         &self,
         customer_id: &str,
-        params: &models::CreditTransactionListParams,
+        params: &models::ListCreditTransactionsParams,
     ) -> Result<models::CreditTransactionPaginatedResponse, Error> {
         self.runtime.block_on(self.inner.list(customer_id, params))
     }
@@ -2733,7 +2739,7 @@ impl CustomersCreditsTransactionsService {
     pub fn list_all(
         &self,
         customer_id: &str,
-        params: &models::CreditTransactionListParams,
+        params: &models::ListCreditTransactionsParams,
     ) -> Pager<models::CreditTransaction> {
         Pager::new(
             self.runtime.clone(),

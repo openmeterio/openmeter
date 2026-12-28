@@ -4,7 +4,7 @@ mod common;
 
 use common::meter;
 use futures_util::StreamExt;
-use openmeter_sdk::models::{IngestedEventListParams, MeterListParams};
+use openmeter_sdk::models::{ListMeteringEventsParams, ListMetersParams};
 use openmeter_sdk::{Client, CursorPageParams, Error, PageParams};
 use serde_json::{Value, json};
 use wiremock::matchers::{method, query_param, query_param_is_missing};
@@ -72,7 +72,7 @@ async fn numbered_pages_without_a_total_are_walked_until_an_empty_page() {
             .mount(&server)
             .await;
     }
-    let params = MeterListParams::new()
+    let params = ListMetersParams::new()
         .page(PageParams::new().size(2))
         .sort("key");
     let found = client(&server.uri())
@@ -106,7 +106,7 @@ async fn a_page_shorter_than_the_size_the_server_reports_does_not_end_the_walk()
     }
     let found = client(&server.uri())
         .meters()
-        .list_all(&MeterListParams::new())
+        .list_all(&ListMetersParams::new())
         .into_vec()
         .await
         .unwrap();
@@ -130,7 +130,7 @@ async fn numbered_pages_stop_at_the_total() {
         .await;
     let found = client(&server.uri())
         .meters()
-        .list_all(&MeterListParams::new())
+        .list_all(&ListMetersParams::new())
         .into_vec()
         .await
         .unwrap();
@@ -154,7 +154,7 @@ async fn numbered_pages_start_where_the_caller_says_and_nothing_is_fetched_befor
         .respond_with(meters(&[], 7, 3, 0))
         .mount(&server)
         .await;
-    let params = MeterListParams::new().page(PageParams::new().size(3).number(7));
+    let params = ListMetersParams::new().page(PageParams::new().size(3).number(7));
     let mut pager = client(&server.uri()).meters().list_all(&params);
     assert!(queries(&server).await.is_empty());
     assert!(pager.next().await.is_none());
@@ -183,7 +183,7 @@ async fn cursor_pages_follow_next_until_it_is_null() {
         .respond_with(events(&["e5"], None, Some("cursor-1")))
         .mount(&server)
         .await;
-    let params = IngestedEventListParams::new().page(CursorPageParams::new().size(2));
+    let params = ListMeteringEventsParams::new().page(CursorPageParams::new().size(2));
     let mut pager = client(&server.uri()).events().list_all(&params);
     let mut ids = Vec::new();
     // The pager is also a Stream.
@@ -214,7 +214,7 @@ async fn a_backward_walk_follows_previous() {
         .respond_with(events(&["e6"], Some("cursor-8"), None))
         .mount(&server)
         .await;
-    let params = IngestedEventListParams::new().page(CursorPageParams::new().before("cursor-9"));
+    let params = ListMeteringEventsParams::new().page(CursorPageParams::new().before("cursor-9"));
     let found = client(&server.uri())
         .events()
         .list_all(&params)
@@ -246,7 +246,7 @@ async fn a_cursor_that_does_not_advance_is_an_error() {
         .await;
     let mut pager = client(&server.uri())
         .events()
-        .list_all(&IngestedEventListParams::new());
+        .list_all(&ListMeteringEventsParams::new());
     assert_eq!(pager.next().await.unwrap().unwrap().event.id, "e1");
     assert_eq!(pager.next().await.unwrap().unwrap().event.id, "e2");
     let error = pager.next().await.unwrap().unwrap_err();
@@ -271,7 +271,7 @@ async fn an_empty_cursor_page_ends_the_walk_even_with_a_next_cursor() {
         .await;
     let found = client(&server.uri())
         .events()
-        .list_all(&IngestedEventListParams::new())
+        .list_all(&ListMeteringEventsParams::new())
         .into_vec()
         .await
         .unwrap();
@@ -292,7 +292,7 @@ async fn an_empty_page_that_repeats_the_cursor_is_an_error() {
     ] {
         let error = client(&server.uri())
             .events()
-            .list_all(&IngestedEventListParams::new().page(page))
+            .list_all(&ListMeteringEventsParams::new().page(page))
             .into_vec()
             .await
             .unwrap_err();
@@ -305,7 +305,7 @@ async fn an_empty_page_that_repeats_the_cursor_is_an_error() {
 async fn after_and_before_together_are_refused_before_sending() {
     let server = MockServer::start().await;
     let params =
-        IngestedEventListParams::new().page(CursorPageParams::new().after("a").before("b"));
+        ListMeteringEventsParams::new().page(CursorPageParams::new().after("a").before("b"));
     let error = client(&server.uri())
         .events()
         .list_all(&params)
@@ -329,7 +329,7 @@ async fn an_error_ends_the_walk_after_the_items_already_fetched() {
         .respond_with(ResponseTemplate::new(403))
         .mount(&server)
         .await;
-    let params = MeterListParams::new().page(PageParams::new().size(2));
+    let params = ListMetersParams::new().page(PageParams::new().size(2));
     let mut pager = client(&server.uri()).meters().list_all(&params);
     assert_eq!(pager.next().await.unwrap().unwrap().id, "a");
     assert_eq!(pager.next().await.unwrap().unwrap().id, "b");

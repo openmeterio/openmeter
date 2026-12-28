@@ -318,7 +318,7 @@ export function declaredTypeName(
   return name || undefined
 }
 
-export function typeKey(
+function typeKey(
   program: Program,
   type: Type | undefined,
   seen = new Set<Type>(),

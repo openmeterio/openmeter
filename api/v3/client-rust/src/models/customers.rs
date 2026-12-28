@@ -1205,7 +1205,7 @@ pub struct CreditGrant {
 }
 
 /// Filters for the credit grant.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct CreditGrantFilters {
     /// Limit the credit grant to specific features. If no features are specified, the
@@ -1220,7 +1220,7 @@ pub struct CreditGrantFilters {
 }
 
 /// Invoice references for the grant.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct CreditGrantInvoiceReference {
     /// Identifier of the invoice associated with the grant.
@@ -3171,7 +3171,7 @@ impl UpsertCustomerRequest {
 }
 
 /// An integer version comparison. Exactly one operator must be provided.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct VersionFilter {
     /// Match this exact version.
@@ -3339,7 +3339,7 @@ pub struct CreditTransactionAvailableBalance {
 /// The query parameters of [`CustomersService::list`](crate::resources::CustomersService::list).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct CustomerListParams {
+pub struct ListCustomersParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<PageParams>,
@@ -3360,8 +3360,8 @@ pub struct CustomerListParams {
     pub filter: Option<ListCustomersParamsFilter>,
 }
 
-impl CustomerListParams {
-    /// Creates a new `CustomerListParams` with no field set.
+impl ListCustomersParams {
+    /// Creates a new `ListCustomersParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -3485,7 +3485,7 @@ impl ListCustomerChargesParams {
 /// The query parameters of [`CustomersCreditsGrantsService::list`](crate::resources::CustomersCreditsGrantsService::list).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct CreditGrantListParams {
+pub struct ListCreditGrantsParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<PageParams>,
@@ -3499,8 +3499,8 @@ pub struct CreditGrantListParams {
     pub filter: Option<ListCreditGrantsParamsFilter>,
 }
 
-impl CreditGrantListParams {
-    /// Creates a new `CreditGrantListParams` with no field set.
+impl ListCreditGrantsParams {
+    /// Creates a new `ListCreditGrantsParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -3577,7 +3577,7 @@ impl GetCustomerCreditBalanceParams {
 /// The query parameters of [`CustomersCreditsTransactionsService::list`](crate::resources::CustomersCreditsTransactionsService::list).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct CreditTransactionListParams {
+pub struct ListCreditTransactionsParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<CursorPageParams>,
@@ -3586,8 +3586,8 @@ pub struct CreditTransactionListParams {
     pub filter: Option<ListCreditTransactionsParamsFilter>,
 }
 
-impl CreditTransactionListParams {
-    /// Creates a new `CreditTransactionListParams` with no field set.
+impl ListCreditTransactionsParams {
+    /// Creates a new `ListCreditTransactionsParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {

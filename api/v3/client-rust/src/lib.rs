@@ -63,8 +63,8 @@
 //!
 //! A response may hold more than this version of the SDK knows. Unknown fields are
 //! ignored. An enum value the SDK does not list becomes the `Unrecognized` variant of
-//! the enum, and a union member the SDK does not know becomes an [`UnrecognizedVariant`]
-//! that keeps the object.
+//! the enum, and [`UnrecognizedValue`] shows how to match one. A union member the SDK does
+//! not know becomes an [`UnrecognizedVariant`] that keeps the object.
 //!
 //! Request models are created with `new`, which takes the required fields, and have a
 //! setter for each optional field. `Debug` output prints `[redacted]` in place of
@@ -115,9 +115,11 @@ pub mod resources;
 pub use reqwest;
 
 pub use client::{Client, ClientBuilder};
-pub use error::{ApiError, DecodeError, Error, TransportError};
+pub use error::{
+    ApiError, ConfigError, DecodeError, Error, InvalidRequestError, PaginationError, TransportError,
+};
 pub use pagination::{CursorPageParams, PageParams, Pager};
-pub use support::{OneOrMany, UnrecognizedVariant};
+pub use support::{OneOrMany, UnrecognizedValue, UnrecognizedVariant};
 pub use transport::ByteStream;
 
 // The README samples are compiled as doctests. One of them needs the blocking client.

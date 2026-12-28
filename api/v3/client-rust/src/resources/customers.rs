@@ -82,7 +82,7 @@ impl CustomersService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
-        params: &models::CustomerListParams,
+        params: &models::ListCustomersParams,
     ) -> Result<models::CustomerPagePaginatedResponse, Error> {
         self.client
             .request(Method::GET, "/openmeter/customers", &[])?
@@ -94,7 +94,7 @@ impl CustomersService {
     /// Returns every item of [`list`](Self::list), requesting pages as the pager is read.
     ///
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
-    pub fn list_all(&self, params: &models::CustomerListParams) -> Pager<models::Customer> {
+    pub fn list_all(&self, params: &models::ListCustomersParams) -> Pager<models::Customer> {
         let service = self.clone();
         let params = params.clone();
         Pager::numbered(params.page.clone(), move |page| {

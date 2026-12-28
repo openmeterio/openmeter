@@ -26,7 +26,7 @@ impl EntitlementAccessService {
     pub async fn query(
         &self,
         request: &models::EntitlementAccessQueryRequest,
-        params: &models::EntitlementAccessQueryResultListParams,
+        params: &models::QueryEntitlementAccessParams,
     ) -> Result<models::EntitlementAccessQueryResponse, Error> {
         self.client
             .request(Method::POST, "/openmeter/entitlement-access/query", &[])?

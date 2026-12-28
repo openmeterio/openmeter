@@ -1259,7 +1259,7 @@ impl SubscriptionChangePlan {
 /// The query parameters of [`SubscriptionsService::list`](crate::resources::SubscriptionsService::list).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct SubscriptionListParams {
+pub struct ListSubscriptionsParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<PageParams>,
@@ -1278,8 +1278,8 @@ pub struct SubscriptionListParams {
     pub filter: Option<ListSubscriptionsParamsFilter>,
 }
 
-impl SubscriptionListParams {
-    /// Creates a new `SubscriptionListParams` with no field set.
+impl ListSubscriptionsParams {
+    /// Creates a new `ListSubscriptionsParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -1314,7 +1314,7 @@ impl SubscriptionListParams {
 /// The query parameters of [`SubscriptionsService::list_addons`](crate::resources::SubscriptionsService::list_addons).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct SubscriptionAddonListParams {
+pub struct ListSubscriptionAddonsParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<PageParams>,
@@ -1331,8 +1331,8 @@ pub struct SubscriptionAddonListParams {
     pub sort: Option<String>,
 }
 
-impl SubscriptionAddonListParams {
-    /// Creates a new `SubscriptionAddonListParams` with no field set.
+impl ListSubscriptionAddonsParams {
+    /// Creates a new `ListSubscriptionAddonsParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {

@@ -18,7 +18,7 @@ impl AppsService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list(
         &self,
-        params: &models::AppListParams,
+        params: &models::ListAppsParams,
     ) -> Result<models::AppPagePaginatedResponse, Error> {
         self.client
             .request(Method::GET, "/openmeter/apps", &[])?
@@ -30,7 +30,7 @@ impl AppsService {
     /// Returns every item of [`list`](Self::list), requesting pages as the pager is read.
     ///
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
-    pub fn list_all(&self, params: &models::AppListParams) -> Pager<models::App> {
+    pub fn list_all(&self, params: &models::ListAppsParams) -> Pager<models::App> {
         let service = self.clone();
         let params = params.clone();
         Pager::numbered(params.page.clone(), move |page| {
@@ -104,7 +104,7 @@ impl AppsService {
     /// Returns an [`Error`](crate::Error) when the SDK refuses the request, the request cannot be sent, the API answers with a status outside the 2xx range, or the response cannot be read.
     pub async fn list_catalog(
         &self,
-        params: &models::AppCatalogItemListParams,
+        params: &models::ListAppCatalogParams,
     ) -> Result<models::AppCatalogItemPagePaginatedResponse, Error> {
         self.client
             .request(Method::GET, "/openmeter/app-catalog", &[])?
@@ -118,7 +118,7 @@ impl AppsService {
     /// The page in `params` is where the pager starts. A page holds 100 items unless `params` sets a size.
     pub fn list_catalog_all(
         &self,
-        params: &models::AppCatalogItemListParams,
+        params: &models::ListAppCatalogParams,
     ) -> Pager<models::AppCatalogItem> {
         let service = self.clone();
         let params = params.clone();

@@ -275,8 +275,8 @@ impl<T> Pager<T> {
             return Ok(false);
         };
         if used.as_deref() == Some(answered.as_str()) {
-            return Err(Error::Pagination(
-                "the server answered a cursor with the same cursor".into(),
+            return Err(Error::pagination(
+                "the server answered a cursor with the same cursor",
             ));
         }
         if len == 0 {
@@ -312,15 +312,15 @@ impl<T> Stream for Pager<T> {
                         Err(error) => return this.finish(error),
                     }
                 } else if this.position.after.is_some() && this.position.before.is_some() {
-                    return this.finish(Error::InvalidRequest(
-                        "cursor pagination cannot use both after and before".into(),
+                    return this.finish(Error::invalid_request(
+                        "cursor pagination cannot use both after and before",
                     ));
                 }
                 if this.done {
                     return Poll::Ready(None);
                 }
                 if this.fetched == MAX_PAGES {
-                    return this.finish(Error::Pagination(format!(
+                    return this.finish(Error::pagination(format!(
                         "the list did not end within {MAX_PAGES} pages"
                     )));
                 }

@@ -938,7 +938,7 @@ impl UpsertPlanRequest {
 /// The query parameters of [`PlansService::list`](crate::resources::PlansService::list).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct PlanListParams {
+pub struct ListPlansParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<PageParams>,
@@ -956,8 +956,8 @@ pub struct PlanListParams {
     pub filter: Option<ListPlansParamsFilter>,
 }
 
-impl PlanListParams {
-    /// Creates a new `PlanListParams` with no field set.
+impl ListPlansParams {
+    /// Creates a new `ListPlansParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -992,7 +992,7 @@ impl PlanListParams {
 /// The query parameters of [`AddonsService::list`](crate::resources::AddonsService::list).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct AddonListParams {
+pub struct ListAddonsParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<PageParams>,
@@ -1013,8 +1013,8 @@ pub struct AddonListParams {
     pub filter: Option<ListAddonsParamsFilter>,
 }
 
-impl AddonListParams {
-    /// Creates a new `AddonListParams` with no field set.
+impl ListAddonsParams {
+    /// Creates a new `ListAddonsParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -1049,7 +1049,7 @@ impl AddonListParams {
 /// The query parameters of [`PlanAddonsService::list`](crate::resources::PlanAddonsService::list).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct PlanAddonListParams {
+pub struct ListPlanAddonsParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<PageParams>,
@@ -1068,8 +1068,8 @@ pub struct PlanAddonListParams {
     pub filter: Option<ListPlanAddonsParamsFilter>,
 }
 
-impl PlanAddonListParams {
-    /// Creates a new `PlanAddonListParams` with no field set.
+impl ListPlanAddonsParams {
+    /// Creates a new `ListPlanAddonsParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {

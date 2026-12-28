@@ -591,7 +591,7 @@ pub struct NotificationEventTypeSummary {
 }
 
 /// Address
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NotificationEventV1Address {
     /// Country code in [ISO 3166-1](<https://www.iso.org/iso-3166-country-codes.html>)
@@ -621,7 +621,7 @@ pub struct NotificationEventV1Address {
 /// Alignment configuration for a plan or subscription.
 ///
 /// Deprecated in the API.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NotificationEventV1Alignment {
     /// Whether all Billable items and RateCards must align. Alignment means the Price's
@@ -749,7 +749,7 @@ pub struct NotificationEventV1BillingDiscountUsage {
 }
 
 /// A discount by type.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NotificationEventV1BillingDiscounts {
     /// The percentage discount.
@@ -789,7 +789,7 @@ pub struct NotificationEventV1BillingInvoiceCustomerExtendedDetails {
 }
 
 /// Party represents a person or business entity.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NotificationEventV1BillingParty {
     /// Unique identifier for the party (if available)
@@ -812,7 +812,7 @@ pub struct NotificationEventV1BillingParty {
 
 /// Identity stores the details required to identify an entity for tax purposes in a
 /// specific country.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NotificationEventV1BillingPartyTaxIdentity {
     /// Normalized tax code shown on the original identity document.
@@ -850,7 +850,7 @@ string_enum! {
 }
 
 /// BillingWorkflow represents the settings for a billing workflow.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NotificationEventV1BillingWorkflow {
     /// The collection settings for this workflow
@@ -893,14 +893,14 @@ pub struct NotificationEventV1BillingWorkflowCollectionAlignmentAnchored {
 
 /// BillingWorkflowCollectionAlignmentSubscription specifies the alignment for
 /// collecting the pending line items into an invoice.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 #[serde(tag = "type", rename = "subscription")]
 pub struct NotificationEventV1BillingWorkflowCollectionAlignmentSubscription {}
 
 /// Workflow collection specifies how to collect the pending line items for an
 /// invoice
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NotificationEventV1BillingWorkflowCollectionSettings {
     /// The alignment for collecting the pending line items into an invoice.
@@ -917,7 +917,7 @@ pub struct NotificationEventV1BillingWorkflowCollectionSettings {
 
 /// BillingWorkflowInvoicingSettings represents the invoice settings for a billing
 /// workflow
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NotificationEventV1BillingWorkflowInvoicingSettings {
     /// Whether to automatically issue the invoice after the draftPeriod has passed.
@@ -959,7 +959,7 @@ string_enum! {
 
 /// BillingWorkflowPaymentSettings represents the payment settings for a billing
 /// workflow
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NotificationEventV1BillingWorkflowPaymentSettings {
     /// The payment method for the invoice.
@@ -968,7 +968,7 @@ pub struct NotificationEventV1BillingWorkflowPaymentSettings {
 }
 
 /// BillingWorkflowTaxSettings represents the tax settings for a billing workflow
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NotificationEventV1BillingWorkflowTaxSettings {
     /// Enable automatic tax calculation when tax is supported by the app. For example,
@@ -1108,7 +1108,7 @@ pub struct NotificationEventV1CustomerUsageAttribution {
 }
 
 /// The reason for the discount is a maximum spend.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 #[serde(tag = "type", rename = "maximum_spend")]
 pub struct NotificationEventV1DiscountReasonMaximumSpend {}
@@ -1154,7 +1154,7 @@ pub struct NotificationEventV1DiscountReasonRatecardUsage {
 }
 
 /// Dynamic price with spend commitments.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 #[serde(tag = "type", rename = "dynamic")]
 pub struct NotificationEventV1DynamicPriceWithCommitments {
@@ -1332,7 +1332,7 @@ pub struct NotificationEventV1Feature {
 
 /// LLM cost lookup configuration. Maps meter group-by dimensions to LLM cost
 /// database fields.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 #[serde(tag = "type", rename = "llm")]
 pub struct NotificationEventV1FeatureLLMUnitCost {
@@ -1410,7 +1410,7 @@ tagged_union! {
 }
 
 /// A filter for a string field.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NotificationEventV1FilterString {
     /// The field must be equal to the provided value.
@@ -1501,7 +1501,7 @@ string_enum! {
 
 /// InvoiceAppExternalIds contains the external IDs of the invoice in other apps
 /// such as Stripe.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NotificationEventV1InvoiceAppExternalIds {
     /// The external ID of the invoice in the invoicing app if available.
@@ -1530,13 +1530,13 @@ pub struct NotificationEventV1InvoiceAvailableActionDetails {
 
 /// InvoiceAvailableActionInvoiceDetails represents the details of the invoice
 /// action for gathering invoices.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NotificationEventV1InvoiceAvailableActionInvoiceDetails {}
 
 /// InvoiceAvailableActions represents the actions that can be performed on the
 /// invoice.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NotificationEventV1InvoiceAvailableActions {
     /// Advance the invoice to the next status.
@@ -1864,7 +1864,7 @@ pub struct NotificationEventV1InvoiceLineAmountDiscount {
 
 /// InvoiceLineAppExternalIds contains the external IDs of the invoice in other apps
 /// such as Stripe.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NotificationEventV1InvoiceLineAppExternalIds {
     /// The external ID of the invoice in the invoicing app if available.
@@ -1889,7 +1889,7 @@ pub struct NotificationEventV1InvoiceLineCreditAllocation {
 
 /// InvoiceLineDiscounts represents the discounts applied to the invoice line by
 /// type.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NotificationEventV1InvoiceLineDiscounts {
     /// Amount based discounts applied to the line.
@@ -1969,7 +1969,7 @@ string_enum! {
 }
 
 /// TaxConfig stores the configuration for a tax line relative to an invoice line.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NotificationEventV1InvoiceLineTaxItem {
     /// Tax provider configuration.
@@ -2021,7 +2021,7 @@ pub struct NotificationEventV1InvoiceLineUsageDiscount {
 }
 
 /// Payment contains details as to how the invoice should be paid.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NotificationEventV1InvoicePaymentTerms {
     /// The terms of payment for the invoice.
@@ -2236,7 +2236,7 @@ pub struct NotificationEventV1PaymentTermDueDate {
 }
 
 /// PaymentTermInstant defines the terms for payment on receipt of invoice.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 #[serde(tag = "type", rename = "instant")]
 pub struct NotificationEventV1PaymentTermInstant {
@@ -2653,7 +2653,7 @@ string_enum! {
 }
 
 /// Set of provider specific tax configs.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NotificationEventV1TaxConfig {
     /// Tax behavior.
@@ -3943,7 +3943,7 @@ string_enum! {
 /// The query parameters of [`NotificationsService::list_billing_channels`](crate::resources::NotificationsService::list_billing_channels).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct NotificationChannelListParams {
+pub struct ListBillingNotificationChannelsParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<PageParams>,
@@ -3967,8 +3967,8 @@ pub struct NotificationChannelListParams {
     pub filter: Option<ListNotificationChannelsParamsFilter>,
 }
 
-impl NotificationChannelListParams {
-    /// Creates a new `NotificationChannelListParams` with no field set.
+impl ListBillingNotificationChannelsParams {
+    /// Creates a new `ListBillingNotificationChannelsParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -4003,7 +4003,7 @@ impl NotificationChannelListParams {
 /// The query parameters of [`InternalNotificationsService::list_billing_rules`](crate::resources::InternalNotificationsService::list_billing_rules).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct NotificationRuleListParams {
+pub struct ListBillingNotificationRulesParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<PageParams>,
@@ -4029,8 +4029,8 @@ pub struct NotificationRuleListParams {
     pub filter: Option<ListNotificationRulesParamsFilter>,
 }
 
-impl NotificationRuleListParams {
-    /// Creates a new `NotificationRuleListParams` with no field set.
+impl ListBillingNotificationRulesParams {
+    /// Creates a new `ListBillingNotificationRulesParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -4065,7 +4065,7 @@ impl NotificationRuleListParams {
 /// The query parameters of [`InternalNotificationsService::list_billing_events`](crate::resources::InternalNotificationsService::list_billing_events).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct NotificationEventListParams {
+pub struct ListBillingNotificationEventsParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<PageParams>,
@@ -4092,8 +4092,8 @@ pub struct NotificationEventListParams {
     pub filter: Option<ListNotificationEventsParamsFilter>,
 }
 
-impl NotificationEventListParams {
-    /// Creates a new `NotificationEventListParams` with no field set.
+impl ListBillingNotificationEventsParams {
+    /// Creates a new `ListBillingNotificationEventsParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -4128,7 +4128,7 @@ impl NotificationEventListParams {
 /// The query parameters of [`InternalNotificationsService::list_billing_event_types`](crate::resources::InternalNotificationsService::list_billing_event_types).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct NotificationEventTypeSummaryListParams {
+pub struct ListBillingNotificationEventTypesParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<CursorPageParams>,
@@ -4143,8 +4143,8 @@ pub struct NotificationEventTypeSummaryListParams {
     pub filter: Option<ListNotificationEventTypesParamsFilter>,
 }
 
-impl NotificationEventTypeSummaryListParams {
-    /// Creates a new `NotificationEventTypeSummaryListParams` with no field set.
+impl ListBillingNotificationEventTypesParams {
+    /// Creates a new `ListBillingNotificationEventTypesParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {

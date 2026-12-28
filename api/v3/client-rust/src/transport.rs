@@ -61,7 +61,7 @@ impl Client {
         for (name, value) in path_params {
             // The URL parser resolves dot segments, so "." or ".." would address another resource.
             if value.is_empty() || matches!(*value, "." | "..") {
-                return Err(Error::InvalidRequest(format!(
+                return Err(Error::invalid_request(format!(
                     "{name} must not be empty, \".\" or \"..\""
                 )));
             }
@@ -94,7 +94,7 @@ impl Request {
         body: &T,
     ) -> Result<Self, Error> {
         let encoded = serde_json::to_vec(body).map_err(|error| {
-            Error::InvalidRequest(format!("cannot encode the request body: {error}"))
+            Error::invalid_request(format!("cannot encode the request body: {error}"))
         })?;
         self.body = Some(encoded.into());
         self.content_type = Some(content_type);
@@ -120,7 +120,7 @@ impl Request {
     /// Sends the request and decodes the JSON response.
     pub(crate) async fn json<T: DeserializeOwned>(self) -> Result<T, Error> {
         let body = self.accept(JSON).buffered().await?;
-        serde_json::from_slice(&body).map_err(|error| Error::Decode(DecodeError::new(&error)))
+        serde_json::from_slice(&body).map_err(|error| Error::Decode(DecodeError::json(&error)))
     }
 
     /// Sends the request and ignores the response body.
@@ -130,9 +130,8 @@ impl Request {
 
     /// Sends the request and returns the response body as text.
     pub(crate) async fn text(self) -> Result<String, Error> {
-        String::from_utf8(self.buffered().await?.into()).map_err(|_| {
-            Error::Decode(DecodeError::message("the response body is not valid UTF-8"))
-        })
+        String::from_utf8(self.buffered().await?.into())
+            .map_err(|_| Error::Decode(DecodeError::new("the response body is not valid UTF-8")))
     }
 
     /// Sends the request and hands the response body over unread.
@@ -143,9 +142,7 @@ impl Request {
 
     async fn buffered(self) -> Result<Bytes, Error> {
         self.send(within_limit).await?.ok_or_else(|| {
-            Error::Decode(DecodeError::message(
-                "the response body is larger than 10 MiB",
-            ))
+            Error::Decode(DecodeError::new("the response body is larger than 10 MiB"))
         })
     }
 
@@ -182,7 +179,7 @@ impl Request {
                 .body(body.clone());
         }
         request.build().map_err(|error| {
-            Error::InvalidRequest(format!("cannot build the request: {}", error.without_url()))
+            Error::invalid_request(format!("cannot build the request: {}", error.without_url()))
         })
     }
 
@@ -203,9 +200,7 @@ impl Request {
                 .timeout
                 .and_then(|timeout| Instant::now().checked_add(timeout));
             let Some(request) = request.try_clone() else {
-                return Err(Error::InvalidRequest(
-                    "the request body cannot be sent".into(),
-                ));
+                return Err(Error::invalid_request("the request body cannot be sent"));
             };
             let exchange = exchange(&inner.http, request, &read_body);
             let failure = match deadline {

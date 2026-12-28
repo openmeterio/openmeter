@@ -21,14 +21,26 @@ pub enum Error {
     Decode(DecodeError),
     /// The SDK refused to send the request, for example because an ID is empty
     /// or a number in the body is NaN. Nothing reached the server.
-    InvalidRequest(String),
+    InvalidRequest(InvalidRequestError),
     /// The client could not be built from the given configuration.
-    Config(String),
+    Config(ConfigError),
     /// A paginated list did not end or did not advance.
-    Pagination(String),
+    Pagination(PaginationError),
 }
 
 impl Error {
+    pub(crate) fn invalid_request(message: impl Into<String>) -> Self {
+        Self::InvalidRequest(InvalidRequestError::new(message))
+    }
+
+    pub(crate) fn config(message: impl Into<String>) -> Self {
+        Self::Config(ConfigError::new(message))
+    }
+
+    pub(crate) fn pagination(message: impl Into<String>) -> Self {
+        Self::Pagination(PaginationError::new(message))
+    }
+
     /// The API error, when the server answered with a status outside 2xx.
     #[must_use]
     pub fn as_api(&self) -> Option<&ApiError> {
@@ -51,9 +63,9 @@ impl fmt::Display for Error {
             Self::Api(error) => error.fmt(f),
             Self::Transport(error) => error.fmt(f),
             Self::Decode(error) => error.fmt(f),
-            Self::InvalidRequest(message) => write!(f, "invalid request: {message}"),
-            Self::Config(message) => write!(f, "invalid client configuration: {message}"),
-            Self::Pagination(message) => write!(f, "pagination failed: {message}"),
+            Self::InvalidRequest(error) => error.fmt(f),
+            Self::Config(error) => error.fmt(f),
+            Self::Pagination(error) => error.fmt(f),
         }
     }
 }
@@ -299,31 +311,57 @@ impl fmt::Display for TransportError {
     }
 }
 
-/// A response body that is not what the SDK expects for the operation.
-#[derive(Debug)]
-pub struct DecodeError {
-    message: String,
+/// Declares an error that holds a message. The message is private, so that the error can
+/// hold more later without a breaking change.
+macro_rules! message_error {
+    ($(#[$meta:meta])* $name:ident, $prefix:literal) => {
+        $(#[$meta])*
+        #[derive(Debug)]
+        pub struct $name {
+            message: String,
+        }
+
+        impl $name {
+            pub(crate) fn new(message: impl Into<String>) -> Self {
+                Self {
+                    message: message.into(),
+                }
+            }
+        }
+
+        impl std::error::Error for $name {}
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(f, "{}: {}", $prefix, self.message)
+            }
+        }
+    };
+}
+
+message_error! {
+    /// A response body that is not what the SDK expects for the operation.
+    DecodeError, "cannot decode the response body"
+}
+
+message_error! {
+    /// A request that the SDK refused to send.
+    InvalidRequestError, "invalid request"
+}
+
+message_error! {
+    /// A configuration that no client can be built from.
+    ConfigError, "invalid client configuration"
+}
+
+message_error! {
+    /// A paginated list that did not end or did not advance.
+    PaginationError, "pagination failed"
 }
 
 impl DecodeError {
-    pub(crate) fn new(error: &serde_json::Error) -> Self {
-        Self {
-            message: without_values(&error.to_string()),
-        }
-    }
-
-    pub(crate) fn message(message: impl Into<String>) -> Self {
-        Self {
-            message: message.into(),
-        }
-    }
-}
-
-impl std::error::Error for DecodeError {}
-
-impl fmt::Display for DecodeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "cannot decode the response body: {}", self.message)
+    pub(crate) fn json(error: &serde_json::Error) -> Self {
+        Self::new(without_values(&error.to_string()))
     }
 }
 
@@ -348,13 +386,13 @@ mod tests {
     #[test]
     fn decode_messages_do_not_repeat_the_value() {
         let error = serde_json::from_str::<u64>(r#""sk_live_1""#).unwrap_err();
-        let message = DecodeError::new(&error).to_string();
+        let message = DecodeError::json(&error).to_string();
         assert!(!message.contains("sk_live_1"), "{message}");
         assert!(message.contains("invalid type, expected u64"), "{message}");
 
         let missing = serde_json::from_str::<crate::models::PageMeta>("{}").unwrap_err();
         assert!(
-            DecodeError::new(&missing)
+            DecodeError::json(&missing)
                 .to_string()
                 .contains("missing field `number`")
         );
@@ -367,5 +405,8 @@ mod tests {
         assert_error::<ApiError>();
         assert_error::<TransportError>();
         assert_error::<DecodeError>();
+        assert_error::<InvalidRequestError>();
+        assert_error::<ConfigError>();
+        assert_error::<PaginationError>();
     }
 }

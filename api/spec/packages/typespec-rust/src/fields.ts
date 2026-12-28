@@ -113,6 +113,11 @@ export function field(
   ) {
     throw fail('a request needs it and a response never has it')
   }
+  if (received && required && readOnly) {
+    throw fail(
+      'a response always has it and a request never does; give the request a model of its own',
+    )
+  }
   if (count && optional) {
     throw fail('only a required count has a reader')
   }

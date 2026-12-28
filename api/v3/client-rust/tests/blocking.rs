@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use common::meter;
 use openmeter_sdk::Client;
-use openmeter_sdk::models::{CreateMeterRequest, MeterListParams, MeterQueryRequest};
+use openmeter_sdk::models::{CreateMeterRequest, ListMetersParams, MeterQueryRequest};
 use serde_json::json;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -69,7 +69,7 @@ fn a_list_is_an_iterator_over_every_page() {
     let client = openmeter_sdk::blocking::Client::new(server.uri()).unwrap();
     let ids: Vec<String> = client
         .meters()
-        .list_all(&MeterListParams::new())
+        .list_all(&ListMetersParams::new())
         .map(|meter| meter.map(|meter| meter.id))
         .collect::<Result<_, _>>()
         .unwrap();

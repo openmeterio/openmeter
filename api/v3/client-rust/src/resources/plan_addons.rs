@@ -19,7 +19,7 @@ impl PlanAddonsService {
     pub async fn list(
         &self,
         plan_id: &str,
-        params: &models::PlanAddonListParams,
+        params: &models::ListPlanAddonsParams,
     ) -> Result<models::PlanAddonPagePaginatedResponse, Error> {
         self.client
             .request(
@@ -38,7 +38,7 @@ impl PlanAddonsService {
     pub fn list_all(
         &self,
         plan_id: &str,
-        params: &models::PlanAddonListParams,
+        params: &models::ListPlanAddonsParams,
     ) -> Pager<models::PlanAddon> {
         let service = self.clone();
         let plan_id = plan_id.to_owned();

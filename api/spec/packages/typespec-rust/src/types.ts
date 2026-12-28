@@ -118,23 +118,13 @@ export class Types {
     return refkey('typespec-rust', this.name(type))
   }
 
-  /** Drops the configured prefixes where the result stays unambiguous. */
+  /** Gives the declared types their names, without the configured prefixes. */
   resolveNames(types: Iterable<Type>): void {
-    const targets = new Map<string, string>()
-    const declared = [...types].filter((type) => this.declaredName(type))
-    for (const type of declared) {
-      const name = this.declaredName(type)!
-      targets.set(name, this.stripPrefix(name))
-    }
-    const wanted = [...targets.values()]
-    for (const type of declared) {
-      const name = this.declaredName(type)!
-      const target = targets.get(name)!
-      const ambiguous =
-        target !== name &&
-        (targets.has(target) ||
-          wanted.filter((other) => other === target).length > 1)
-      this.setName(type, ambiguous ? name : target)
+    for (const type of types) {
+      const name = this.declaredName(type)
+      if (name) {
+        this.setName(type, this.stripPrefix(name))
+      }
     }
   }
 

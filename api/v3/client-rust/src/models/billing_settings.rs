@@ -1797,7 +1797,7 @@ impl UpsertBillingProfileRequest {
 /// The query parameters of [`BillingService::list_profiles`](crate::resources::BillingService::list_profiles).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct ProfileListParams {
+pub struct ListBillingProfilesParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<PageParams>,
@@ -1819,8 +1819,8 @@ pub struct ProfileListParams {
     pub filter: Option<ListBillingProfilesParamsFilter>,
 }
 
-impl ProfileListParams {
-    /// Creates a new `ProfileListParams` with no field set.
+impl ListBillingProfilesParams {
+    /// Creates a new `ListBillingProfilesParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -1855,7 +1855,7 @@ impl ProfileListParams {
 /// The query parameters of [`InvoicesService::list`](crate::resources::InvoicesService::list).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[non_exhaustive]
-pub struct InvoiceListParams {
+pub struct ListInvoicesParams {
     /// Determines which page of the collection to retrieve.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<PageParams>,
@@ -1880,8 +1880,8 @@ pub struct InvoiceListParams {
     pub filter: Option<ListInvoicesParamsFilter>,
 }
 
-impl InvoiceListParams {
-    /// Creates a new `InvoiceListParams` with no field set.
+impl ListInvoicesParams {
+    /// Creates a new `ListInvoicesParams` with no field set.
     #[must_use]
     pub fn new() -> Self {
         Self {

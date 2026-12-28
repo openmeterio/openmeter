@@ -22,7 +22,8 @@ export function Struct(props: StructProps) {
     throw new Error(`two members of ${name} get the same Rust name`)
   }
   const redacted = fields.some((field) => field.secret)
-  const defaulted = fields.every((field) => !field.required)
+  // A response can get a required field at any time, and a type that has one loses its Default.
+  const defaulted = props.sent && fields.every((field) => !field.required)
   return (
     <>
       <rs.StructDeclaration

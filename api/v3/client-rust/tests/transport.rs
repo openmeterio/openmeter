@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use common::meter;
 use openmeter_sdk::models::{
-    CreateMeterRequest, Event, ListMetersParamsFilter, MeterListParams, MeterQueryRequest,
+    CreateMeterRequest, Event, ListMetersParams, ListMetersParamsFilter, MeterQueryRequest,
     NotificationBalanceThreshold, NotificationChannelReference,
     NotificationRuleBalanceThresholdRequest, StringFieldFilter, VoidCreditGrantRequest,
 };
@@ -1125,7 +1125,7 @@ async fn the_base_url_keeps_its_path_and_query() {
         "{}/api/v3/?tenant=a&tenant=b&flag&v=a%20b&sig=%FF%80&sort=base&page%5Bsize%5D=1#fragment",
         server.uri()
     ));
-    let params = MeterListParams::new()
+    let params = ListMetersParams::new()
         .page(PageParams::new().size(5).number(2))
         .sort("name desc")
         .filter(ListMetersParamsFilter::new().key(StringFieldFilter::new().eq("a&b=c")));
@@ -1282,7 +1282,7 @@ async fn a_body_with_nan_is_refused_before_sending() {
         .await
         .unwrap_err();
     assert!(
-        matches!(&error, Error::InvalidRequest(message) if message.contains("NaN")),
+        matches!(&error, Error::InvalidRequest(refused) if refused.to_string().contains("NaN")),
         "{error:?}"
     );
     assert_eq!(request_count(&server).await, 0);

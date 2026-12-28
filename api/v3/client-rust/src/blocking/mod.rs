@@ -68,7 +68,7 @@ impl ClientBuilder {
             .enable_all()
             .build()
             .map_err(|error| {
-                Error::Config(format!("cannot start the background thread: {error}"))
+                Error::config(format!("cannot start the background thread: {error}"))
             })?;
         Ok(Client {
             inner: self.build()?,

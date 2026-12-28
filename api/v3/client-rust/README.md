@@ -109,7 +109,7 @@ Path parameters are percent-encoded. An ID that is empty, `.` or `..` would chan
 
 Operations that the API marks as internal are under `client.internal()`, as in the TypeScript SDK. The rules and events of notifications are there, for example, in `client.internal().notifications()`. Internal operations are not meant for customers, can need more permissions, and can change or be removed without notice in any release.
 
-Services and methods have their Go SDK names. Models have the names of the API description, without the `Billing`, `OpenMeter` and `Metering` prefixes where the short name is unambiguous. Parameters and filters are named after the operation, as in `ListChargesParams` and `ListSubscriptionsParamsFilter`. When every list of an item takes the same parameters, their name comes from the item, as in `MeterListParams`.
+Services and methods have their Go SDK names. Models have the names of the API description, without the `Billing`, `OpenMeter` and `Metering` prefixes. Query parameters and their filters are named after the operation ID in the API description, as in `ListMetersParams` and `ListSubscriptionsParamsFilter`. The Go SDK calls some of them differently, such as `MeterListParams`.
 
 Some names are Rust keywords and need the raw form: the field `r#type` on models and the accessor of the same name on `ApiError`, the field `r#in` on string filters, and the method `r#override` of customer entitlements.
 
@@ -123,7 +123,7 @@ Models that only come back from the API have no `new`. A test that needs one can
 
 A union such as `Price` holds each object in a `Box`. Build one with `From`, as in `Price::from(PriceFlat::new("10"))`.
 
-Responses can carry more than this version of the SDK knows. Unknown fields are ignored. A required list or map that the server writes as `null` is read as empty. An enum value the SDK does not list becomes `Unrecognized(String)`. A union member the SDK does not know becomes `Unrecognized(UnrecognizedVariant)`, which keeps the whole object, so it can still be inspected and sent back.
+Responses can carry more than this version of the SDK knows. Unknown fields are ignored. A required list or map that the server writes as `null` is read as empty. An enum value the SDK does not list becomes `Unrecognized`. Match one by its text, as in `other if other.as_str() == "median"`, which still works when a later version lists the value. A union member the SDK does not know becomes `Unrecognized(UnrecognizedVariant)`, which keeps the whole object, so it can still be inspected and sent back.
 
 ```rust,no_run
 use openmeter_sdk::models::{Price, UpdateFeatureRequest};
@@ -160,11 +160,11 @@ Amounts and other decimal numbers are strings, as in the API. A floating-point f
 A paginated list has two methods. One returns a single page. The other has the same name with `_all` at the end, as in `list` and `list_all` or `list_profiles` and `list_profiles_all`, and returns a `Pager`, which requests pages as it is read. It starts from the page in the parameters and asks for 100 items a page when no size is set. A numbered list ends on an empty page, or when the pager has read as many items as the server reports in total. A cursor list ends when the server gives no further cursor in the direction of the walk, or on an empty page.
 
 ```rust,no_run
-use openmeter_sdk::models::MeterListParams;
+use openmeter_sdk::models::ListMetersParams;
 use openmeter_sdk::{Client, Error, PageParams};
 
 async fn run(client: &Client) -> Result<(), Error> {
-    let params = MeterListParams::new().page(PageParams::new().size(50)).sort("key asc");
+    let params = ListMetersParams::new().page(PageParams::new().size(50)).sort("key asc");
 
     let page = client.meters().list(&params).await?;
     println!("{} meters in total", page.meta.page.total);
