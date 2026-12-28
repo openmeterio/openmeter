@@ -12,6 +12,7 @@ packages/
   legacy/                   # legacy OpenAPI output
   typespec-typescript/      # the SDK generator (TypeSpec emitter, Alloy-based)
   typespec-go/              # the Go SDK generator (TypeSpec emitter, Alloy-based)
+  typespec-python/          # the Python SDK generator (TypeSpec emitter, Alloy-based)
   aip-client-javascript/    # generator OUTPUT: the emitted TypeScript SDK
 ```
 
@@ -36,6 +37,10 @@ directly, then run `make -C api/spec generate`.
 - `typespec-go` is a TypeSpec **emitter** built on `@alloy-js/go` +
   `@typespec/emitter-framework`. It emits the Go SDK into `api/v3/client`, which
   is also fully regenerable generated output.
+- `typespec-python` is a TypeSpec **emitter** built on `@alloy-js/python` +
+  `@typespec/emitter-framework`. It emits the generated modules of the Python
+  SDK into `api/v3/client-python/src/openmeter_v3`, next to a runtime that is
+  written by hand.
 
 ### How the emitter is structured
 
@@ -157,8 +162,8 @@ renaming.
 | Install / refresh lockfile    | `pnpm install --config.confirmModulesPurge=false`    |
 
 The emitters are bound by **package name** (`@openmeter/typespec-typescript`,
-`@openmeter/typespec-go`) in `packages/aip/tspconfig.yaml` (both the `emit:` list
-and the `options:` keys). The internal lib names in each `src/lib.ts` and their
+`@openmeter/typespec-go`, `@openmeter/typespec-python`) in
+`packages/aip/tspconfig.yaml` (both the `emit:` list and the `options:` keys). The internal lib names in each `src/lib.ts` and their
 `…:` state keys are separate identities used for diagnostics/state and have no
 cross-package references.
 
@@ -858,3 +863,56 @@ pnpm --filter @openmeter/api-spec-aip run generate   # or: make gen-api (repo ro
 line. In CI, the `generators-openapi` job runs the generated-output drift check
 (`make update-openapi` + clean git diff) and the emitter's `check` script, and
 the `go-sdk` job runs `make test-go-sdk`.
+
+## Python SDK emitter
+
+### Output and wiring
+
+- `typespec-python` writes `models.py`, `_client.py` and the `resources`
+  package into `api/v3/client-python/src/openmeter_v3`. `_base.py`,
+  `errors.py`, `__init__.py` and `py.typed` in that directory are written by
+  hand, and the emitter leaves them alone. After it writes, it deletes the
+  `*.py` files of `resources/` that it did not write, so a removed service
+  leaves no module behind.
+- Never hand-edit the generated modules. Change the emitter, then regenerate.
+- Wiring lives in `packages/aip/tspconfig.yaml` under
+  `@openmeter/typespec-python`: `emitter-output-dir`, `service: 'OpenMeter'`
+  and `strip-name-prefixes`, which lists the prefixes the Go emitter strips.
+- The emitter formats its output with ruff, which it runs through
+  `uv run --locked` in the SDK directory. `uv` must be on `PATH` wherever
+  `tsp compile` runs with this config, and the ruff version is the one in
+  `api/v3/client-python/uv.lock`.
+
+### How it works
+
+- `openapi.ts` builds the OpenAPI document of the service in memory, as
+  `api/v3/openapi.yaml` holds it. The order of its schemas decides the order of
+  the models.
+- `spec.ts` reshapes that document for Python: it names inline objects, opens
+  enums, drops the validation the server already does, hides secrets from
+  `repr` and strips name prefixes.
+- `services.ts` takes the service tree and the method names from the Go
+  emitter (`@openmeter/typespec-go/operations`, `/grouping` and
+  `/components/GoResource`), so both SDKs expose the same operations under the
+  same names. Operations marked `x-internal` or `x-private` move under
+  `client.internal`. A change to how the Go emitter groups or names operations
+  changes the Python SDK too.
+- `models.tsx` and `resources.tsx` render the modules with `@alloy-js/python`.
+  Each file starts with a fixed list of imports. ruff removes the unused ones
+  and sorts the rest.
+
+### Verification
+
+Verify Python emitter changes with (first three from `api/spec`, fourth from
+the repo root). The emitter imports the built Go emitter, so build first:
+
+```bash
+pnpm run build
+pnpm --filter @openmeter/typespec-python run check
+pnpm --filter @openmeter/api-spec-aip run generate   # or: make gen-api (repo root)
+make test-python-sdk
+```
+
+In CI, the `generators-openapi` job runs the generated-output drift check and
+the emitter's `check` script, and the `python-sdk` job runs
+`make test-python-sdk`.

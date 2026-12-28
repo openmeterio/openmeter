@@ -13,7 +13,7 @@ Homepage = "https://openmeter.io"
 Repository = "https://github.com/openmeterio/openmeter"
 
 [dependency-groups]
-dev = ["mypy>=1.13", "pytest>=8", "pyyaml>=6", "ruff>=0.8"]
+dev = ["mypy>=1.13", "pytest>=8", "ruff>=0.8"]
 
 [build-system]
 requires = ["hatchling"]

@@ -58,6 +58,9 @@ importers:
       '@openmeter/typespec-notification-events':
         specifier: workspace:*
         version: link:../typespec-notification-events
+      '@openmeter/typespec-python':
+        specifier: workspace:*
+        version: link:../typespec-python
       '@openmeter/typespec-typescript':
         specifier: workspace:*
         version: link:../typespec-typescript
@@ -163,7 +166,7 @@ importers:
         version: 1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1)
       '@typespec/emitter-framework':
         specifier: 0.19.0
-        version: 0.19.0(patch_hash=ab547aaec873aa46a9f7d4e718b3dc9eb3b3c03a1bb49233c324ee572ef62fd0)(@alloy-js/core@0.24.1)(@alloy-js/csharp@0.22.0)(@alloy-js/python@0.3.0)(@alloy-js/typescript@0.24.0)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))
+        version: 0.19.0(patch_hash=ab547aaec873aa46a9f7d4e718b3dc9eb3b3c03a1bb49233c324ee572ef62fd0)(@alloy-js/core@0.24.1)(@alloy-js/csharp@0.22.0)(@alloy-js/python@0.5.0)(@alloy-js/typescript@0.24.0)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))
       '@typespec/http':
         specifier: 1.16.0
         version: 1.16.0(patch_hash=f8df299e1f9d75283e428307cc8d98f49dd0ea09500892e7755401a87aa94716)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1)))
@@ -200,6 +203,49 @@ importers:
         specifier: 4.1.12
         version: 4.1.12(@types/node@26.1.1)(@vitest/coverage-v8@4.1.12)(vite@8.1.7(@types/node@26.1.1)(esbuild@0.28.1)(tsx@4.23.1)(yaml@2.9.0))
 
+  packages/typespec-python:
+    dependencies:
+      '@alloy-js/core':
+        specifier: 0.24.1
+        version: 0.24.1
+      '@alloy-js/python':
+        specifier: 0.5.0
+        version: 0.5.0
+      '@openmeter/typespec-go':
+        specifier: workspace:*
+        version: link:../typespec-go
+      '@typespec/compiler':
+        specifier: 1.16.0
+        version: 1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1)
+      '@typespec/emitter-framework':
+        specifier: 0.19.0
+        version: 0.19.0(patch_hash=ab547aaec873aa46a9f7d4e718b3dc9eb3b3c03a1bb49233c324ee572ef62fd0)(@alloy-js/core@0.24.1)(@alloy-js/csharp@0.22.0)(@alloy-js/python@0.5.0)(@alloy-js/typescript@0.24.0)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))
+      '@typespec/http':
+        specifier: 1.16.0
+        version: 1.16.0(patch_hash=f8df299e1f9d75283e428307cc8d98f49dd0ea09500892e7755401a87aa94716)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1)))
+      '@typespec/openapi':
+        specifier: 1.16.0
+        version: 1.16.0(patch_hash=a44757d47142b3577fdd6486abc90f2310750c341a71fd86e81ab7774c025a57)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/http@1.16.0(patch_hash=f8df299e1f9d75283e428307cc8d98f49dd0ea09500892e7755401a87aa94716)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))))
+      '@typespec/openapi3':
+        specifier: 1.16.0
+        version: 1.16.0(patch_hash=9a29e95ce1ee7e8d6255cfc873ffe949e0fda878c655e5363fc7ffcfe90de60b)(c078621ac493868447e473b8846d1a1a)
+      yaml:
+        specifier: 2.9.0
+        version: 2.9.0
+    devDependencies:
+      '@alloy-js/cli':
+        specifier: 0.24.0
+        version: 0.24.0
+      '@types/node':
+        specifier: 26.1.1
+        version: 26.1.1
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@26.1.1)(@vitest/coverage-v8@4.1.12)(vite@8.1.7(@types/node@26.1.1)(esbuild@0.28.1)(tsx@4.23.1)(yaml@2.9.0))
+
   packages/typespec-typescript:
     dependencies:
       '@alloy-js/core':
@@ -213,13 +259,13 @@ importers:
         version: 1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1)
       '@typespec/emitter-framework':
         specifier: 0.19.0
-        version: 0.19.0(patch_hash=ab547aaec873aa46a9f7d4e718b3dc9eb3b3c03a1bb49233c324ee572ef62fd0)(@alloy-js/core@0.24.1)(@alloy-js/csharp@0.22.0)(@alloy-js/python@0.3.0)(@alloy-js/typescript@0.24.0)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))
+        version: 0.19.0(patch_hash=ab547aaec873aa46a9f7d4e718b3dc9eb3b3c03a1bb49233c324ee572ef62fd0)(@alloy-js/core@0.24.1)(@alloy-js/csharp@0.22.0)(@alloy-js/python@0.5.0)(@alloy-js/typescript@0.24.0)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))
       '@typespec/http':
         specifier: 1.16.0
         version: 1.16.0(patch_hash=f8df299e1f9d75283e428307cc8d98f49dd0ea09500892e7755401a87aa94716)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1)))
       '@typespec/http-client':
         specifier: 0.16.0
-        version: 0.16.0(patch_hash=7b97c893a552597584944904afc15877f43250e31cb64a3e007ea96976b69d19)(@alloy-js/core@0.24.1)(@alloy-js/typescript@0.24.0)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/emitter-framework@0.19.0(patch_hash=ab547aaec873aa46a9f7d4e718b3dc9eb3b3c03a1bb49233c324ee572ef62fd0)(@alloy-js/core@0.24.1)(@alloy-js/csharp@0.22.0)(@alloy-js/python@0.3.0)(@alloy-js/typescript@0.24.0)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1)))(@typespec/http@1.16.0(patch_hash=f8df299e1f9d75283e428307cc8d98f49dd0ea09500892e7755401a87aa94716)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))))
+        version: 0.16.0(patch_hash=7b97c893a552597584944904afc15877f43250e31cb64a3e007ea96976b69d19)(@alloy-js/core@0.24.1)(@alloy-js/typescript@0.24.0)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/emitter-framework@0.19.0(patch_hash=ab547aaec873aa46a9f7d4e718b3dc9eb3b3c03a1bb49233c324ee572ef62fd0)(@alloy-js/core@0.24.1)(@alloy-js/csharp@0.22.0)(@alloy-js/python@0.5.0)(@alloy-js/typescript@0.24.0)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1)))(@typespec/http@1.16.0(patch_hash=f8df299e1f9d75283e428307cc8d98f49dd0ea09500892e7755401a87aa94716)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))))
       '@typespec/openapi':
         specifier: 1.16.0
         version: 1.16.0(patch_hash=a44757d47142b3577fdd6486abc90f2310750c341a71fd86e81ab7774c025a57)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/http@1.16.0(patch_hash=f8df299e1f9d75283e428307cc8d98f49dd0ea09500892e7755401a87aa94716)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))))
@@ -272,8 +318,8 @@ packages:
   '@alloy-js/msbuild@0.22.0':
     resolution: {integrity: sha512-Zi4bezFzQveW4u78qwSlIlscZd8y5OKCRitSOAiw0qLfF95L4+3wgQ6QpbYuqeRRZIa5kimhbogKTSrSxycrUg==}
 
-  '@alloy-js/python@0.3.0':
-    resolution: {integrity: sha512-VujQyh6aGC5oAXvmtKcDGYg3rRgU01IvN5uOu6u5m/kXR7rUTsndrv960r0bBniIL+EvRF3CMu7E6EEcbb3Pyg==}
+  '@alloy-js/python@0.5.0':
+    resolution: {integrity: sha512-p1O5eUFtfW5MLg4ngywnjMz43adco3+pdSLxfRFPYc452S7fStToP0jy7i9fyuLlR0o//1K9SDmfuP/VMK/Rtw==}
 
   '@alloy-js/typescript@0.24.0':
     resolution: {integrity: sha512-xpnWUa5gaPRg4eeTFp4Xg8GRXzUghIpOzAWuGujvihgksIAH92lLTvEcPL1JTICup8Jv2us0JHndc4a8LWG+Ow==}
@@ -2050,11 +2096,14 @@ snapshots:
       marked: 16.4.2
       pathe: 2.0.3
 
-  '@alloy-js/python@0.3.0':
+  '@alloy-js/python@0.5.0':
     dependencies:
-      '@alloy-js/core': 0.22.0
+      '@alloy-js/core': 0.24.1
       change-case: 5.4.4
       pathe: 2.0.3
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
 
   '@alloy-js/typescript@0.24.0':
     dependencies:
@@ -2768,11 +2817,11 @@ snapshots:
     transitivePeerDependencies:
       - '@types/node'
 
-  '@typespec/emitter-framework@0.19.0(patch_hash=ab547aaec873aa46a9f7d4e718b3dc9eb3b3c03a1bb49233c324ee572ef62fd0)(@alloy-js/core@0.24.1)(@alloy-js/csharp@0.22.0)(@alloy-js/python@0.3.0)(@alloy-js/typescript@0.24.0)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))':
+  '@typespec/emitter-framework@0.19.0(patch_hash=ab547aaec873aa46a9f7d4e718b3dc9eb3b3c03a1bb49233c324ee572ef62fd0)(@alloy-js/core@0.24.1)(@alloy-js/csharp@0.22.0)(@alloy-js/python@0.5.0)(@alloy-js/typescript@0.24.0)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))':
     dependencies:
       '@alloy-js/core': 0.24.1
       '@alloy-js/csharp': 0.22.0
-      '@alloy-js/python': 0.3.0
+      '@alloy-js/python': 0.5.0
       '@alloy-js/typescript': 0.24.0
       '@typespec/compiler': 1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1)
 
@@ -2805,12 +2854,12 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@typespec/http-client@0.16.0(patch_hash=7b97c893a552597584944904afc15877f43250e31cb64a3e007ea96976b69d19)(@alloy-js/core@0.24.1)(@alloy-js/typescript@0.24.0)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/emitter-framework@0.19.0(patch_hash=ab547aaec873aa46a9f7d4e718b3dc9eb3b3c03a1bb49233c324ee572ef62fd0)(@alloy-js/core@0.24.1)(@alloy-js/csharp@0.22.0)(@alloy-js/python@0.3.0)(@alloy-js/typescript@0.24.0)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1)))(@typespec/http@1.16.0(patch_hash=f8df299e1f9d75283e428307cc8d98f49dd0ea09500892e7755401a87aa94716)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))))':
+  '@typespec/http-client@0.16.0(patch_hash=7b97c893a552597584944904afc15877f43250e31cb64a3e007ea96976b69d19)(@alloy-js/core@0.24.1)(@alloy-js/typescript@0.24.0)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/emitter-framework@0.19.0(patch_hash=ab547aaec873aa46a9f7d4e718b3dc9eb3b3c03a1bb49233c324ee572ef62fd0)(@alloy-js/core@0.24.1)(@alloy-js/csharp@0.22.0)(@alloy-js/python@0.5.0)(@alloy-js/typescript@0.24.0)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1)))(@typespec/http@1.16.0(patch_hash=f8df299e1f9d75283e428307cc8d98f49dd0ea09500892e7755401a87aa94716)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))))':
     dependencies:
       '@alloy-js/core': 0.24.1
       '@alloy-js/typescript': 0.24.0
       '@typespec/compiler': 1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1)
-      '@typespec/emitter-framework': 0.19.0(patch_hash=ab547aaec873aa46a9f7d4e718b3dc9eb3b3c03a1bb49233c324ee572ef62fd0)(@alloy-js/core@0.24.1)(@alloy-js/csharp@0.22.0)(@alloy-js/python@0.3.0)(@alloy-js/typescript@0.24.0)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))
+      '@typespec/emitter-framework': 0.19.0(patch_hash=ab547aaec873aa46a9f7d4e718b3dc9eb3b3c03a1bb49233c324ee572ef62fd0)(@alloy-js/core@0.24.1)(@alloy-js/csharp@0.22.0)(@alloy-js/python@0.5.0)(@alloy-js/typescript@0.24.0)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))
       '@typespec/http': 1.16.0(patch_hash=f8df299e1f9d75283e428307cc8d98f49dd0ea09500892e7755401a87aa94716)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1)))
 
   '@typespec/http@1.16.0(patch_hash=f8df299e1f9d75283e428307cc8d98f49dd0ea09500892e7755401a87aa94716)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1)))':

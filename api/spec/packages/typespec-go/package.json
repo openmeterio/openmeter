@@ -8,6 +8,18 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./operations": {
+      "types": "./dist/operations.d.ts",
+      "default": "./dist/operations.js"
+    },
+    "./grouping": {
+      "types": "./dist/grouping.d.ts",
+      "default": "./dist/grouping.js"
+    },
+    "./components/GoResource": {
+      "types": "./dist/components/GoResource.d.ts",
+      "default": "./dist/components/GoResource.js"
     }
   },
   "scripts": {

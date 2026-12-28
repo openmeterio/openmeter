@@ -49,22 +49,13 @@ generate-javascript-sdk: ## Generate JavaScript SDK
 	$(call print-target)
 	$(MAKE) -C api/client/javascript generate
 
-.PHONY: generate-python-sdk
-generate-python-sdk: ## Generate the v3 Python SDK from api/v3/openapi.yaml and the Go SDK
-	$(call print-target)
-	cd api/v3/client-python && uv run --locked generate.py
-
-# The Python generator reads the Go SDK that update-openapi writes, so it runs
-# in the recipe instead of as a prerequisite that a parallel make could start early.
 .PHONY: gen-api
 gen-api: update-openapi generate-javascript-sdk ## Generate API and SDKs
 	$(call print-target)
-	$(MAKE) generate-python-sdk
 
 .PHONY: generate-all
 generate-all: update-openapi generate-javascript-sdk ## Execute all code generators
 	$(call print-target)
-	$(MAKE) generate-python-sdk
 	go generate ./...
 
 .PHONY: migrate-check

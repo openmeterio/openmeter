@@ -1,0 +1,37 @@
+{
+  "name": "@openmeter/typespec-python",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "alloy build",
+    "watch": "alloy build --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "pnpm run build && vitest --run",
+    "check": "pnpm run typecheck && pnpm run test"
+  },
+  "dependencies": {
+    "@alloy-js/core": "0.24.1",
+    "@alloy-js/python": "0.5.0",
+    "@openmeter/typespec-go": "workspace:*",
+    "@typespec/compiler": "1.16.0",
+    "@typespec/emitter-framework": "0.19.0",
+    "@typespec/http": "1.16.0",
+    "@typespec/openapi": "1.16.0",
+    "@typespec/openapi3": "1.16.0",
+    "yaml": "2.9.0"
+  },
+  "devDependencies": {
+    "@alloy-js/cli": "0.24.0",
+    "@types/node": "26.1.1",
+    "typescript": "7.0.2",
+    "vitest": "4.1.12"
+  }
+}

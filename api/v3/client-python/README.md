@@ -249,13 +249,13 @@ Apart from the stream method, a response is read into memory, up to 10 MiB. A la
 
 ## Development
 
-`models.py`, `_client.py` and the `resources` package under `src/openmeter_v3` are generated. `_base.py`, `errors.py`, `__init__.py` and `py.typed` are written by hand. After the OpenAPI document or the Go SDK changes, run the generator from this directory:
+`models.py`, `_client.py` and the `resources` package under `src/openmeter_v3` are generated. `_base.py`, `errors.py`, `__init__.py` and `py.typed` are written by hand. After the API definition changes, regenerate them from the repository root:
 
 ```bash
-uv run --locked generate.py
+make gen-api
 ```
 
-It reads `api/v3/openapi.yaml`, builds the models with datamodel-code-generator, and writes one resource module per Go SDK service, using the Go method names. CI fails when the generated files are out of date.
+The TypeSpec emitter in `api/spec/packages/typespec-python` writes them from the API definition that `api/v3/openapi.yaml` also comes from. It writes one resource module per Go SDK service, with the Go method names, and formats its output with ruff through `uv`. CI fails when the generated files are out of date.
 
 ```bash
 uv run pytest                 # unit tests, no network
