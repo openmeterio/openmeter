@@ -427,6 +427,10 @@
         "nixpkgs-node": "nixpkgs-node",
         "pre-commit-hooks": [
           "git-hooks"
+        ],
+        "rust-overlay": [
+          "devenv",
+          "rust-overlay"
         ]
       }
     },

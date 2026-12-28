@@ -118,6 +118,17 @@ updates:
       - dependency-name: "eslint"
       - dependency-name: "eslint-formatter-pretty"
 
+  - package-ecosystem: cargo
+    open-pull-requests-limit: 1
+    directory: "/api/v3/client-rust"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    labels:
+      - area/dependencies
+      - release-note/dependency-update
+
   - package-ecosystem: pip
     open-pull-requests-limit: 1
     directories:

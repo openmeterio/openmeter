@@ -12,7 +12,7 @@ import { goExportedName } from '../dist/go-types.js'
 import {
   collectHttpOperations,
   describeOperations,
-} from '../dist/operations.js'
+} from '@openmeter/typespec-sdk-common'
 import { readmeFile } from '../dist/readme.js'
 import { RESERVED_GO_SYMBOL_NAMES } from '../dist/runtime-symbols.js'
 import { RUNTIME_TEMPLATES } from '../dist/runtime-templates.js'

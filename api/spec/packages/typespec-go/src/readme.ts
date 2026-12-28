@@ -1,8 +1,10 @@
 import type { Operation, Program, Type } from '@typespec/compiler'
 import { $ } from '@typespec/compiler/typekit'
+import {
+  describeOperations,
+  type SdkOperation,
+} from '@openmeter/typespec-sdk-common'
 import { goExportedName } from './go-types.js'
-import { namespaceNames } from './grouping.js'
-import { describeOperations, type GoOperation } from './operations.js'
 
 export interface ReadmeService {
   root: string
@@ -12,7 +14,7 @@ export interface ReadmeService {
 
 interface ResourceSection {
   root: string
-  operations: Array<{ service: ReadmeService; operation: GoOperation }>
+  operations: Array<{ service: ReadmeService; operation: SdkOperation }>
 }
 
 const HEADINGS = {
@@ -24,6 +26,10 @@ const HEADINGS = {
   errors: 'Error Handling',
   pagination: 'Pagination and Streaming',
 } as const
+
+function serviceTitle(root: string): string {
+  return root.charAt(0).toUpperCase() + root.slice(1)
+}
 
 /** GitHub's heading-to-anchor slug: lowercase, strip punctuation, spaces to
  * hyphens. The table of contents is built with this same function so its links
@@ -62,7 +68,7 @@ function tableOfContents(resources: ResourceSection[]): string {
   lines.push(tocEntry(HEADINGS.usage, 0))
   lines.push(tocEntry(HEADINGS.resources, 0))
   for (const resource of resources) {
-    lines.push(tocEntry(namespaceNames(resource.root).class, 1))
+    lines.push(tocEntry(serviceTitle(resource.root), 1))
   }
   lines.push(tocEntry(HEADINGS.errors, 0))
   lines.push(tocEntry(HEADINGS.pagination, 0))
@@ -174,11 +180,11 @@ function callPath(service: ReadmeService, methodName: string): string {
 
 // Mirrors GoResource's isTextResponse: text responses grow a Stream method
 // variant alongside the byte-returning method.
-function isTextResponse(operation: GoOperation): boolean {
+function isTextResponse(operation: SdkOperation): boolean {
   return operation.responseContentType?.startsWith('text/') ?? false
 }
 
-function summaryCell(program: Program, op: GoOperation): string {
+function summaryCell(program: Program, op: SdkOperation): string {
   const summary = $(program).type.getDoc(op.operation)
   if (!summary) {
     return ''
@@ -227,7 +233,7 @@ function resourcesSection(
   for (const resource of resources) {
     blocks.push(
       '',
-      `### ${namespaceNames(resource.root).class}`,
+      `### ${serviceTitle(resource.root)}`,
       '',
       operationsTable(program, resource.operations),
     )

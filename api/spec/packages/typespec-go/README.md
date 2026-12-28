@@ -49,7 +49,7 @@ Declared in `src/lib.ts`, configured in `packages/aip/tspconfig.yaml`:
 
 | Task                | Command                                                                                                  |
 | ------------------- | -------------------------------------------------------------------------------------------------------- |
-| Build the emitter   | `pnpm build` (`alloy build`)                                                                             |
+| Build the emitter   | `pnpm build` (`typespec-sdk-common`, then `alloy build`)                                                 |
 | Watch               | `pnpm watch`                                                                                             |
 | Typecheck           | `pnpm typecheck`                                                                                         |
 | Emitter tests       | `pnpm test` (vitest over `test/`)                                                                        |

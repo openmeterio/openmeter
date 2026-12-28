@@ -8,6 +8,7 @@ on:
       - .github/workflows/nix.yaml
       - flake.lock
       - "**/*.nix"
+      - api/v3/client-rust/rust-toolchain.toml
 
 permissions:
   contents: read

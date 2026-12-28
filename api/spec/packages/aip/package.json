@@ -20,6 +20,7 @@
   "devDependencies": {
     "@openmeter/typespec-go": "workspace:*",
     "@openmeter/typespec-notification-events": "workspace:*",
+    "@openmeter/typespec-rust": "workspace:*",
     "@openmeter/typespec-typescript": "workspace:*",
     "@redocly/cli": "2.40.0",
     "@types/node": "26.1.1",

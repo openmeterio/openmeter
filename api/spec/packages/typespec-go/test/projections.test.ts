@@ -13,8 +13,11 @@ import {
   setSyntheticTypeNames,
   type GoProjections,
 } from '../dist/go-types.js'
-import { collectHttpOperations, jsonBodyOverrides } from '../dist/operations.js'
-import { groupOperations } from '../dist/grouping.js'
+import {
+  collectHttpOperations,
+  groupOperations,
+  jsonBodyOverrides,
+} from '@openmeter/typespec-sdk-common'
 import {
   computeDivergentTypes,
   computeReachability,

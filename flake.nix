@@ -16,6 +16,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.flake-parts.follows = "flake-parts";
     };
+    rust-overlay.follows = "devenv/rust-overlay";
   };
 
   outputs = inputs@{ flake-parts, ... }:
@@ -179,6 +180,9 @@
               go-migrate
 
               sqlc
+
+              # `make gen-api` formats the Rust SDK with the toolchain the crate pins.
+              ((inputs.rust-overlay.lib.mkRustBin { } pkgs).fromRustupToolchainFile ./api/v3/client-rust/rust-toolchain.toml)
             ];
 
             env = {

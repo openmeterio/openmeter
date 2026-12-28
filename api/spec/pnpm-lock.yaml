@@ -5,6 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
+  '@alloy-js/rust@0.1.0>@alloy-js/core': 0.24.1
   '@typespec/asset-emitter': 0.79.2
   devalue@>=5.0.0 <5.9.3: 5.9.3
   fast-uri@>=3.0.0 <3.1.9: 3.1.9
@@ -58,6 +59,9 @@ importers:
       '@openmeter/typespec-notification-events':
         specifier: workspace:*
         version: link:../typespec-notification-events
+      '@openmeter/typespec-rust':
+        specifier: workspace:*
+        version: link:../typespec-rust
       '@openmeter/typespec-typescript':
         specifier: workspace:*
         version: link:../typespec-typescript
@@ -158,6 +162,9 @@ importers:
       '@alloy-js/go':
         specifier: 0.3.1
         version: 0.3.1
+      '@openmeter/typespec-sdk-common':
+        specifier: workspace:*
+        version: link:../typespec-sdk-common
       '@typespec/compiler':
         specifier: 1.16.0
         version: 1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1)
@@ -199,6 +206,59 @@ importers:
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@26.1.1)(@vitest/coverage-v8@4.1.12)(vite@8.1.7(@types/node@26.1.1)(esbuild@0.28.1)(tsx@4.23.1)(yaml@2.9.0))
+
+  packages/typespec-rust:
+    dependencies:
+      '@alloy-js/core':
+        specifier: 0.24.1
+        version: 0.24.1
+      '@alloy-js/rust':
+        specifier: 0.1.0
+        version: 0.1.0
+      '@openmeter/typespec-sdk-common':
+        specifier: workspace:*
+        version: link:../typespec-sdk-common
+      '@typespec/compiler':
+        specifier: 1.16.0
+        version: 1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1)
+      '@typespec/http':
+        specifier: 1.16.0
+        version: 1.16.0(patch_hash=f8df299e1f9d75283e428307cc8d98f49dd0ea09500892e7755401a87aa94716)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1)))
+      '@typespec/openapi':
+        specifier: 1.16.0
+        version: 1.16.0(patch_hash=a44757d47142b3577fdd6486abc90f2310750c341a71fd86e81ab7774c025a57)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/http@1.16.0(patch_hash=f8df299e1f9d75283e428307cc8d98f49dd0ea09500892e7755401a87aa94716)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))))
+    devDependencies:
+      '@alloy-js/cli':
+        specifier: 0.24.0
+        version: 0.24.0
+      '@types/node':
+        specifier: 26.1.1
+        version: 26.1.1
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@26.1.1)(@vitest/coverage-v8@4.1.12)(vite@8.1.7(@types/node@26.1.1)(esbuild@0.28.1)(tsx@4.23.1)(yaml@2.9.0))
+
+  packages/typespec-sdk-common:
+    dependencies:
+      '@typespec/compiler':
+        specifier: 1.16.0
+        version: 1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1)
+      '@typespec/http':
+        specifier: 1.16.0
+        version: 1.16.0(patch_hash=f8df299e1f9d75283e428307cc8d98f49dd0ea09500892e7755401a87aa94716)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1)))
+      '@typespec/openapi':
+        specifier: 1.16.0
+        version: 1.16.0(patch_hash=a44757d47142b3577fdd6486abc90f2310750c341a71fd86e81ab7774c025a57)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/http@1.16.0(patch_hash=f8df299e1f9d75283e428307cc8d98f49dd0ea09500892e7755401a87aa94716)(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))(@typespec/streams@0.86.0(@typespec/compiler@1.16.0(patch_hash=f56264401e78e743ff76c41e59163584eff7373855810a073e60c6f949858eed)(@types/node@26.1.1))))
+    devDependencies:
+      '@types/node':
+        specifier: 26.1.1
+        version: 26.1.1
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
 
   packages/typespec-typescript:
     dependencies:
@@ -274,6 +334,9 @@ packages:
 
   '@alloy-js/python@0.3.0':
     resolution: {integrity: sha512-VujQyh6aGC5oAXvmtKcDGYg3rRgU01IvN5uOu6u5m/kXR7rUTsndrv960r0bBniIL+EvRF3CMu7E6EEcbb3Pyg==}
+
+  '@alloy-js/rust@0.1.0':
+    resolution: {integrity: sha512-Qi2O40gACzJs+F5yHkYZQ96jnpzj7x9NcdmnZh7CZ1kDgZzh405QFKAo9raaVKZ/r8pf+ieLfeBzqOzRma5sow==}
 
   '@alloy-js/typescript@0.24.0':
     resolution: {integrity: sha512-xpnWUa5gaPRg4eeTFp4Xg8GRXzUghIpOzAWuGujvihgksIAH92lLTvEcPL1JTICup8Jv2us0JHndc4a8LWG+Ow==}
@@ -2055,6 +2118,15 @@ snapshots:
       '@alloy-js/core': 0.22.0
       change-case: 5.4.4
       pathe: 2.0.3
+
+  '@alloy-js/rust@0.1.0':
+    dependencies:
+      '@alloy-js/core': 0.24.1
+      change-case: 5.4.4
+      pathe: 2.0.3
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
 
   '@alloy-js/typescript@0.24.0':
     dependencies:

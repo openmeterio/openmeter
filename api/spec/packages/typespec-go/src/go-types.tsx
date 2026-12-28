@@ -12,6 +12,10 @@ import {
 } from '@typespec/compiler'
 import { $ } from '@typespec/compiler/typekit'
 import { isHeader, isStatusCode, isVisible, Visibility } from '@typespec/http'
+import {
+  nullableUnionElement,
+  oneOrManyElement,
+} from '@openmeter/typespec-sdk-common'
 
 const stripNamePrefixes = new WeakMap<Program, readonly string[]>()
 const resolvedTypeNames = new WeakMap<Program, Map<string, string>>()
@@ -396,25 +400,6 @@ export function runtimeFilterTypeName(name: string): string {
   return name
 }
 
-export function nullableUnionElement(type: Type): Type | undefined {
-  if (type.kind !== 'Union') {
-    return undefined
-  }
-
-  const variants = [...type.variants.values()].map((variant) => variant.type)
-  const hasNull = variants.some(
-    (variant) => variant.kind === 'Intrinsic' && variant.name === 'null',
-  )
-  if (!hasNull) {
-    return undefined
-  }
-
-  const concrete = variants.filter(
-    (variant) => !(variant.kind === 'Intrinsic' && variant.name === 'null'),
-  )
-  return concrete.length === 1 ? concrete[0] : undefined
-}
-
 export function typeName(program: Program, type: Type): string {
   const name = optionalTypeName(program, type)
   if (!name) {
@@ -700,33 +685,4 @@ function scalarQueryKind(scalar: Scalar): GoQueryScalarKind {
   }
 
   return 'string'
-}
-
-export function oneOrManyElement(
-  program: Program,
-  type: Type,
-): Type | undefined {
-  if (type.kind !== 'Union') {
-    return undefined
-  }
-
-  const variants = [...type.variants.values()]
-    .map((variant) => variant.type)
-    .filter((variant) => variant.kind !== 'Intrinsic')
-  if (variants.length !== 2) {
-    return undefined
-  }
-
-  const typekit = $(program)
-  const array = variants.find(
-    (variant): variant is Model =>
-      variant.kind === 'Model' && typekit.array.is(variant),
-  )
-  const single = variants.find((variant) => variant !== array)
-  const element = array?.indexer?.value
-  if (!array || !single || !element) {
-    return undefined
-  }
-
-  return element === single ? single : undefined
 }
