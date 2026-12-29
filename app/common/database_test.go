@@ -149,6 +149,11 @@ func TestMigratorWaitStartsFirst(t *testing.T) {
 		return err == nil && exists
 	}, time.Minute, 10*time.Millisecond)
 
+	// It keeps waiting while nothing has been migrated yet.
+	require.Never(t, func() bool {
+		return len(waitErr) > 0
+	}, 2*time.Second, 50*time.Millisecond, "the waiting process returned before the migrations ran")
+
 	require.NoError(t, newMigrator(config.AutoMigrateMigration).Migrate(ctx))
 
 	select {
