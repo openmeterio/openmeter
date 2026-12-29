@@ -136,6 +136,13 @@ PostgreSQL in replication mode puts the primary behind "<fullname>-<primary.name
 {{- end -}}
 
 {{/*
+Kafka truncates the whole headless Service name, not only its base name.
+*/}}
+{{- define "openmeter.kafka.host" -}}
+{{- printf "%s-controller-headless" (include "openmeter.dependencyFullname" (list . "kafka")) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{/*
 Generic init container with netcat to check if a dependency is ready
 */}}
 {{- define "openmeter.init.netcat" -}}

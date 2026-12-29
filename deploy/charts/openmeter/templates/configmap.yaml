@@ -3,10 +3,10 @@
 {{- if .Values.kafka.enabled -}}
 ingest:
   kafka:
-    broker: {{ include "openmeter.dependencyFullname" (list . "kafka") }}-controller-headless:9092
+    broker: {{ include "openmeter.kafka.host" . }}:9092
 sink:
   kafka:
-    brokers: {{ include "openmeter.dependencyFullname" (list . "kafka") }}-controller-headless:9092
+    brokers: {{ include "openmeter.kafka.host" . }}:9092
 {{- end }}
 
 {{/* Overwrite clickhouse config if self-hosted clickhouse is used */}}
