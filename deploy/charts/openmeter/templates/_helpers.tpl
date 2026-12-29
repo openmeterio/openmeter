@@ -109,7 +109,7 @@ Service name of the bundled Postgres primary. The sub-chart adds the primary's n
 */}}
 {{- define "openmeter.postgresHost" -}}
 {{- $name := include "openmeter.dependencyName" (list . "postgresql") -}}
-{{- if eq (default "standalone" .Values.postgresql.architecture) "replication" -}}
+{{- if and .Values.postgresql.enabled (eq (default "standalone" .Values.postgresql.architecture) "replication") -}}
 {{- printf "%s-%s" $name .Values.postgresql.primary.name | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
 {{- $name -}}
