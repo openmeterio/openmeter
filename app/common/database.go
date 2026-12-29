@@ -102,7 +102,8 @@ func (m Migrator) lockMigrations(ctx context.Context) (func(), error) {
 	}
 
 	closeDriver := func() {
-		if err := driver.Close(); err != nil {
+		// Driver.Close only closes the pgx pool, so close the database/sql handle too.
+		if err := errors.Join(driver.DB().Close(), driver.Close()); err != nil {
 			m.Logger.Error("failed to close migration lock driver", "error", err)
 		}
 	}
