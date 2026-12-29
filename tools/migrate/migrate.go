@@ -2,6 +2,7 @@
 package migrate
 
 import (
+	"context"
 	"embed"
 	"errors"
 	"fmt"
@@ -201,7 +202,7 @@ func getWaitForMigrationOptions(waitOpts []WaitForMigrationOption) waitForMigrat
 	return opts
 }
 
-func (m *Migrate) WaitForMigrationJob(waitOpts ...WaitForMigrationOption) error {
+func (m *Migrate) WaitForMigrationJob(ctx context.Context, waitOpts ...WaitForMigrationOption) error {
 	opts := getWaitForMigrationOptions(waitOpts)
 
 	latestKnownVersion, err := m.LatestVersion()
@@ -241,7 +242,11 @@ func (m *Migrate) WaitForMigrationJob(waitOpts ...WaitForMigrationOption) error 
 			slog.Int("latest_known_version", int(latestKnownVersion)),
 		)
 
-		time.Sleep(opts.Delay)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(opts.Delay):
+		}
 	}
 }
 

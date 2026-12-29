@@ -73,7 +73,7 @@ func (m Migrator) Migrate(ctx context.Context) error {
 		// Reading the version takes no lock, so let a migrating process go first.
 		unlock()
 
-		if err := migrator.WaitForMigrationJob(); err != nil {
+		if err := migrator.WaitForMigrationJob(ctx); err != nil {
 			return fmt.Errorf("failed to wait for migration job: %w", err)
 		}
 	}

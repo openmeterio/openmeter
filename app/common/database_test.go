@@ -158,3 +158,27 @@ func TestMigratorWaitStartsFirst(t *testing.T) {
 		t.Fatal("the waiting process did not finish before the deadline")
 	}
 }
+
+// Startup can be canceled while a process waits for the migration job.
+func TestMigratorWaitStopsOnCancel(t *testing.T) {
+	testDB := testutils.InitPostgresDB(t, testutils.PostgresDBStateEmpty)
+	t.Cleanup(func() { testDB.Close(t) })
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	time.AfterFunc(500*time.Millisecond, cancel)
+
+	start := time.Now()
+
+	err := Migrator{
+		Config: config.PostgresConfig{
+			URL:         testDB.URL,
+			AutoMigrate: config.AutoMigrateMigrationJob,
+		},
+		Logger: slog.New(slog.DiscardHandler),
+	}.Migrate(ctx)
+
+	require.ErrorIs(t, err, context.Canceled)
+	require.Less(t, time.Since(start), 10*time.Second, "the wait must stop soon after cancellation")
+}
