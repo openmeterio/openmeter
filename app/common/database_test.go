@@ -114,3 +114,47 @@ func TestMigratorConcurrentStart(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, dirty, "schema must not be left dirty")
 }
+
+// A process that only waits can start before the one that migrates. It must
+// keep waiting while the version table it created is still empty.
+func TestMigratorWaitStartsFirst(t *testing.T) {
+	testDB := testutils.InitPostgresDB(t, testutils.PostgresDBStateEmpty)
+	t.Cleanup(func() { testDB.Close(t) })
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+
+	newMigrator := func(mode config.AutoMigrate) Migrator {
+		return Migrator{
+			Config: config.PostgresConfig{
+				URL:         testDB.URL,
+				AutoMigrate: mode,
+			},
+			Logger: slog.New(slog.DiscardHandler),
+		}
+	}
+
+	waitErr := make(chan error, 1)
+
+	go func() {
+		waitErr <- newMigrator(config.AutoMigrateMigrationJob).Migrate(ctx)
+	}()
+
+	// The waiting process creates the empty version table before it polls it.
+	require.Eventually(t, func() bool {
+		var exists bool
+
+		err := testDB.PGDriver.DB().QueryRowContext(ctx, "SELECT to_regclass($1) IS NOT NULL", migrate.MigrationsTable).Scan(&exists)
+
+		return err == nil && exists
+	}, time.Minute, 10*time.Millisecond)
+
+	require.NoError(t, newMigrator(config.AutoMigrateMigration).Migrate(ctx))
+
+	select {
+	case err := <-waitErr:
+		require.NoError(t, err)
+	case <-ctx.Done():
+		t.Fatal("the waiting process did not finish before the deadline")
+	}
+}
