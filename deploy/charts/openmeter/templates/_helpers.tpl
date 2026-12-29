@@ -99,6 +99,53 @@ app.kubernetes.io/component: {{ $component }}
 {{- end }}
 
 {{/*
+Full name of a bundled Bitnami subchart (kafka, postgresql or redis). It is built the
+same way the subchart names its own resources (common.names.fullname), so the addresses
+below match the Services the subchart creates whatever the release name is.
+
+Usage: {{ include "openmeter.dependencyFullname" (list . "postgresql") }}
+*/}}
+{{- define "openmeter.dependencyFullname" -}}
+{{- $global := index . 0 -}}
+{{- $chart := index . 1 -}}
+{{- $values := index $global.Values $chart | default dict -}}
+{{- if $values.fullnameOverride -}}
+{{- $values.fullnameOverride | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- $name := default $chart $values.nameOverride -}}
+{{- if contains $name $global.Release.Name -}}
+{{- $global.Release.Name | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- printf "%s-%s" $global.Release.Name $name | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Service names of the bundled subcharts, built the same way each subchart names them.
+
+PostgreSQL in replication mode puts the primary behind "<fullname>-<primary.name>". An explicitly
+empty primary.name is kept, as the subchart then trims the trailing dash.
+*/}}
+{{- define "openmeter.postgresql.host" -}}
+{{- $fullname := include "openmeter.dependencyFullname" (list . "postgresql") -}}
+{{- if eq (.Values.postgresql.architecture | default "standalone") "replication" -}}
+{{- $primary := .Values.postgresql.primary | default dict -}}
+{{- $primaryName := ternary $primary.name "primary" (hasKey $primary "name") -}}
+{{- printf "%s-%s" $fullname $primaryName | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- $fullname -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Kafka truncates the whole headless Service name, not only its base name.
+*/}}
+{{- define "openmeter.kafka.host" -}}
+{{- printf "%s-controller-headless" (include "openmeter.dependencyFullname" (list . "kafka")) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{/*
 Generic init container with netcat to check if a dependency is ready
 */}}
 {{- define "openmeter.init.netcat" -}}
@@ -125,7 +172,7 @@ Checks if the postres port is ready
 */}}
 {{- define "openmeter.init.postgres" -}}
 {{- $global := index . 0 -}}
-{{- $address := printf "%v-postgres" (include "openmeter.fullname" $global) -}}
+{{- $address := include "openmeter.postgresql.host" $global -}}
 {{ include "openmeter.init.netcat" (list $global "postgres" $address "5432") }}
 {{- end }}
 
@@ -143,7 +190,7 @@ Checks if redis is ready
 */}}
 {{- define "openmeter.init.redis" -}}
 {{- $global := index . 0 -}}
-{{- $address := printf "%v-redis-master" (include "openmeter.fullname" $global) -}}
+{{- $address := printf "%v-master" (include "openmeter.dependencyFullname" (list $global "redis")) -}}
 - name: init-redis
   image: "busybox:{{ $global.Values.init.busybox.tag }}"
   imagePullPolicy: IfNotPresent
