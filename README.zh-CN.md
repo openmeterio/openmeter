@@ -33,7 +33,7 @@ OpenMeter 是为 AI、API 和按量计费产品打造的开源变现基础设施
 | 问题 | 回答 |
 | --- | --- |
 | **它最适合什么？** | 采用按量或混合定价、预付额度，或需要一个统一数据源来管控用量上限的产品。 |
-| **它不是什么？** | 不是打包的运营后台、支付处理商、税务引擎，也不是通用会计系统。如果你只需要固定周期订阅，直接对接支付服务商通常更简单。 |
+| **它不是什么？** | 不是打包的运营后台、支付处理商、税务引擎，也不是通用会计系统。如果你只需要固定价格的周期性订阅，直接对接支付服务商通常更简单。 |
 | **成熟度如何？** | 发布版本为 beta，可能包含破坏性变更。[OpenMeter 计量引擎](https://openmeter.io/)已在生产环境运行多年，处理过数十亿用量事件。升级时请查看[发布说明](https://github.com/openmeterio/openmeter/releases)和[迁移指南](docs/migration-guides)。 |
 
 ## OpenMeter 提供什么
@@ -42,7 +42,7 @@ OpenMeter 是为 AI、API 和按量计费产品打造的开源变现基础设施
 | --- | --- |
 | **[计量用量](https://openmeter.io/docs/metering/overview)** | 摄入 CloudEvents，把用量归属到客户，实时聚合，并按时间窗口或维度查询。 |
 | **[建模产品与定价](https://openmeter.io/docs/product-catalog/overview)** | 定义带版本的产品计划、功能、附加项，以及固定、周期、按单位、阶梯、套餐或动态价格；再为客户分配订阅。 |
-| **[管控访问](https://openmeter.io/docs/billing/entitlements/overview)** | 计算功能访问权限和用量上限余额，供你的应用执行管控，支持一次性或周期性权益（entitlement）发放。 |
+| **[管控访问](https://openmeter.io/docs/billing/entitlements/overview)** | 计算功能访问权限和用量上限余额，供你的应用执行管控，支持向现有计量型权益（entitlement）一次性或按计划发放额度（grant）。 |
 | **[按量收费](https://openmeter.io/docs/billing/overview)** | 对固定与按量费用计价，管理客户额度余额和订阅变更，并运行发票生命周期。 |
 | **[集成](https://openmeter.io/docs/api/open-source)** | 使用开源 REST API 和 JavaScript、Python、Go SDK，发送 webhook，并对接外部开票服务商。 |
 
