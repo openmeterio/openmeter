@@ -2,6 +2,7 @@
 package migrate
 
 import (
+	"context"
 	"embed"
 	"errors"
 	"fmt"
@@ -201,7 +202,7 @@ func getWaitForMigrationOptions(waitOpts []WaitForMigrationOption) waitForMigrat
 	return opts
 }
 
-func (m *Migrate) WaitForMigrationJob(waitOpts ...WaitForMigrationOption) error {
+func (m *Migrate) WaitForMigrationJob(ctx context.Context, waitOpts ...WaitForMigrationOption) error {
 	opts := getWaitForMigrationOptions(waitOpts)
 
 	latestKnownVersion, err := m.LatestVersion()
@@ -212,24 +213,28 @@ func (m *Migrate) WaitForMigrationJob(waitOpts ...WaitForMigrationOption) error 
 	maxMigrationWaitDuration := time.Duration(opts.MaxRetries) * opts.Delay
 
 	failAfter := time.Now().Add(maxMigrationWaitDuration)
-	for {
-		if time.Now().After(failAfter) {
-			return fmt.Errorf("timeout waiting for migration job after %s", maxMigrationWaitDuration)
-		}
 
+	for {
 		ver, dirty, err := m.Version()
-		if err != nil {
+		// An empty version table means the migrations have not started yet.
+		if err != nil && !errors.Is(err, migrate.ErrNilVersion) {
 			return err
 		}
 
-		if dirty {
-			return fmt.Errorf("database is dirty, please run migrations manually")
-		}
-
-		if ver >= latestKnownVersion {
+		// golang-migrate marks the version dirty while a migration runs, so a dirty
+		// version is only an error if it is still dirty at the deadline.
+		if !dirty && ver >= latestKnownVersion {
 			// We are at least on the version that is required by the binary => good to go
 			m.logger.Info("database migrations are ready", "current_db_version", ver, "latest_known_version", latestKnownVersion)
 			return nil
+		}
+
+		if time.Now().After(failAfter) {
+			if dirty {
+				return fmt.Errorf("timeout waiting for migration job after %s: database is dirty, please run migrations manually", maxMigrationWaitDuration)
+			}
+
+			return fmt.Errorf("timeout waiting for migration job after %s", maxMigrationWaitDuration)
 		}
 
 		m.logger.Info("waiting for migration job",
@@ -237,7 +242,11 @@ func (m *Migrate) WaitForMigrationJob(waitOpts ...WaitForMigrationOption) error 
 			slog.Int("latest_known_version", int(latestKnownVersion)),
 		)
 
-		time.Sleep(opts.Delay)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(opts.Delay):
+		}
 	}
 }
 
