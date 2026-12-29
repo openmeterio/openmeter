@@ -124,12 +124,15 @@ Usage: {{ include "openmeter.dependencyFullname" (list . "postgresql") }}
 {{/*
 Service names of the bundled subcharts, built the same way each subchart names them.
 
-PostgreSQL in replication mode puts the primary behind "<fullname>-<primary.name>".
+PostgreSQL in replication mode puts the primary behind "<fullname>-<primary.name>". An explicitly
+empty primary.name is kept, as the subchart then trims the trailing dash.
 */}}
 {{- define "openmeter.postgresql.host" -}}
 {{- $fullname := include "openmeter.dependencyFullname" (list . "postgresql") -}}
 {{- if eq (.Values.postgresql.architecture | default "standalone") "replication" -}}
-{{- printf "%s-%s" $fullname ((.Values.postgresql.primary | default dict).name | default "primary") | trunc 63 | trimSuffix "-" -}}
+{{- $primary := .Values.postgresql.primary | default dict -}}
+{{- $primaryName := ternary $primary.name "primary" (hasKey $primary "name") -}}
+{{- printf "%s-%s" $fullname $primaryName | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
 {{- $fullname -}}
 {{- end -}}
