@@ -122,6 +122,20 @@ Usage: {{ include "openmeter.dependencyFullname" (list . "postgresql") }}
 {{- end -}}
 
 {{/*
+Service names of the bundled subcharts, built the same way each subchart names them.
+
+PostgreSQL in replication mode puts the primary behind "<fullname>-<primary.name>".
+*/}}
+{{- define "openmeter.postgresql.host" -}}
+{{- $fullname := include "openmeter.dependencyFullname" (list . "postgresql") -}}
+{{- if eq (.Values.postgresql.architecture | default "standalone") "replication" -}}
+{{- printf "%s-%s" $fullname ((.Values.postgresql.primary | default dict).name | default "primary") | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- $fullname -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Generic init container with netcat to check if a dependency is ready
 */}}
 {{- define "openmeter.init.netcat" -}}
@@ -148,7 +162,7 @@ Checks if the postres port is ready
 */}}
 {{- define "openmeter.init.postgres" -}}
 {{- $global := index . 0 -}}
-{{- $address := include "openmeter.dependencyFullname" (list $global "postgresql") -}}
+{{- $address := include "openmeter.postgresql.host" $global -}}
 {{ include "openmeter.init.netcat" (list $global "postgres" $address "5432") }}
 {{- end }}
 

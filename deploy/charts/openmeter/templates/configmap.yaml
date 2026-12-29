@@ -23,7 +23,7 @@ aggregation:
 {{- if .Values.postgresql.enabled -}}
 postgres:
   autoMigrate: migration
-  url: postgres://application:application@{{ include "openmeter.dependencyFullname" (list . "postgresql") }}:5432/application
+  url: postgres://application:application@{{ include "openmeter.postgresql.host" . }}:5432/application
 {{- end }}
 
 {{/* Overwrite svix config if self-hosted svix is used */}}
