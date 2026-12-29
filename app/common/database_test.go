@@ -1,8 +1,11 @@
 package common
 
 import (
+	"context"
 	"log/slog"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	metricnoop "go.opentelemetry.io/otel/metric/noop"
@@ -11,6 +14,7 @@ import (
 
 	"github.com/openmeterio/openmeter/app/config"
 	"github.com/openmeterio/openmeter/openmeter/testutils"
+	"github.com/openmeterio/openmeter/tools/migrate"
 )
 
 func TestPostgresDriverSpans(t *testing.T) {
@@ -58,4 +62,44 @@ func TestPostgresDriverSpans(t *testing.T) {
 	}
 
 	require.Equal(t, 1, execSpans, "one statement must emit exactly one exec span")
+}
+
+// Every OpenMeter binary runs the migrations at startup, so several processes
+// start on the same empty database. One of the migrations builds an index with
+// CREATE INDEX CONCURRENTLY, which deadlocks with a session that is blocked
+// waiting for golang-migrate's advisory lock and leaves the schema dirty.
+func TestMigratorConcurrentStart(t *testing.T) {
+	testDB := testutils.InitPostgresDB(t, testutils.PostgresDBStateEmpty)
+	t.Cleanup(func() { testDB.Close(t) })
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+
+	const processes = 4
+
+	errs := make([]error, processes)
+
+	var wg sync.WaitGroup
+	for i := range processes {
+		wg.Go(func() {
+			errs[i] = Migrator{
+				Config: config.PostgresConfig{
+					URL:         testDB.URL,
+					AutoMigrate: config.AutoMigrateMigration,
+				},
+				Logger: slog.New(slog.DiscardHandler),
+			}.Migrate(ctx)
+		})
+	}
+
+	wg.Wait()
+
+	for i, err := range errs {
+		require.NoError(t, err, "process %d", i)
+	}
+
+	var dirty bool
+	err := testDB.PGDriver.DB().QueryRowContext(ctx, "SELECT dirty FROM "+migrate.MigrationsTable).Scan(&dirty)
+	require.NoError(t, err)
+	require.False(t, dirty, "schema must not be left dirty")
 }

@@ -4,8 +4,11 @@ import (
 	"context"
 	"database/sql"
 	sqldriver "database/sql/driver"
+	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
+	"time"
 
 	"github.com/XSAM/otelsql"
 	"github.com/google/wire"
@@ -15,6 +18,7 @@ import (
 	"github.com/openmeterio/openmeter/app/config"
 	"github.com/openmeterio/openmeter/openmeter/ent/db"
 	"github.com/openmeterio/openmeter/pkg/framework/entutils/entdriver"
+	"github.com/openmeterio/openmeter/pkg/framework/lockr"
 	"github.com/openmeterio/openmeter/pkg/framework/pgdriver"
 	"github.com/openmeterio/openmeter/tools/migrate"
 )
@@ -44,6 +48,12 @@ func (m Migrator) Migrate(ctx context.Context) error {
 
 	m.Logger.Info("running migrations", slog.String("strategy", string(m.Config.AutoMigrate)))
 
+	unlock, err := m.lockMigrations(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to acquire migration lock: %w", err)
+	}
+	defer unlock()
+
 	migrator, err := migrate.New(migrate.MigrateOptions{
 		ConnectionString: m.Config.AsURL(),
 		Migrations:       migrate.OMMigrationsConfig,
@@ -60,6 +70,9 @@ func (m Migrator) Migrate(ctx context.Context) error {
 			return fmt.Errorf("failed to migrate db: %w", err)
 		}
 	case config.AutoMigrateMigrationJob:
+		// Reading the version takes no lock, so let a migrating process go first.
+		unlock()
+
 		if err := migrator.WaitForMigrationJob(); err != nil {
 			return fmt.Errorf("failed to wait for migration job: %w", err)
 		}
@@ -68,6 +81,84 @@ func (m Migrator) Migrate(ctx context.Context) error {
 	m.Logger.Info("database initialized")
 
 	return nil
+}
+
+// migrationLockScopes names an advisory lock that is held while a process works
+// with golang-migrate. golang-migrate waits for its own lock with a blocking
+// pg_advisory_lock, even when it only checks the version table. A session blocked
+// there while another process runs a CREATE INDEX CONCURRENTLY migration makes the
+// index build deadlock, and the schema is left dirty. Processes poll this lock with
+// pg_try_advisory_lock instead, so they never wait inside the database.
+var migrationLockScopes = []string{"openmeter", "migrate"}
+
+const migrationLockPollInterval = time.Second
+
+// lockMigrations blocks until this process holds the migration lock. The returned
+// function releases it and may be called more than once.
+func (m Migrator) lockMigrations(ctx context.Context) (func(), error) {
+	driver, err := pgdriver.NewPostgresDriver(ctx, m.Config.AsURL())
+	if err != nil {
+		return nil, fmt.Errorf("open database for the migration lock: %w", err)
+	}
+
+	closeDriver := func() {
+		if err := driver.Close(); err != nil {
+			m.Logger.Error("failed to close migration lock driver", "error", err)
+		}
+	}
+
+	locker, err := lockr.NewSessionLockr(lockr.SessionLockerConfig{
+		Logger:         m.Logger,
+		PostgresDriver: driver,
+	})
+	if err != nil {
+		closeDriver()
+
+		return nil, err
+	}
+
+	var once sync.Once
+	unlock := func() {
+		once.Do(func() {
+			// Close releases every lock held by the session.
+			locker.Close()
+			closeDriver()
+		})
+	}
+
+	if err := locker.Start(ctx); err != nil {
+		unlock()
+
+		return nil, err
+	}
+
+	logged := false
+
+	for {
+		_, err := locker.TryLockWithScopes(ctx, migrationLockScopes...)
+		if err == nil {
+			return unlock, nil
+		}
+
+		if !errors.Is(err, lockr.ErrNoLockAcquired) {
+			unlock()
+
+			return nil, err
+		}
+
+		if !logged {
+			m.Logger.Info("waiting for another process to finish database migrations")
+			logged = true
+		}
+
+		select {
+		case <-ctx.Done():
+			unlock()
+
+			return nil, ctx.Err()
+		case <-time.After(migrationLockPollInterval):
+		}
+	}
 }
 
 // AdoptLegacyEnt is the explicit upgrade-job entrypoint for databases previously managed by Ent.
