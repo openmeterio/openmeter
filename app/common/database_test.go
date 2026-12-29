@@ -92,7 +92,18 @@ func TestMigratorConcurrentStart(t *testing.T) {
 		})
 	}
 
-	wg.Wait()
+	done := make(chan struct{})
+
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("migrations did not finish before the deadline")
+	}
 
 	for i, err := range errs {
 		require.NoError(t, err, "process %d", i)
