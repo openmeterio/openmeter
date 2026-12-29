@@ -13,7 +13,7 @@ import (
 
 func TestWaitForMigrationJobCanceled(t *testing.T) {
 	testDB := testutils.InitPostgresDB(t, testutils.PostgresDBStateEmpty)
-	defer testDB.PGDriver.Close()
+	t.Cleanup(func() { testDB.Close(t) })
 
 	migrator, err := migrate.New(migrate.MigrateOptions{
 		ConnectionString: testDB.URL,
