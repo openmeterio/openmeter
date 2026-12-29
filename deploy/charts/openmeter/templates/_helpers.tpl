@@ -146,19 +146,6 @@ Kafka truncates the whole headless Service name, not only its base name.
 {{- end -}}
 
 {{/*
-Redis has a "<fullname>-master" Service unless Sentinel is enabled. With Sentinel there is a single
-"<fullname>" Service that also serves the Redis port, which is enough for the readiness check.
-*/}}
-{{- define "openmeter.redis.readinessHost" -}}
-{{- $fullname := include "openmeter.dependencyFullname" (list . "redis") -}}
-{{- if (.Values.redis.sentinel | default dict).enabled -}}
-{{- $fullname -}}
-{{- else -}}
-{{- printf "%s-master" $fullname -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
 Generic init container with netcat to check if a dependency is ready
 */}}
 {{- define "openmeter.init.netcat" -}}
@@ -203,7 +190,7 @@ Checks if redis is ready
 */}}
 {{- define "openmeter.init.redis" -}}
 {{- $global := index . 0 -}}
-{{- $address := include "openmeter.redis.readinessHost" $global -}}
+{{- $address := printf "%v-master" (include "openmeter.dependencyFullname" (list $global "redis")) -}}
 - name: init-redis
   image: "busybox:{{ $global.Values.init.busybox.tag }}"
   imagePullPolicy: IfNotPresent
