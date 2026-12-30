@@ -90,7 +90,7 @@ If you want to evaluate OpenMeter without setting up a local Kubernetes cluster,
 
 ### Verify ingestion
 
-1. Create a `COUNT` meter matching `eventType: "request"` (for example, `slug: "api_requests_total"`):
+1. Create a `COUNT` meter matching `eventType: "request"` (for example, `slug: "api_requests_total"`). Run this step once per deployment—on repeat runs, posting an existing slug returns `HTTP 409 Conflict`, so skip step 1 and reuse `api_requests_total` (after confirming it uses `eventType: "request"` and `aggregation: "COUNT"`) or pick a new slug for both steps:
 
 ```sh
 OPENMETER_URL="https://<your-openmeter-domain>"
@@ -123,8 +123,15 @@ curl -i -X POST "$OPENMETER_URL/api/v1/events" \
   }"
 ```
 
-An `HTTP 204` response confirms the API accepted and queued the event for Kafka delivery. Because processing is asynchronous, verify end-to-end persistence in ClickHouse by querying the meter for that unique subject (expected metered `value`: `1`):
+An `HTTP 204` response confirms the API accepted and queued the event for Kafka delivery. Because Kafka-to-ClickHouse ingestion is asynchronous, poll the meter for that unique subject with a bounded retry until the metered `value` reaches `1`:
 
 ```sh
-curl -fsS "$OPENMETER_URL/api/v1/meters/api_requests_total/query?subject=$SUBJECT"
+response=
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+  response=$(curl -fsS "$OPENMETER_URL/api/v1/meters/api_requests_total/query?subject=$SUBJECT")
+  printf '%s' "$response" | grep -q '"value":1' && break
+  sleep 1
+done
+printf '%s
+' "$response"
 ```
