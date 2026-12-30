@@ -90,19 +90,24 @@ If you want to evaluate OpenMeter without setting up a local Kubernetes cluster,
 
 ### Verify ingestion
 
-1. Create a `COUNT` meter matching `eventType: "request"` (for example, `slug: "api_requests_total"`). Run this step once per deployment—on repeat runs, posting an existing slug returns `HTTP 409 Conflict`, so skip step 1 and reuse `api_requests_total` (after confirming it uses `eventType: "request"` and `aggregation: "COUNT"`) or pick a new slug for both steps:
+First, set your deployment URL and meter slug in your shell (required for both initial runs and reruns; requires `curl` and `jq`):
 
 ```sh
 OPENMETER_URL="https://<your-openmeter-domain>"
+METER_SLUG="api_requests_total"
+```
 
-curl -fsS -X POST "$OPENMETER_URL/api/v1/meters" \
+1. Create a `COUNT` meter matching `eventType: "request"`. Run this step once per deployment—on repeat runs, posting an existing slug returns `HTTP 409 Conflict`, so skip step 1 and reuse `$METER_SLUG` (after confirming it uses `eventType: "request"` and `aggregation: "COUNT"`), or change `METER_SLUG` above so both meter creation and the query in step 2 use the new slug:
+
+```sh
+curl -fsS --connect-timeout 5 --max-time 10 -X POST "$OPENMETER_URL/api/v1/meters" \
   -H 'Content-Type: application/json' \
-  --data-raw '{
-    "slug": "api_requests_total",
-    "name": "API Requests Total",
-    "eventType": "request",
-    "aggregation": "COUNT"
-  }'
+  --data-raw "{
+    \"slug\": \"$METER_SLUG\",
+    \"name\": \"API Requests Total\",
+    \"eventType\": \"request\",
+    \"aggregation\": \"COUNT\"
+  }"
 ```
 
 2. Send a CloudEvent using a **unique event ID and subject** for each smoke-test run (with the required `Content-Type: application/cloudevents+json` header):
@@ -111,7 +116,7 @@ curl -fsS -X POST "$OPENMETER_URL/api/v1/meters" \
 RUN_ID="$(date +%s)"
 SUBJECT="railway-smoke-$RUN_ID"
 
-curl -i -X POST "$OPENMETER_URL/api/v1/events" \
+curl -fsS -i --connect-timeout 5 --max-time 10 -X POST "$OPENMETER_URL/api/v1/events" \
   -H 'Content-Type: application/cloudevents+json' \
   --data-raw "{
     \"specversion\": \"1.0\",
@@ -123,15 +128,27 @@ curl -i -X POST "$OPENMETER_URL/api/v1/events" \
   }"
 ```
 
-An `HTTP 204` response confirms the API accepted and queued the event for Kafka delivery. Because Kafka-to-ClickHouse ingestion is asynchronous, poll the meter for that unique subject with a bounded retry until the metered `value` reaches `1`:
+An `HTTP 204` response confirms the API accepted and queued the event for Kafka delivery. Because Kafka-to-ClickHouse ingestion is asynchronous, poll `$METER_SLUG` for that unique subject with per-request timeouts and a bounded 10-attempt retry (exiting nonzero if the expected numeric `value` of `1` is not persisted in time):
 
 ```sh
-response=
-for attempt in 1 2 3 4 5 6 7 8 9 10; do
-  response=$(curl -fsS "$OPENMETER_URL/api/v1/meters/api_requests_total/query?subject=$SUBJECT")
-  printf '%s' "$response" | grep -q '"value":1' && break
-  sleep 1
-done
-printf '%s
+(
+  found=0
+  response=""
+  for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    if response=$(curl -fsS --connect-timeout 5 --max-time 10 "$OPENMETER_URL/api/v1/meters/$METER_SLUG/query?subject=$SUBJECT"); then
+      if printf '%s' "$response" | jq -e '.data[0].value == 1' >/dev/null 2>&1; then
+        found=1
+        break
+      fi
+    fi
+    sleep 1
+  done
+  printf '%s
 ' "$response"
+  if [ "$found" -ne 1 ]; then
+    printf 'Expected metered value 1 for subject %s was not found after 10 attempts.
+' "$SUBJECT" >&2
+    exit 1
+  fi
+)
 ```
