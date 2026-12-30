@@ -77,7 +77,7 @@ If you want to evaluate OpenMeter without setting up a local Kubernetes cluster,
 
 > [!WARNING]
 > **Evaluation setup — do not expose unauthenticated in production.**
-> Stock OpenMeter OSS API routes (including `/api/v1/events`, management endpoints, and `/api/v1/debug/metrics`, which returns per-subject event counts) do not enforce authentication by default; HTTPS alone does not authenticate callers. Before sending real customer usage, remove the public Railway domain (keep `openmeter-api` reachable only over Railway's private network `*.railway.internal`) or place it behind an authenticating reverse proxy / API gateway and restrict access to `/api/v1/debug/metrics`.
+> Stock OpenMeter OSS API routes (including `/api/v1/events`, management endpoints, and `/api/v1/debug/metrics`, which returns per-subject event counts) do not enforce authentication by default; HTTPS alone does not authenticate callers. Use the generated public Railway domain only for initial smoke testing, then **remove the public domain** (keeping `openmeter-api` reachable strictly over Railway's private network `*.railway.internal`) or place it behind an authenticating reverse proxy / API gateway and block external access to `/api/v1/debug/metrics`.
 
 ### What is included
 
@@ -90,19 +90,41 @@ If you want to evaluate OpenMeter without setting up a local Kubernetes cluster,
 
 ### Verify ingestion
 
-Send a CloudEvent with the required `Content-Type: application/cloudevents+json` header:
+1. Create a `COUNT` meter matching `eventType: "request"` (for example, `slug: "api_requests_total"`):
 
 ```sh
-curl -i -X POST https://<your-openmeter-domain>/api/v1/events \
-  -H 'Content-Type: application/cloudevents+json' \
+OPENMETER_URL="https://<your-openmeter-domain>"
+
+curl -fsS -X POST "$OPENMETER_URL/api/v1/meters" \
+  -H 'Content-Type: application/json' \
   --data-raw '{
-    "specversion": "1.0",
-    "type": "request",
-    "id": "railway-smoke-1",
-    "source": "railway-smoke",
-    "subject": "test-subject",
-    "data": { "method": "GET", "route": "/hello" }
+    "slug": "api_requests_total",
+    "name": "API Requests Total",
+    "eventType": "request",
+    "aggregation": "COUNT"
   }'
 ```
 
-An `HTTP 204` response confirms the API accepted and queued the event for Kafka delivery. Because processing is asynchronous, verify end-to-end persistence in ClickHouse by creating a meter and querying it via `GET https://<your-openmeter-domain>/api/v1/meters/<meter_slug>/query?subject=test-subject`.
+2. Send a CloudEvent using a **unique event ID and subject** for each smoke-test run (with the required `Content-Type: application/cloudevents+json` header):
+
+```sh
+RUN_ID="$(date +%s)"
+SUBJECT="railway-smoke-$RUN_ID"
+
+curl -i -X POST "$OPENMETER_URL/api/v1/events" \
+  -H 'Content-Type: application/cloudevents+json' \
+  --data-raw "{
+    \"specversion\": \"1.0\",
+    \"type\": \"request\",
+    \"id\": \"railway-smoke-$RUN_ID\",
+    \"source\": \"railway-smoke\",
+    \"subject\": \"$SUBJECT\",
+    \"data\": { \"method\": \"GET\", \"route\": \"/hello\" }
+  }"
+```
+
+An `HTTP 204` response confirms the API accepted and queued the event for Kafka delivery. Because processing is asynchronous, verify end-to-end persistence in ClickHouse by querying the meter for that unique subject (expected metered `value`: `1`):
+
+```sh
+curl -fsS "$OPENMETER_URL/api/v1/meters/api_requests_total/query?subject=$SUBJECT"
+```
