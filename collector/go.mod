@@ -11,7 +11,7 @@ require (
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/openmeterio/openmeter v0.0.0
 	github.com/prometheus/client_golang v1.25.0
-	github.com/prometheus/common v0.74.0
+	github.com/prometheus/common v0.75.0
 	github.com/redpanda-data/benthos/v4 v4.86.0
 	github.com/redpanda-data/connect/public/bundle/free/v4 v4.123.0
 	github.com/robfig/cron/v3 v3.0.1
