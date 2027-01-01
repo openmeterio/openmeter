@@ -171,8 +171,98 @@ func TestUnscheduleEdit(t *testing.T) {
 					return *s
 				},
 			},
+			{
+				// Regression: when no item is active right now (the current
+				// version already ended and the next one hasn't started),
+				// unscheduling must only drop the future edit. The served
+				// history stays, with its scheduled end intact.
+				Name:  "Should keep served history when no item is active now",
+				Patch: patch.PatchUnscheduleEdit{},
+				GetSpec: func(t *testing.T) *subscription.SubscriptionSpec {
+					s := getSpec(t)
+
+					phase := s.Phases["test_phase_1"]
+					items := phase.ItemsByKey[subscriptiontestutils.ExampleFeatureKey]
+
+					// End the current version after 1 day, schedule the next one from day 3.
+					// At day 2 no version is active.
+					items[0].ActiveToOverrideRelativeToPhaseStart = lo.ToPtr(datetime.MustParseDuration(t, "P1D"))
+
+					futureItem := *items[0]
+					futureItem.ActiveFromOverrideRelativeToPhaseStart = lo.ToPtr(datetime.MustParseDuration(t, "P3D"))
+					futureItem.ActiveToOverrideRelativeToPhaseStart = nil
+					items = append(items, &futureItem)
+
+					phase.ItemsByKey[subscriptiontestutils.ExampleFeatureKey] = items
+
+					return s
+				},
+				Ctx: subscription.ApplyContext{CurrentTime: now.AddDate(0, 0, 2)},
+				GetExpectedSpec: func(t *testing.T) subscription.SubscriptionSpec {
+					s := getSpec(t)
+
+					phase := s.Phases["test_phase_1"]
+					items := phase.ItemsByKey[subscriptiontestutils.ExampleFeatureKey]
+					items[0].ActiveToOverrideRelativeToPhaseStart = lo.ToPtr(datetime.MustParseDuration(t, "P1D"))
+
+					// The future edit is removed; the ended version stays with its end intact.
+					require.Len(t, s.Phases["test_phase_1"].ItemsByKey[subscriptiontestutils.ExampleFeatureKey], 1)
+
+					return *s
+				},
+			},
 		},
 	}
 
 	suite.Run(t)
+}
+
+// After unscheduling leaves an ended version as the last one, a follow-up
+// add or remove must not extend that version over the gap.
+func TestUnscheduleEditFollowUpKeepsEndedVersion(t *testing.T) {
+	now := testutils.GetRFC3339Time(t, "2021-01-01T00:00:01Z")
+	clock.SetTime(now)
+	ctx := subscription.ApplyContext{CurrentTime: now.AddDate(0, 0, 2)}
+
+	setup := func(t *testing.T) *subscription.SubscriptionSpec {
+		s, _ := getDefaultSpec(t, now)
+		phase := s.Phases["test_phase_1"]
+		items := phase.ItemsByKey[subscriptiontestutils.ExampleFeatureKey]
+		items[0].ActiveToOverrideRelativeToPhaseStart = lo.ToPtr(datetime.MustParseDuration(t, "P1D"))
+		futureItem := *items[0]
+		futureItem.ActiveFromOverrideRelativeToPhaseStart = lo.ToPtr(datetime.MustParseDuration(t, "P3D"))
+		futureItem.ActiveToOverrideRelativeToPhaseStart = nil
+		phase.ItemsByKey[subscriptiontestutils.ExampleFeatureKey] = append(items, &futureItem)
+		require.NoError(t, patch.PatchUnscheduleEdit{}.ApplyTo(s, ctx))
+		require.Len(t, phase.ItemsByKey[subscriptiontestutils.ExampleFeatureKey], 1)
+		return s
+	}
+
+	t.Run("re-adding does not extend the ended version", func(t *testing.T) {
+		s := setup(t)
+		items := s.Phases["test_phase_1"].ItemsByKey[subscriptiontestutils.ExampleFeatureKey]
+		newItem := *items[0]
+		newItem.ActiveFromOverrideRelativeToPhaseStart = nil
+		newItem.ActiveToOverrideRelativeToPhaseStart = nil
+		err := patch.PatchAddItem{
+			PhaseKey:    "test_phase_1",
+			ItemKey:     subscriptiontestutils.ExampleFeatureKey,
+			CreateInput: newItem,
+		}.ApplyTo(s, ctx)
+		require.NoError(t, err)
+		items = s.Phases["test_phase_1"].ItemsByKey[subscriptiontestutils.ExampleFeatureKey]
+		require.Len(t, items, 2)
+		require.True(t, items[0].ActiveToOverrideRelativeToPhaseStart.Equal(lo.ToPtr(datetime.MustParseDuration(t, "P1D"))))
+	})
+
+	t.Run("removing rejects instead of extending the ended version", func(t *testing.T) {
+		s := setup(t)
+		err := patch.PatchRemoveItem{
+			PhaseKey: "test_phase_1",
+			ItemKey:  subscriptiontestutils.ExampleFeatureKey,
+		}.ApplyTo(s, ctx)
+		require.Error(t, err)
+		items := s.Phases["test_phase_1"].ItemsByKey[subscriptiontestutils.ExampleFeatureKey]
+		require.True(t, items[0].ActiveToOverrideRelativeToPhaseStart.Equal(lo.ToPtr(datetime.MustParseDuration(t, "P1D"))))
+	})
 }

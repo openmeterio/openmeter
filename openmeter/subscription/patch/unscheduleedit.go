@@ -50,14 +50,21 @@ func (p PatchUnscheduleEdit) ApplyTo(spec *subscription.SubscriptionSpec, actx s
 
 	for iK, items := range currentPhase.ItemsByKey {
 		for i := len(items) - 1; i >= 0; i-- {
-			if c := items[i].GetCadence(currentPhaseCadence); c.IsActiveAt(actx.CurrentTime) {
-				// Let's make sure there is no scheduled end time
-				currentPhase.ItemsByKey[iK][i].ActiveToOverrideRelativeToPhaseStart = nil
+			c := items[i].GetCadence(currentPhaseCadence)
+
+			// Stop at the first item that has started: it and everything
+			// before it are served history, not scheduled edits. IsActiveAt
+			// alone can't tell a not-yet-started item from an already-ended
+			// one, so stopping on it wipes history whenever no item is
+			// active right now.
+			if !c.ActiveFrom.After(actx.CurrentTime) {
+				if c.IsActiveAt(actx.CurrentTime) {
+					currentPhase.ItemsByKey[iK][i].ActiveToOverrideRelativeToPhaseStart = nil
+				}
 
 				break
 			}
 
-			// Let's remove the item at index i from the array
 			currentPhase.ItemsByKey[iK] = items[:i]
 		}
 	}
