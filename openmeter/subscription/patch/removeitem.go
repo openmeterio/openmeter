@@ -67,10 +67,21 @@ func (r PatchRemoveItem) ApplyTo(spec *subscription.SubscriptionSpec, actx subsc
 
 	// Finally, lets try to remove the item
 	if exists && currentPhase.PhaseKey == r.PhaseKey {
+		last := phase.ItemsByKey[r.ItemKey][len(phase.ItemsByKey[r.ItemKey])-1]
+
+		// An already-ended version is served history, so there is no active
+		// item left to remove; extending its end would falsify that history.
+		if last.ActiveToOverrideRelativeToPhaseStart != nil {
+			endTime, _ := last.ActiveToOverrideRelativeToPhaseStart.AddTo(phaseStartTime)
+			if !endTime.After(actx.CurrentTime) {
+				return &subscription.PatchValidationError{Msg: fmt.Sprintf("items for key %s doesn't exists in phase %s", r.ItemKey, r.PhaseKey)}
+			}
+		}
+
 		// If it's removed from the current phase, we should set its end time to the current time, instead of deleting it (as we cannot falsify history)
 		diff := datetime.ISODurationBetween(phaseStartTime, actx.CurrentTime)
 
-		phase.ItemsByKey[r.ItemKey][len(phase.ItemsByKey[r.ItemKey])-1].ActiveToOverrideRelativeToPhaseStart = &diff
+		last.ActiveToOverrideRelativeToPhaseStart = &diff
 	} else {
 		// Otherwise (if its a future phase), we can just remove it
 		phase.ItemsByKey[r.ItemKey] = phase.ItemsByKey[r.ItemKey][:len(phase.ItemsByKey[r.ItemKey])-1]

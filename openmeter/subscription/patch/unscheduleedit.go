@@ -58,7 +58,6 @@ func (p PatchUnscheduleEdit) ApplyTo(spec *subscription.SubscriptionSpec, actx s
 			// one, so stopping on it wipes history whenever no item is
 			// active right now.
 			if !c.ActiveFrom.After(actx.CurrentTime) {
-				// Only clear the scheduled end when the item is active now.
 				if c.IsActiveAt(actx.CurrentTime) {
 					currentPhase.ItemsByKey[iK][i].ActiveToOverrideRelativeToPhaseStart = nil
 				}
@@ -66,7 +65,6 @@ func (p PatchUnscheduleEdit) ApplyTo(spec *subscription.SubscriptionSpec, actx s
 				break
 			}
 
-			// The item hasn't started yet: remove the scheduled future version.
 			currentPhase.ItemsByKey[iK] = items[:i]
 		}
 	}

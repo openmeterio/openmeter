@@ -158,8 +158,11 @@ func (a PatchAddItem) ApplyTo(spec *subscription.SubscriptionSpec, actx subscrip
 			}
 		}
 
-		// Let's update the current item to close to actually close as the new item starts
-		itemToClose.ActiveToOverrideRelativeToPhaseStart = a.CreateInput.ActiveFromOverrideRelativeToPhaseStart
+		// An already-ended version is served history: closing it at the new
+		// start would retroactively fill the gap between the two versions.
+		if itemToClose.ActiveToOverrideRelativeToPhaseStart == nil {
+			itemToClose.ActiveToOverrideRelativeToPhaseStart = a.CreateInput.ActiveFromOverrideRelativeToPhaseStart
+		}
 	}
 
 	// Finally, we simply add it as the last Spec for its key in the phase
